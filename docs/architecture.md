@@ -1,0 +1,35 @@
+# Architecture
+
+The management Worker handles CRUD and serves a small static admin interface. The content Worker only reads D1 and returns executable HTML on a separate origin. They share one D1 database per environment. All uploaded JavaScript executes in browsers, never on Cloudflare servers.
+
+## Storage and updates
+
+The documents table holds the full HTML, title, filename, UTF-8 byte count, SHA-256, version and UTC timestamps. Metadata listings do not select HTML bodies. SQL uses bound parameters. Body reading is bounded and UTF-8 validation is strict. Creation accepts JSON up to the worst-case escaped size of a 1 MiB document plus metadata. Replacement accepts a raw HTML body capped at 1 MiB. D1's row limit is 2,000,000 bytes, so the application cap leaves headroom.
+
+List results use descending creation time and ID, with an opaque cursor. Search uses literal case-insensitive substring matching on titles. Metadata and content updates increment the same version. SQL conditional updates and deletion use `WHERE id=? AND version=?`, so simultaneous writes cannot silently overwrite each other. POST creation is not idempotent. There is no revision history, owner table, API key store or visibility flag in this release.
+
+## Execution and storage
+
+The content Worker serves only `/d/:uuid` on its configured origin. It validates the ID and full URL. Stored content is returned with no-store caching, no-referrer, nosniff and a response-level sandbox CSP. Inline CSS and JavaScript and embedded images/fonts/media are supported. External resource dependencies, eval, workers, child frames and external requests are blocked. Content may navigate its own frame, so browser isolation also relies on the parent iframe sandbox; top navigation and popups remain disallowed.
+
+The admin uses a cross-origin iframe with `sandbox="allow-scripts allow-same-origin"`. The admin DOM never receives uploaded markup. Titles, filenames and source-derived labels are assigned as text. Content cannot read the admin DOM because the origins differ. Browser mutation requests from another origin or another same-site hostname are rejected. These checks are not authentication, and arbitrary HTTP clients can call the API.
+
+The user's requested free workers.dev domains do not provide per-document wildcard hostnames. Therefore all documents share the content origin's storage and can read one another's storage. Prefix keys with `html-daemon:<document-id>:`. This is collision avoidance only. Trust all uploaded scripts. Embedded and standalone storage can differ under browser partitioning. Never store credentials in content-origin storage.
+
+For stronger isolation later, configure wildcard document hostnames with DNS/TLS and change CONTENT_BASE_URL to `https://{id}.content.example/` in both Workers. The content route parser already supports hostname IDs. Each document's hostname must remain stable. Changing existing viewer origins changes their browser storage namespace; old localStorage does not migrate automatically. Ensure content-domain cookie and same-site policies remain isolated from management.
+
+## Future access
+
+There is no authentication by explicit scope choice. Add authentication at the management request boundary before allowing other users. Before a multi-user launch, migrate existing records to an owner, scope every list/read/write/delete, and add equivalent authorization for content delivery. Content visibility must be enforced by the content Worker, not merely hidden in the UI. Do not place management credentials in viewer URLs or JavaScript.
+
+## Future larger files
+
+If files exceed 1 MiB, introduce R2 bodies with D1 metadata while retaining the API shape. Define write failure recovery and orphan cleanup because D1 and R2 writes do not share a transaction. Keep D1-only for this release.
+
+## References
+
+- https://developers.cloudflare.com/d1/platform/limits/
+- https://developers.cloudflare.com/workers/static-assets/
+- https://developers.cloudflare.com/workers/testing/vitest-integration/
+- https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe
+- https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage

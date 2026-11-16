@@ -1,0 +1,68 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "html-daemon-content",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-16",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true,
+    },
+  },
+  "vars": {
+    "CONTENT_BASE_URL": "http://localhost:8788/d/{id}",
+    "CONTENT_ALTERNATE_BASE_URL": "http://localhost:8788/d/{id}",
+    "ADMIN_ORIGIN": "http://localhost:8787",
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "html-daemon",
+      "database_id": "09adda9a-09ad-4444-a27f-f7ccbe470b0b",
+      "migrations_dir": "../../migrations",
+    },
+  ],
+  "env": {
+    "staging": {
+      "name": "html-daemon-content-staging",
+      "vars": {
+        "CONTENT_BASE_URL": "https://html-daemon-content-staging.bussingappsg.workers.dev/d/{id}",
+        "CONTENT_ALTERNATE_BASE_URL": "https://html-daemon-content-staging.bussingappsg.workers.dev/d/{id}",
+        "ADMIN_ORIGIN": "https://html-daemon-staging.bussingappsg.workers.dev",
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "html-daemon-staging",
+          "database_id": "3e3a003a-2493-493f-a4d9-4b25b80af53f",
+          "migrations_dir": "../../migrations",
+        },
+      ],
+    },
+    "production": {
+      "name": "html-daemon-content",
+      "routes": [
+        {
+          "pattern": "111416.xyz",
+          "custom_domain": true,
+        },
+      ],
+      "vars": {
+        "CONTENT_BASE_URL": "https://html-daemon-content.bussingappsg.workers.dev/d/{id}",
+        "CONTENT_ALTERNATE_BASE_URL": "https://111416.xyz/d/{id}",
+        "ADMIN_ORIGIN": "https://html-daemon.bussingappsg.workers.dev",
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "html-daemon",
+          "database_id": "09adda9a-09ad-4444-a27f-f7ccbe470b0b",
+          "migrations_dir": "../../migrations",
+        },
+      ],
+    },
+  },
+  "account_id": "73f4acbc448db5d9ccf3b78c26120e0c",
+}

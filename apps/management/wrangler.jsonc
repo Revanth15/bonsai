@@ -1,0 +1,61 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "html-daemon",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-16",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true,
+    },
+  },
+  "vars": {
+    "CONTENT_BASE_URL": "http://localhost:8788/d/{id}",
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "html-daemon",
+      "database_id": "09adda9a-09ad-4444-a27f-f7ccbe470b0b",
+      "migrations_dir": "../../migrations",
+    },
+  ],
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
+  "env": {
+    "staging": {
+      "name": "html-daemon-staging",
+      "vars": {
+        "CONTENT_BASE_URL": "https://html-daemon-content-staging.bussingappsg.workers.dev/d/{id}",
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "html-daemon-staging",
+          "database_id": "3e3a003a-2493-493f-a4d9-4b25b80af53f",
+          "migrations_dir": "../../migrations",
+        },
+      ],
+    },
+    "production": {
+      "name": "html-daemon",
+      "vars": {
+        "CONTENT_BASE_URL": "https://html-daemon-content.bussingappsg.workers.dev/d/{id}",
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "html-daemon",
+          "database_id": "09adda9a-09ad-4444-a27f-f7ccbe470b0b",
+          "migrations_dir": "../../migrations",
+        },
+      ],
+    },
+  },
+  "account_id": "73f4acbc448db5d9ccf3b78c26120e0c",
+}

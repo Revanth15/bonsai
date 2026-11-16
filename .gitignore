@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+dist/
+apps/management/public/app.js
+playwright-report/
+test-results/
+.dev.vars*
+.env*
+*.sqlite*
+backups/
+.DS_Store

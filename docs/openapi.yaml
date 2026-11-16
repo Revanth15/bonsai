@@ -1,0 +1,347 @@
+openapi: 3.1.0
+info:
+  title: HTML Daemon API
+  version: 1.0.0
+  description: Single-owner standalone HTML storage. No authentication in this
+    release. All endpoints are accessible to anyone who can reach them. No
+    browser CORS support. HTML is served on a separate content origin. Mutation
+    versions apply to both metadata and content changes.
+servers:
+  - url: https://html-daemon.bussingappsg.workers.dev
+  - url: https://html-daemon-staging.bussingappsg.workers.dev
+  - url: http://localhost:8787
+paths:
+  /health:
+    get:
+      operationId: health
+      responses:
+        "200":
+          description: Service running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    const: ok
+  /v1/documents:
+    post:
+      operationId: createDocument
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - title
+                - filename
+                - html
+              properties:
+                title: &a11
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                filename: &a12
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: Plain .html filename, no path separators or control characters
+                html:
+                  type: string
+                  description:
+                    Nonempty valid UTF-8 HTML, at most 1,048,576 UTF-8 bytes; no NUL or
+                    unpaired surrogates
+      responses:
+        "201":
+          description: Document created
+          headers:
+            ETag: &a9
+              description: Quoted current document version
+              schema:
+                type: string
+                example: '"1"'
+            Location:
+              schema:
+                type: string
+              description: Relative metadata URL
+          content: &a10
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+        "400": &a1
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403": &a2
+          description: Cross-origin mutation rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404": &a3
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "412": &a4
+          description: Version conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413": &a5
+          description: Request too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415": &a6
+          description: Unsupported content type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "428": &a7
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500": &a8
+          description: Internal error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    get:
+      operationId: listDocuments
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+          description: Case-insensitive literal title substring
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: Opaque nextCursor from a previous response with the same search
+      responses:
+        "200":
+          description: Metadata page, ordered by creation time and ID descending
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - documents
+                  - nextCursor
+                properties:
+                  documents:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Document"
+                  nextCursor:
+                    type:
+                      - string
+                      - "null"
+        "400": *a1
+        "403": *a2
+        "404": *a3
+        "412": *a4
+        "413": *a5
+        "415": *a6
+        "428": *a7
+        "500": *a8
+  /v1/documents/{id}:
+    parameters:
+      - &a15
+        name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getDocument
+      responses:
+        "200": &a13
+          description: Document metadata
+          headers:
+            ETag: *a9
+          content: *a10
+        "400": *a1
+        "403": *a2
+        "404": *a3
+        "412": *a4
+        "413": *a5
+        "415": *a6
+        "428": *a7
+        "500": *a8
+    patch:
+      operationId: renameDocument
+      parameters:
+        - &a14
+          name: If-Match
+          in: header
+          required: true
+          description: Exactly one quoted current version
+          schema:
+            type: string
+            pattern: ^"[1-9][0-9]*"$
+            example: '"1"'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                title: *a11
+                filename: *a12
+      responses:
+        "200": *a13
+        "400": *a1
+        "403": *a2
+        "404": *a3
+        "412": *a4
+        "413": *a5
+        "415": *a6
+        "428": *a7
+        "500": *a8
+    delete:
+      operationId: deleteDocument
+      parameters:
+        - *a14
+      responses:
+        "204":
+          description: Permanently deleted
+        "400": *a1
+        "403": *a2
+        "404": *a3
+        "412": *a4
+        "413": *a5
+        "415": *a6
+        "428": *a7
+        "500": *a8
+  /v1/documents/{id}/content:
+    parameters:
+      - *a15
+    get:
+      operationId: downloadDocument
+      responses:
+        "200":
+          description: Original UTF-8 HTML file
+          headers:
+            ETag: *a9
+            Content-Disposition:
+              schema:
+                type: string
+              description: Attachment with RFC 5987 filename
+          content:
+            text/html:
+              schema:
+                type: string
+        "400": *a1
+        "403": *a2
+        "404": *a3
+        "412": *a4
+        "413": *a5
+        "415": *a6
+        "428": *a7
+        "500": *a8
+    put:
+      operationId: replaceDocument
+      parameters:
+        - *a14
+      requestBody:
+        required: true
+        content:
+          text/html:
+            schema:
+              type: string
+              description: Nonempty UTF-8 HTML, at most 1,048,576 bytes
+      responses:
+        "200": *a13
+        "400": *a1
+        "403": *a2
+        "404": *a3
+        "412": *a4
+        "413": *a5
+        "415": *a6
+        "428": *a7
+        "500": *a8
+components:
+  schemas:
+    Document:
+      type: object
+      required:
+        - id
+        - title
+        - filename
+        - sizeBytes
+        - contentSha256
+        - version
+        - createdAt
+        - updatedAt
+        - viewUrl
+        - downloadUrl
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        filename:
+          type: string
+        sizeBytes:
+          type: integer
+        contentSha256:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        viewUrl:
+          type: string
+          format: uri
+        downloadUrl:
+          type: string
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+            - requestId
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            requestId:
+              type: string

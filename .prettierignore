@@ -1,0 +1,8 @@
+node_modules
+.wrangler
+dist
+apps/*/worker-configuration.d.ts
+apps/management/public/app.js
+package-lock.json
+test-results
+playwright-report
