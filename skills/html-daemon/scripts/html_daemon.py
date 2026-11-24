@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
-DEFAULT_URL = 'https://html-daemon.bussingappsg.workers.dev'
+DEFAULT_URL = 'https://admin.111416.xyz'
 MAX_BYTES = 1048576
 
 def request(base, method, path, data=None, headers=None, raw=False):

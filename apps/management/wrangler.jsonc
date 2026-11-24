@@ -3,7 +3,7 @@
   "name": "html-daemon",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-16",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": false,
   "observability": {
     "enabled": true,
@@ -31,7 +31,7 @@
     "staging": {
       "name": "html-daemon-staging",
       "vars": {
-        "CONTENT_BASE_URL": "https://html-daemon-content-staging.bussingappsg.workers.dev/d/{id}",
+        "CONTENT_BASE_URL": "https://staging-content.111416.xyz/d/{id}",
       },
       "d1_databases": [
         {
@@ -41,11 +41,19 @@
           "migrations_dir": "../../migrations",
         },
       ],
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [
+        {
+          "pattern": "staging.111416.xyz",
+          "custom_domain": true,
+        },
+      ],
     },
     "production": {
       "name": "html-daemon",
       "vars": {
-        "CONTENT_BASE_URL": "https://html-daemon-content.bussingappsg.workers.dev/d/{id}",
+        "CONTENT_BASE_URL": "https://111416.xyz/d/{id}",
       },
       "d1_databases": [
         {
@@ -53,6 +61,14 @@
           "database_name": "html-daemon",
           "database_id": "09adda9a-09ad-4444-a27f-f7ccbe470b0b",
           "migrations_dir": "../../migrations",
+        },
+      ],
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [
+        {
+          "pattern": "admin.111416.xyz",
+          "custom_domain": true,
         },
       ],
     },

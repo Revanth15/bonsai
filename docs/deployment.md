@@ -1,6 +1,13 @@
 # Deployment and recovery
 
-Account: `73f4acbc448db5d9ccf3b78c26120e0c`. Free subdomain: `bussingappsg.workers.dev`. Production viewing URLs use `html-daemon-content.bussingappsg.workers.dev`. The content Worker also has `111416.xyz` configured, but that zone was pending activation on 2026-11-16 and failed TLS in the browser. Keep the working workers.dev origin as CONTENT_BASE_URL until the custom zone is active and HTTPS has been verified. CONTENT_ALTERNATE_BASE_URL preserves the custom-domain route without sending users to it. The management Worker remains on `html-daemon.bussingappsg.workers.dev`.
+Account: `73f4acbc448db5d9ccf3b78c26120e0c`. All deployed endpoints use the active `111416.xyz` zone.
+
+| Environment | Admin and API              | HTML viewer                                      |
+| ----------- | -------------------------- | ------------------------------------------------ |
+| Production  | https://admin.111416.xyz   | https://111416.xyz/d/DOCUMENT_ID                 |
+| Staging     | https://staging.111416.xyz | https://staging-content.111416.xyz/d/DOCUMENT_ID |
+
+Wrangler manages each hostname as a Worker Custom Domain, including DNS and certificates. Both Workers set `workers_dev: false` and `preview_urls: false` for each environment, so the former account-subdomain endpoints are disabled. The content Worker accepts only its configured viewing origin.
 
 | Environment | D1 database         | ID                                   |
 | ----------- | ------------------- | ------------------------------------ |
@@ -19,7 +26,7 @@ npm run deploy -- staging
 npm run deploy -- production
 ```
 
-After deployment, confirm `/health`, upload a disposable document, open it, download and verify its checksum, replace with If-Match, and delete it. The bundled Python skill client supports these operations. Enable domain-wide authentication later if needed. This release has no access controls, including on the list/write endpoints. Preview version URLs are disabled. workers.dev is intentionally enabled for the user-requested free hosting.
+After deployment, confirm `/health`, upload a disposable document, open it, download and verify its checksum, replace with If-Match, and delete it. The bundled Python skill client supports these operations. Enable domain-wide authentication later if needed. This release has no access controls, including on the list/write endpoints. Preview version URLs are disabled. The old account-subdomain routes are disabled; use the custom-domain URLs above.
 
 Workers logs and traces are enabled. Application error logs include a request ID, but do not intentionally log HTML bodies. Do not put confidential values in uploaded HTML. Request URLs may appear in platform telemetry.
 

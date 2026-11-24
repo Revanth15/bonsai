@@ -2,9 +2,9 @@
 
 A Cloudflare Workers + D1 library for self-contained HTML documents, with a small admin UI.
 
-- Admin/API: https://html-daemon.bussingappsg.workers.dev
-- Content: https://html-daemon-content.bussingappsg.workers.dev/d/DOCUMENT_ID
-- Staging admin/API: https://html-daemon-staging.bussingappsg.workers.dev
+- Admin/API: https://admin.111416.xyz
+- Content: https://111416.xyz/d/DOCUMENT_ID
+- Staging admin/API: https://staging.111416.xyz
 
 ## Use it
 
@@ -16,7 +16,7 @@ python3 skills/html-daemon/scripts/html_daemon.py upload ./page.html --title "My
 
 Files can contain inline HTML, CSS, JavaScript, data-URL images and fonts. Maximum size is 1 MiB. Original bytes are preserved, including a UTF-8 BOM and line endings. The viewer allows scripts and localStorage, and blocks external resources, network requests, form submissions, nested frames, workers, popups and top navigation.
 
-There is no authentication in this personal-use release. Anyone who can reach the endpoints can read or modify saved documents. The admin and executable content have separate origins. Documents on the free content hostname share localStorage; namespace keys by document ID. This prevents collisions but does not provide isolation between uploaded documents. Only run HTML you trust.
+There is no authentication in this personal-use release. Anyone who can reach the endpoints can read or modify saved documents. The admin and executable content have separate origins. Documents on the content hostname share localStorage; namespace keys by document ID. This prevents collisions but does not provide isolation between uploaded documents. Only run HTML you trust.
 
 Browser-local state does not sync to D1. Privacy settings may restrict embedded storage or partition it differently from standalone tabs. Document updates keep the same viewing URL. Deletion removes the server document, not existing data in browsers.
 

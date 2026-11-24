@@ -3,7 +3,7 @@
   "name": "html-daemon-content",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-16",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": false,
   "observability": {
     "enabled": true,
@@ -13,7 +13,6 @@
   },
   "vars": {
     "CONTENT_BASE_URL": "http://localhost:8788/d/{id}",
-    "CONTENT_ALTERNATE_BASE_URL": "http://localhost:8788/d/{id}",
     "ADMIN_ORIGIN": "http://localhost:8787",
   },
   "d1_databases": [
@@ -28,9 +27,8 @@
     "staging": {
       "name": "html-daemon-content-staging",
       "vars": {
-        "CONTENT_BASE_URL": "https://html-daemon-content-staging.bussingappsg.workers.dev/d/{id}",
-        "CONTENT_ALTERNATE_BASE_URL": "https://html-daemon-content-staging.bussingappsg.workers.dev/d/{id}",
-        "ADMIN_ORIGIN": "https://html-daemon-staging.bussingappsg.workers.dev",
+        "CONTENT_BASE_URL": "https://staging-content.111416.xyz/d/{id}",
+        "ADMIN_ORIGIN": "https://staging.111416.xyz",
       },
       "d1_databases": [
         {
@@ -38,6 +36,14 @@
           "database_name": "html-daemon-staging",
           "database_id": "3e3a003a-2493-493f-a4d9-4b25b80af53f",
           "migrations_dir": "../../migrations",
+        },
+      ],
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [
+        {
+          "pattern": "staging-content.111416.xyz",
+          "custom_domain": true,
         },
       ],
     },
@@ -50,9 +56,8 @@
         },
       ],
       "vars": {
-        "CONTENT_BASE_URL": "https://html-daemon-content.bussingappsg.workers.dev/d/{id}",
-        "CONTENT_ALTERNATE_BASE_URL": "https://111416.xyz/d/{id}",
-        "ADMIN_ORIGIN": "https://html-daemon.bussingappsg.workers.dev",
+        "CONTENT_BASE_URL": "https://111416.xyz/d/{id}",
+        "ADMIN_ORIGIN": "https://admin.111416.xyz",
       },
       "d1_databases": [
         {
@@ -62,6 +67,8 @@
           "migrations_dir": "../../migrations",
         },
       ],
+      "workers_dev": false,
+      "preview_urls": false,
     },
   },
   "account_id": "73f4acbc448db5d9ccf3b78c26120e0c",

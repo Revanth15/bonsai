@@ -7,6 +7,7 @@ const el = <T extends HTMLElement = HTMLElement>(id: string) =>
 let documents: DocumentMetadata[] = [],
   selected: DocumentMetadata | undefined,
   cursor: string | null = null,
+  loadingMore = false,
   listGeneration = 0,
   selectionGeneration = 0;
 function message(text: string, error = false) {
@@ -15,6 +16,7 @@ function message(text: string, error = false) {
   node.className = error ? "error" : "";
   node.hidden = !text;
 }
+el("message").onclick = () => message("");
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) {
@@ -40,6 +42,19 @@ const date = (value: string) =>
     day: "numeric",
     year: "numeric",
   });
+const moreButton = el<HTMLButtonElement>("more");
+const sentinel = el("sentinel");
+const lazyObserver = new IntersectionObserver(
+  (entries) => {
+    if (entries.some((entry) => entry.isIntersecting) && cursor && !loadingMore)
+      void act(() => load(true));
+  },
+  { root: el("library-scroll"), rootMargin: "160px" },
+);
+function refreshObserver() {
+  lazyObserver.unobserve(sentinel);
+  if (cursor) lazyObserver.observe(sentinel);
+}
 function renderList() {
   const list = el("documents");
   list.replaceChildren();
@@ -73,7 +88,10 @@ function renderList() {
     button.onclick = () => void act(() => select(item.id));
     list.append(button);
   }
-  el("more").hidden = !cursor;
+  moreButton.hidden = !cursor;
+  moreButton.disabled = loadingMore;
+  moreButton.textContent = loadingMore ? "Loading…" : "Load more";
+  refreshObserver();
 }
 function renderSelected() {
   el("welcome").hidden = !!selected;
@@ -100,17 +118,32 @@ async function select(id: string) {
   renderSelected();
 }
 async function load(append = false) {
-  const generation = ++listGeneration;
-  const params = new URLSearchParams({
-    limit: "25",
-    search: el<HTMLInputElement>("search").value,
-  });
-  if (append && cursor) params.set("cursor", cursor);
-  const data = await api<DocumentList>(`/v1/documents?${params}`);
-  if (generation !== listGeneration) return;
-  documents = append ? [...documents, ...data.documents] : data.documents;
-  cursor = data.nextCursor;
-  renderList();
+  if (append) {
+    if (!cursor || loadingMore) return;
+    loadingMore = true;
+    moreButton.disabled = true;
+    moreButton.textContent = "Loading…";
+  } else {
+    ++listGeneration;
+    loadingMore = false;
+  }
+  const generation = listGeneration;
+  try {
+    const params = new URLSearchParams({
+      limit: "25",
+      search: el<HTMLInputElement>("search").value,
+    });
+    if (append && cursor) params.set("cursor", cursor);
+    const data = await api<DocumentList>(`/v1/documents?${params}`);
+    if (generation !== listGeneration) return;
+    documents = append ? [...documents, ...data.documents] : data.documents;
+    cursor = data.nextCursor;
+  } finally {
+    if (generation === listGeneration) {
+      loadingMore = false;
+      renderList();
+    }
+  }
 }
 async function fileHtml(file: File) {
   if (file.size > 1048576) throw new Error("HTML exceeds the 1 MiB limit.");
@@ -173,7 +206,7 @@ el("refresh").onclick = () =>
     await load();
     if (selected) await select(selected.id);
   });
-el("more").onclick = () => void act(() => load(true));
+moreButton.onclick = () => void act(() => load(true));
 let searchTimer: ReturnType<typeof setTimeout>;
 el("search").oninput = () => {
   clearTimeout(searchTimer);

@@ -4,11 +4,24 @@ import management from "../apps/management/src/index";
 import content from "../apps/content/src/index";
 const bindings = env as ManagementEnv & {
   TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
+  TEST_PRODUCTION: {
+    management: {
+      vars: Pick<ManagementEnv, "CONTENT_BASE_URL">;
+      routes: { pattern: string }[];
+      workers_dev: boolean;
+      preview_urls: boolean;
+    };
+    content: {
+      vars: Pick<ContentEnv, "CONTENT_BASE_URL" | "ADMIN_ORIGIN">;
+      routes: { pattern: string }[];
+      workers_dev: boolean;
+      preview_urls: boolean;
+    };
+  };
 };
 const contentEnv = {
   DB: bindings.DB,
   CONTENT_BASE_URL: "http://localhost:8788/d/{id}",
-  CONTENT_ALTERNATE_BASE_URL: "http://localhost:8788/d/{id}",
   ADMIN_ORIGIN: "http://localhost:8787",
 } as ContentEnv;
 const origin = "http://localhost:8787";
@@ -45,11 +58,13 @@ it("round-trips exact UTF-8 bytes and returns isolated content headers", async (
   expect(doc.sizeBytes).toBe(new TextEncoder().encode(html).length);
   const download = await request(`/v1/documents/${doc.id}/content`);
   expect(download.headers.get("content-disposition")).toContain("attachment;");
+  expect(download.headers.get("cache-control")).toContain("no-transform");
   expect(new Uint8Array(await download.arrayBuffer())).toEqual(
     new TextEncoder().encode(html),
   );
   const served = await content.fetch(new Request(doc.viewUrl), contentEnv);
   expect(served.status).toBe(200);
+  expect(served.headers.get("cache-control")).toContain("no-transform");
   expect(served.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(served.headers.get("content-disposition")).toBe("inline");
   expect(doc.viewUrl).not.toContain("/v1/documents/");
@@ -57,7 +72,7 @@ it("round-trips exact UTF-8 bytes and returns isolated content headers", async (
     "connect-src 'none'",
   );
   expect(served.headers.get("content-security-policy")).toContain(
-    "sandbox allow-scripts allow-same-origin",
+    "sandbox allow-scripts allow-same-origin allow-downloads",
   );
   expect(new Uint8Array(await served.arrayBuffer())).toEqual(
     new TextEncoder().encode(html),
@@ -201,4 +216,50 @@ it("accepts maximum-size HTML and enforces decoded bytes and streamed bodies", a
       })
     ).status,
   ).toBe(413);
+});
+
+it("uses the custom-domain configuration for viewer URLs and frame isolation", async () => {
+  const { management: managementConfig, content: contentConfig } =
+    bindings.TEST_PRODUCTION;
+  for (const config of [managementConfig, contentConfig]) {
+    expect(config.workers_dev).toBe(false);
+    expect(config.preview_urls).toBe(false);
+  }
+  const adminOrigin = `https://${managementConfig.routes[0].pattern}`;
+  const contentOrigin = `https://${contentConfig.routes[0].pattern}`;
+  expect(adminOrigin).toBe("https://admin.111416.xyz");
+  expect(contentOrigin).toBe("https://111416.xyz");
+  expect(adminOrigin).not.toBe(contentOrigin);
+  const response = await management.fetch(
+    new Request(`${adminOrigin}/v1/documents`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Domain test",
+        filename: "domain.html",
+        html,
+      }),
+    }),
+    { ...bindings, ...managementConfig.vars },
+  );
+  expect(response.status).toBe(201);
+  expect(response.headers.get("content-security-policy")).toContain(
+    `frame-src ${contentOrigin};`,
+  );
+  const doc = (await response.json()) as { id: string; viewUrl: string };
+  expect(doc.viewUrl).toBe(`${contentOrigin}/d/${doc.id}`);
+  const viewer = await content.fetch(new Request(doc.viewUrl), {
+    ...contentEnv,
+    ...contentConfig.vars,
+  });
+  expect(viewer.status).toBe(200);
+  expect(viewer.headers.get("content-disposition")).toBe("inline");
+  expect(viewer.headers.get("content-security-policy")).toContain(
+    `frame-ancestors ${adminOrigin}`,
+  );
+  const rejected = await content.fetch(
+    new Request(`https://retired.example/d/${doc.id}`),
+    { ...contentEnv, ...contentConfig.vars },
+  );
+  expect(rejected.status).toBe(404);
 });

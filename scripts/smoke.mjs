@@ -14,7 +14,18 @@ function client(...args) {
   const result = spawnSync("python3", [helper, "--base-url", base, ...args], {
     encoding: "utf8",
   });
-  if (result.status !== 0) throw new Error(result.stderr);
+  if (result.status !== 0) {
+    // A write may succeed before checksum verification fails. Retain its ID for cleanup.
+    for (const line of result.stderr.split("\n")) {
+      try {
+        const saved = JSON.parse(line);
+        if (saved.savedId) doc = { id: saved.savedId };
+      } catch {
+        /* A helper diagnostic need not be JSON. */
+      }
+    }
+    throw new Error(result.stderr);
+  }
   return JSON.parse(result.stdout);
 }
 let doc, browser;
@@ -32,6 +43,14 @@ try {
   assert.equal(await readFile(downloaded, "utf8"), html);
   browser = await chromium.launch();
   const page = await browser.newPage();
+  page.on("requestfailed", (request) =>
+    console.error(
+      JSON.stringify({
+        url: request.url(),
+        failure: request.failure()?.errorText,
+      }),
+    ),
+  );
   await page.goto(base);
   await page.getByRole("button", { name: doc.title, exact: false }).click();
   const frame = page.frameLocator("#preview");

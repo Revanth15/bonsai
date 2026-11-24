@@ -9,8 +9,9 @@ test("admin upload, preview, storage, rename, replace, download and delete", asy
 }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Small files. Whole worlds." }),
+    page.getByRole("link", { name: "HTML Daemon home" }),
   ).toBeVisible();
+  await expect(page.getByRole("button", { name: /Upload HTML/ })).toBeVisible();
   await page.locator("#upload-file").setInputFiles({
     name: "fixture.html",
     mimeType: "text/html",
@@ -100,6 +101,53 @@ test("content sandbox blocks parent navigation and outside network requests", as
       "blocked",
     );
     expect(page.url()).toBe("http://localhost:8787/");
+  } finally {
+    await request.delete(`/v1/documents/${doc.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+  }
+});
+test("documents can trigger client-side blob downloads in preview and standalone views", async ({
+  page,
+  request,
+  context,
+}) => {
+  const downloadHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Report</h1><button id="export">Download report</button><script>
+document.querySelector('#export').onclick=()=>{const blob=new Blob([JSON.stringify({ok:true})],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='report.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+</script></body></html>`;
+  const response = await request.post("/v1/documents", {
+    data: {
+      title: "Download test",
+      filename: "download-test.html",
+      html: downloadHtml,
+    },
+  });
+  const doc = await response.json();
+  try {
+    await page.goto("/");
+    await page
+      .getByRole("button", { name: "Download test", exact: false })
+      .click();
+    const frame = page.frameLocator("#preview");
+    await expect(frame.getByRole("heading", { name: "Report" })).toBeVisible();
+    const [previewDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      frame.getByRole("button", { name: "Download report" }).click(),
+    ]);
+    expect(previewDownload.suggestedFilename()).toBe("report.json");
+    const [standalone] = await Promise.all([
+      context.waitForEvent("page"),
+      page.locator("#open").click(),
+    ]);
+    await expect(
+      standalone.getByRole("heading", { name: "Report" }),
+    ).toBeVisible();
+    const [standaloneDownload] = await Promise.all([
+      standalone.waitForEvent("download"),
+      standalone.getByRole("button", { name: "Download report" }).click(),
+    ]);
+    expect(standaloneDownload.suggestedFilename()).toBe("report.json");
+    await standalone.close();
   } finally {
     await request.delete(`/v1/documents/${doc.id}`, {
       headers: { "If-Match": '"1"' },

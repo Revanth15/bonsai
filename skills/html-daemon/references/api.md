@@ -1,6 +1,6 @@
 # API details
 
-Base URL: `https://html-daemon.bussingappsg.workers.dev`. No authentication in this single-owner release. API responses are JSON; downloads are HTML attachments. No CORS support. Command-line clients may omit Origin. Browser mutations must originate on the admin origin.
+Base URL: `https://admin.111416.xyz`. No authentication in this single-owner release. API responses are JSON; downloads are HTML attachments. No CORS support. Command-line clients may omit Origin. Browser mutations must originate on the admin origin.
 
 | Method | Path                      | Body / behavior                                                  |
 | ------ | ------------------------- | ---------------------------------------------------------------- |

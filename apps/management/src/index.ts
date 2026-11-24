@@ -233,7 +233,7 @@ export default {
     response = new Response(response.body, response);
     response.headers.set("X-Request-Id", requestId);
     response.headers.set("X-Content-Type-Options", "nosniff");
-    response.headers.set("Cache-Control", "no-store");
+    response.headers.set("Cache-Control", "no-store, no-transform");
     response.headers.set("Referrer-Policy", "no-referrer");
     if (!response.headers.has("Content-Security-Policy")) {
       const contentOrigin = new URL(

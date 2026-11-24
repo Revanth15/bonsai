@@ -4,13 +4,13 @@ export function contentHeaders(adminOrigin: string) {
   return {
     "Content-Type": "text/html; charset=utf-8",
     "Content-Disposition": "inline",
-    "Cache-Control": "no-store",
+    "Cache-Control": "no-store, no-transform",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy":
       "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     "Origin-Agent-Cluster": "?1",
-    "Content-Security-Policy": `sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors ${adminOrigin}`,
+    "Content-Security-Policy": `sandbox allow-scripts allow-same-origin allow-downloads; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors ${adminOrigin}`,
   };
 }
 export default {
@@ -24,11 +24,10 @@ export default {
     const url = new URL(request.url);
     const candidate =
       url.pathname.match(/^\/d\/([^/]+)$/)?.[1] ?? url.hostname.split(".")[0];
-    const allowedViewUrls = [
-      viewUrl(env.CONTENT_BASE_URL, candidate),
-      viewUrl(env.CONTENT_ALTERNATE_BASE_URL, candidate),
-    ];
-    if (!UUID.test(candidate) || !allowedViewUrls.includes(url.href))
+    if (
+      !UUID.test(candidate) ||
+      url.href !== viewUrl(env.CONTENT_BASE_URL, candidate)
+    )
       return new Response("Document not found.", { status: 404, headers });
     const id = candidate;
     try {

@@ -7,8 +7,8 @@ info:
     browser CORS support. HTML is served on a separate content origin. Mutation
     versions apply to both metadata and content changes.
 servers:
-  - url: https://html-daemon.bussingappsg.workers.dev
-  - url: https://html-daemon-staging.bussingappsg.workers.dev
+  - url: https://admin.111416.xyz
+  - url: https://staging.111416.xyz
   - url: http://localhost:8787
 paths:
   /health:
