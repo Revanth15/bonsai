@@ -277,4 +277,42 @@ el<HTMLFormElement>("delete-form").onsubmit = (event) => {
     message("Document deleted.");
   });
 };
+const SIDEBAR_STORAGE_KEY = "html-daemon:sidebar-collapsed";
+const workspace = el("workspace");
+const library = el("library");
+const toggleSidebarButton = el<HTMLButtonElement>("toggle-sidebar");
+function setSidebarCollapsed(collapsed: boolean, persist = true) {
+  workspace.classList.toggle("sidebar-collapsed", collapsed);
+  library.hidden = collapsed;
+  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  toggleSidebarButton.setAttribute("aria-expanded", String(!collapsed));
+  toggleSidebarButton.setAttribute("aria-label", label);
+  toggleSidebarButton.title = label;
+  if (persist) {
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? "1" : "0");
+    } catch {
+      // Ignore storage errors in restricted contexts.
+    }
+  }
+}
+toggleSidebarButton.onclick = () =>
+  setSidebarCollapsed(!workspace.classList.contains("sidebar-collapsed"));
+document.addEventListener("keydown", (event) => {
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === "b"
+  ) {
+    event.preventDefault();
+    setSidebarCollapsed(!workspace.classList.contains("sidebar-collapsed"));
+  }
+});
+try {
+  if (localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1")
+    setSidebarCollapsed(true, false);
+} catch {
+  // Ignore storage errors in restricted contexts.
+}
 void act(() => load());

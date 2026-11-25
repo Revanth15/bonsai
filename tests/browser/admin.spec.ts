@@ -154,3 +154,23 @@ document.querySelector('#export').onclick=()=>{const blob=new Blob([JSON.stringi
     });
   }
 });
+test("sidebar can be collapsed, expanded, and persists across reloads", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const sidebar = page.locator("#library");
+  const toggle = page.locator("#toggle-sidebar");
+  await expect(sidebar).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toHaveAttribute("aria-label", "Collapse sidebar");
+  await toggle.click();
+  await expect(sidebar).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveAttribute("aria-label", "Expand sidebar");
+  await page.reload();
+  await expect(sidebar).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(sidebar).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+});

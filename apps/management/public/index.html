@@ -9,17 +9,43 @@
   </head>
   <body>
     <header class="topbar">
-      <a class="brand" href="/" aria-label="HTML Daemon home"
-        ><span class="mark">&lt;/&gt;</span><span>HTML Daemon</span></a
-      >
+      <div class="topbar-left">
+        <button
+          id="toggle-sidebar"
+          type="button"
+          class="icon sidebar-toggle"
+          aria-label="Collapse sidebar"
+          aria-expanded="true"
+          aria-controls="library"
+          title="Collapse sidebar"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="2" y="2.5" width="12" height="11" rx="2" />
+            <line x1="6" y1="2.5" x2="6" y2="13.5" />
+          </svg>
+        </button>
+        <a class="brand" href="/" aria-label="HTML Daemon home"
+          ><span class="mark">&lt;/&gt;</span><span>HTML Daemon</span></a
+        >
+      </div>
       <div class="topbar-actions">
         <button id="upload" class="primary">＋ Upload HTML</button
         ><input id="upload-file" type="file" accept=".html,text/html" hidden />
       </div>
     </header>
     <div id="message" role="status" aria-live="polite" hidden></div>
-    <main class="workspace">
-      <aside class="library" aria-label="Documents">
+    <main id="workspace" class="workspace">
+      <aside id="library" class="library" aria-label="Documents">
         <div class="library-top">
           <div class="library-heading">
             <h2>Documents <span id="count"></span></h2>

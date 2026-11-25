@@ -57,6 +57,19 @@ body {
   padding: 0 16px;
   background: var(--surface);
 }
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sidebar-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
 .brand {
   display: flex;
   gap: 10px;
@@ -150,6 +163,12 @@ a.primary:hover {
   grid-template-columns: 280px minmax(0, 1fr);
   width: 100%;
   overflow: hidden;
+}
+.workspace.sidebar-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace.sidebar-collapsed .library {
+  display: none;
 }
 .library {
   display: flex;
@@ -541,6 +560,9 @@ dialog input {
 @media (max-width: 850px) {
   .workspace {
     grid-template-columns: 230px minmax(0, 1fr);
+  }
+  .workspace.sidebar-collapsed {
+    grid-template-columns: minmax(0, 1fr);
   }
   .preview-status {
     margin-left: 0;
