@@ -1,10 +1,9 @@
 import { env, applyD1Migrations } from "cloudflare:test";
 import { beforeAll, beforeEach, expect, it } from "vitest";
 import management from "../apps/management/src/index";
-import content, {
-  DAEMON_STORAGE_PATH,
-  injectDaemonRuntime,
-} from "../apps/content/src/index";
+import content, { injectDaemonRuntime } from "../apps/content/src/index";
+import { STORAGE_SDK_HASH } from "../apps/content/src/generated/storage-sdk";
+const DAEMON_STORAGE_PATH = `/__hd/storage.${STORAGE_SDK_HASH}.js`;
 import { hashText } from "../packages/contracts/src/http";
 import {
   claimDocumentState,
