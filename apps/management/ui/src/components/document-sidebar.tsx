@@ -368,8 +368,24 @@ export function DocumentSidebar({
         setPeeking(false);
       }
     };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        !peekAccountMenuOpenRef.current &&
+        target &&
+        !peekRef.current?.contains(target)
+      ) {
+        clearCloseTimer();
+        hoveredRef.current = false;
+        setPeeking(false);
+      }
+    };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
   }, [peeking, clearCloseTimer]);
 
   const openPeek = useCallback(() => {
@@ -470,10 +486,7 @@ export function DocumentSidebar({
               isUploading={isUploading}
               theme={theme}
               onRefresh={onRefresh}
-              onSelect={(doc) => {
-                setPeeking(false);
-                onSelect(doc);
-              }}
+              onSelect={onSelect}
               onLoadMore={onLoadMore}
               onOpenCommandMenu={() => {
                 setPeeking(false);
@@ -488,10 +501,7 @@ export function DocumentSidebar({
                 onUpload();
               }}
               onToggleTheme={onToggleTheme}
-              onGoHome={() => {
-                setPeeking(false);
-                onGoHome();
-              }}
+              onGoHome={onGoHome}
               onNotify={(msg) => {
                 setPeeking(false);
                 onNotify(msg);

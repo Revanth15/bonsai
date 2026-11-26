@@ -168,6 +168,15 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
       },
     })
   ).json();
+  const secondDoc = await (
+    await request.post("/v1/documents", {
+      data: {
+        title: "Second peek fixture",
+        filename: "peek-two.html",
+        html: "<!doctype html><html><body><h1>Second Peek Target</h1></body></html>",
+      },
+    })
+  ).json();
   try {
     await page.goto("/");
     const sidebar = page.locator("#library");
@@ -181,6 +190,7 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
     await expect(toggle).toHaveAttribute("aria-label", "Expand sidebar");
 
     // Hovering the left edge while collapsed reveals the floating peek sidebar.
+    // Clicking pages opens them underneath without closing the peek sidebar until the pointer leaves.
     const peek = page.locator("#sidebar-peek");
     await expect(peek).toBeHidden();
     await page.locator("#sidebar-peek-zone").hover();
@@ -189,6 +199,17 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
       .getByRole("button", { name: "Peek sidebar fixture", exact: false })
       .click();
     await expect(page.locator("#title")).toHaveText("Peek sidebar fixture");
+    await expect(peek).toBeVisible();
+    await peek
+      .getByRole("button", { name: "Second peek fixture", exact: false })
+      .click();
+    await expect(page.locator("#title")).toHaveText("Second peek fixture");
+    await expect(
+      page
+        .frameLocator("#preview")
+        .getByRole("heading", { name: "Second Peek Target" }),
+    ).toBeVisible();
+    await expect(peek).toBeVisible();
     await page.mouse.move(700, 300);
     await expect(peek).toBeHidden();
 
@@ -225,6 +246,9 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
     expect(downloads).toEqual([]);
   } finally {
     await request.delete(`/v1/documents/${doc.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+    await request.delete(`/v1/documents/${secondDoc.id}`, {
       headers: { "If-Match": '"1"' },
     });
   }

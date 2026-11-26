@@ -385,7 +385,8 @@
   transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-body:has(dialog[open]) .preview-stage iframe {
+body:has(dialog[open]) .preview-stage iframe,
+body:has(#sidebar-peek[data-open="true"]) .preview-stage iframe {
   pointer-events: none;
 }
 
