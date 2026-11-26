@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Moon, PanelLeft, Plus, RefreshCw, Search, Sun } from "lucide-react";
+import { PanelLeft, Plus, RefreshCw, Search } from "lucide-react";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
+import { AccountMenu } from "@/components/account-menu";
 import { Button } from "@/components/ui/button";
 import type { Theme } from "@/hooks/use-theme";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
@@ -24,6 +25,7 @@ interface DocumentSidebarProps {
   onUpload: () => void;
   onToggleTheme: () => void;
   onGoHome: () => void;
+  onNotify: (message: string) => void;
 }
 
 interface SidebarContentProps {
@@ -46,6 +48,8 @@ interface SidebarContentProps {
   onUpload: () => void;
   onToggleTheme: () => void;
   onGoHome: () => void;
+  onNotify: (message: string) => void;
+  onAccountMenuOpenChange?: (open: boolean) => void;
 }
 
 function SidebarContent({
@@ -68,6 +72,8 @@ function SidebarContent({
   onUpload,
   onToggleTheme,
   onGoHome,
+  onNotify,
+  onAccountMenuOpenChange,
 }: SidebarContentProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -94,11 +100,8 @@ function SidebarContent({
   }, [inactive, hasNextPage, isFetchingNextPage, onLoadMore]);
 
   const countLabel = documents.length
-    ? `${documents.length}${hasNextPage ? "+" : ""} ${documents.length === 1 && !hasNextPage ? "document" : "documents"}`
+    ? `${documents.length}${hasNextPage ? "+" : ""}`
     : "";
-  const themeLabel =
-    theme === "light" ? "Switch to dark mode" : "Switch to light mode";
-  const themeText = theme === "light" ? "Dark mode" : "Light mode";
 
   return (
     <>
@@ -211,6 +214,18 @@ function SidebarContent({
         ref={scrollRef}
         className="library-scroll min-h-0 flex-1 overflow-y-auto p-2 max-md:max-h-[190px]"
       >
+        <div className="flex items-center justify-between px-2 pt-0.5 pb-1.5">
+          <span className="text-[10.5px] font-semibold tracking-[0.7px] text-muted-foreground uppercase">
+            Documents
+          </span>
+          <span
+            id={isDocked ? "count" : undefined}
+            className="text-[10.5px] font-medium text-muted-foreground"
+          >
+            {countLabel}
+          </span>
+        </div>
+
         <div
           id={isDocked ? "documents" : undefined}
           className="flex flex-col gap-0.5"
@@ -278,29 +293,15 @@ function SidebarContent({
         />
       </div>
 
-      <div className="flex shrink-0 items-center justify-between border-t border-border px-2.5 py-2 text-[11px] text-muted-foreground">
-        <Button
-          id={isActiveDocked ? "toggle-theme" : undefined}
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={themeLabel}
-          title={themeLabel}
-          tabIndex={inactive ? -1 : undefined}
-          onClick={onToggleTheme}
-          className="h-7 px-2 text-[11.5px]"
-        >
-          {theme === "light" ? (
-            <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          <span>{themeText}</span>
-        </Button>
-        <span id={isDocked ? "count" : undefined} className="pr-1">
-          {countLabel}
-        </span>
-      </div>
+      <AccountMenu
+        activeIdPrefix={isActiveDocked}
+        inactive={inactive}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        onOpenCommandMenu={onOpenCommandMenu}
+        onNotify={onNotify}
+        onOpenChange={onAccountMenuOpenChange}
+      />
     </>
   );
 }
@@ -324,11 +325,13 @@ export function DocumentSidebar({
   onUpload,
   onToggleTheme,
   onGoHome,
+  onNotify,
 }: DocumentSidebarProps) {
   const [animate, setAnimate] = useState(false);
   const [peeking, setPeeking] = useState(false);
   const peekRef = useRef<HTMLDivElement>(null);
   const hoveredRef = useRef(false);
+  const peekAccountMenuOpenRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -349,6 +352,7 @@ export function DocumentSidebar({
     if (!collapsed) {
       clearCloseTimer();
       hoveredRef.current = false;
+      peekAccountMenuOpenRef.current = false;
       setPeeking(false);
     }
   }, [collapsed, clearCloseTimer]);
@@ -358,7 +362,7 @@ export function DocumentSidebar({
   useEffect(() => {
     if (!peeking) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !peekAccountMenuOpenRef.current) {
         clearCloseTimer();
         hoveredRef.current = false;
         setPeeking(false);
@@ -381,6 +385,7 @@ export function DocumentSidebar({
       const activeEl = document.activeElement;
       if (
         !hoveredRef.current &&
+        !peekAccountMenuOpenRef.current &&
         !(
           activeEl instanceof HTMLInputElement &&
           peekRef.current?.contains(activeEl)
@@ -422,6 +427,7 @@ export function DocumentSidebar({
             onUpload={onUpload}
             onToggleTheme={onToggleTheme}
             onGoHome={onGoHome}
+            onNotify={onNotify}
           />
         </div>
       </aside>
@@ -445,7 +451,9 @@ export function DocumentSidebar({
             onMouseEnter={openPeek}
             onMouseLeave={scheduleClosePeek}
             onBlurCapture={() => {
-              if (!hoveredRef.current) scheduleClosePeek();
+              if (!hoveredRef.current && !peekAccountMenuOpenRef.current) {
+                scheduleClosePeek();
+              }
             }}
             className="sidebar-peek hidden md:flex"
           >
@@ -483,6 +491,16 @@ export function DocumentSidebar({
               onGoHome={() => {
                 setPeeking(false);
                 onGoHome();
+              }}
+              onNotify={(msg) => {
+                setPeeking(false);
+                onNotify(msg);
+              }}
+              onAccountMenuOpenChange={(isOpen) => {
+                peekAccountMenuOpenRef.current = isOpen;
+                if (!isOpen && !hoveredRef.current) {
+                  scheduleClosePeek();
+                }
               }}
             />
           </div>

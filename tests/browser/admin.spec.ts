@@ -205,15 +205,23 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
   }
 });
 
-test("theme can be toggled between dark and light mode and persists across reloads", async ({
+test("theme can be toggled between dark and light mode from the account menu and persists across reloads", async ({
   page,
 }) => {
   await page.goto("/");
   const htmlRoot = page.locator("html");
   const body = page.locator("body");
+  const accountTrigger = page.locator("#account-menu-trigger");
+  const accountMenu = page.locator("#account-menu");
   const toggle = page.locator("#toggle-theme");
+
   await expect(htmlRoot).toHaveAttribute("data-theme", "dark");
   await expect(body).toHaveCSS("background-color", "rgb(15, 15, 15)");
+  await expect(accountTrigger).toBeVisible();
+  await expect(accountMenu).toHaveCount(0);
+
+  await accountTrigger.click();
+  await expect(accountMenu).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-label", "Switch to light mode");
 
   await toggle.click();
@@ -221,11 +229,15 @@ test("theme can be toggled between dark and light mode and persists across reloa
   await expect(body).toHaveCSS("background-color", "rgb(245, 245, 245)");
   await expect(toggle).toHaveAttribute("aria-label", "Switch to dark mode");
 
+  await page.keyboard.press("Escape");
+  await expect(accountMenu).toHaveCount(0);
+
   await page.reload();
   await expect(htmlRoot).toHaveAttribute("data-theme", "light");
   await expect(body).toHaveCSS("background-color", "rgb(245, 245, 245)");
-  await expect(toggle).toHaveAttribute("aria-label", "Switch to dark mode");
 
+  await accountTrigger.click();
+  await expect(toggle).toHaveAttribute("aria-label", "Switch to dark mode");
   await toggle.click();
   await expect(htmlRoot).toHaveAttribute("data-theme", "dark");
   await expect(body).toHaveCSS("background-color", "rgb(15, 15, 15)");
