@@ -147,8 +147,8 @@ export function AccountMenu({
         tabIndex={inactive ? -1 : undefined}
         onClick={() => setMenuOpen(!open)}
         className={cn(
-          "flex w-full cursor-pointer items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 text-left transition-colors hover:bg-surface-hover",
-          open && "border-border bg-surface-hover",
+          "flex w-full cursor-pointer items-center gap-2.5 rounded-lg border px-2 py-1.5 text-left transition-colors hover:bg-surface-hover",
+          open ? "border-border bg-surface-hover" : "border-transparent",
         )}
       >
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-primary-text">

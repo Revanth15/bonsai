@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Copy,
@@ -11,23 +20,16 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Sun,
   Trash2,
   Upload,
 } from "lucide-react";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
-import {
-  CommandDialog,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandSeparator,
-  CommandShortcut,
-} from "@/components/ui/command";
+import { Dialog } from "@/components/ui/dialog";
 import type { Theme } from "@/hooks/use-theme";
 import { documentKeys, listDocuments } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 interface CommandMenuProps {
   open: boolean;
@@ -47,6 +49,23 @@ interface CommandMenuProps {
   onCopyUrl: () => void;
   onCopyId: () => void;
   onOpenDelete: () => void;
+}
+
+interface PaletteItem {
+  id: string;
+  group: "Current document" | "Actions" | "Documents";
+  searchText: string;
+  destructive?: boolean;
+  onSelect: () => void;
+  render: () => ReactNode;
+}
+
+function matchesQuery(searchText: string, query: string): boolean {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return true;
+  const haystack = searchText.toLowerCase();
+  const tokens = trimmed.split(/\s+/);
+  return tokens.every((token) => haystack.includes(token));
 }
 
 export function CommandMenu({
@@ -70,6 +89,9 @@ export function CommandMenu({
 }: CommandMenuProps) {
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listboxId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -91,6 +113,7 @@ export function CommandMenu({
     if (!open) {
       setQuery("");
       setDebouncedQuery("");
+      setActiveIndex(0);
     }
   }, [open]);
 
@@ -101,8 +124,8 @@ export function CommandMenu({
   }, [open, query]);
 
   const remoteSearchQuery = useQuery({
-    queryKey: documentKeys.list(`cmdk:${debouncedQuery}`),
-    queryFn: () => listDocuments(debouncedQuery),
+    queryKey: [...documentKeys.lists(), "palette", debouncedQuery] as const,
+    queryFn: ({ signal }) => listDocuments(debouncedQuery, undefined, signal),
     enabled: open && debouncedQuery.length > 0,
   });
 
@@ -120,208 +143,412 @@ export function CommandMenu({
     action();
   };
 
-  return (
-    <CommandDialog
-      id="command-dialog"
-      open={open}
-      onOpenChange={onOpenChange}
-      label="Command menu"
-    >
-      <CommandInput
-        autoFocus
-        value={query}
-        onValueChange={setQuery}
-        placeholder="Type a command or search documents…"
-      />
-      <CommandList>
-        <CommandEmpty>No matching commands or documents.</CommandEmpty>
+  const filteredGroups = useMemo(() => {
+    const allItems: PaletteItem[] = [];
 
-        {selected ? (
+    if (selected) {
+      allItems.push(
+        {
+          id: "doc-open",
+          group: "Current document",
+          searchText: `open page in new tab ${selected.title} view preview external`,
+          onSelect: () =>
+            run(() => {
+              window.open(selected.viewUrl, "_blank", "noopener,noreferrer");
+            }),
+          render: () => (
+            <>
+              <ExternalLink
+                className="h-3.5 w-3.5 text-secondary"
+                aria-hidden="true"
+              />
+              <span>Open page in new tab</span>
+              <span className="ml-auto font-mono text-[10.5px] tracking-wider text-muted-foreground">
+                ⌘M
+              </span>
+            </>
+          ),
+        },
+        {
+          id: "doc-rename",
+          group: "Current document",
+          searchText: "rename document edit title filename",
+          onSelect: () => run(onOpenRename),
+          render: () => (
+            <>
+              <Pencil
+                className="h-3.5 w-3.5 text-secondary"
+                aria-hidden="true"
+              />
+              <span>Rename document</span>
+            </>
+          ),
+        },
+        {
+          id: "doc-replace",
+          group: "Current document",
+          searchText: "replace html file update upload overwrite",
+          onSelect: () => run(onReplaceFile),
+          render: () => (
+            <>
+              <Upload
+                className="h-3.5 w-3.5 text-secondary"
+                aria-hidden="true"
+              />
+              <span>Replace HTML file</span>
+            </>
+          ),
+        },
+        {
+          id: "doc-download",
+          group: "Current document",
+          searchText: "download html export save",
+          onSelect: () =>
+            run(() => {
+              const link = document.createElement("a");
+              link.href = selected.downloadUrl;
+              link.download = selected.filename;
+              link.click();
+            }),
+          render: () => (
+            <>
+              <Download
+                className="h-3.5 w-3.5 text-secondary"
+                aria-hidden="true"
+              />
+              <span>Download HTML</span>
+            </>
+          ),
+        },
+        {
+          id: "doc-copy-url",
+          group: "Current document",
+          searchText: "copy viewing link url share clipboard",
+          onSelect: () => run(onCopyUrl),
+          render: () => (
+            <>
+              <Link2
+                className="h-3.5 w-3.5 text-secondary"
+                aria-hidden="true"
+              />
+              <span>Copy viewing link</span>
+            </>
+          ),
+        },
+        {
+          id: "doc-copy-id",
+          group: "Current document",
+          searchText: "copy document id uuid identifier clipboard",
+          onSelect: () => run(onCopyId),
+          render: () => (
+            <>
+              <Copy className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
+              <span>Copy document ID</span>
+            </>
+          ),
+        },
+        {
+          id: "doc-delete",
+          group: "Current document",
+          searchText: "delete document remove trash",
+          destructive: true,
+          onSelect: () => run(onOpenDelete),
+          render: () => (
+            <>
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Delete document</span>
+            </>
+          ),
+        },
+      );
+    }
+
+    const sidebarActionLabel = sidebarCollapsed
+      ? "Expand sidebar"
+      : "Collapse sidebar";
+    const themeActionLabel =
+      theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+
+    allItems.push(
+      {
+        id: "action-upload",
+        group: "Actions",
+        searchText: "upload html file new create add import",
+        onSelect: () => run(onUpload),
+        render: () => (
           <>
-            <CommandGroup heading="Current document">
-              <CommandItem
-                value={`open page ${selected.title}`}
-                keywords={["view", "preview", "tab", "external"]}
-                onSelect={() =>
-                  run(() => {
-                    window.open(
-                      selected.viewUrl,
-                      "_blank",
-                      "noopener,noreferrer",
-                    );
-                  })
-                }
-              >
-                <ExternalLink
-                  className="h-3.5 w-3.5 text-secondary"
-                  aria-hidden="true"
-                />
-                <span>Open page in new tab</span>
-                <CommandShortcut>⌘M</CommandShortcut>
-              </CommandItem>
-              <CommandItem
-                value="rename document"
-                keywords={["edit", "title", "filename"]}
-                onSelect={() => run(onOpenRename)}
-              >
-                <Pencil
-                  className="h-3.5 w-3.5 text-secondary"
-                  aria-hidden="true"
-                />
-                <span>Rename document</span>
-              </CommandItem>
-              <CommandItem
-                value="replace file"
-                keywords={["update", "upload", "overwrite", "html"]}
-                onSelect={() => run(onReplaceFile)}
-              >
-                <Upload
-                  className="h-3.5 w-3.5 text-secondary"
-                  aria-hidden="true"
-                />
-                <span>Replace HTML file</span>
-              </CommandItem>
-              <CommandItem
-                value="download html"
-                keywords={["export", "save"]}
-                onSelect={() =>
-                  run(() => {
-                    const link = document.createElement("a");
-                    link.href = selected.downloadUrl;
-                    link.download = selected.filename;
-                    link.click();
-                  })
-                }
-              >
-                <Download
-                  className="h-3.5 w-3.5 text-secondary"
-                  aria-hidden="true"
-                />
-                <span>Download HTML</span>
-              </CommandItem>
-              <CommandItem
-                value="copy link"
-                keywords={["url", "share", "clipboard"]}
-                onSelect={() => run(onCopyUrl)}
-              >
-                <Link2
-                  className="h-3.5 w-3.5 text-secondary"
-                  aria-hidden="true"
-                />
-                <span>Copy viewing link</span>
-              </CommandItem>
-              <CommandItem
-                value="copy id"
-                keywords={["uuid", "identifier", "clipboard"]}
-                onSelect={() => run(onCopyId)}
-              >
-                <Copy
-                  className="h-3.5 w-3.5 text-secondary"
-                  aria-hidden="true"
-                />
-                <span>Copy document ID</span>
-              </CommandItem>
-              <CommandItem
-                value="delete document"
-                keywords={["remove", "trash"]}
-                destructive
-                onSelect={() => run(onOpenDelete)}
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Delete document</span>
-              </CommandItem>
-            </CommandGroup>
-            <CommandSeparator />
-          </>
-        ) : null}
-
-        <CommandGroup heading="Actions">
-          <CommandItem
-            value="upload html"
-            keywords={["new", "create", "add", "file", "import"]}
-            onSelect={() => run(onUpload)}
-          >
             <Plus className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
             <span>Upload HTML file</span>
-          </CommandItem>
-          <CommandItem
-            value="refresh documents"
-            keywords={["reload", "sync", "fetch"]}
-            onSelect={() => run(onRefresh)}
-          >
+          </>
+        ),
+      },
+      {
+        id: "action-refresh",
+        group: "Actions",
+        searchText: "refresh documents reload sync fetch",
+        onSelect: () => run(onRefresh),
+        render: () => (
+          <>
             <RefreshCw
               className="h-3.5 w-3.5 text-secondary"
               aria-hidden="true"
             />
             <span>Refresh documents</span>
-          </CommandItem>
-          <CommandItem
-            value={sidebarCollapsed ? "expand sidebar" : "collapse sidebar"}
-            keywords={["toggle", "sidebar", "panel", "navigation"]}
-            onSelect={() => run(onToggleSidebar)}
-          >
+          </>
+        ),
+      },
+      {
+        id: "action-sidebar",
+        group: "Actions",
+        searchText: `${sidebarActionLabel} toggle sidebar panel navigation`,
+        onSelect: () => run(onToggleSidebar),
+        render: () => (
+          <>
             <PanelLeft
               className="h-3.5 w-3.5 text-secondary"
               aria-hidden="true"
             />
-            <span>
-              {sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            <span>{sidebarActionLabel}</span>
+            <span className="ml-auto font-mono text-[10.5px] tracking-wider text-muted-foreground">
+              ⌘B
             </span>
-            <CommandShortcut>⌘B</CommandShortcut>
-          </CommandItem>
-          <CommandItem
-            value={
-              theme === "light" ? "switch to dark mode" : "switch to light mode"
-            }
-            keywords={["theme", "dark", "light", "appearance", "color"]}
-            onSelect={() => run(onToggleTheme)}
-          >
+          </>
+        ),
+      },
+      {
+        id: "action-theme",
+        group: "Actions",
+        searchText: `${themeActionLabel} theme dark light appearance color`,
+        onSelect: () => run(onToggleTheme),
+        render: () => (
+          <>
             {theme === "light" ? (
               <Moon className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
             ) : (
               <Sun className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
             )}
-            <span>
-              {theme === "light"
-                ? "Switch to dark mode"
-                : "Switch to light mode"}
-            </span>
-          </CommandItem>
-          {selected ? (
-            <CommandItem
-              value="go home close preview"
-              keywords={["welcome", "clear", "deselect"]}
-              onSelect={() => run(onGoHome)}
-            >
-              <Home className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
-              <span>Close preview</span>
-            </CommandItem>
-          ) : null}
-        </CommandGroup>
-
-        {mergedDocuments.length > 0 ? (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Documents">
-              {mergedDocuments.map((doc) => (
-                <CommandItem
-                  key={doc.id}
-                  value={`${doc.title} ${doc.filename} ${doc.id}`}
-                  onSelect={() => run(() => onSelectDocument(doc))}
-                >
-                  <span className="shrink-0 rounded-[4px] border border-border bg-surface px-1 py-0.5 font-mono text-[10px] leading-none text-secondary">
-                    &lt;/&gt;
-                  </span>
-                  <span className="truncate">{doc.title}</span>
-                  <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-                    {doc.filename}
-                  </span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
+            <span>{themeActionLabel}</span>
           </>
-        ) : null}
-      </CommandList>
-    </CommandDialog>
+        ),
+      },
+    );
+
+    if (selected) {
+      allItems.push({
+        id: "action-home",
+        group: "Actions",
+        searchText: "go home close preview welcome clear deselect",
+        onSelect: () => run(onGoHome),
+        render: () => (
+          <>
+            <Home className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
+            <span>Close preview</span>
+          </>
+        ),
+      });
+    }
+
+    for (const doc of mergedDocuments) {
+      allItems.push({
+        id: `doc:${doc.id}`,
+        group: "Documents",
+        searchText: `${doc.title} ${doc.filename} ${doc.id}`,
+        onSelect: () => run(() => onSelectDocument(doc)),
+        render: () => (
+          <>
+            <span className="shrink-0 rounded-[4px] border border-border bg-surface px-1 py-0.5 font-mono text-[10px] leading-none text-secondary">
+              &lt;/&gt;
+            </span>
+            <span className="truncate">{doc.title}</span>
+            <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+              {doc.filename}
+            </span>
+          </>
+        ),
+      });
+    }
+
+    const matched = allItems.filter((item) =>
+      matchesQuery(item.searchText, query),
+    );
+    const groups: {
+      heading: PaletteItem["group"];
+      items: (PaletteItem & { index: number })[];
+    }[] = [];
+    for (let i = 0; i < matched.length; i++) {
+      const item = matched[i];
+      let group = groups.at(-1);
+      if (!group || group.heading !== item.group) {
+        group = { heading: item.group, items: [] };
+        groups.push(group);
+      }
+      group.items.push({ ...item, index: i });
+    }
+    return { groups, flat: matched };
+  }, [
+    selected,
+    sidebarCollapsed,
+    theme,
+    mergedDocuments,
+    query,
+    onOpenChange,
+    onOpenRename,
+    onReplaceFile,
+    onCopyUrl,
+    onCopyId,
+    onOpenDelete,
+    onUpload,
+    onRefresh,
+    onToggleSidebar,
+    onToggleTheme,
+    onGoHome,
+    onSelectDocument,
+  ]);
+
+  const clampedActiveIndex =
+    filteredGroups.flat.length === 0
+      ? -1
+      : Math.min(activeIndex, filteredGroups.flat.length - 1);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  useEffect(() => {
+    if (!open || clampedActiveIndex < 0) return;
+    const activeEl = listRef.current?.querySelector<HTMLElement>(
+      `[data-palette-index="${clampedActiveIndex}"]`,
+    );
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [open, clampedActiveIndex]);
+
+  const handleInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    const total = filteredGroups.flat.length;
+    if (total === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % total);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((prev) => (prev - 1 + total) % total);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      setActiveIndex(0);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      setActiveIndex(total - 1);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const item = filteredGroups.flat[clampedActiveIndex];
+      item?.onSelect();
+    }
+  };
+
+  const activeItemId =
+    clampedActiveIndex >= 0
+      ? `${listboxId}-opt-${clampedActiveIndex}`
+      : undefined;
+
+  return (
+    <Dialog
+      id="command-dialog"
+      open={open}
+      onOpenChange={onOpenChange}
+      className="hd-command-dialog"
+    >
+      {open ? (
+        <div className="flex h-full w-full flex-col overflow-hidden rounded-[10px] bg-surface-elevated text-foreground">
+          <div className="flex items-center gap-2.5 border-b border-border px-3.5">
+            <Search
+              className="h-4 w-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              role="combobox"
+              aria-label="Command menu"
+              aria-expanded={true}
+              aria-controls={listboxId}
+              aria-autocomplete="list"
+              aria-activedescendant={activeItemId}
+              data-autofocus=""
+              autoFocus
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={handleInputKeyDown}
+              placeholder="Type a command or search documents…"
+              className="flex h-11 w-full bg-transparent py-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+            />
+          </div>
+
+          <div
+            ref={listRef}
+            id={listboxId}
+            role="listbox"
+            aria-label="Command suggestions"
+            className="library-scroll max-h-[340px] overflow-x-hidden overflow-y-auto p-1.5"
+          >
+            {filteredGroups.flat.length === 0 ? (
+              <div className="py-8 text-center text-xs text-muted-foreground">
+                No matching commands or documents.
+              </div>
+            ) : (
+              filteredGroups.groups.map((group, groupIdx) => (
+                <Fragment key={group.heading}>
+                  {groupIdx > 0 ? (
+                    <div
+                      role="separator"
+                      className="-mx-1 my-1 h-px bg-border"
+                    />
+                  ) : null}
+                  <div
+                    role="group"
+                    aria-label={group.heading}
+                    className="overflow-hidden p-1 text-foreground"
+                  >
+                    <div className="px-2 py-1.5 text-[10.5px] font-semibold tracking-[0.6px] text-muted-foreground uppercase">
+                      {group.heading}
+                    </div>
+                    {group.items.map((item) => {
+                      const isSelected = item.index === clampedActiveIndex;
+                      return (
+                        <div
+                          key={item.id}
+                          id={`${listboxId}-opt-${item.index}`}
+                          role="option"
+                          aria-selected={isSelected}
+                          data-palette-index={item.index}
+                          onMouseMove={() => {
+                            if (activeIndex !== item.index) {
+                              setActiveIndex(item.index);
+                            }
+                          }}
+                          onClick={item.onSelect}
+                          className={cn(
+                            "relative flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-[12.5px] font-medium outline-none select-none",
+                            item.destructive
+                              ? isSelected
+                                ? "bg-destructive-bg text-destructive"
+                                : "text-destructive"
+                              : isSelected
+                                ? "bg-surface-active text-foreground"
+                                : "text-foreground",
+                          )}
+                        >
+                          {item.render()}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </Fragment>
+              ))
+            )}
+          </div>
+        </div>
+      ) : null}
+    </Dialog>
   );
 }

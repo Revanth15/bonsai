@@ -68,7 +68,7 @@ export function DropdownMenu({
 }
 
 const menuItemBase =
-  "flex w-full items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-xs font-medium whitespace-nowrap text-foreground no-underline cursor-pointer transition-colors hover:bg-surface-hover disabled:opacity-50 disabled:cursor-wait";
+  "flex w-full items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-xs font-medium whitespace-nowrap no-underline cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-wait";
 
 export function DropdownMenuItem({
   className,
@@ -81,8 +81,9 @@ export function DropdownMenuItem({
       role="menuitem"
       className={cn(
         menuItemBase,
-        destructive &&
-          "text-destructive hover:bg-destructive-bg hover:text-destructive",
+        destructive
+          ? "text-destructive hover:bg-destructive-bg hover:text-destructive"
+          : "text-foreground hover:bg-surface-hover",
         className,
       )}
       {...props}
@@ -95,7 +96,15 @@ export function DropdownMenuLink({
   ...props
 }: AnchorHTMLAttributes<HTMLAnchorElement>) {
   return (
-    <a role="menuitem" className={cn(menuItemBase, className)} {...props} />
+    <a
+      role="menuitem"
+      className={cn(
+        menuItemBase,
+        "text-foreground hover:bg-surface-hover",
+        className,
+      )}
+      {...props}
+    />
   );
 }
 

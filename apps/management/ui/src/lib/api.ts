@@ -25,17 +25,21 @@ export const documentKeys = {
 export function listDocuments(
   search: string,
   cursor?: string | null,
+  signal?: AbortSignal,
 ): Promise<DocumentList> {
   const params = new URLSearchParams({
     limit: "25",
     search,
   });
   if (cursor) params.set("cursor", cursor);
-  return apiFetch<DocumentList>(`/v1/documents?${params}`);
+  return apiFetch<DocumentList>(`/v1/documents?${params}`, { signal });
 }
 
-export function getDocument(id: string): Promise<DocumentMetadata> {
-  return apiFetch<DocumentMetadata>(`/v1/documents/${id}`);
+export function getDocument(
+  id: string,
+  signal?: AbortSignal,
+): Promise<DocumentMetadata> {
+  return apiFetch<DocumentMetadata>(`/v1/documents/${id}`, { signal });
 }
 
 export function createDocument(input: {

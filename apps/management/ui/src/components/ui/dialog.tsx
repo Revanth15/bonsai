@@ -23,9 +23,7 @@ export function Dialog({
     if (!dialog) return;
     if (open) {
       if (!dialog.open) dialog.showModal();
-      const autofocusEl = dialog.querySelector<HTMLElement>(
-        "[data-autofocus], [cmdk-input]",
-      );
+      const autofocusEl = dialog.querySelector<HTMLElement>("[data-autofocus]");
       autofocusEl?.focus();
     } else if (dialog.open) {
       dialog.close();

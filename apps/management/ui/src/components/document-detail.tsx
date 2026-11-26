@@ -196,9 +196,10 @@ export function DocumentDetail({
                   setMetaOpen((prev) => !prev);
                 }}
                 className={cn(
-                  "ml-0.5 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-2.5 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap text-muted-foreground transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-secondary",
-                  metaOpen &&
-                    "border-border-hover bg-surface-hover text-secondary",
+                  "ml-0.5 inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-secondary",
+                  metaOpen
+                    ? "border-border-hover bg-surface-hover text-secondary"
+                    : "border-border bg-surface-elevated text-muted-foreground",
                 )}
               >
                 <span>v{doc.version}</span>
@@ -308,9 +309,9 @@ export function DocumentDetail({
                   setMenuOpen((prev) => !prev);
                 }}
                 className={cn(
-                  "h-[31px] w-[31px] text-secondary hover:text-foreground",
-                  menuOpen &&
-                    "border-border-hover bg-surface-hover text-foreground",
+                  menuOpen
+                    ? "border-border-hover! bg-surface-hover! text-foreground!"
+                    : "text-secondary! hover:text-foreground!",
                 )}
               >
                 <MoreVertical className="h-4 w-4" aria-hidden="true" />

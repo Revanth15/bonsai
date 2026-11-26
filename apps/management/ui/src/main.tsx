@@ -1,8 +1,7 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider } from "@tanstack/react-router";
-import { router } from "@/router";
+import { LibraryPage } from "@/pages/library-page";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -15,10 +14,36 @@ const queryClient = new QueryClient({
   },
 });
 
+function readDocumentIdFromPath(pathname: string): string | undefined {
+  const match = /^\/documents\/([^/]+)$/.exec(pathname);
+  if (!match) return undefined;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+function App() {
+  const [initialDocumentId, setInitialDocumentId] = useState<
+    string | undefined
+  >(() => readDocumentIdFromPath(window.location.pathname));
+
+  useEffect(() => {
+    const onPopState = () => {
+      setInitialDocumentId(readDocumentIdFromPath(window.location.pathname));
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  return <LibraryPage initialDocumentId={initialDocumentId} />;
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <App />
     </QueryClientProvider>
   </StrictMode>,
 );

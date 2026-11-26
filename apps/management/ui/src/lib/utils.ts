@@ -1,9 +1,9 @@
-import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
 import { MAX_HTML_BYTES } from "../../../../../packages/contracts/src/index";
 
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
+export type ClassValue = string | false | null | undefined;
+
+export function cn(...inputs: ClassValue[]): string {
+  return inputs.filter(Boolean).join(" ");
 }
 
 export function formatBytes(bytes: number): string {
