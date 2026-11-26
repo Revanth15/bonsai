@@ -83,16 +83,21 @@ export async function listDocuments(
   search: string,
   cursor?: { date: string; id: string },
 ) {
-  const conditions = ["instr(lower(title), lower(?)) > 0"];
-  const bindings: (string | number)[] = [search];
-  if (cursor) {
-    conditions.push("(created_at < ? OR (created_at = ? AND id < ?))");
-    bindings.push(cursor.date, cursor.date, cursor.id);
+  const conditions: string[] = [];
+  const bindings: (string | number)[] = [];
+  if (search.length > 0) {
+    conditions.push("instr(lower(title), lower(?)) > 0");
+    bindings.push(search);
   }
+  if (cursor) {
+    conditions.push("(created_at, id) < (?, ?)");
+    bindings.push(cursor.date, cursor.id);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(" AND ")} ` : "";
   return (
     await db
       .prepare(
-        `SELECT ${columns} FROM documents WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC,id DESC LIMIT ?`,
+        `SELECT ${columns} FROM documents ${where}ORDER BY created_at DESC,id DESC LIMIT ?`,
       )
       .bind(...bindings, limit + 1)
       .all<MetadataRow>()
