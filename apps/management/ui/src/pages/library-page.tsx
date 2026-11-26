@@ -44,9 +44,6 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
   const [selectedId, setSelectedId] = useState<string | null>(
     initialDocumentId ?? null,
   );
-  const [cachedSelected, setCachedSelected] = useState<DocumentMetadata | null>(
-    null,
-  );
   const [reloadNonce, setReloadNonce] = useState(0);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -72,7 +69,8 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
 
   const listQuery = useInfiniteQuery({
     queryKey: documentKeys.list(debouncedSearch),
-    queryFn: ({ pageParam }) => listDocuments(debouncedSearch, pageParam),
+    queryFn: ({ pageParam, signal }) =>
+      listDocuments(debouncedSearch, pageParam, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
@@ -84,12 +82,10 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
 
   const detailQuery = useQuery({
     queryKey: documentKeys.detail(selectedId ?? ""),
-    queryFn: () => getDocument(selectedId!),
+    queryFn: ({ signal }) => getDocument(selectedId!, signal),
     enabled: Boolean(selectedId),
-    initialData: () =>
-      documents.find((doc) => doc.id === selectedId) ??
-      (cachedSelected?.id === selectedId ? cachedSelected : undefined),
-    initialDataUpdatedAt: 0,
+    initialData: () => documents.find((doc) => doc.id === selectedId),
+    initialDataUpdatedAt: () => listQuery.dataUpdatedAt,
   });
 
   useEffect(() => {
@@ -117,9 +113,8 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
   const selected = useMemo<DocumentMetadata | undefined>(() => {
     if (!selectedId) return undefined;
     if (detailQuery.data?.id === selectedId) return detailQuery.data;
-    if (cachedSelected?.id === selectedId) return cachedSelected;
     return documents.find((doc) => doc.id === selectedId);
-  }, [selectedId, detailQuery.data, cachedSelected, documents]);
+  }, [selectedId, detailQuery.data, documents]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -148,9 +143,8 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
       });
     },
     onSuccess: async (item) => {
-      setCachedSelected(item);
-      setSelectedId(item.id);
       queryClient.setQueryData(documentKeys.detail(item.id), item);
+      setSelectedId(item.id);
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       showMessage("Document saved.");
     },
@@ -183,10 +177,9 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
       });
     },
     onSuccess: async (item) => {
-      setCachedSelected(item);
+      queryClient.setQueryData(documentKeys.detail(item.id), item);
       setSelectedId(item.id);
       setReloadNonce((n) => n + 1);
-      queryClient.setQueryData(documentKeys.detail(item.id), item);
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       showMessage("Document replaced.");
     },
@@ -221,7 +214,6 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
       }),
     onSuccess: async (item) => {
       setRenameOpen(false);
-      setCachedSelected(item);
       queryClient.setQueryData(documentKeys.detail(item.id), item);
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       showMessage("Document details saved.");
@@ -245,7 +237,6 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     onSuccess: async (_, target) => {
       setDeleteOpen(false);
       setSelectedId(null);
-      setCachedSelected(null);
       queryClient.removeQueries({ queryKey: documentKeys.detail(target.id) });
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       showMessage("Document deleted.");
@@ -258,30 +249,35 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     },
   });
 
+  const {
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+    refetch: refetchList,
+  } = listQuery;
+  const { refetch: refetchDetail } = detailQuery;
+
   const handleSelect = useCallback(
     (doc: DocumentMetadata) => {
-      setCachedSelected(doc);
+      queryClient.setQueryData(documentKeys.detail(doc.id), doc);
       setSelectedId(doc.id);
-      void queryClient.invalidateQueries({
-        queryKey: documentKeys.detail(doc.id),
-      });
     },
     [queryClient],
   );
 
   const handleRefresh = useCallback(() => {
-    void listQuery.refetch();
+    void refetchList();
     if (selectedId) {
       setReloadNonce((n) => n + 1);
-      void detailQuery.refetch();
+      void refetchDetail();
     }
-  }, [listQuery, detailQuery, selectedId]);
+  }, [refetchList, refetchDetail, selectedId]);
 
   const handleLoadMore = useCallback(() => {
-    if (listQuery.hasNextPage && !listQuery.isFetchingNextPage) {
-      void listQuery.fetchNextPage();
+    if (hasNextPage && !isFetchingNextPage) {
+      void fetchNextPage();
     }
-  }, [listQuery]);
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const handleCopy = useCallback(
     async (field: "viewUrl" | "id") => {
@@ -305,7 +301,6 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
   const handleGoHome = useCallback(() => {
     setSelectedId(null);
-    setCachedSelected(null);
   }, []);
   const handleTriggerUpload = useCallback(() => {
     uploadInputRef.current?.click();
