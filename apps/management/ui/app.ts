@@ -97,8 +97,29 @@ let previewFrame = el<HTMLIFrameElement>("preview");
 const previewStage = el("preview-stage");
 const previewLoader = el("preview-loader");
 const previewLoaderTitle = el("preview-loader-title");
-const previewStatus = el("preview-status");
-const previewStatusText = el("preview-status-text");
+const actionsMenuWrap = el("actions-menu-wrap");
+const actionsMenuButton = el<HTMLButtonElement>("more-actions");
+const actionsMenu = el("actions-menu");
+function setActionsMenuOpen(open: boolean) {
+  actionsMenu.hidden = !open;
+  actionsMenuButton.setAttribute("aria-expanded", String(open));
+}
+actionsMenuButton.onclick = (event) => {
+  event.stopPropagation();
+  setActionsMenuOpen(Boolean(actionsMenu.hidden));
+};
+document.addEventListener("pointerdown", (event) => {
+  if (!actionsMenu.hidden && !actionsMenuWrap.contains(event.target as Node)) {
+    setActionsMenuOpen(false);
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !actionsMenu.hidden) {
+    setActionsMenuOpen(false);
+    actionsMenuButton.focus();
+  }
+});
+el("download").onclick = () => setActionsMenuOpen(false);
 const MIN_PREVIEW_LOADER_MS = 140;
 const PREVIEW_LOAD_TIMEOUT_MS = 12000;
 let previewLoadToken = 0;
@@ -119,9 +140,6 @@ function clearPreviewTimers() {
 function setPreviewState(state: "idle" | "loading" | "ready", title?: string) {
   previewStage.dataset.state = state;
   previewLoader.setAttribute("aria-hidden", String(state !== "loading"));
-  previewStatus.classList.toggle("is-loading", state === "loading");
-  previewStatusText.textContent =
-    state === "loading" ? "LOADING PREVIEW" : "LIVE PREVIEW";
   if (title !== undefined) {
     previewLoaderTitle.textContent = `Loading ${title}…`;
   }
@@ -193,6 +211,7 @@ function resetPreview() {
   previewFrame = nextFrame;
 }
 function renderSelected(forceReload = false) {
+  setActionsMenuOpen(false);
   el("welcome").hidden = !!selected;
   el("selected").hidden = !selected;
   if (!selected) {
@@ -202,8 +221,7 @@ function renderSelected(forceReload = false) {
   }
   el("title").textContent = selected.title;
   el("meta").textContent =
-    `${selected.filename} · ${size(selected.sizeBytes)} · Updated ${date(selected.updatedAt)}`;
-  el("version").textContent = `VERSION ${selected.version}`;
+    `${selected.filename} · ${size(selected.sizeBytes)} · v${selected.version} · Updated ${date(selected.updatedAt)}`;
   el<HTMLAnchorElement>("open").href = selected.viewUrl;
   el<HTMLAnchorElement>("download").href = selected.downloadUrl;
   loadPreview(selected, forceReload);
@@ -262,7 +280,10 @@ async function fileHtml(file: File) {
   }
 }
 function wireFile(button: string, input: string, replace = false) {
-  el(button).onclick = () => el<HTMLInputElement>(input).click();
+  el(button).onclick = () => {
+    if (replace) setActionsMenuOpen(false);
+    el<HTMLInputElement>(input).click();
+  };
   el<HTMLInputElement>(input).onchange = async () => {
     const control = el<HTMLInputElement>(input),
       file = control.files?.[0];
@@ -320,7 +341,8 @@ for (const [button, field] of [
   ["copy-url", "viewUrl"],
   ["copy-id", "id"],
 ] as const)
-  el(button).onclick = () =>
+  el(button).onclick = () => {
+    setActionsMenuOpen(false);
     void act(async () => {
       if (selected) {
         await navigator.clipboard.writeText(selected[field]);
@@ -329,6 +351,7 @@ for (const [button, field] of [
         );
       }
     });
+  };
 el("rename").onclick = () => {
   if (!selected) return;
   el<HTMLInputElement>("rename-title").value = selected.title;
@@ -359,6 +382,7 @@ el<HTMLFormElement>("rename-form").onsubmit = (event) => {
   });
 };
 el("delete").onclick = () => {
+  setActionsMenuOpen(false);
   if (!selected) return;
   el("delete-name").textContent = selected.title;
   el<HTMLDialogElement>("delete-dialog").showModal();

@@ -69,6 +69,7 @@ test("admin upload, preview, storage, rename, replace, download and delete", asy
   expect(standalone.url()).toBe(viewUrl);
   expect(downloads).toEqual([]);
   await standalone.close();
+  await page.locator("#more-actions").click();
   await page.locator("#delete").click();
   await page.getByRole("button", { name: "Delete file", exact: true }).click();
   await expect(page.locator("#message")).toHaveText("Document deleted.");
@@ -227,19 +228,35 @@ test("preview transitions from loading state to ready without reloading on renam
   try {
     await page.goto("/");
     const stage = page.locator("#preview-stage");
-    const statusText = page.locator("#preview-status-text");
     const frame = page.frameLocator("#preview");
 
     await page
       .getByRole("button", { name: "First page", exact: false })
       .click();
     await expect(stage).toHaveAttribute("data-state", "loading");
-    await expect(statusText).toHaveText("LOADING PREVIEW");
     await expect(stage).toHaveAttribute("data-state", "ready");
-    await expect(statusText).toHaveText("LIVE PREVIEW");
     await expect(
       frame.getByRole("heading", { name: "First Page" }),
     ).toBeVisible();
+
+    // Document options live in the vertical ellipsis menu; rename is beside the title.
+    await expect(page.locator("#rename")).toBeVisible();
+    await expect(page.locator("#actions-menu")).toBeHidden();
+    await page.locator("#more-actions").click();
+    await expect(page.locator("#actions-menu")).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Replace file" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Download" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Copy link" }),
+    ).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Copy ID" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#actions-menu")).toBeHidden();
 
     // Switching to another document enters loading state, then morphs to ready.
     await page

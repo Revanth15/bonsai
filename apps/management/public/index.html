@@ -128,34 +128,93 @@
         <div id="selected" hidden>
           <div class="detail-header">
             <div class="detail-title">
-              <h2 id="title"></h2>
+              <div class="detail-title-row">
+                <h2 id="title"></h2>
+                <button
+                  id="rename"
+                  type="button"
+                  class="icon rename-button"
+                  aria-label="Rename document"
+                  title="Rename document"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M11.5 2.5a1.5 1.5 0 0 1 2.12 2.12L5.5 12.74 2.5 13.5l.76-3 8.24-8Z"
+                    />
+                  </svg>
+                </button>
+              </div>
               <p id="meta" class="small"></p>
             </div>
-            <a
-              id="open"
-              class="primary"
-              target="_blank"
-              rel="noopener noreferrer"
-              >Open page ↗</a
-            >
-          </div>
-          <div class="toolbar">
-            <button id="rename">Rename</button
-            ><button id="replace">Replace file</button
-            ><input
-              id="replace-file"
-              type="file"
-              accept=".html,text/html"
-              hidden
-            /><a id="download">Download</a
-            ><button id="copy-url">Copy link</button
-            ><button id="copy-id">Copy ID</button
-            ><button id="delete" class="danger">Delete</button>
-            <div id="preview-status" class="preview-status">
-              <span class="dot"></span
-              ><span id="preview-status-text">LIVE PREVIEW</span>
-              <span class="sep">·</span>
-              <span id="version"></span>
+            <div class="detail-actions">
+              <a
+                id="open"
+                class="primary"
+                target="_blank"
+                rel="noopener noreferrer"
+                >Open page ↗</a
+              >
+              <div id="actions-menu-wrap" class="menu-wrap">
+                <button
+                  id="more-actions"
+                  type="button"
+                  class="icon menu-trigger"
+                  aria-label="Document options"
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                  aria-controls="actions-menu"
+                  title="Document options"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 16 16"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <circle cx="8" cy="3.25" r="1.25" />
+                    <circle cx="8" cy="8" r="1.25" />
+                    <circle cx="8" cy="12.75" r="1.25" />
+                  </svg>
+                </button>
+                <div id="actions-menu" class="actions-menu" role="menu" hidden>
+                  <button id="replace" type="button" role="menuitem">
+                    Replace file
+                  </button>
+                  <a id="download" role="menuitem">Download</a>
+                  <button id="copy-url" type="button" role="menuitem">
+                    Copy link
+                  </button>
+                  <button id="copy-id" type="button" role="menuitem">
+                    Copy ID
+                  </button>
+                  <div class="menu-divider" role="separator"></div>
+                  <button
+                    id="delete"
+                    type="button"
+                    role="menuitem"
+                    class="danger"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+              <input
+                id="replace-file"
+                type="file"
+                accept=".html,text/html"
+                hidden
+              />
             </div>
           </div>
           <div id="preview-stage" class="preview-stage" data-state="idle">
