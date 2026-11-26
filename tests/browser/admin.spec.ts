@@ -175,32 +175,27 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 });
 
-test("documents can opt into D1 cloud sync links and persist across separate browser sessions", async ({
+test("plain localStorage documents get automatic D1 cloud sync via the expandable logo badge", async ({
   browser,
   request,
 }) => {
-  const syncedHtml = `<!doctype html><html><head><meta charset="utf-8"><script src="/__hd/storage.js"></script></head><body>
-<h1>Sync fixture</h1>
+  // Zero HTML Daemon sync code inside this HTML file — just plain localStorage!
+  const plainHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body>
+<h1>Plain quiz</h1>
 <input id="note" type="text" />
-<button id="save-now" type="button">Save</button>
-<output id="mode"></output>
 <script>
-const store = window.htmlDaemonStorage;
+const KEY = 'plain-quiz-answer';
 const input = document.querySelector('#note');
-const modeOut = document.querySelector('#mode');
-async function render(state) {
-  input.value = state?.note ?? '';
-  modeOut.textContent = store.getMode();
-}
-store.subscribe((s) => { modeOut.textContent = s.mode; });
-store.mountSwitcher({ onReload: render });
-store.load({ note: '' }).then(render);
-input.oninput = () => store.save({ note: input.value });
-document.querySelector('#save-now').onclick = () => store.save({ note: input.value }, { immediate: true });
+input.value = localStorage.getItem(KEY) || '';
+input.oninput = () => localStorage.setItem(KEY, input.value);
 </script></body></html>`;
 
   const response = await request.post("/v1/documents", {
-    data: { title: "Sync fixture", filename: "sync.html", html: syncedHtml },
+    data: {
+      title: "Plain sync fixture",
+      filename: "plain-sync.html",
+      html: plainHtml,
+    },
   });
   expect(response.status()).toBe(201);
   const doc = await response.json();
@@ -215,17 +210,28 @@ document.querySelector('#save-now').onclick = () => store.save({ note: input.val
     });
 
     await pageA.goto(doc.viewUrl);
-    await expect(pageA.locator("#mode")).toHaveText("local");
+
+    // Overlay starts collapsed to just the </> logo badge (buttons hidden until hover/click).
+    const logoButton = pageA.getByRole("button", {
+      name: "HTML Daemon storage",
+    });
+    await expect(logoButton).toBeVisible();
+    await expect(logoButton).toHaveAttribute("aria-expanded", "false");
+    await expect(
+      pageA.getByRole("button", { name: "Sync to cloud" }),
+    ).toBeHidden();
 
     // Local mode saves in browser localStorage and survives reload.
     await pageA.locator("#note").fill("Draft on laptop A");
     await pageA.reload();
     await expect(pageA.locator("#note")).toHaveValue("Draft on laptop A");
-    await expect(pageA.locator("#mode")).toHaveText("local");
 
-    // Opt into cloud sync via the built-in switcher.
+    // Clicking the </> logo expands the overlay and lets the user enable cloud sync.
+    await pageA.getByRole("button", { name: "HTML Daemon storage" }).click();
+    await expect(
+      pageA.getByRole("button", { name: "Sync to cloud" }),
+    ).toBeVisible();
     await pageA.getByRole("button", { name: "Sync to cloud" }).click();
-    await expect(pageA.locator("#mode")).toHaveText("cloud");
     await expect(pageA).toHaveURL(/#s=[A-Za-z0-9_-]{32,}/);
     const syncUrl = pageA.url();
 
@@ -240,15 +246,16 @@ document.querySelector('#save-now').onclick = () => store.save({ note: input.val
     expect(putCount).toBe(1);
 
     // Open the unique sync link in a completely isolated browser context (laptop B).
+    // Plain localStorage.getItem(KEY) automatically sees the D1-hydrated value on load!
     const pageB = await contextB.newPage();
     await pageB.goto(syncUrl);
-    await expect(pageB.locator("#mode")).toHaveText("cloud");
     await expect(pageB.locator("#note")).toHaveValue("Synced from laptop A");
 
     // Verify interval sync works automatically (using a short test interval).
     await pageB.evaluate(() =>
-      window.htmlDaemonStorage?.configure({ syncIntervalMs: 250 }),
+      window.htmlDaemonStorage?.configure({ syncIntervalMs: 400 }),
     );
+    await pageB.getByRole("button", { name: "HTML Daemon storage" }).hover();
     await pageB.locator("#note").fill("Edited on laptop B");
     await expect(pageB.getByText("Unsynced changes")).toBeVisible();
     await expect(pageB.getByText("Cloud synced")).toBeVisible();
@@ -257,8 +264,8 @@ document.querySelector('#save-now').onclick = () => store.save({ note: input.val
     await expect(pageA.locator("#note")).toHaveValue("Edited on laptop B");
 
     // Switching back to local copies state into localStorage and clears the hash token.
+    await pageA.getByRole("button", { name: "HTML Daemon storage" }).click();
     await pageA.getByRole("button", { name: "Use local" }).click();
-    await expect(pageA.locator("#mode")).toHaveText("local");
     expect(pageA.url()).toBe(doc.viewUrl);
     await pageA.reload();
     await expect(pageA.locator("#note")).toHaveValue("Edited on laptop B");

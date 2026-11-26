@@ -14,11 +14,11 @@ Upload a UTF-8 `.html` file through the admin UI, or use the agent skill in [ski
 python3 skills/html-daemon/scripts/html_daemon.py upload ./page.html --title "My page"
 ```
 
-Files can contain inline HTML, CSS, JavaScript, data-URL images and fonts. Maximum size is 1 MiB. Original bytes are preserved, including a UTF-8 BOM and line endings. The viewer allows scripts, localStorage, and opt-in same-origin D1 state sync (`/__hd/storage.js` and `/api/v1/documents/:id/state`), while blocking external resources, external network requests, form submissions, nested frames, workers, popups and top navigation.
+Files can contain inline HTML, CSS, JavaScript, data-URL images and fonts. Maximum size is 1 MiB. Original bytes are preserved in D1 and downloads, including a UTF-8 BOM and line endings. The viewer allows scripts, localStorage, and automatic daemon-managed D1 state sync (`/__hd/storage.js` and `/api/v1/documents/:id/state`), while blocking external resources, external network requests, form submissions, nested frames, workers, popups and top navigation.
 
 There is no authentication in this personal-use release. Anyone who can reach the endpoints can read or modify saved documents. The admin and executable content have separate origins. Documents on the content hostname share localStorage; namespace keys by document ID. This prevents collisions but does not provide isolation between uploaded documents. Only run HTML you trust.
 
-Browser-local state stays in the browser by default. Documents that include `<script src="/__hd/storage.js"></script>` can offer a one-click toggle between localStorage and a Cloudflare D1-backed unique sync link (`#s=<token>`) to persist state across devices and sessions (up to 512 KiB JSON per session). Document updates keep the same viewing URL. Deleting a document removes both the server document and its D1 cloud state rows.
+Page state defaults to browser localStorage with zero custom sync code needed in the HTML. Every served page automatically includes a compact `</>` badge (expandable on hover or click) to switch between localStorage and a Cloudflare D1-backed unique sync link (`#s=<token>`, up to 512 KiB JSON), writing keystrokes to localStorage immediately and syncing to D1 every 30 seconds. Document updates keep the same viewing URL. Deleting a document removes both the server document and its D1 cloud state rows.
 
 ## Develop
 

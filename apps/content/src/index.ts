@@ -32,6 +32,25 @@ import { STORAGE_SDK_JS } from "./generated/storage-sdk";
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
 const MAX_STATE_JSON_ENVELOPE = MAX_STATE_BYTES * 6 + 4096;
+const DAEMON_STORAGE_TAG = '<script src="/__hd/storage.js"></script>';
+
+export function injectDaemonRuntime(html: string): string {
+  if (html.includes("/__hd/storage.js")) return html;
+  const hasBom = html.startsWith("\uFEFF");
+  const body = hasBom ? html.slice(1) : html;
+  const bom = hasBom ? "\uFEFF" : "";
+  const headMatch = /<head(?:\s[^>]*)?>/i.exec(body);
+  if (headMatch) {
+    const idx = headMatch.index + headMatch[0].length;
+    return bom + body.slice(0, idx) + DAEMON_STORAGE_TAG + body.slice(idx);
+  }
+  const doctypeMatch = /^\s*<!doctype\s[^>]*>/i.exec(body);
+  if (doctypeMatch) {
+    const idx = doctypeMatch.index + doctypeMatch[0].length;
+    return bom + body.slice(0, idx) + DAEMON_STORAGE_TAG + body.slice(idx);
+  }
+  return bom + DAEMON_STORAGE_TAG + body;
+}
 
 export function contentHeaders(adminOrigin: string) {
   return {
@@ -290,9 +309,12 @@ export default {
       const row = await getContent(env.DB, id);
       if (!row)
         return new Response("Document not found.", { status: 404, headers });
-      return new Response(request.method === "HEAD" ? null : row.html, {
-        headers: { ...headers, ETag: `"${row.version}"` },
-      });
+      return new Response(
+        request.method === "HEAD" ? null : injectDaemonRuntime(row.html),
+        {
+          headers: { ...headers, ETag: `"${row.version}"` },
+        },
+      );
     } catch {
       console.error(JSON.stringify({ event: "content_read_failed", id }));
       return new Response("Unable to load document.", { status: 500, headers });

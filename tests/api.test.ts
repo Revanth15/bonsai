@@ -1,7 +1,7 @@
 import { env, applyD1Migrations } from "cloudflare:test";
 import { beforeAll, beforeEach, expect, it } from "vitest";
 import management from "../apps/management/src/index";
-import content from "../apps/content/src/index";
+import content, { injectDaemonRuntime } from "../apps/content/src/index";
 import { hashText } from "../packages/contracts/src/http";
 import {
   claimDocumentState,
@@ -84,8 +84,23 @@ it("round-trips exact UTF-8 bytes and returns isolated content headers", async (
     "sandbox allow-scripts allow-same-origin allow-downloads",
   );
   expect(new Uint8Array(await served.arrayBuffer())).toEqual(
-    new TextEncoder().encode(html),
+    new TextEncoder().encode(injectDaemonRuntime(html)),
   );
+  expect(
+    injectDaemonRuntime(
+      "<!doctype html><html><head><title>x</title></head></html>",
+    ),
+  ).toBe(
+    '<!doctype html><html><head><script src="/__hd/storage.js"></script><title>x</title></head></html>',
+  );
+  expect(injectDaemonRuntime("<h1>Fragment</h1>")).toBe(
+    '<script src="/__hd/storage.js"></script><h1>Fragment</h1>',
+  );
+  expect(
+    injectDaemonRuntime(
+      '<script src="/__hd/storage.js"></script><h1>Once</h1>',
+    ),
+  ).toBe('<script src="/__hd/storage.js"></script><h1>Once</h1>');
 });
 it("atomically rejects stale writes, renames and deletes", async () => {
   const doc = (await (await create()).json()) as { id: string };

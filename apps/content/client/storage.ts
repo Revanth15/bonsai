@@ -63,19 +63,26 @@ export interface HtmlDaemonStorageApi {
 
 declare global {
   interface Window {
+    __hdStorageInitialized?: boolean;
     htmlDaemonStorage?: HtmlDaemonStorageApi;
     HTMLDaemonStorage?: HtmlDaemonStorageApi;
   }
 }
 
+interface CloudStorageEnvelope {
+  format: "localStorage-v1";
+  items: Record<string, string>;
+}
+
 interface CloudCacheEntry {
-  data: unknown;
+  items: Record<string, string>;
   baseVersion: number | null;
   dirty: boolean;
   updatedAt: string;
 }
 
 const HASH_PARAM = "s";
+const CLOUD_CACHE_PREFIX = "html-daemon:__cloud__:";
 const DEFAULT_SYNC_INTERVAL_MS = 30_000;
 const MIN_SYNC_INTERVAL_MS = 100;
 const KEEPALIVE_LIMIT = 60 * 1024;
@@ -130,10 +137,42 @@ function updateBrowserHash(token: string | null) {
   }
 }
 
-function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
+function isEnvelope(value: unknown): value is CloudStorageEnvelope {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    obj.format === "localStorage-v1" &&
+    !!obj.items &&
+    typeof obj.items === "object" &&
+    !Array.isArray(obj.items)
+  );
+}
+
+function extractItemsFromRemote(
+  data: unknown,
+  defaultKey: string,
+): Record<string, string> {
+  if (isEnvelope(data)) {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(data.items)) {
+      if (typeof v === "string") out[k] = v;
+    }
+    return out;
+  }
+  if (data === undefined || data === null) return {};
+  return { [defaultKey]: JSON.stringify(data) };
+}
+
+function createDaemonStorage(initialIntervalMs: number): HtmlDaemonStorageApi {
+  let realStorage: Storage | null = null;
+  try {
+    realStorage = window.localStorage;
+  } catch {
+    realStorage = null;
+  }
+
   const documentId = resolveDocumentId();
-  const keyBase = `html-daemon:${documentId ?? location.pathname}`;
-  const localKey = `${keyBase}:state`;
+  const defaultStateKey = `html-daemon:${documentId ?? location.pathname}:state`;
   let token = readTokenFromHash();
   let mode: StorageBackendMode = token ? "cloud" : "local";
   let version: number | null = null;
@@ -141,11 +180,11 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
   let syncState: SyncState = "idle";
   let syncIntervalMs = Math.max(MIN_SYNC_INTERVAL_MS, initialIntervalMs);
   let error: string | null = null;
-  let lastData: unknown = undefined;
-  let hasData = false;
+
+  const touchedKeys = new Set<string>();
+  const cloudMap = new Map<string, string>();
 
   let syncTimer: ReturnType<typeof setTimeout> | null = null;
-  let pendingData: unknown = undefined;
   let hasPending = false;
   let inFlight: Promise<void> | null = null;
 
@@ -159,7 +198,19 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
   }
 
   function cloudCacheKey(activeToken: string | null): string | null {
-    return activeToken ? `${keyBase}:cloud:${activeToken.slice(0, 16)}` : null;
+    if (!activeToken) return null;
+    return `${CLOUD_CACHE_PREFIX}${documentId ?? location.pathname}:${activeToken.slice(0, 16)}`;
+  }
+
+  function mapToItems(): Record<string, string> {
+    const items: Record<string, string> = {};
+    for (const [k, v] of cloudMap.entries()) items[k] = v;
+    return items;
+  }
+
+  function hydrateCloudMap(items: Record<string, string>) {
+    cloudMap.clear();
+    for (const [k, v] of Object.entries(items)) cloudMap.set(k, v);
   }
 
   function getShareUrl() {
@@ -186,7 +237,7 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
       try {
         listener(snapshot);
       } catch {
-        // Ignore subscriber exceptions so other listeners still run.
+        // Ignore subscriber errors so remaining listeners still run.
       }
     }
   }
@@ -197,36 +248,26 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
     notify();
   }
 
-  function readLocal(): { found: boolean; data: unknown } {
-    try {
-      const raw = localStorage.getItem(localKey);
-      if (raw === null) return { found: false, data: undefined };
-      return { found: true, data: JSON.parse(raw) };
-    } catch {
-      return { found: false, data: undefined };
-    }
-  }
-
-  function writeLocal(data: unknown) {
-    try {
-      localStorage.setItem(localKey, JSON.stringify(data));
-    } catch (e) {
-      throw new Error(
-        e instanceof Error ? e.message : "Unable to write to local storage.",
-      );
-    }
-  }
-
   function readCloudCache(activeToken: string | null): CloudCacheEntry | null {
     const key = cloudCacheKey(activeToken);
-    if (!key) return null;
+    if (!key || !realStorage) return null;
     try {
-      const raw = localStorage.getItem(key);
+      const raw = realStorage.getItem(key);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as Partial<CloudCacheEntry>;
-      if (typeof parsed.dirty !== "boolean") return null;
+      if (
+        typeof parsed.dirty !== "boolean" ||
+        !parsed.items ||
+        typeof parsed.items !== "object" ||
+        Array.isArray(parsed.items)
+      )
+        return null;
+      const items: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed.items)) {
+        if (typeof v === "string") items[k] = v;
+      }
       return {
-        data: parsed.data,
+        items,
         baseVersion:
           typeof parsed.baseVersion === "number" ? parsed.baseVersion : null,
         dirty: parsed.dirty,
@@ -242,30 +283,30 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
 
   function writeCloudCache(
     activeToken: string | null,
-    data: unknown,
+    items: Record<string, string>,
     baseVersion: number | null,
     dirty: boolean,
   ) {
     const key = cloudCacheKey(activeToken);
-    if (!key) return;
+    if (!key || !realStorage) return;
     try {
       const entry: CloudCacheEntry = {
-        data,
+        items,
         baseVersion,
         dirty,
         updatedAt: new Date().toISOString(),
       };
-      localStorage.setItem(key, JSON.stringify(entry));
+      realStorage.setItem(key, JSON.stringify(entry));
     } catch {
-      // Ignore storage quota/partition errors for the local write-through cache.
+      // Ignore quota/partition errors on local write-through cache.
     }
   }
 
   function clearCloudCache(activeToken: string | null) {
     const key = cloudCacheKey(activeToken);
-    if (!key) return;
+    if (!key || !realStorage) return;
     try {
-      localStorage.removeItem(key);
+      realStorage.removeItem(key);
     } catch {
       // Ignore storage errors in restricted contexts.
     }
@@ -288,6 +329,235 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
         });
       }
     }, syncIntervalMs);
+  }
+
+  function markCloudDirty() {
+    if (mode !== "cloud" || !token) return;
+    updatedAt = new Date().toISOString();
+    writeCloudCache(token, mapToItems(), version, true);
+    hasPending = true;
+    if (!inFlight) setSyncState("pending");
+    else notify();
+    scheduleIntervalSync();
+  }
+
+  function hydrateCloudSynchronously() {
+    if (mode !== "cloud" || !token || !documentId) return;
+    const cached = readCloudCache(token);
+    try {
+      const xhr = new XMLHttpRequest();
+      xhr.open("GET", stateEndpoint(), false);
+      xhr.setRequestHeader(STATE_TOKEN_HEADER, token);
+      xhr.send();
+      if (xhr.status === 200) {
+        const record = JSON.parse(xhr.responseText) as DocumentStateRecord;
+        version = record.version;
+        updatedAt = record.updatedAt;
+        const remoteItems = extractItemsFromRemote(
+          record.data,
+          defaultStateKey,
+        );
+        if (cached && cached.dirty && cached.baseVersion === record.version) {
+          hydrateCloudMap(cached.items);
+          hasPending = true;
+          syncState = "pending";
+          scheduleIntervalSync();
+        } else {
+          hydrateCloudMap(remoteItems);
+          hasPending = false;
+          writeCloudCache(token, remoteItems, record.version, false);
+          syncState = "saved";
+        }
+        return;
+      }
+      if (cached) hydrateCloudMap(cached.items);
+      syncState = "error";
+      try {
+        const payload = JSON.parse(xhr.responseText) as {
+          error?: { message?: string };
+        };
+        error =
+          payload.error?.message ??
+          `Unable to load cloud state (${xhr.status}).`;
+      } catch {
+        error = `Unable to load cloud state (${xhr.status}).`;
+      }
+    } catch {
+      if (cached) {
+        hydrateCloudMap(cached.items);
+        if (cached.dirty) {
+          hasPending = true;
+          scheduleIntervalSync();
+        }
+      }
+      syncState = "error";
+      error = "Offline or unable to reach cloud state.";
+    }
+  }
+
+  // Hydrate before any page script executes so synchronous localStorage.getItem() sees D1 state.
+  hydrateCloudSynchronously();
+
+  function visibleLocalKeys(): string[] {
+    if (!realStorage) return [];
+    const keys: string[] = [];
+    for (let i = 0; i < realStorage.length; i++) {
+      const k = realStorage.key(i);
+      if (k !== null && !k.startsWith(CLOUD_CACHE_PREFIX)) keys.push(k);
+    }
+    return keys;
+  }
+
+  const storageBackend = {
+    getItem(key: string): string | null {
+      if (key.startsWith(CLOUD_CACHE_PREFIX)) return null;
+      if (mode === "cloud")
+        return cloudMap.has(key) ? cloudMap.get(key)! : null;
+      touchedKeys.add(key);
+      try {
+        return realStorage ? realStorage.getItem(key) : null;
+      } catch {
+        return null;
+      }
+    },
+    setItem(key: string, value: string): void {
+      if (key.startsWith(CLOUD_CACHE_PREFIX)) return;
+      if (mode === "cloud") {
+        if (cloudMap.get(key) === value) return;
+        cloudMap.set(key, value);
+        markCloudDirty();
+        return;
+      }
+      touchedKeys.add(key);
+      realStorage?.setItem(key, value);
+    },
+    removeItem(key: string): void {
+      if (key.startsWith(CLOUD_CACHE_PREFIX)) return;
+      if (mode === "cloud") {
+        if (!cloudMap.has(key)) return;
+        cloudMap.delete(key);
+        markCloudDirty();
+        return;
+      }
+      touchedKeys.add(key);
+      realStorage?.removeItem(key);
+    },
+    clear(): void {
+      if (mode === "cloud") {
+        if (cloudMap.size === 0) return;
+        cloudMap.clear();
+        markCloudDirty();
+        return;
+      }
+      for (const k of visibleLocalKeys()) realStorage?.removeItem(k);
+      touchedKeys.clear();
+    },
+    keys(): string[] {
+      return mode === "cloud"
+        ? Array.from(cloudMap.keys())
+        : visibleLocalKeys();
+    },
+    key(index: number): string | null {
+      const keys = this.keys();
+      return index >= 0 && index < keys.length ? keys[index] : null;
+    },
+    length(): number {
+      return this.keys().length;
+    },
+  };
+
+  const storageTarget = Object.create(
+    typeof Storage !== "undefined" ? Storage.prototype : Object.prototype,
+  ) as Storage;
+  const builtinMethods = new Set([
+    "getItem",
+    "setItem",
+    "removeItem",
+    "clear",
+    "key",
+  ]);
+  const storageProxy = new Proxy(storageTarget, {
+    get(_target, prop) {
+      if (prop === "length") return storageBackend.length();
+      if (prop === "getItem")
+        return (k: string) => storageBackend.getItem(String(k));
+      if (prop === "setItem")
+        return (k: string, v: string) =>
+          storageBackend.setItem(String(k), String(v));
+      if (prop === "removeItem")
+        return (k: string) => storageBackend.removeItem(String(k));
+      if (prop === "clear") return () => storageBackend.clear();
+      if (prop === "key") return (i: number) => storageBackend.key(Number(i));
+      if (typeof prop === "symbol") return Reflect.get(Object.prototype, prop);
+      if (prop in Object.prototype) return Reflect.get(Object.prototype, prop);
+      const val = storageBackend.getItem(prop);
+      return val === null ? undefined : val;
+    },
+    set(_target, prop, value) {
+      if (
+        typeof prop !== "string" ||
+        builtinMethods.has(prop) ||
+        prop === "length"
+      )
+        return false;
+      storageBackend.setItem(prop, String(value));
+      return true;
+    },
+    deleteProperty(_target, prop) {
+      if (typeof prop === "string") storageBackend.removeItem(prop);
+      return true;
+    },
+    has(_target, prop) {
+      if (typeof prop !== "string") return false;
+      return (
+        prop === "length" ||
+        builtinMethods.has(prop) ||
+        storageBackend.getItem(prop) !== null
+      );
+    },
+    ownKeys() {
+      return storageBackend.keys();
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      if (typeof prop !== "string") return undefined;
+      const val = storageBackend.getItem(prop);
+      if (val === null) return undefined;
+      return {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: val,
+      };
+    },
+  });
+
+  try {
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      enumerable: true,
+      get: () => storageProxy,
+    });
+  } catch {
+    // Fallback if a restricted browser disallows redefining window.localStorage.
+  }
+
+  function snapshotLocalForMigration(): Record<string, string> {
+    const items: Record<string, string> = {};
+    if (!realStorage) return items;
+    const candidateKeys = new Set<string>(touchedKeys);
+    for (const k of visibleLocalKeys()) {
+      if (documentId && k.includes(documentId)) candidateKeys.add(k);
+    }
+    for (const k of candidateKeys) {
+      if (k.startsWith(CLOUD_CACHE_PREFIX)) continue;
+      try {
+        const val = realStorage.getItem(k);
+        if (val !== null) items[k] = val;
+      } catch {
+        // Ignore unreadable keys.
+      }
+    }
+    return items;
   }
 
   async function apiError(response: Response): Promise<Error> {
@@ -326,52 +596,6 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
     }
   }
 
-  async function load<T = unknown>(fallback?: T): Promise<T | undefined> {
-    if (mode === "local") {
-      const local = readLocal();
-      if (local.found) {
-        lastData = local.data;
-        hasData = true;
-        setSyncState("saved");
-        return local.data as T;
-      }
-      if (fallback !== undefined) {
-        lastData = fallback;
-        hasData = true;
-      }
-      setSyncState("idle");
-      return fallback;
-    }
-    setSyncState("loading");
-    try {
-      const record = await fetchCloudState();
-      version = record.version;
-      updatedAt = record.updatedAt;
-      const cached = readCloudCache(token);
-      if (cached && cached.dirty && cached.baseVersion === record.version) {
-        lastData = cached.data;
-        hasData = true;
-        pendingData = cached.data;
-        hasPending = true;
-        setSyncState("pending");
-        scheduleIntervalSync();
-        return cached.data as T;
-      }
-      lastData = record.data;
-      hasData = true;
-      hasPending = false;
-      clearSyncTimer();
-      writeCloudCache(token, record.data, record.version, false);
-      setSyncState("saved");
-      return (record.data === undefined ? fallback : record.data) as T;
-    } catch (e) {
-      const msg =
-        e instanceof Error ? e.message : "Failed to load cloud state.";
-      setSyncState("error", msg);
-      throw e;
-    }
-  }
-
   async function drainCloudQueue(): Promise<void> {
     if (inFlight) {
       await inFlight;
@@ -380,7 +604,7 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
     inFlight = (async () => {
       while (hasPending && mode === "cloud" && token) {
         const activeToken = token;
-        const dataToSave = pendingData;
+        const snapshot = mapToItems();
         hasPending = false;
         try {
           if (version === null) {
@@ -388,6 +612,10 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
             version = current.version;
           }
           setSyncState("saving");
+          const envelope: CloudStorageEnvelope = {
+            format: "localStorage-v1",
+            items: snapshot,
+          };
           const response = await fetch(stateEndpoint(), {
             method: "PUT",
             headers: {
@@ -395,7 +623,7 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
               [STATE_TOKEN_HEADER]: activeToken,
               "If-Match": `"${version}"`,
             },
-            body: JSON.stringify({ data: dataToSave }),
+            body: JSON.stringify({ data: envelope }),
           });
           if (response.status === 412) {
             const err = await apiError(response);
@@ -408,7 +636,6 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
           if (!response.ok) {
             const err = await apiError(response);
             hasPending = true;
-            pendingData = dataToSave;
             setSyncState("error", err.message);
             throw err;
           }
@@ -417,7 +644,7 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
           updatedAt = updated.updatedAt;
           writeCloudCache(
             activeToken,
-            hasPending ? pendingData : dataToSave,
+            hasPending ? mapToItems() : snapshot,
             updated.version,
             hasPending,
           );
@@ -430,7 +657,6 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
         } catch (e) {
           if (syncState !== "conflict" && syncState !== "error") {
             hasPending = true;
-            pendingData = dataToSave;
             const msg =
               e instanceof Error ? e.message : "Failed to save cloud state.";
             setSyncState("error", msg);
@@ -451,33 +677,39 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
     return drainCloudQueue();
   }
 
-  function save(data: unknown, options: SaveOptions = {}): Promise<void> {
-    lastData = data;
-    hasData = true;
-    updatedAt = new Date().toISOString();
-    if (mode === "local") {
+  async function load<T = unknown>(fallback?: T): Promise<T | undefined> {
+    if (mode === "cloud" && version === null && token) {
+      setSyncState("loading");
       try {
-        writeLocal(data);
+        const record = await fetchCloudState();
+        version = record.version;
+        updatedAt = record.updatedAt;
+        const remoteItems = extractItemsFromRemote(
+          record.data,
+          defaultStateKey,
+        );
+        hydrateCloudMap(remoteItems);
+        writeCloudCache(token, remoteItems, record.version, false);
         setSyncState("saved");
-        return Promise.resolve();
       } catch (e) {
         const msg =
-          e instanceof Error ? e.message : "Unable to save to local storage.";
+          e instanceof Error ? e.message : "Failed to load cloud state.";
         setSyncState("error", msg);
-        return Promise.reject(e);
+        throw e;
       }
     }
-    // Every edit is written to localStorage immediately; D1 sync runs on interval.
-    writeCloudCache(token, data, version, true);
-    pendingData = data;
-    hasPending = true;
-    if (options.immediate) {
-      clearSyncTimer();
-      return drainCloudQueue();
+    const raw = storageBackend.getItem(defaultStateKey);
+    if (raw === null) return fallback;
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return fallback;
     }
-    if (!inFlight) setSyncState("pending");
-    else notify();
-    scheduleIntervalSync();
+  }
+
+  function save(data: unknown, options: SaveOptions = {}): Promise<void> {
+    storageBackend.setItem(defaultStateKey, JSON.stringify(data));
+    if (mode === "cloud" && options.immediate) return flush();
     return Promise.resolve();
   }
 
@@ -485,6 +717,7 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
     clearSyncTimer();
     hasPending = false;
     clearCloudCache(token);
+    version = null;
     return load<T>();
   }
 
@@ -497,21 +730,20 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
         version: version ?? 1,
       };
     }
-    const local = readLocal();
-    const seed =
-      initialData !== undefined
-        ? initialData
-        : hasData
-          ? lastData
-          : local.found
-            ? local.data
-            : {};
+    const items = snapshotLocalForMigration();
+    if (initialData !== undefined) {
+      items[defaultStateKey] = JSON.stringify(initialData);
+    }
     setSyncState("saving");
     try {
+      const envelope: CloudStorageEnvelope = {
+        format: "localStorage-v1",
+        items,
+      };
       const response = await fetch(stateEndpoint(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data: seed }),
+        body: JSON.stringify({ data: envelope }),
       });
       if (!response.ok) throw await apiError(response);
       const created = (await response.json()) as CreatedDocumentStateRecord;
@@ -519,11 +751,10 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
       mode = "cloud";
       version = created.version;
       updatedAt = created.updatedAt;
-      lastData = created.data;
-      hasData = true;
+      hydrateCloudMap(items);
       hasPending = false;
       clearSyncTimer();
-      writeCloudCache(token, created.data, created.version, false);
+      writeCloudCache(token, items, created.version, false);
       updateBrowserHash(token);
       setSyncState("saved");
       return {
@@ -567,10 +798,18 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
         throw err;
       }
     }
-    if (copyToLocal && hasData) {
-      writeLocal(lastData);
+    if (copyToLocal && realStorage) {
+      for (const [k, v] of cloudMap.entries()) {
+        try {
+          realStorage.setItem(k, v);
+          touchedKeys.add(k);
+        } catch {
+          // Ignore quota errors when copying back to localStorage.
+        }
+      }
     }
     clearCloudCache(activeToken);
+    cloudMap.clear();
     token = null;
     mode = "local";
     version = null;
@@ -593,8 +832,12 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
     if (mode !== "cloud" || !token || !hasPending || version === null) return;
     clearSyncTimer();
     const activeToken = token;
-    const dataToSave = pendingData;
-    const body = JSON.stringify({ data: dataToSave });
+    const snapshot = mapToItems();
+    const envelope: CloudStorageEnvelope = {
+      format: "localStorage-v1",
+      items: snapshot,
+    };
+    const body = JSON.stringify({ data: envelope });
     hasPending = false;
     void fetch(stateEndpoint(), {
       method: "PUT",
@@ -613,7 +856,7 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
           .catch(() => null)) as DocumentStateRecord | null;
         if (updated) {
           version = updated.version;
-          writeCloudCache(activeToken, dataToSave, updated.version, false);
+          writeCloudCache(activeToken, snapshot, updated.version, false);
         }
       })
       .catch(() => {
@@ -627,14 +870,7 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
   });
   window.addEventListener("hashchange", () => {
     const nextToken = readTokenFromHash();
-    if (nextToken === token) return;
-    clearSyncTimer();
-    hasPending = false;
-    token = nextToken;
-    mode = token ? "cloud" : "local";
-    version = null;
-    updatedAt = null;
-    setSyncState("idle");
+    if (nextToken !== token) location.reload();
   });
 
   function mountSwitcher(options: MountSwitcherOptions = {}) {
@@ -648,60 +884,79 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
       options.container !== undefined
         ? ""
         : {
-            "bottom-right": "position:fixed;right:14px;bottom:14px;",
-            "bottom-left": "position:fixed;left:14px;bottom:14px;",
-            "top-right": "position:fixed;right:14px;top:14px;",
-            "top-left": "position:fixed;left:14px;top:14px;",
+            "bottom-right": "position:fixed;right:12px;bottom:12px;",
+            "bottom-left": "position:fixed;left:12px;bottom:12px;",
+            "top-right": "position:fixed;right:12px;top:12px;",
+            "top-left": "position:fixed;left:12px;top:12px;",
           }[position];
 
     shadow.innerHTML = `<style>
       :host { all: initial; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; z-index: 2147483000; ${posCss} }
       .shell { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-      .bar { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 999px; background: rgba(24, 24, 27, 0.92); color: #f4f4f5; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 6px 20px rgba(0,0,0,0.25); font-size: 12px; line-height: 1.2; backdrop-filter: blur(8px); }
+      .bar { display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px 4px 4px; border-radius: 999px; background: rgba(21, 21, 21, 0.92); color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 4px 16px rgba(0,0,0,0.28); font-size: 12px; line-height: 1.2; backdrop-filter: blur(8px); transition: padding 140ms ease, box-shadow 140ms ease; }
+      .bar.collapsed { padding: 3px; gap: 0; }
       @media (prefers-color-scheme: light) {
-        .bar { background: rgba(255, 255, 255, 0.95); color: #18181b; border-color: rgba(24,24,27,0.14); box-shadow: 0 6px 20px rgba(0,0,0,0.1); }
-        button { background: rgba(24,24,27,0.06); color: #18181b; border-color: rgba(24,24,27,0.14); }
-        button:hover { background: rgba(24,24,27,0.12); }
+        .bar { background: rgba(255, 255, 255, 0.96); color: #18181b; border-color: rgba(24,24,27,0.14); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
+        button.action { background: rgba(24,24,27,0.06); color: #18181b; border-color: rgba(24,24,27,0.14); }
+        button.action:hover { background: rgba(24,24,27,0.12); }
         .panel { background: #ffffff; color: #18181b; border-color: rgba(24,24,27,0.14); box-shadow: 0 8px 24px rgba(0,0,0,0.12); }
         .link-input { background: #f4f4f5; color: #18181b; border-color: rgba(24,24,27,0.16); }
+        .status-badge { border-color: #ffffff; }
       }
-      .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #a1a1aa; }
-      .dot.cloud { background: #22c55e; }
-      .dot.saving, .dot.pending { background: #eab308; }
-      .dot.error, .dot.conflict { background: #ef4444; }
+      .logo-btn { position: relative; appearance: none; border: none; padding: 0; margin: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; }
+      .mark { display: inline-flex; align-items: center; justify-content: center; background: #2ea06a; color: #ffffff; border-radius: 999px; padding: 4px 7px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: -0.4px; }
+      .logo-btn:hover .mark { background: #268a5a; }
+      .status-badge { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid #151515; background: #a1a1aa; }
+      .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #a1a1aa; }
+      .dot.cloud, .status-badge.cloud { background: #22c55e; }
+      .dot.saving, .dot.pending, .status-badge.saving, .status-badge.pending { background: #eab308; }
+      .dot.error, .dot.conflict, .status-badge.error, .status-badge.conflict { background: #ef4444; }
+      .controls { display: inline-flex; align-items: center; gap: 7px; }
       .label { font-weight: 600; white-space: nowrap; }
-      button { appearance: none; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.1); color: inherit; font: inherit; font-weight: 500; padding: 4px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
-      button:hover { background: rgba(255,255,255,0.18); }
-      button:disabled { opacity: 0.55; cursor: default; }
-      button.primary { background: #2563eb; border-color: #2563eb; color: #ffffff; }
-      button.primary:hover { background: #1d4ed8; }
-      .panel { display: none; width: min(340px, calc(100vw - 28px)); padding: 10px 12px; border-radius: 12px; background: #18181b; color: #f4f4f5; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 8px 24px rgba(0,0,0,0.3); font-size: 12px; line-height: 1.4; }
+      button.action { appearance: none; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.09); color: inherit; font: inherit; font-weight: 500; padding: 4px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+      button.action:hover { background: rgba(255,255,255,0.17); }
+      button.action:disabled { opacity: 0.55; cursor: default; }
+      button.action.primary { background: #2ea06a; border-color: #2ea06a; color: #ffffff; }
+      button.action.primary:hover { background: #268a5a; }
+      .panel { display: none; width: min(340px, calc(100vw - 24px)); padding: 10px 12px; border-radius: 12px; background: #151515; color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 8px 24px rgba(0,0,0,0.32); font-size: 12px; line-height: 1.4; }
       .panel.open { display: block; }
       .panel p { margin: 0 0 8px; }
       .link-row { display: flex; gap: 6px; align-items: center; }
-      .link-input { flex: 1; min-width: 0; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 5px 7px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.18); background: #27272a; color: #f4f4f5; }
+      .link-input { flex: 1; min-width: 0; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 5px 7px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.18); background: #222222; color: #ededed; }
       .err { color: #ef4444; margin-top: 6px; }
+      [hidden] { display: none !important; }
     </style>
-    <div class="shell" role="region" aria-label="Storage sync">
+    <div class="shell" id="shell" role="region" aria-label="HTML Daemon storage sync">
       <div class="panel" id="panel">
         <p id="panel-note">Bookmark or share this private link to open your saved data on another device.</p>
         <div class="link-row">
           <input id="link-input" class="link-input" readonly aria-label="Cloud sync link" />
-          <button type="button" id="copy-panel">Copy</button>
+          <button type="button" class="action" id="copy-panel">Copy</button>
         </div>
         <div class="err" id="panel-error" hidden></div>
       </div>
-      <div class="bar">
-        <span class="dot" id="dot"></span>
-        <span class="label" id="label">Local storage</span>
-        <button type="button" class="primary" id="sync-btn">Sync to cloud</button>
-        <button type="button" class="primary" id="flush-btn" hidden>Sync now</button>
-        <button type="button" id="link-btn" hidden>Sync link</button>
-        <button type="button" id="reload-btn" hidden>Reload</button>
-        <button type="button" id="local-btn" hidden>Use local</button>
+      <div class="bar collapsed" id="bar">
+        <button type="button" class="logo-btn" id="logo-btn" aria-label="HTML Daemon storage" aria-expanded="false" title="HTML Daemon storage">
+          <span class="mark">&lt;/&gt;</span>
+          <span class="status-badge" id="status-badge"></span>
+        </button>
+        <div class="controls" id="controls" hidden>
+          <span class="dot" id="dot"></span>
+          <span class="label" id="label">Local storage</span>
+          <button type="button" class="action primary" id="sync-btn">Sync to cloud</button>
+          <button type="button" class="action primary" id="flush-btn" hidden>Sync now</button>
+          <button type="button" class="action" id="link-btn" hidden>Sync link</button>
+          <button type="button" class="action" id="reload-btn" hidden>Reload</button>
+          <button type="button" class="action" id="local-btn" hidden>Use local</button>
+        </div>
       </div>
     </div>`;
 
+    const shell = shadow.getElementById("shell")!;
+    const bar = shadow.getElementById("bar")!;
+    const logoBtn = shadow.getElementById("logo-btn") as HTMLButtonElement;
+    const statusBadge = shadow.getElementById("status-badge")!;
+    const controls = shadow.getElementById("controls")!;
     const dot = shadow.getElementById("dot")!;
     const label = shadow.getElementById("label")!;
     const syncBtn = shadow.getElementById("sync-btn") as HTMLButtonElement;
@@ -716,29 +971,56 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
     ) as HTMLButtonElement;
     const panelError = shadow.getElementById("panel-error")!;
 
+    let hovered = false;
+    let pinned = false;
     let panelOpen = false;
+    let hoverTimer: ReturnType<typeof setTimeout> | null = null;
     let copyTimer: ReturnType<typeof setTimeout> | null = null;
     let busy = false;
     let lastMode: StorageBackendMode = mode;
+
+    function isExpanded(status: StorageStatus) {
+      return (
+        hovered ||
+        pinned ||
+        panelOpen ||
+        busy ||
+        status.syncState === "conflict" ||
+        status.syncState === "error"
+      );
+    }
 
     function render(status: StorageStatus) {
       if (status.mode !== lastMode) {
         lastMode = status.mode;
         options.onModeChange?.(status.mode, status);
       }
-      dot.className = "dot";
-      if (status.syncState === "error") dot.classList.add("error");
-      else if (status.syncState === "conflict") dot.classList.add("conflict");
-      else if (
-        status.syncState === "saving" ||
-        status.syncState === "loading" ||
-        status.syncState === "pending"
-      )
-        dot.classList.add(status.syncState);
-      else if (status.mode === "cloud") dot.classList.add("cloud");
+      const stateClass =
+        status.syncState === "error"
+          ? "error"
+          : status.syncState === "conflict"
+            ? "conflict"
+            : status.syncState === "saving" ||
+                status.syncState === "loading" ||
+                status.syncState === "pending"
+              ? status.syncState
+              : status.mode === "cloud"
+                ? "cloud"
+                : "";
+      dot.className = stateClass ? `dot ${stateClass}` : "dot";
+      statusBadge.className = stateClass
+        ? `status-badge ${stateClass}`
+        : "status-badge";
+
+      const expanded = isExpanded(status);
+      bar.classList.toggle("collapsed", !expanded);
+      controls.hidden = !expanded;
+      statusBadge.hidden = expanded;
+      logoBtn.setAttribute("aria-expanded", String(expanded));
 
       if (status.mode === "local") {
         label.textContent = "Local storage";
+        logoBtn.title = "HTML Daemon · Local storage";
         syncBtn.hidden = false;
         syncBtn.disabled = busy;
         syncBtn.textContent = busy ? "Creating link…" : "Sync to cloud";
@@ -748,7 +1030,7 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
         localBtn.hidden = true;
         panelOpen = false;
       } else {
-        label.textContent =
+        const text =
           status.syncState === "saving"
             ? "Saving to cloud…"
             : status.syncState === "loading"
@@ -760,6 +1042,8 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
                   : status.syncState === "error"
                     ? "Cloud error"
                     : "Cloud synced";
+        label.textContent = text;
+        logoBtn.title = `HTML Daemon · ${text}`;
         syncBtn.hidden = true;
         flushBtn.hidden = !(
           status.hasUnsyncedChanges &&
@@ -768,14 +1052,15 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
         );
         flushBtn.disabled = busy;
         linkBtn.hidden = false;
-        reloadBtn.hidden = status.syncState !== "conflict";
+        reloadBtn.hidden =
+          status.syncState !== "conflict" && status.syncState !== "error";
         localBtn.hidden = false;
         localBtn.disabled = busy;
         linkInput.value = status.shareUrl ?? "";
       }
       panel.classList.toggle(
         "open",
-        panelOpen && status.mode === "cloud" && !!status.shareUrl,
+        expanded && panelOpen && status.mode === "cloud" && !!status.shareUrl,
       );
       panelError.hidden = !status.error;
       panelError.textContent = status.error ?? "";
@@ -800,9 +1085,57 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
       }, 1800);
     }
 
+    shell.addEventListener("mouseenter", () => {
+      if (hoverTimer) {
+        clearTimeout(hoverTimer);
+        hoverTimer = null;
+      }
+      hovered = true;
+      render(getStatus());
+    });
+
+    shell.addEventListener("mouseleave", () => {
+      if (hoverTimer) clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => {
+        hoverTimer = null;
+        hovered = false;
+        render(getStatus());
+      }, 180);
+    });
+
+    logoBtn.onclick = () => {
+      pinned = !pinned;
+      if (!pinned) {
+        hovered = false;
+        panelOpen = false;
+      }
+      render(getStatus());
+    };
+
+    const onOutsidePointer = (event: Event) => {
+      if (!pinned && !panelOpen) return;
+      if (!event.composedPath().includes(host)) {
+        pinned = false;
+        hovered = false;
+        panelOpen = false;
+        render(getStatus());
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && (pinned || panelOpen || hovered)) {
+        pinned = false;
+        hovered = false;
+        panelOpen = false;
+        render(getStatus());
+      }
+    };
+    document.addEventListener("pointerdown", onOutsidePointer);
+    document.addEventListener("keydown", onKeyDown);
+
     syncBtn.onclick = async () => {
       if (busy) return;
       busy = true;
+      pinned = true;
       render(getStatus());
       try {
         await enableCloudSync();
@@ -831,6 +1164,7 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
 
     linkBtn.onclick = () => {
       panelOpen = !panelOpen;
+      if (panelOpen) pinned = true;
       render(getStatus());
       if (panelOpen) void copyLink();
     };
@@ -843,12 +1177,19 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
       if (busy) return;
       busy = true;
       render(getStatus());
-      try {
-        const fresh = await reload();
-        options.onReload?.(fresh);
-      } finally {
-        busy = false;
-        render(getStatus());
+      if (options.onReload) {
+        try {
+          const fresh = await reload();
+          options.onReload(fresh);
+        } finally {
+          busy = false;
+          render(getStatus());
+        }
+      } else {
+        clearSyncTimer();
+        hasPending = false;
+        clearCloudCache(token);
+        location.reload();
       }
     };
 
@@ -871,6 +1212,9 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
 
     const unmount = () => {
       unsubscribe();
+      document.removeEventListener("pointerdown", onOutsidePointer);
+      document.removeEventListener("keydown", onKeyDown);
+      if (hoverTimer) clearTimeout(hoverTimer);
       if (copyTimer) clearTimeout(copyTimer);
       host.remove();
       if (unmountActiveSwitcher === unmount) unmountActiveSwitcher = null;
@@ -897,19 +1241,26 @@ function createStorageClient(initialIntervalMs: number): HtmlDaemonStorageApi {
   };
 }
 
-const currentScript = document.currentScript as HTMLScriptElement | null;
-const configuredInterval = Number(currentScript?.dataset.syncInterval);
-const api = createStorageClient(
-  Number.isFinite(configuredInterval) && configuredInterval > 0
-    ? configuredInterval
-    : DEFAULT_SYNC_INTERVAL_MS,
-);
-window.htmlDaemonStorage = api;
-window.HTMLDaemonStorage = api;
+if (!window.__hdStorageInitialized) {
+  window.__hdStorageInitialized = true;
+  const currentScript = document.currentScript as HTMLScriptElement | null;
+  const configuredInterval = Number(currentScript?.dataset.syncInterval);
+  const api = createDaemonStorage(
+    Number.isFinite(configuredInterval) && configuredInterval > 0
+      ? configuredInterval
+      : DEFAULT_SYNC_INTERVAL_MS,
+  );
+  window.htmlDaemonStorage = api;
+  window.HTMLDaemonStorage = api;
 
-if (currentScript?.dataset.ui === "auto") {
-  const mount = () => api.mountSwitcher();
-  if (document.readyState === "loading")
-    document.addEventListener("DOMContentLoaded", mount, { once: true });
-  else mount();
+  if (currentScript?.dataset.ui !== "none") {
+    const mount = () => {
+      if (!document.querySelector("[data-hd-storage-switcher]")) {
+        api.mountSwitcher();
+      }
+    };
+    if (document.readyState === "loading")
+      document.addEventListener("DOMContentLoaded", mount, { once: true });
+    else mount();
+  }
 }
