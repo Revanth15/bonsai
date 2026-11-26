@@ -72,6 +72,9 @@
   --frame-bg: #151515;
   --preview-shadow:
     0 4px 22px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --peek-bg: rgba(24, 24, 24, 0.92);
+  --peek-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.58), 0 2px 10px rgba(0, 0, 0, 0.32);
   --skeleton-base: #191919;
   --skeleton-shine: #252525;
   --skeleton-border: #232323;
@@ -114,6 +117,9 @@
   --frame-bg: #efefef;
   --preview-shadow:
     0 2px 14px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.04);
+  --peek-bg: rgba(255, 255, 255, 0.94);
+  --peek-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.16), 0 2px 10px rgba(0, 0, 0, 0.08);
   --skeleton-base: #eaeaea;
   --skeleton-shine: #f6f6f6;
   --skeleton-border: #e0e0e0;
@@ -243,6 +249,54 @@
   .sidebar-shell[data-collapsed="true"] .sidebar-inner {
     transform: translateY(-10px);
   }
+}
+
+.sidebar-peek-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 14px;
+  z-index: 35;
+}
+
+.sidebar-peek {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 10px;
+  width: 276px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--peek-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--peek-shadow);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-20px) scale(0.982);
+  transform-origin: left center;
+  transition:
+    transform 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 160ms ease,
+    visibility 0s linear 200ms;
+}
+
+.sidebar-peek[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateX(0) scale(1);
+  transition:
+    transform 240ms cubic-bezier(0.32, 1.24, 0.56, 1),
+    opacity 160ms ease,
+    visibility 0s linear 0s;
 }
 
 .toast-banner {
@@ -456,7 +510,9 @@ body:has(dialog[open]) .preview-stage iframe {
   .sidebar-shell,
   .sidebar-inner,
   .sidebar-shell[data-collapsed="true"],
-  .sidebar-shell[data-collapsed="true"] .sidebar-inner {
+  .sidebar-shell[data-collapsed="true"] .sidebar-inner,
+  .sidebar-peek,
+  .sidebar-peek[data-open="true"] {
     transition: none;
     transform: none;
   }

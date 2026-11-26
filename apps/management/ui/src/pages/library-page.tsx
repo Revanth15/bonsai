@@ -403,7 +403,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
 
       <main
         id="workspace"
-        className="flex min-h-0 w-full flex-1 flex-col overflow-visible md:flex-row md:overflow-hidden"
+        className="relative flex min-h-0 w-full flex-1 flex-col overflow-visible md:flex-row md:overflow-hidden"
       >
         <DocumentSidebar
           collapsed={collapsed}
@@ -418,6 +418,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
           onSelect={handleSelect}
           onLoadMore={handleLoadMore}
           onOpenCommandMenu={() => setCommandOpen(true)}
+          onExpandSidebar={toggleSidebar}
         />
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-frame">

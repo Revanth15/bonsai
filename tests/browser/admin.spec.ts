@@ -157,23 +157,52 @@ document.querySelector('#export').onclick=()=>{const blob=new Blob([JSON.stringi
 });
 test("sidebar can be collapsed, expanded, and persists across reloads", async ({
   page,
+  request,
 }) => {
-  await page.goto("/");
-  const sidebar = page.locator("#library");
-  const toggle = page.locator("#toggle-sidebar");
-  await expect(sidebar).toBeVisible();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(toggle).toHaveAttribute("aria-label", "Collapse sidebar");
-  await toggle.click();
-  await expect(sidebar).toBeHidden();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(toggle).toHaveAttribute("aria-label", "Expand sidebar");
-  await page.reload();
-  await expect(sidebar).toBeHidden();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
-  await expect(sidebar).toBeVisible();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const doc = await (
+    await request.post("/v1/documents", {
+      data: {
+        title: "Peek sidebar fixture",
+        filename: "peek.html",
+        html: "<!doctype html><html><body><h1>Peek Target</h1></body></html>",
+      },
+    })
+  ).json();
+  try {
+    await page.goto("/");
+    const sidebar = page.locator("#library");
+    const toggle = page.locator("#toggle-sidebar");
+    await expect(sidebar).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(toggle).toHaveAttribute("aria-label", "Collapse sidebar");
+    await toggle.click();
+    await expect(sidebar).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toHaveAttribute("aria-label", "Expand sidebar");
+
+    // Hovering the left edge while collapsed reveals the floating peek sidebar.
+    const peek = page.locator("#sidebar-peek");
+    await expect(peek).toBeHidden();
+    await page.locator("#sidebar-peek-zone").hover();
+    await expect(peek).toBeVisible();
+    await peek
+      .getByRole("button", { name: "Peek sidebar fixture", exact: false })
+      .click();
+    await expect(page.locator("#title")).toHaveText("Peek sidebar fixture");
+    await page.mouse.move(700, 300);
+    await expect(peek).toBeHidden();
+
+    await page.reload();
+    await expect(sidebar).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(sidebar).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  } finally {
+    await request.delete(`/v1/documents/${doc.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+  }
 });
 
 test("theme can be toggled between dark and light mode and persists across reloads", async ({
