@@ -1,15 +1,15 @@
 import { ApiError, MAX_STATE_BYTES, STATE_TOKEN } from "./index";
 
-export async function readText(
+export async function readTextWithBytes(
   request: Request,
   maxBytes: number,
   tooLargeCode = "DOCUMENT_TOO_LARGE",
-) {
+): Promise<{ text: string; bytes: Uint8Array }> {
   const length = request.headers.get("content-length");
   if (length && Number(length) > maxBytes)
     throw new ApiError(413, tooLargeCode, "Request exceeds the size limit.");
   const reader = request.body?.getReader();
-  if (!reader) return "";
+  if (!reader) return { text: "", bytes: new Uint8Array(0) };
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
@@ -37,12 +37,22 @@ export async function readText(
     offset += chunk.length;
   }
   try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      bytes,
-    );
+    const text = new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes);
+    return { text, bytes };
   } catch {
     throw new ApiError(400, "INVALID_UTF8", "Body must contain valid UTF-8.");
   }
+}
+
+export async function readText(
+  request: Request,
+  maxBytes: number,
+  tooLargeCode = "DOCUMENT_TOO_LARGE",
+) {
+  return (await readTextWithBytes(request, maxBytes, tooLargeCode)).text;
 }
 
 export function requireType(request: Request, type: string) {
@@ -117,10 +127,21 @@ export function parseStateToken(header: string | null) {
 
 function hasLoneSurrogate(value: unknown): boolean {
   if (typeof value === "string") return !value.isWellFormed();
-  if (Array.isArray(value)) return value.some(hasLoneSurrogate);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (hasLoneSurrogate(value[i])) return true;
+    }
+    return false;
+  }
   if (value && typeof value === "object") {
-    for (const [k, v] of Object.entries(value)) {
-      if (!k.isWellFormed() || hasLoneSurrogate(v)) return true;
+    const record = value as Record<string, unknown>;
+    for (const k in record) {
+      if (
+        Object.hasOwn(record, k) &&
+        (!k.isWellFormed() || hasLoneSurrogate(record[k]))
+      ) {
+        return true;
+      }
     }
   }
   return false;

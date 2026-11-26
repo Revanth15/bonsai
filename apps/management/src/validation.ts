@@ -6,6 +6,7 @@ import {
 import { readJsonObject } from "../../../packages/contracts/src/http";
 export {
   readText,
+  readTextWithBytes,
   requireType,
   checksum,
   expectedVersion,
@@ -47,7 +48,7 @@ export function textField(value: unknown, name: string) {
     );
   return value.trim();
 }
-export function checkHtml(value: unknown) {
+export function checkHtml(value: unknown, preEncodedBytes?: Uint8Array) {
   if (
     typeof value !== "string" ||
     !value.trim() ||
@@ -59,7 +60,7 @@ export function checkHtml(value: unknown) {
       "INVALID_HTML",
       "Provide a nonempty UTF-8 HTML document.",
     );
-  const bytes = new TextEncoder().encode(value);
+  const bytes = preEncodedBytes ?? new TextEncoder().encode(value);
   if (bytes.length > MAX_HTML_BYTES)
     throw new ApiError(
       413,

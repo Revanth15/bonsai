@@ -1,5 +1,6 @@
 import {
   ApiError,
+  MAX_HTML_BYTES,
   UUID,
   viewUrl,
   type DocumentMetadata,
@@ -7,7 +8,7 @@ import {
 import * as store from "../../../packages/storage/src/index";
 import {
   readJson,
-  readText,
+  readTextWithBytes,
   requireType,
   textField,
   checkHtml,
@@ -38,7 +39,7 @@ function metadata(
 const json = (value: unknown, status = 200, headers: HeadersInit = {}) =>
   Response.json(value, { status, headers });
 async function missedMutation(db: D1Database, id: string): Promise<never> {
-  if (!(await store.getMetadata(db, id)))
+  if (!(await store.documentExists(db, id)))
     throw new ApiError(404, "NOT_FOUND", "Document not found.");
   throw new ApiError(
     412,
@@ -145,7 +146,8 @@ async function route(request: Request, env: ManagementEnv): Promise<Response> {
     if (content && method === "PUT") {
       const version = expectedVersion(request);
       requireType(request, "text/html");
-      const { html, bytes } = checkHtml(await readText(request, 1024 * 1024));
+      const raw = await readTextWithBytes(request, MAX_HTML_BYTES);
+      const { html, bytes } = checkHtml(raw.text, raw.bytes);
       const row = await store.replaceContent(
         env.DB,
         id,

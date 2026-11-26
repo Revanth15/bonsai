@@ -183,6 +183,21 @@ export function getDocumentState(
     .bind(documentId, key)
     .first<DocumentStateRow>();
 }
+export async function documentStateExists(
+  db: D1Database,
+  documentId: string,
+  access: StateAccess,
+) {
+  const [clause, key] = accessClause(access);
+  return Boolean(
+    await db
+      .prepare(
+        `SELECT 1 AS ok FROM document_states WHERE document_id=? AND ${clause}`,
+      )
+      .bind(documentId, key)
+      .first<{ ok: number }>(),
+  );
+}
 export function updateDocumentState(
   db: D1Database,
   documentId: string,

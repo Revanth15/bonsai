@@ -5,8 +5,6 @@ import {
   UUID,
   contentOriginFor,
   viewUrl,
-  type CreatedDocumentStateRecord,
-  type DocumentStateRecord,
 } from "../../../packages/contracts/src/index";
 import {
   checkFields,
@@ -21,6 +19,7 @@ import {
 import {
   deleteDocumentState,
   documentExists,
+  documentStateExists,
   getContent,
   getDocumentState,
   insertDocumentState,
@@ -85,17 +84,23 @@ function isValidSdkOrigin(template: string, url: URL): boolean {
   return url.origin === contentOriginFor(template, PLACEHOLDER_ID);
 }
 
-function stateRecord(row: DocumentStateRow): DocumentStateRecord {
-  return {
-    id: row.id,
-    documentId: row.document_id,
-    mode: row.owner_id ? "account" : "link",
-    data: JSON.parse(row.data),
-    sizeBytes: row.size_bytes,
-    version: row.version,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
+function stateJsonResponse(
+  row: DocumentStateRow,
+  status: number,
+  headers: Record<string, string> = {},
+  token?: string,
+): Response {
+  const mode = row.owner_id ? "account" : "link";
+  const tokenField =
+    token === undefined ? "" : `,"token":${JSON.stringify(token)}`;
+  const body = `{"id":${JSON.stringify(row.id)},"documentId":${JSON.stringify(row.document_id)},"mode":${JSON.stringify(mode)},"data":${row.data},"sizeBytes":${row.size_bytes},"version":${row.version},"createdAt":${JSON.stringify(row.created_at)},"updatedAt":${JSON.stringify(row.updated_at)}${tokenField}}`;
+  return new Response(body, {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+    },
+  });
 }
 
 function apiResponse(response: Response, requestId: string): Response {
@@ -119,7 +124,7 @@ async function missedStateMutation(
   documentId: string,
   access: StateAccess,
 ): Promise<never> {
-  if (!(await getDocumentState(db, documentId, access)))
+  if (!(await documentStateExists(db, documentId, access)))
     throw new ApiError(404, "NOT_FOUND", "State not found.");
   throw new ApiError(
     412,
@@ -174,18 +179,16 @@ async function handleStateApi(
         updated_at: now,
       };
       await insertDocumentState(env.DB, row);
-      const created: CreatedDocumentStateRecord = {
-        ...stateRecord(row),
-        token,
-      };
       return apiResponse(
-        Response.json(created, {
-          status: 201,
-          headers: {
+        stateJsonResponse(
+          row,
+          201,
+          {
             Location: `/api/v1/documents/${id}/state`,
             ETag: '"1"',
           },
-        }),
+          token,
+        ),
         requestId,
       );
     }
@@ -195,10 +198,7 @@ async function handleStateApi(
       const row = await getDocumentState(env.DB, id, access);
       if (!row) throw new ApiError(404, "NOT_FOUND", "State not found.");
       return apiResponse(
-        Response.json(stateRecord(row), {
-          status: 200,
-          headers: { ETag: `"${row.version}"` },
-        }),
+        stateJsonResponse(row, 200, { ETag: `"${row.version}"` }),
         requestId,
       );
     }
@@ -225,10 +225,7 @@ async function handleStateApi(
       );
       if (!row) return await missedStateMutation(env.DB, id, access);
       return apiResponse(
-        Response.json(stateRecord(row), {
-          status: 200,
-          headers: { ETag: `"${row.version}"` },
-        }),
+        stateJsonResponse(row, 200, { ETag: `"${row.version}"` }),
         requestId,
       );
     }
