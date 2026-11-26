@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 const SIDEBAR_STORAGE_KEY = "html-daemon:sidebar-collapsed";
+const TOGGLE_SIDEBAR_MESSAGE = "html-daemon:toggle-sidebar";
 
 function readInitialCollapsed(): boolean {
   try {
@@ -29,17 +30,44 @@ export function useSidebar() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === "b"
+        event.defaultPrevented ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.shiftKey
       ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "b" || key === "s") {
         event.preventDefault();
-        toggleSidebar();
+        if (!event.repeat) {
+          toggleSidebar();
+        }
       }
     };
+    const onMessage = (event: MessageEvent) => {
+      if (
+        !event.data ||
+        typeof event.data !== "object" ||
+        (event.data as { type?: unknown }).type !== TOGGLE_SIDEBAR_MESSAGE
+      ) {
+        return;
+      }
+      const preview = document.getElementById("preview");
+      if (
+        !(preview instanceof HTMLIFrameElement) ||
+        event.source !== preview.contentWindow
+      ) {
+        return;
+      }
+      toggleSidebar();
+    };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("message", onMessage);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("message", onMessage);
+    };
   }, [toggleSidebar]);
 
   return { collapsed, toggleSidebar };

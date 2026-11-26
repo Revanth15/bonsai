@@ -198,6 +198,71 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
     await toggle.click();
     await expect(sidebar).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    // Cmd/Ctrl+S toggles the sidebar on the management page without downloading.
+    const downloads: string[] = [];
+    page.on("download", (download) =>
+      downloads.push(download.suggestedFilename()),
+    );
+    await page.keyboard.press("Meta+s");
+    await expect(sidebar).toBeHidden();
+    await page.keyboard.press("Control+s");
+    await expect(sidebar).toBeVisible();
+
+    // Cmd/Ctrl+S also toggles the sidebar when focus is inside the preview iframe.
+    await page
+      .getByRole("button", { name: "Peek sidebar fixture", exact: false })
+      .click();
+    const frame = page.frameLocator("#preview");
+    await expect(
+      frame.getByRole("heading", { name: "Peek Target" }),
+    ).toBeVisible();
+    await frame.getByRole("heading", { name: "Peek Target" }).click();
+    await page.keyboard.press("Meta+s");
+    await expect(sidebar).toBeHidden();
+    await page.keyboard.press("Control+s");
+    await expect(sidebar).toBeVisible();
+    expect(downloads).toEqual([]);
+  } finally {
+    await request.delete(`/v1/documents/${doc.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+  }
+});
+
+test("content document custom Cmd/Ctrl+S handler takes precedence over sidebar toggle", async ({
+  page,
+  request,
+}) => {
+  const customSaveHtml = `<!doctype html><html><body><button id="focus-target">Focus</button><output id="saved">no</output><script>
+document.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    document.querySelector("#saved").textContent = "yes";
+  }
+});
+</script></body></html>`;
+  const doc = await (
+    await request.post("/v1/documents", {
+      data: {
+        title: "Custom save fixture",
+        filename: "custom-save.html",
+        html: customSaveHtml,
+      },
+    })
+  ).json();
+  try {
+    await page.goto("/");
+    const sidebar = page.locator("#library");
+    await expect(sidebar).toBeVisible();
+    await page
+      .getByRole("button", { name: "Custom save fixture", exact: false })
+      .click();
+    const frame = page.frameLocator("#preview");
+    await frame.locator("#focus-target").click();
+    await page.keyboard.press("Meta+s");
+    await expect(frame.locator("#saved")).toHaveText("yes");
+    await expect(sidebar).toBeVisible();
   } finally {
     await request.delete(`/v1/documents/${doc.id}`, {
       headers: { "If-Match": '"1"' },
