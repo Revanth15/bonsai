@@ -441,15 +441,12 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
                 &lt;html&gt;
               </div>
               <h2 className="mt-0 mb-2 text-xl font-medium tracking-[-0.3px]">
-                One file, ready to run.
+                Your study buddy
               </h2>
               <p className="m-0 text-[13px] leading-[1.7] text-secondary">
                 Select a document from the sidebar to preview it here,
                 <br />
                 or upload an HTML file from the top right.
-              </p>
-              <p className="mt-5 mb-0 text-[11px] leading-[1.5] text-muted-foreground">
-                HTML, CSS, and JavaScript in a single file. Up to 1 MiB.
               </p>
             </div>
           )}
