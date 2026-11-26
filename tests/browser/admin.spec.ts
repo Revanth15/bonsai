@@ -268,8 +268,17 @@ test("preview transitions from loading state to ready without reloading on renam
       frame.getByRole("heading", { name: "First Page" }),
     ).toBeVisible();
 
-    // Document options live in the vertical ellipsis menu; rename is beside the title.
+    // Document options live in the vertical ellipsis menu; rename and metadata pill are beside the title.
     await expect(page.locator("#rename")).toBeVisible();
+    await expect(page.locator("#meta")).toBeVisible();
+    await expect(page.locator("#meta")).toContainText("v1");
+    await expect(page.locator("#meta-popover")).toBeHidden();
+    await page.locator("#meta").click();
+    await expect(page.locator("#meta-popover")).toBeVisible();
+    await expect(page.locator("#meta-popover")).toContainText("first.html");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#meta-popover")).toBeHidden();
+
     await expect(page.locator("#actions-menu")).toBeHidden();
     await page.locator("#more-actions").click();
     await expect(page.locator("#actions-menu")).toBeVisible();

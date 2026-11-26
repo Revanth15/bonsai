@@ -301,92 +301,18 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     [selected, showMessage],
   );
 
-  const sidebarLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+  const handleGoHome = useCallback(() => {
+    setSelectedId(null);
+    setCachedSelected(null);
+  }, []);
+  const handleTriggerUpload = useCallback(() => {
+    uploadInputRef.current?.click();
+  }, []);
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-border bg-surface px-4">
-        <div className="flex items-center gap-2.5">
-          <Button
-            id="toggle-sidebar"
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={sidebarLabel}
-            aria-expanded={!collapsed}
-            aria-controls="library"
-            title={sidebarLabel}
-            onClick={toggleSidebar}
-          >
-            <PanelLeft className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <a
-            href="/"
-            aria-label="HTML Daemon home"
-            onClick={(event) => {
-              if (
-                !event.metaKey &&
-                !event.ctrlKey &&
-                !event.shiftKey &&
-                !event.altKey
-              ) {
-                event.preventDefault();
-                setSelectedId(null);
-                setCachedSelected(null);
-              }
-            }}
-            className="flex items-center gap-2.5 text-[15px] font-semibold tracking-[-0.3px] text-foreground no-underline"
-          >
-            <span className="rounded-md bg-primary px-1.5 py-1 font-mono text-[13px] leading-none font-semibold text-white">
-              &lt;/&gt;
-            </span>
-            <span>HTML Daemon</span>
-          </a>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            id="toggle-theme"
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={themeLabel}
-            title={themeLabel}
-            onClick={toggleTheme}
-          >
-            {theme === "light" ? (
-              <Moon className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Sun className="h-4 w-4" aria-hidden="true" />
-            )}
-          </Button>
-          <Button
-            id="upload"
-            type="button"
-            variant="primary"
-            disabled={uploadMutation.isPending}
-            onClick={() => uploadInputRef.current?.click()}
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Upload HTML</span>
-          </Button>
-          <input
-            ref={uploadInputRef}
-            id="upload-file"
-            type="file"
-            accept=".html,text/html"
-            hidden
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) uploadMutation.mutate(file);
-            }}
-          />
-        </div>
-      </header>
-
       <div
         id="message"
         role="status"
@@ -414,11 +340,16 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
           hasNextPage={Boolean(listQuery.hasNextPage)}
           isFetchingNextPage={listQuery.isFetchingNextPage}
           isRefreshing={listQuery.isRefetching || detailQuery.isRefetching}
+          isUploading={uploadMutation.isPending}
+          theme={theme}
           onRefresh={handleRefresh}
           onSelect={handleSelect}
           onLoadMore={handleLoadMore}
           onOpenCommandMenu={() => setCommandOpen(true)}
-          onExpandSidebar={toggleSidebar}
+          onToggleSidebar={toggleSidebar}
+          onUpload={handleTriggerUpload}
+          onToggleTheme={toggleTheme}
+          onGoHome={handleGoHome}
         />
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-frame">
@@ -427,6 +358,13 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
               document={selected}
               reloadNonce={reloadNonce}
               isReplacing={replaceMutation.isPending}
+              isUploading={uploadMutation.isPending}
+              sidebarCollapsed={collapsed}
+              theme={theme}
+              onToggleSidebar={toggleSidebar}
+              onGoHome={handleGoHome}
+              onUpload={handleTriggerUpload}
+              onToggleTheme={toggleTheme}
               onOpenRename={() => setRenameOpen(true)}
               onTriggerReplace={() => replaceInputRef.current?.click()}
               onCopyUrl={() => void handleCopy("viewUrl")}
@@ -434,27 +372,116 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
               onOpenDelete={() => setDeleteOpen(true)}
             />
           ) : (
-            <div className="flex min-h-0 flex-1 p-2.5">
+            <div className="flex min-h-0 flex-1 flex-col">
+              {collapsed ? (
+                <header className="flex h-[50px] shrink-0 items-center justify-between gap-3 bg-frame px-3">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      id="toggle-sidebar"
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Expand sidebar"
+                      aria-expanded={false}
+                      aria-controls="library"
+                      title="Expand sidebar (⌘B)"
+                      onClick={toggleSidebar}
+                    >
+                      <PanelLeft className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                    <a
+                      href="/"
+                      aria-label="HTML Daemon home"
+                      onClick={(event) => {
+                        if (
+                          !event.metaKey &&
+                          !event.ctrlKey &&
+                          !event.shiftKey &&
+                          !event.altKey
+                        ) {
+                          event.preventDefault();
+                          handleGoHome();
+                        }
+                      }}
+                      className="flex items-center gap-2 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline"
+                    >
+                      <span className="rounded-md bg-primary px-1.5 py-1 font-mono text-[12px] leading-none font-semibold text-white">
+                        &lt;/&gt;
+                      </span>
+                      <span>HTML Daemon</span>
+                    </a>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      id="toggle-theme"
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={themeLabel}
+                      title={themeLabel}
+                      onClick={toggleTheme}
+                    >
+                      {theme === "light" ? (
+                        <Moon className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Sun className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </Button>
+                    <Button
+                      id="upload"
+                      type="button"
+                      variant="primary"
+                      disabled={uploadMutation.isPending}
+                      onClick={handleTriggerUpload}
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Upload HTML</span>
+                    </Button>
+                  </div>
+                </header>
+              ) : null}
+
               <div
-                id="welcome"
-                className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border bg-background p-10 text-center max-md:min-h-[320px]"
+                className={cn(
+                  "flex min-h-0 flex-1 px-2.5 pb-2.5",
+                  !collapsed && "pt-2.5",
+                )}
               >
-                <div className="mb-5 rounded-[14px] border border-border bg-surface-elevated px-5 py-6 font-mono text-[22px] text-secondary">
-                  &lt;html&gt;
+                <div
+                  id="welcome"
+                  className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border bg-background p-10 text-center max-md:min-h-[320px]"
+                >
+                  <div className="mb-5 rounded-[14px] border border-border bg-surface-elevated px-5 py-6 font-mono text-[22px] text-secondary">
+                    &lt;html&gt;
+                  </div>
+                  <h2 className="mt-0 mb-2 text-xl font-medium tracking-[-0.3px]">
+                    Your study buddy
+                  </h2>
+                  <p className="m-0 text-[13px] leading-[1.7] text-secondary">
+                    Select a document from the sidebar to preview it here,
+                    <br />
+                    or upload an HTML file to get started.
+                  </p>
                 </div>
-                <h2 className="mt-0 mb-2 text-xl font-medium tracking-[-0.3px]">
-                  Your study buddy
-                </h2>
-                <p className="m-0 text-[13px] leading-[1.7] text-secondary">
-                  Select a document from the sidebar to preview it here,
-                  <br />
-                  or upload an HTML file from the top right.
-                </p>
               </div>
             </div>
           )}
         </section>
       </main>
+
+      <input
+        ref={uploadInputRef}
+        id="upload-file"
+        type="file"
+        accept=".html,text/html"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) uploadMutation.mutate(file);
+        }}
+      />
 
       <input
         ref={replaceInputRef}
@@ -479,14 +506,11 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
         theme={theme}
         sidebarCollapsed={collapsed}
         onSelectDocument={handleSelect}
-        onUpload={() => uploadInputRef.current?.click()}
+        onUpload={handleTriggerUpload}
         onRefresh={handleRefresh}
         onToggleSidebar={toggleSidebar}
         onToggleTheme={toggleTheme}
-        onGoHome={() => {
-          setSelectedId(null);
-          setCachedSelected(null);
-        }}
+        onGoHome={handleGoHome}
         onOpenRename={() => setRenameOpen(true)}
         onReplaceFile={() => replaceInputRef.current?.click()}
         onCopyUrl={() => void handleCopy("viewUrl")}

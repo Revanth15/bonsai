@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Copy,
   Download,
   ExternalLink,
   Link2,
+  Moon,
   MoreVertical,
+  PanelLeft,
   Pencil,
+  Plus,
+  Sun,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -18,12 +22,20 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { PreviewStage } from "@/components/preview-stage";
+import type { Theme } from "@/hooks/use-theme";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 interface DocumentDetailProps {
   document: DocumentMetadata;
   reloadNonce: number;
   isReplacing: boolean;
+  isUploading: boolean;
+  sidebarCollapsed: boolean;
+  theme: Theme;
+  onToggleSidebar: () => void;
+  onGoHome: () => void;
+  onUpload: () => void;
+  onToggleTheme: () => void;
   onOpenRename: () => void;
   onTriggerReplace: () => void;
   onCopyUrl: () => void;
@@ -35,6 +47,13 @@ export function DocumentDetail({
   document: doc,
   reloadNonce,
   isReplacing,
+  isUploading,
+  sidebarCollapsed,
+  theme,
+  onToggleSidebar,
+  onGoHome,
+  onUpload,
+  onToggleTheme,
   onOpenRename,
   onTriggerReplace,
   onCopyUrl,
@@ -42,19 +61,108 @@ export function DocumentDetail({
   onOpenDelete,
 }: DocumentDetailProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [metaOpen, setMetaOpen] = useState(false);
+  const metaWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMenuOpen(false);
+    setMetaOpen(false);
   }, [doc.id]);
+
+  useEffect(() => {
+    if (!metaOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        metaWrapRef.current &&
+        !metaWrapRef.current.contains(event.target as Node)
+      ) {
+        setMetaOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMetaOpen(false);
+        metaWrapRef.current
+          ?.querySelector<HTMLButtonElement>("button")
+          ?.focus();
+      }
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [metaOpen]);
+
+  const themeLabel =
+    theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+  const formattedSize = formatBytes(doc.sizeBytes);
+  const formattedUpdated = formatDate(doc.updatedAt);
 
   return (
     <div id="selected" className="flex h-full min-h-0 flex-1 flex-col bg-frame">
-      <div className="flex shrink-0 flex-col items-start justify-between gap-2.5 bg-frame px-4 pt-2.5 pb-2 sm:flex-row sm:items-center sm:gap-4">
-        <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-1.5">
+      <header className="flex h-[50px] shrink-0 items-center justify-between gap-3 bg-frame px-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {sidebarCollapsed ? (
+            <>
+              <Button
+                id="toggle-sidebar"
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Expand sidebar"
+                aria-expanded={false}
+                aria-controls="library"
+                title="Expand sidebar (⌘B)"
+                onClick={onToggleSidebar}
+                className="shrink-0"
+              >
+                <PanelLeft className="h-4 w-4" aria-hidden="true" />
+              </Button>
+              <a
+                href="/"
+                aria-label="HTML Daemon home"
+                title="HTML Daemon home"
+                onClick={(event) => {
+                  if (
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.shiftKey &&
+                    !event.altKey
+                  ) {
+                    event.preventDefault();
+                    onGoHome();
+                  }
+                }}
+                className="flex shrink-0 items-center rounded-md p-0.5 no-underline transition-colors hover:bg-surface-hover"
+              >
+                <span className="rounded-md bg-primary px-1.5 py-1 font-mono text-[12px] leading-none font-semibold text-white">
+                  &lt;/&gt;
+                </span>
+              </a>
+              <span
+                aria-hidden="true"
+                className="shrink-0 text-[15px] text-border-hover select-none"
+              >
+                /
+              </span>
+            </>
+          ) : null}
+
+          <div
+            className={cn(
+              "flex min-w-0 items-center gap-1.5",
+              !sidebarCollapsed && "pl-1",
+            )}
+          >
             <h2
               id="title"
-              className="m-0 text-[15px] font-semibold tracking-[-0.3px] [overflow-wrap:anywhere]"
+              title={doc.title}
+              className="m-0 truncate text-[14.5px] font-semibold tracking-[-0.25px]"
             >
               {doc.title}
             </h2>
@@ -70,17 +178,99 @@ export function DocumentDetail({
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
+
+            <div
+              ref={metaWrapRef}
+              className="relative hidden shrink-0 sm:block"
+            >
+              <button
+                id="meta"
+                type="button"
+                aria-label="Document details"
+                aria-expanded={metaOpen}
+                aria-controls="meta-popover"
+                title={`${doc.filename} · ${formattedSize} · v${doc.version} · Updated ${formattedUpdated}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setMenuOpen(false);
+                  setMetaOpen((prev) => !prev);
+                }}
+                className={cn(
+                  "ml-0.5 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-2.5 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap text-muted-foreground transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-secondary",
+                  metaOpen &&
+                    "border-border-hover bg-surface-hover text-secondary",
+                )}
+              >
+                <span>v{doc.version}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formattedSize}</span>
+              </button>
+
+              <div
+                id="meta-popover"
+                role="region"
+                aria-label="Document metadata"
+                hidden={!metaOpen}
+                className="actions-menu-surface absolute top-[calc(100%+6px)] left-0 z-30 min-w-[260px] rounded-lg border border-border-strong bg-surface-elevated px-3 py-2.5"
+              >
+                <dl className="m-0 grid grid-cols-[68px_1fr] gap-x-2.5 gap-y-1.5 text-[11.5px]">
+                  <dt className="text-muted-foreground">Filename</dt>
+                  <dd className="m-0 font-mono text-[11px] break-all text-foreground">
+                    {doc.filename}
+                  </dd>
+                  <dt className="text-muted-foreground">Size</dt>
+                  <dd className="m-0 text-foreground">{formattedSize}</dd>
+                  <dt className="text-muted-foreground">Version</dt>
+                  <dd className="m-0 text-foreground">v{doc.version}</dd>
+                  <dt className="text-muted-foreground">Updated</dt>
+                  <dd className="m-0 text-foreground">{formattedUpdated}</dd>
+                  <dt className="text-muted-foreground">Doc ID</dt>
+                  <dd className="m-0 font-mono text-[11px] break-all text-foreground">
+                    {doc.id}
+                  </dd>
+                </dl>
+              </div>
+            </div>
           </div>
-          <p
-            id="meta"
-            className="mt-0.5 mb-0 text-[11px] leading-[1.5] [overflow-wrap:anywhere] text-muted-foreground"
-          >
-            {doc.filename} · {formatBytes(doc.sizeBytes)} · v{doc.version} ·
-            Updated {formatDate(doc.updatedAt)}
-          </p>
         </div>
 
-        <div className="flex w-full shrink-0 items-center justify-between gap-2 sm:w-auto sm:justify-end">
+        <div className="flex shrink-0 items-center gap-1.5">
+          {sidebarCollapsed ? (
+            <>
+              <Button
+                id="upload"
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={isUploading}
+                aria-label="Upload HTML"
+                title="Upload HTML"
+                onClick={onUpload}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </Button>
+              <Button
+                id="toggle-theme"
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={themeLabel}
+                title={themeLabel}
+                onClick={onToggleTheme}
+              >
+                {theme === "light" ? (
+                  <Moon className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Sun className="h-4 w-4" aria-hidden="true" />
+                )}
+              </Button>
+              <span
+                aria-hidden="true"
+                className="mx-0.5 hidden h-[18px] w-px bg-border sm:block"
+              />
+            </>
+          ) : null}
+
           <a
             id="open"
             href={doc.viewUrl}
@@ -114,6 +304,7 @@ export function DocumentDetail({
                 title="Document options"
                 onClick={(event) => {
                   event.stopPropagation();
+                  setMetaOpen(false);
                   setMenuOpen((prev) => !prev);
                 }}
                 className={cn(
@@ -126,6 +317,14 @@ export function DocumentDetail({
               </Button>
             }
           >
+            <div className="mb-1 border-b border-border px-2.5 pt-1.5 pb-2">
+              <div className="font-mono text-[11px] break-all text-foreground">
+                {doc.filename}
+              </div>
+              <div className="mt-0.5 text-[10.5px] text-muted-foreground">
+                {formattedSize} · v{doc.version} · Updated {formattedUpdated}
+              </div>
+            </div>
             <DropdownMenuItem
               id="replace"
               disabled={isReplacing}
@@ -188,7 +387,7 @@ export function DocumentDetail({
             </DropdownMenuItem>
           </DropdownMenu>
         </div>
-      </div>
+      </header>
 
       <div className="flex min-h-0 flex-1 px-2.5 pb-1.5">
         <PreviewStage document={doc} reloadNonce={reloadNonce} />

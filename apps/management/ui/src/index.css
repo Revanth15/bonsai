@@ -222,7 +222,7 @@
 @media (max-width: 767px) {
   .sidebar-shell {
     width: 100%;
-    max-height: 320px;
+    max-height: 360px;
     border-right: 0;
     border-bottom: 1px solid var(--border);
     transition:
@@ -253,7 +253,7 @@
 
 .sidebar-peek-zone {
   position: absolute;
-  top: 0;
+  top: 50px;
   bottom: 0;
   left: 0;
   width: 14px;
