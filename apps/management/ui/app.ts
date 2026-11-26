@@ -315,4 +315,32 @@ try {
 } catch {
   // Ignore storage errors in restricted contexts.
 }
+const THEME_STORAGE_KEY = "html-daemon:theme";
+type Theme = "dark" | "light";
+const toggleThemeButton = el<HTMLButtonElement>("toggle-theme");
+function getTheme(): Theme {
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+}
+function setTheme(theme: Theme, persist = true) {
+  document.documentElement.dataset.theme = theme;
+  const label =
+    theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+  toggleThemeButton.setAttribute("aria-label", label);
+  toggleThemeButton.title = label;
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors in restricted contexts.
+    }
+  }
+}
+toggleThemeButton.onclick = () =>
+  setTheme(getTheme() === "light" ? "dark" : "light");
+try {
+  const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+  setTheme(savedTheme === "light" ? "light" : "dark", false);
+} catch {
+  setTheme("dark", false);
+}
 void act(() => load());

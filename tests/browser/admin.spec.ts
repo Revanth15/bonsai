@@ -175,6 +175,33 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 });
 
+test("theme can be toggled between dark and light mode and persists across reloads", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const htmlRoot = page.locator("html");
+  const body = page.locator("body");
+  const toggle = page.locator("#toggle-theme");
+  await expect(htmlRoot).toHaveAttribute("data-theme", "dark");
+  await expect(body).toHaveCSS("background-color", "rgb(15, 15, 15)");
+  await expect(toggle).toHaveAttribute("aria-label", "Switch to light mode");
+
+  await toggle.click();
+  await expect(htmlRoot).toHaveAttribute("data-theme", "light");
+  await expect(body).toHaveCSS("background-color", "rgb(245, 245, 245)");
+  await expect(toggle).toHaveAttribute("aria-label", "Switch to dark mode");
+
+  await page.reload();
+  await expect(htmlRoot).toHaveAttribute("data-theme", "light");
+  await expect(body).toHaveCSS("background-color", "rgb(245, 245, 245)");
+  await expect(toggle).toHaveAttribute("aria-label", "Switch to dark mode");
+
+  await toggle.click();
+  await expect(htmlRoot).toHaveAttribute("data-theme", "dark");
+  await expect(body).toHaveCSS("background-color", "rgb(15, 15, 15)");
+  await expect(toggle).toHaveAttribute("aria-label", "Switch to light mode");
+});
+
 test("plain localStorage documents get automatic D1 cloud sync via the expandable logo badge", async ({
   browser,
   request,
