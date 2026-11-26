@@ -48,8 +48,8 @@ export function DocumentDetail({
   }, [doc.id]);
 
   return (
-    <div id="selected" className="flex h-full min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-col items-start justify-between gap-2.5 border-b border-border bg-surface px-[18px] py-2.5 sm:flex-row sm:items-center sm:gap-4">
+    <div id="selected" className="flex h-full min-h-0 flex-1 flex-col bg-frame">
+      <div className="flex shrink-0 flex-col items-start justify-between gap-2.5 bg-frame px-4 pt-2.5 pb-2 sm:flex-row sm:items-center sm:gap-4">
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-1.5">
             <h2
@@ -190,9 +190,11 @@ export function DocumentDetail({
         </div>
       </div>
 
-      <PreviewStage document={doc} reloadNonce={reloadNonce} />
+      <div className="flex min-h-0 flex-1 px-2.5 pb-1.5">
+        <PreviewStage document={doc} reloadNonce={reloadNonce} />
+      </div>
 
-      <p className="m-0 shrink-0 border-t border-border bg-surface-sub px-[18px] py-1.5 text-[11px] leading-[1.4] text-muted-foreground">
+      <p className="m-0 shrink-0 bg-frame px-4 pt-0.5 pb-2 text-[11px] leading-[1.4] text-muted-foreground">
         Progress is saved on this device. Use the &lt;/&gt; badge on any page to
         sync across devices with a private link.
       </p>

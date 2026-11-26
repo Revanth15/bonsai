@@ -420,7 +420,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
           onOpenCommandMenu={() => setCommandOpen(true)}
         />
 
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-frame">
           {selected ? (
             <DocumentDetail
               document={selected}
@@ -433,21 +433,23 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
               onOpenDelete={() => setDeleteOpen(true)}
             />
           ) : (
-            <div
-              id="welcome"
-              className="flex flex-1 flex-col items-center justify-center p-10 text-center max-md:min-h-[320px]"
-            >
-              <div className="mb-5 rounded-[14px] border border-border bg-surface-elevated px-5 py-6 font-mono text-[22px] text-secondary">
-                &lt;html&gt;
+            <div className="flex min-h-0 flex-1 p-2.5">
+              <div
+                id="welcome"
+                className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border bg-background p-10 text-center max-md:min-h-[320px]"
+              >
+                <div className="mb-5 rounded-[14px] border border-border bg-surface-elevated px-5 py-6 font-mono text-[22px] text-secondary">
+                  &lt;html&gt;
+                </div>
+                <h2 className="mt-0 mb-2 text-xl font-medium tracking-[-0.3px]">
+                  Your study buddy
+                </h2>
+                <p className="m-0 text-[13px] leading-[1.7] text-secondary">
+                  Select a document from the sidebar to preview it here,
+                  <br />
+                  or upload an HTML file from the top right.
+                </p>
               </div>
-              <h2 className="mt-0 mb-2 text-xl font-medium tracking-[-0.3px]">
-                Your study buddy
-              </h2>
-              <p className="m-0 text-[13px] leading-[1.7] text-secondary">
-                Select a document from the sidebar to preview it here,
-                <br />
-                or upload an HTML file from the top right.
-              </p>
             </div>
           )}
         </section>
