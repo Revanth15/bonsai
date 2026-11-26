@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   BadgeCheck,
@@ -10,12 +10,12 @@ import {
   Sun,
   User,
 } from "lucide-react";
+import { useDismissable } from "@/hooks/use-dismissable";
 import type { Theme } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
 
 interface AccountMenuProps {
   activeIdPrefix?: boolean;
-  inactive?: boolean;
   theme: Theme;
   onToggleTheme: () => void;
   onOpenCommandMenu: () => void;
@@ -32,7 +32,6 @@ interface MenuPosition {
 
 export function AccountMenu({
   activeIdPrefix = false,
-  inactive = false,
   theme,
   onToggleTheme,
   onOpenCommandMenu,
@@ -44,16 +43,13 @@ export function AccountMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const setMenuOpen = (next: boolean) => {
-    setOpen(next);
-    onOpenChange?.(next);
-  };
-
-  useEffect(() => {
-    if (inactive && open) {
-      setMenuOpen(false);
-    }
-  }, [inactive, open]);
+  const setMenuOpen = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      onOpenChange?.(next);
+    },
+    [onOpenChange],
+  );
 
   useLayoutEffect(() => {
     if (!open) {
@@ -100,35 +96,13 @@ export function AccountMenu({
     };
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (
-        triggerRef.current?.contains(target) ||
-        menuRef.current?.contains(target)
-      ) {
-        return;
-      }
-      setMenuOpen(false);
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        setMenuOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
+  useDismissable({
+    open,
+    refs: [triggerRef, menuRef],
+    onClose: () => setMenuOpen(false),
+    restoreFocus: () => triggerRef.current?.focus(),
+    stopEscapePropagation: true,
+  });
 
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
@@ -144,7 +118,6 @@ export function AccountMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={activeIdPrefix ? "account-menu" : undefined}
-        tabIndex={inactive ? -1 : undefined}
         onClick={() => setMenuOpen(!open)}
         className={cn(
           "flex w-full cursor-pointer items-center gap-2.5 rounded-lg border px-2 py-1.5 text-left transition-colors hover:bg-surface-hover",

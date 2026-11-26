@@ -1,0 +1,357 @@
+import type { StorageRuntime } from "./sync";
+import type {
+  MountSwitcherOptions,
+  StorageBackendMode,
+  StorageStatus,
+} from "./types";
+
+let unmountActiveSwitcher: (() => void) | null = null;
+
+export function mountStorageSwitcher(
+  runtime: StorageRuntime,
+  options: MountSwitcherOptions = {},
+): () => void {
+  if (unmountActiveSwitcher) unmountActiveSwitcher();
+  const position = options.position ?? "bottom-right";
+  const host = document.createElement("div");
+  host.setAttribute("data-hd-storage-switcher", "");
+  const shadow = host.attachShadow({ mode: "open" });
+
+  const posCss =
+    options.container !== undefined
+      ? ""
+      : {
+          "bottom-right": "position:fixed;right:12px;bottom:12px;",
+          "bottom-left": "position:fixed;left:12px;bottom:12px;",
+          "top-right": "position:fixed;right:12px;top:12px;",
+          "top-left": "position:fixed;left:12px;top:12px;",
+        }[position];
+
+  shadow.innerHTML = `<style>
+      :host { all: initial; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; z-index: 2147483000; ${posCss} }
+      .shell { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+      .bar { display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px 4px 4px; border-radius: 999px; background: rgba(21, 21, 21, 0.92); color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 4px 16px rgba(0,0,0,0.28); font-size: 12px; line-height: 1.2; backdrop-filter: blur(8px); transition: padding 140ms ease, box-shadow 140ms ease; }
+      .bar.collapsed { padding: 3px; gap: 0; }
+      @media (prefers-color-scheme: light) {
+        .bar { background: rgba(255, 255, 255, 0.96); color: #18181b; border-color: rgba(24,24,27,0.14); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
+        button.action { background: rgba(24,24,27,0.06); color: #18181b; border-color: rgba(24,24,27,0.14); }
+        button.action:hover { background: rgba(24,24,27,0.12); }
+        .panel { background: #ffffff; color: #18181b; border-color: rgba(24,24,27,0.14); box-shadow: 0 8px 24px rgba(0,0,0,0.12); }
+        .link-input { background: #f4f4f5; color: #18181b; border-color: rgba(24,24,27,0.16); }
+        .status-badge { border-color: #ffffff; }
+      }
+      .logo-btn { position: relative; appearance: none; border: none; padding: 0; margin: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; }
+      .mark { display: inline-flex; align-items: center; justify-content: center; background: #2ea06a; color: #ffffff; border-radius: 999px; padding: 4px 7px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: -0.4px; }
+      .logo-btn:hover .mark { background: #268a5a; }
+      .status-badge { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid #151515; background: #a1a1aa; }
+      .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #a1a1aa; }
+      .dot.cloud, .status-badge.cloud { background: #22c55e; }
+      .dot.saving, .dot.pending, .status-badge.saving, .status-badge.pending { background: #eab308; }
+      .dot.error, .dot.conflict, .status-badge.error, .status-badge.conflict { background: #ef4444; }
+      .controls { display: inline-flex; align-items: center; gap: 7px; }
+      .label { font-weight: 600; white-space: nowrap; }
+      button.action { appearance: none; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.09); color: inherit; font: inherit; font-weight: 500; padding: 4px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+      button.action:hover { background: rgba(255,255,255,0.17); }
+      button.action:disabled { opacity: 0.55; cursor: default; }
+      button.action.primary { background: #2ea06a; border-color: #2ea06a; color: #ffffff; }
+      button.action.primary:hover { background: #268a5a; }
+      .panel { display: none; width: min(340px, calc(100vw - 24px)); padding: 10px 12px; border-radius: 12px; background: #151515; color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 8px 24px rgba(0,0,0,0.32); font-size: 12px; line-height: 1.4; }
+      .panel.open { display: block; }
+      .panel p { margin: 0 0 8px; }
+      .link-row { display: flex; gap: 6px; align-items: center; }
+      .link-input { flex: 1; min-width: 0; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 5px 7px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.18); background: #222222; color: #ededed; }
+      .err { color: #ef4444; margin-top: 6px; }
+      [hidden] { display: none !important; }
+    </style>
+    <div class="shell" id="shell" role="region" aria-label="HTML Daemon storage sync">
+      <div class="panel" id="panel">
+        <p id="panel-note">Bookmark or share this private link to open your saved data on another device.</p>
+        <div class="link-row">
+          <input id="link-input" class="link-input" readonly aria-label="Cloud sync link" />
+          <button type="button" class="action" id="copy-panel">Copy</button>
+        </div>
+        <div class="err" id="panel-error" hidden></div>
+      </div>
+      <div class="bar collapsed" id="bar">
+        <button type="button" class="logo-btn" id="logo-btn" aria-label="HTML Daemon storage" aria-expanded="false" title="HTML Daemon storage">
+          <span class="mark">&lt;/&gt;</span>
+          <span class="status-badge" id="status-badge"></span>
+        </button>
+        <div class="controls" id="controls" hidden>
+          <span class="dot" id="dot"></span>
+          <span class="label" id="label">Local storage</span>
+          <button type="button" class="action primary" id="sync-btn">Sync to cloud</button>
+          <button type="button" class="action primary" id="flush-btn" hidden>Sync now</button>
+          <button type="button" class="action" id="link-btn" hidden>Sync link</button>
+          <button type="button" class="action" id="reload-btn" hidden>Reload</button>
+          <button type="button" class="action" id="local-btn" hidden>Use local</button>
+        </div>
+      </div>
+    </div>`;
+
+  const shell = shadow.getElementById("shell")!;
+  const bar = shadow.getElementById("bar")!;
+  const logoBtn = shadow.getElementById("logo-btn") as HTMLButtonElement;
+  const statusBadge = shadow.getElementById("status-badge")!;
+  const controls = shadow.getElementById("controls")!;
+  const dot = shadow.getElementById("dot")!;
+  const label = shadow.getElementById("label")!;
+  const syncBtn = shadow.getElementById("sync-btn") as HTMLButtonElement;
+  const flushBtn = shadow.getElementById("flush-btn") as HTMLButtonElement;
+  const linkBtn = shadow.getElementById("link-btn") as HTMLButtonElement;
+  const reloadBtn = shadow.getElementById("reload-btn") as HTMLButtonElement;
+  const localBtn = shadow.getElementById("local-btn") as HTMLButtonElement;
+  const panel = shadow.getElementById("panel")!;
+  const linkInput = shadow.getElementById("link-input") as HTMLInputElement;
+  const copyPanelBtn = shadow.getElementById("copy-panel") as HTMLButtonElement;
+  const panelError = shadow.getElementById("panel-error")!;
+
+  let hovered = false;
+  let pinned = false;
+  let panelOpen = false;
+  let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+  let busy = false;
+  let lastMode: StorageBackendMode = runtime.getMode();
+
+  function isExpanded(status: StorageStatus) {
+    return (
+      hovered ||
+      pinned ||
+      panelOpen ||
+      busy ||
+      status.syncState === "conflict" ||
+      status.syncState === "error"
+    );
+  }
+
+  function render(status: StorageStatus) {
+    if (status.mode !== lastMode) {
+      lastMode = status.mode;
+      options.onModeChange?.(status.mode, status);
+    }
+    const stateClass =
+      status.syncState === "error"
+        ? "error"
+        : status.syncState === "conflict"
+          ? "conflict"
+          : status.syncState === "saving" ||
+              status.syncState === "loading" ||
+              status.syncState === "pending"
+            ? status.syncState
+            : status.mode === "cloud"
+              ? "cloud"
+              : "";
+    dot.className = stateClass ? `dot ${stateClass}` : "dot";
+    statusBadge.className = stateClass
+      ? `status-badge ${stateClass}`
+      : "status-badge";
+
+    const expanded = isExpanded(status);
+    bar.classList.toggle("collapsed", !expanded);
+    controls.hidden = !expanded;
+    statusBadge.hidden = expanded;
+    logoBtn.setAttribute("aria-expanded", String(expanded));
+
+    if (status.mode === "local") {
+      label.textContent = "Local storage";
+      logoBtn.title = "HTML Daemon · Local storage";
+      syncBtn.hidden = false;
+      syncBtn.disabled = busy;
+      syncBtn.textContent = busy ? "Creating link…" : "Sync to cloud";
+      flushBtn.hidden = true;
+      linkBtn.hidden = true;
+      reloadBtn.hidden = true;
+      localBtn.hidden = true;
+      panelOpen = false;
+    } else {
+      const text =
+        status.syncState === "saving"
+          ? "Saving to cloud…"
+          : status.syncState === "loading"
+            ? "Loading cloud…"
+            : status.syncState === "pending"
+              ? "Unsynced changes"
+              : status.syncState === "conflict"
+                ? "Cloud conflict"
+                : status.syncState === "error"
+                  ? "Cloud error"
+                  : "Cloud synced";
+      label.textContent = text;
+      logoBtn.title = `HTML Daemon · ${text}`;
+      syncBtn.hidden = true;
+      flushBtn.hidden = !(
+        status.hasUnsyncedChanges &&
+        status.syncState !== "saving" &&
+        status.syncState !== "conflict"
+      );
+      flushBtn.disabled = busy;
+      linkBtn.hidden = false;
+      reloadBtn.hidden =
+        status.syncState !== "conflict" && status.syncState !== "error";
+      localBtn.hidden = false;
+      localBtn.disabled = busy;
+      linkInput.value = status.shareUrl ?? "";
+    }
+    panel.classList.toggle(
+      "open",
+      expanded && panelOpen && status.mode === "cloud" && !!status.shareUrl,
+    );
+    panelError.hidden = !status.error;
+    panelError.textContent = status.error ?? "";
+  }
+
+  async function copyLink() {
+    const shareUrl = runtime.getShareUrl();
+    if (!shareUrl) return;
+    linkInput.value = shareUrl;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      copied = true;
+    } catch {
+      linkInput.focus();
+      linkInput.select();
+    }
+    if (copyTimer) clearTimeout(copyTimer);
+    copyPanelBtn.textContent = copied ? "Copied" : "Select & Copy";
+    copyTimer = setTimeout(() => {
+      copyPanelBtn.textContent = "Copy";
+    }, 1800);
+  }
+
+  shell.addEventListener("mouseenter", () => {
+    if (hoverTimer) {
+      clearTimeout(hoverTimer);
+      hoverTimer = null;
+    }
+    hovered = true;
+    render(runtime.getStatus());
+  });
+
+  shell.addEventListener("mouseleave", () => {
+    if (hoverTimer) clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => {
+      hoverTimer = null;
+      hovered = false;
+      render(runtime.getStatus());
+    }, 180);
+  });
+
+  logoBtn.onclick = () => {
+    pinned = !pinned;
+    if (!pinned) {
+      hovered = false;
+      panelOpen = false;
+    }
+    render(runtime.getStatus());
+  };
+
+  const onOutsidePointer = (event: Event) => {
+    if (!pinned && !panelOpen) return;
+    if (!event.composedPath().includes(host)) {
+      pinned = false;
+      hovered = false;
+      panelOpen = false;
+      render(runtime.getStatus());
+    }
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && (pinned || panelOpen || hovered)) {
+      pinned = false;
+      hovered = false;
+      panelOpen = false;
+      render(runtime.getStatus());
+    }
+  };
+  document.addEventListener("pointerdown", onOutsidePointer);
+  document.addEventListener("keydown", onKeyDown);
+
+  syncBtn.onclick = async () => {
+    if (busy) return;
+    busy = true;
+    pinned = true;
+    render(runtime.getStatus());
+    try {
+      await runtime.enableCloudSync();
+      panelOpen = true;
+      render(runtime.getStatus());
+      await copyLink();
+    } catch {
+      panelOpen = true;
+    } finally {
+      busy = false;
+      render(runtime.getStatus());
+    }
+  };
+
+  flushBtn.onclick = async () => {
+    if (busy) return;
+    busy = true;
+    render(runtime.getStatus());
+    try {
+      await runtime.flush();
+    } finally {
+      busy = false;
+      render(runtime.getStatus());
+    }
+  };
+
+  linkBtn.onclick = () => {
+    panelOpen = !panelOpen;
+    if (panelOpen) pinned = true;
+    render(runtime.getStatus());
+    if (panelOpen) void copyLink();
+  };
+
+  copyPanelBtn.onclick = () => {
+    void copyLink();
+  };
+
+  reloadBtn.onclick = async () => {
+    if (busy) return;
+    busy = true;
+    render(runtime.getStatus());
+    if (options.onReload) {
+      try {
+        const fresh = await runtime.reload();
+        options.onReload(fresh);
+      } finally {
+        busy = false;
+        render(runtime.getStatus());
+      }
+    } else {
+      runtime.resetCloudForReload();
+      location.reload();
+    }
+  };
+
+  localBtn.onclick = async () => {
+    if (busy) return;
+    busy = true;
+    render(runtime.getStatus());
+    try {
+      await runtime.useLocalStorage({ copyToLocal: true, deleteRemote: false });
+      panelOpen = false;
+    } finally {
+      busy = false;
+      render(runtime.getStatus());
+    }
+  };
+
+  const unsubscribe = runtime.subscribe(render);
+  render(runtime.getStatus());
+  (options.container ?? document.body).append(host);
+
+  const unmount = () => {
+    unsubscribe();
+    document.removeEventListener("pointerdown", onOutsidePointer);
+    document.removeEventListener("keydown", onKeyDown);
+    if (hoverTimer) clearTimeout(hoverTimer);
+    if (copyTimer) clearTimeout(copyTimer);
+    host.remove();
+    if (unmountActiveSwitcher === unmount) unmountActiveSwitcher = null;
+  };
+  unmountActiveSwitcher = unmount;
+  return unmount;
+}

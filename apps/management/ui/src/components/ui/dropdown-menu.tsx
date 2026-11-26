@@ -1,10 +1,10 @@
 import {
-  useEffect,
   useRef,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
+import { useDismissable } from "@/hooks/use-dismissable";
 import { cn } from "@/lib/utils";
 
 interface DropdownMenuProps {
@@ -26,31 +26,13 @@ export function DropdownMenu({
 }: DropdownMenuProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
-        onOpenChange(false);
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onOpenChange(false);
-        const triggerEl =
-          wrapRef.current?.querySelector<HTMLButtonElement>("button");
-        triggerEl?.focus();
-      }
-    };
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open, onOpenChange]);
+  useDismissable({
+    open,
+    refs: [wrapRef],
+    onClose: () => onOpenChange(false),
+    restoreFocus: () =>
+      wrapRef.current?.querySelector<HTMLButtonElement>("button")?.focus(),
+  });
 
   return (
     <div id={id} ref={wrapRef} className="relative">

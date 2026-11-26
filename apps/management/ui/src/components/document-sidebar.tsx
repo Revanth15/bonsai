@@ -3,6 +3,7 @@ import { PanelLeft, Plus, RefreshCw, Search } from "lucide-react";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
 import { AccountMenu } from "@/components/account-menu";
 import { Button } from "@/components/ui/button";
+import { useDismissable } from "@/hooks/use-dismissable";
 import type { Theme } from "@/hooks/use-theme";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
@@ -28,33 +29,13 @@ interface DocumentSidebarProps {
   onNotify: (message: string) => void;
 }
 
-interface SidebarContentProps {
+interface SidebarContentProps extends Omit<DocumentSidebarProps, "collapsed"> {
   variant: "docked" | "peek";
-  inactive: boolean;
-  documents: DocumentMetadata[];
-  selectedId?: string;
-  search: string;
-  onSearchChange: (value: string) => void;
-  hasNextPage: boolean;
-  isFetchingNextPage: boolean;
-  isRefreshing: boolean;
-  isUploading: boolean;
-  theme: Theme;
-  onRefresh: () => void;
-  onSelect: (doc: DocumentMetadata) => void;
-  onLoadMore: () => void;
-  onOpenCommandMenu: () => void;
-  onToggleSidebar: () => void;
-  onUpload: () => void;
-  onToggleTheme: () => void;
-  onGoHome: () => void;
-  onNotify: (message: string) => void;
   onAccountMenuOpenChange?: (open: boolean) => void;
 }
 
 function SidebarContent({
   variant,
-  inactive,
   documents,
   selectedId,
   search,
@@ -78,12 +59,11 @@ function SidebarContent({
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const isDocked = variant === "docked";
-  const isActiveDocked = isDocked && !inactive;
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
     const root = scrollRef.current;
-    if (!sentinel || !root || inactive || !hasNextPage || isFetchingNextPage) {
+    if (!sentinel || !root || !hasNextPage || isFetchingNextPage) {
       return;
     }
 
@@ -97,7 +77,7 @@ function SidebarContent({
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [inactive, hasNextPage, isFetchingNextPage, onLoadMore]);
+  }, [hasNextPage, isFetchingNextPage, onLoadMore]);
 
   const countLabel = documents.length
     ? `${documents.length}${hasNextPage ? "+" : ""}`
@@ -109,7 +89,6 @@ function SidebarContent({
         <a
           href="/"
           aria-label="HTML Daemon home"
-          tabIndex={inactive ? -1 : undefined}
           onClick={(event) => {
             if (
               !event.metaKey &&
@@ -130,15 +109,14 @@ function SidebarContent({
         </a>
 
         <Button
-          id={isActiveDocked ? "toggle-sidebar" : undefined}
+          id={isDocked ? "toggle-sidebar" : undefined}
           type="button"
           variant="ghost"
           size="icon"
           aria-label={isDocked ? "Collapse sidebar" : "Dock sidebar"}
-          aria-expanded={isDocked ? !inactive : undefined}
+          aria-expanded={isDocked ? true : undefined}
           aria-controls="library"
           title={isDocked ? "Collapse sidebar (⌘B)" : "Dock sidebar (⌘B)"}
-          tabIndex={inactive ? -1 : undefined}
           onClick={onToggleSidebar}
         >
           <PanelLeft className="h-4 w-4" aria-hidden="true" />
@@ -147,11 +125,10 @@ function SidebarContent({
 
       <div className="flex shrink-0 flex-col gap-2 border-b border-border px-2.5 pt-2.5 pb-2.5">
         <Button
-          id={isActiveDocked ? "upload" : undefined}
+          id={isDocked ? "upload" : undefined}
           type="button"
           variant={selectedId ? "default" : "primary"}
           disabled={isUploading}
-          tabIndex={inactive ? -1 : undefined}
           onClick={onUpload}
           className="w-full justify-center"
         >
@@ -169,7 +146,6 @@ function SidebarContent({
               onChange={(event) => onSearchChange(event.target.value)}
               placeholder="Search documents..."
               aria-label="Search documents"
-              tabIndex={inactive ? -1 : undefined}
               className="w-full min-w-0 border-0 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
             />
             {!search ? (
@@ -177,7 +153,6 @@ function SidebarContent({
                 type="button"
                 aria-label="Open command menu"
                 title="Open command menu (⌘K)"
-                tabIndex={inactive ? -1 : undefined}
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
@@ -197,7 +172,6 @@ function SidebarContent({
             size="icon"
             aria-label="Refresh documents"
             title="Refresh documents"
-            tabIndex={inactive ? -1 : undefined}
             onClick={onRefresh}
             className="shrink-0"
           >
@@ -244,7 +218,6 @@ function SidebarContent({
                   key={item.id}
                   type="button"
                   aria-pressed={active}
-                  tabIndex={inactive ? -1 : undefined}
                   onClick={() => onSelect(item)}
                   className={cn(
                     "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[9px] text-left whitespace-normal transition-colors",
@@ -280,9 +253,8 @@ function SidebarContent({
           type="button"
           hidden={!hasNextPage}
           disabled={isFetchingNextPage}
-          tabIndex={inactive ? -1 : undefined}
           onClick={onLoadMore}
-          className="mt-2 w-full text-[11.5px] text-secondary"
+          className="mt-2 w-full text-[11.5px]! text-secondary!"
         >
           {isFetchingNextPage ? "Loading…" : "Load more"}
         </Button>
@@ -294,8 +266,7 @@ function SidebarContent({
       </div>
 
       <AccountMenu
-        activeIdPrefix={isActiveDocked}
-        inactive={inactive}
+        activeIdPrefix={isDocked}
         theme={theme}
         onToggleTheme={onToggleTheme}
         onOpenCommandMenu={onOpenCommandMenu}
@@ -306,27 +277,7 @@ function SidebarContent({
   );
 }
 
-export function DocumentSidebar({
-  collapsed,
-  documents,
-  selectedId,
-  search,
-  onSearchChange,
-  hasNextPage,
-  isFetchingNextPage,
-  isRefreshing,
-  isUploading,
-  theme,
-  onRefresh,
-  onSelect,
-  onLoadMore,
-  onOpenCommandMenu,
-  onToggleSidebar,
-  onUpload,
-  onToggleTheme,
-  onGoHome,
-  onNotify,
-}: DocumentSidebarProps) {
+export function DocumentSidebar({ collapsed, ...props }: DocumentSidebarProps) {
   const [animate, setAnimate] = useState(false);
   const [peeking, setPeeking] = useState(false);
   const peekRef = useRef<HTMLDivElement>(null);
@@ -359,34 +310,16 @@ export function DocumentSidebar({
 
   useEffect(() => clearCloseTimer, [clearCloseTimer]);
 
-  useEffect(() => {
-    if (!peeking) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !peekAccountMenuOpenRef.current) {
-        clearCloseTimer();
-        hoveredRef.current = false;
-        setPeeking(false);
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (
-        !peekAccountMenuOpenRef.current &&
-        target &&
-        !peekRef.current?.contains(target)
-      ) {
-        clearCloseTimer();
-        hoveredRef.current = false;
-        setPeeking(false);
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("pointerdown", onPointerDown);
-    };
-  }, [peeking, clearCloseTimer]);
+  useDismissable({
+    open: peeking,
+    refs: [peekRef],
+    disabled: () => peekAccountMenuOpenRef.current,
+    onClose: () => {
+      clearCloseTimer();
+      hoveredRef.current = false;
+      setPeeking(false);
+    },
+  });
 
   const openPeek = useCallback(() => {
     clearCloseTimer();
@@ -423,28 +356,7 @@ export function DocumentSidebar({
         className="sidebar-shell bg-surface"
       >
         <div className="sidebar-inner">
-          <SidebarContent
-            variant="docked"
-            inactive={collapsed}
-            documents={documents}
-            selectedId={selectedId}
-            search={search}
-            onSearchChange={onSearchChange}
-            hasNextPage={hasNextPage}
-            isFetchingNextPage={isFetchingNextPage}
-            isRefreshing={isRefreshing}
-            isUploading={isUploading}
-            theme={theme}
-            onRefresh={onRefresh}
-            onSelect={onSelect}
-            onLoadMore={onLoadMore}
-            onOpenCommandMenu={onOpenCommandMenu}
-            onToggleSidebar={onToggleSidebar}
-            onUpload={onUpload}
-            onToggleTheme={onToggleTheme}
-            onGoHome={onGoHome}
-            onNotify={onNotify}
-          />
+          {!collapsed ? <SidebarContent variant="docked" {...props} /> : null}
         </div>
       </aside>
 
@@ -473,46 +385,34 @@ export function DocumentSidebar({
             }}
             className="sidebar-peek hidden md:flex"
           >
-            <SidebarContent
-              variant="peek"
-              inactive={!peeking}
-              documents={documents}
-              selectedId={selectedId}
-              search={search}
-              onSearchChange={onSearchChange}
-              hasNextPage={hasNextPage}
-              isFetchingNextPage={isFetchingNextPage}
-              isRefreshing={isRefreshing}
-              isUploading={isUploading}
-              theme={theme}
-              onRefresh={onRefresh}
-              onSelect={onSelect}
-              onLoadMore={onLoadMore}
-              onOpenCommandMenu={() => {
-                setPeeking(false);
-                onOpenCommandMenu();
-              }}
-              onToggleSidebar={() => {
-                setPeeking(false);
-                onToggleSidebar();
-              }}
-              onUpload={() => {
-                setPeeking(false);
-                onUpload();
-              }}
-              onToggleTheme={onToggleTheme}
-              onGoHome={onGoHome}
-              onNotify={(msg) => {
-                setPeeking(false);
-                onNotify(msg);
-              }}
-              onAccountMenuOpenChange={(isOpen) => {
-                peekAccountMenuOpenRef.current = isOpen;
-                if (!isOpen && !hoveredRef.current) {
-                  scheduleClosePeek();
-                }
-              }}
-            />
+            {peeking ? (
+              <SidebarContent
+                variant="peek"
+                {...props}
+                onOpenCommandMenu={() => {
+                  setPeeking(false);
+                  props.onOpenCommandMenu();
+                }}
+                onToggleSidebar={() => {
+                  setPeeking(false);
+                  props.onToggleSidebar();
+                }}
+                onUpload={() => {
+                  setPeeking(false);
+                  props.onUpload();
+                }}
+                onNotify={(msg) => {
+                  setPeeking(false);
+                  props.onNotify(msg);
+                }}
+                onAccountMenuOpenChange={(isOpen) => {
+                  peekAccountMenuOpenRef.current = isOpen;
+                  if (!isOpen && !hoveredRef.current) {
+                    scheduleClosePeek();
+                  }
+                }}
+              />
+            ) : null}
           </div>
         </>
       ) : null}

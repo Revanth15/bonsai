@@ -22,6 +22,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { PreviewStage } from "@/components/preview-stage";
+import { useDismissable } from "@/hooks/use-dismissable";
 import type { Theme } from "@/hooks/use-theme";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
@@ -69,34 +70,13 @@ export function DocumentDetail({
     setMetaOpen(false);
   }, [doc.id]);
 
-  useEffect(() => {
-    if (!metaOpen) return;
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (
-        metaWrapRef.current &&
-        !metaWrapRef.current.contains(event.target as Node)
-      ) {
-        setMetaOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setMetaOpen(false);
-        metaWrapRef.current
-          ?.querySelector<HTMLButtonElement>("button")
-          ?.focus();
-      }
-    };
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [metaOpen]);
+  useDismissable({
+    open: metaOpen,
+    refs: [metaWrapRef],
+    onClose: () => setMetaOpen(false),
+    restoreFocus: () =>
+      metaWrapRef.current?.querySelector<HTMLButtonElement>("button")?.focus(),
+  });
 
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
