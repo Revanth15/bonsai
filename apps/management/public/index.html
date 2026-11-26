@@ -151,18 +151,46 @@
             ><button id="copy-url">Copy link</button
             ><button id="copy-id">Copy ID</button
             ><button id="delete" class="danger">Delete</button>
-            <div class="preview-status">
-              <span class="dot"></span><span>LIVE PREVIEW</span>
+            <div id="preview-status" class="preview-status">
+              <span class="dot"></span
+              ><span id="preview-status-text">LIVE PREVIEW</span>
               <span class="sep">·</span>
               <span id="version"></span>
             </div>
           </div>
-          <iframe
-            id="preview"
-            title="HTML document preview"
-            sandbox="allow-scripts allow-same-origin allow-downloads"
-            referrerpolicy="no-referrer"
-          ></iframe>
+          <div id="preview-stage" class="preview-stage" data-state="idle">
+            <iframe
+              id="preview"
+              title="HTML document preview"
+              sandbox="allow-scripts allow-same-origin allow-downloads"
+              referrerpolicy="no-referrer"
+            ></iframe>
+            <div
+              id="preview-loader"
+              class="preview-loader"
+              role="status"
+              aria-live="polite"
+              aria-hidden="true"
+            >
+              <div class="preview-progress" aria-hidden="true"></div>
+              <div class="preview-skeleton" aria-hidden="true">
+                <div class="preview-loader-badge">
+                  <span class="preview-loader-mark">&lt;/&gt;</span>
+                  <span id="preview-loader-title" class="preview-loader-title"
+                    >Loading preview…</span
+                  >
+                </div>
+                <div class="skeleton-bar skeleton-heading"></div>
+                <div class="skeleton-bar skeleton-line wide"></div>
+                <div class="skeleton-bar skeleton-line medium"></div>
+                <div class="skeleton-card skeleton-hero"></div>
+                <div class="skeleton-grid">
+                  <div class="skeleton-card"></div>
+                  <div class="skeleton-card"></div>
+                </div>
+              </div>
+            </div>
+          </div>
           <p class="storage-note">
             Page data defaults to browser local storage. Hover or click the
             &lt;/&gt; badge on any page to sync its data to Cloudflare D1 via a

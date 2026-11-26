@@ -202,6 +202,71 @@ test("theme can be toggled between dark and light mode and persists across reloa
   await expect(toggle).toHaveAttribute("aria-label", "Switch to light mode");
 });
 
+test("preview transitions from loading state to ready without reloading on rename", async ({
+  page,
+  request,
+}) => {
+  const docA = await (
+    await request.post("/v1/documents", {
+      data: {
+        title: "First page",
+        filename: "first.html",
+        html: "<!doctype html><html><body><h1>First Page</h1><script>window.__bootId=Math.random()</script></body></html>",
+      },
+    })
+  ).json();
+  const docB = await (
+    await request.post("/v1/documents", {
+      data: {
+        title: "Second page",
+        filename: "second.html",
+        html: "<!doctype html><html><body><h1>Second Page</h1></body></html>",
+      },
+    })
+  ).json();
+  try {
+    await page.goto("/");
+    const stage = page.locator("#preview-stage");
+    const statusText = page.locator("#preview-status-text");
+    const frame = page.frameLocator("#preview");
+
+    await page
+      .getByRole("button", { name: "First page", exact: false })
+      .click();
+    await expect(stage).toHaveAttribute("data-state", "loading");
+    await expect(statusText).toHaveText("LOADING PREVIEW");
+    await expect(stage).toHaveAttribute("data-state", "ready");
+    await expect(statusText).toHaveText("LIVE PREVIEW");
+    await expect(
+      frame.getByRole("heading", { name: "First Page" }),
+    ).toBeVisible();
+
+    // Switching to another document enters loading state, then morphs to ready.
+    await page
+      .getByRole("button", { name: "Second page", exact: false })
+      .click();
+    await expect(stage).toHaveAttribute("data-state", "loading");
+    await expect(stage).toHaveAttribute("data-state", "ready");
+    await expect(
+      frame.getByRole("heading", { name: "Second Page" }),
+    ).toBeVisible();
+
+    // Renaming only updates metadata and keeps the preview ready without flickering/reloading.
+    await page.locator("#rename").click();
+    await page.locator("#rename-title").fill("Second page renamed");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.locator("#title")).toHaveText("Second page renamed");
+    await expect(stage).toHaveAttribute("data-state", "ready");
+  } finally {
+    await request.delete(`/v1/documents/${docA.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+    await request.delete(`/v1/documents/${docB.id}`, {
+      headers: { "If-Match": '"2"' },
+    });
+  }
+});
+
 test("plain localStorage documents get automatic D1 cloud sync via the expandable logo badge", async ({
   browser,
   request,

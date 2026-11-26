@@ -93,11 +93,110 @@ function renderList() {
   moreButton.textContent = loadingMore ? "Loading…" : "Load more";
   refreshObserver();
 }
-function renderSelected() {
+let previewFrame = el<HTMLIFrameElement>("preview");
+const previewStage = el("preview-stage");
+const previewLoader = el("preview-loader");
+const previewLoaderTitle = el("preview-loader-title");
+const previewStatus = el("preview-status");
+const previewStatusText = el("preview-status-text");
+const MIN_PREVIEW_LOADER_MS = 140;
+const PREVIEW_LOAD_TIMEOUT_MS = 12000;
+let previewLoadToken = 0;
+let previewLoadedKey: string | null = null;
+let previewRevealTimer: ReturnType<typeof setTimeout> | undefined;
+let previewFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+let previewStartedAt = 0;
+function clearPreviewTimers() {
+  if (previewRevealTimer !== undefined) {
+    clearTimeout(previewRevealTimer);
+    previewRevealTimer = undefined;
+  }
+  if (previewFallbackTimer !== undefined) {
+    clearTimeout(previewFallbackTimer);
+    previewFallbackTimer = undefined;
+  }
+}
+function setPreviewState(state: "idle" | "loading" | "ready", title?: string) {
+  previewStage.dataset.state = state;
+  previewLoader.setAttribute("aria-hidden", String(state !== "loading"));
+  previewStatus.classList.toggle("is-loading", state === "loading");
+  previewStatusText.textContent =
+    state === "loading" ? "LOADING PREVIEW" : "LIVE PREVIEW";
+  if (title !== undefined) {
+    previewLoaderTitle.textContent = `Loading ${title}…`;
+  }
+}
+function revealPreview(token: number) {
+  if (token !== previewLoadToken) return;
+  clearPreviewTimers();
+  const reducedMotion = window.matchMedia?.(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
+  const elapsed = performance.now() - previewStartedAt;
+  const remaining = reducedMotion
+    ? 0
+    : Math.max(0, MIN_PREVIEW_LOADER_MS - elapsed);
+  const finish = () => {
+    if (token !== previewLoadToken) return;
+    requestAnimationFrame(() => {
+      if (token !== previewLoadToken) return;
+      requestAnimationFrame(() => {
+        if (token !== previewLoadToken) return;
+        setPreviewState("ready");
+      });
+    });
+  };
+  if (remaining > 0) {
+    previewRevealTimer = setTimeout(finish, remaining);
+  } else {
+    finish();
+  }
+}
+function attachPreviewListener(frame: HTMLIFrameElement, token: number) {
+  frame.addEventListener("load", () => {
+    if (frame !== previewFrame || token !== previewLoadToken) return;
+    if (previewStage.dataset.state !== "loading") return;
+    if (!selected || frame.getAttribute("src") !== selected.viewUrl) return;
+    revealPreview(token);
+  });
+}
+function loadPreview(item: DocumentMetadata, forceReload = false) {
+  const key = `${item.id}:${item.contentSha256}`;
+  if (!forceReload && previewLoadedKey === key) return;
+  previewLoadedKey = key;
+  const token = ++previewLoadToken;
+  clearPreviewTimers();
+  previewStartedAt = performance.now();
+  setPreviewState("loading", item.title);
+  // Replace the iframe node to avoid stale frames, white flash, or browser history entries.
+  const nextFrame = previewFrame.cloneNode(false) as HTMLIFrameElement;
+  nextFrame.removeAttribute("src");
+  attachPreviewListener(nextFrame, token);
+  previewFrame.replaceWith(nextFrame);
+  previewFrame = nextFrame;
+  // Flush the loading mask before starting iframe navigation.
+  void previewStage.offsetHeight;
+  previewFrame.src = item.viewUrl;
+  previewFallbackTimer = setTimeout(() => {
+    if (token === previewLoadToken && previewStage.dataset.state === "loading")
+      setPreviewState("ready");
+  }, PREVIEW_LOAD_TIMEOUT_MS);
+}
+function resetPreview() {
+  ++previewLoadToken;
+  previewLoadedKey = null;
+  clearPreviewTimers();
+  setPreviewState("idle");
+  const nextFrame = previewFrame.cloneNode(false) as HTMLIFrameElement;
+  nextFrame.removeAttribute("src");
+  previewFrame.replaceWith(nextFrame);
+  previewFrame = nextFrame;
+}
+function renderSelected(forceReload = false) {
   el("welcome").hidden = !!selected;
   el("selected").hidden = !selected;
   if (!selected) {
-    el<HTMLIFrameElement>("preview").src = "about:blank";
+    resetPreview();
     renderList();
     return;
   }
@@ -107,15 +206,20 @@ function renderSelected() {
   el("version").textContent = `VERSION ${selected.version}`;
   el<HTMLAnchorElement>("open").href = selected.viewUrl;
   el<HTMLAnchorElement>("download").href = selected.downloadUrl;
-  el<HTMLIFrameElement>("preview").src = selected.viewUrl;
+  loadPreview(selected, forceReload);
   renderList();
 }
-async function select(id: string) {
+async function select(id: string, forceReload = false) {
   const generation = ++selectionGeneration;
+  const cached = documents.find((doc) => doc.id === id);
+  if (cached) {
+    selected = cached;
+    renderSelected(forceReload);
+  }
   const item = await api<DocumentMetadata>(`/v1/documents/${id}`);
   if (generation !== selectionGeneration) return;
   selected = item;
-  renderSelected();
+  renderSelected(!cached && forceReload);
 }
 async function load(append = false) {
   if (append) {
@@ -192,7 +296,7 @@ function wireFile(button: string, input: string, replace = false) {
       }
       ++selectionGeneration;
       selected = item;
-      renderSelected();
+      renderSelected(replace);
       await load();
       message(replace ? "Document replaced." : "Document saved.");
     });
@@ -204,7 +308,7 @@ wireFile("replace", "replace-file", true);
 el("refresh").onclick = () =>
   void act(async () => {
     await load();
-    if (selected) await select(selected.id);
+    if (selected) await select(selected.id, true);
   });
 moreButton.onclick = () => void act(() => load(true));
 let searchTimer: ReturnType<typeof setTimeout>;
