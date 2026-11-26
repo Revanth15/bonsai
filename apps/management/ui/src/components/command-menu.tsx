@@ -157,6 +157,7 @@ export function CommandMenu({
                   aria-hidden="true"
                 />
                 <span>Open page in new tab</span>
+                <CommandShortcut>⌘M</CommandShortcut>
               </CommandItem>
               <CommandItem
                 value="rename document"

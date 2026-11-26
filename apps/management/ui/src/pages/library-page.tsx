@@ -121,6 +121,23 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     return documents.find((doc) => doc.id === selectedId);
   }, [selectedId, detailQuery.data, cachedSelected, documents]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "m"
+      ) {
+        if (!selected) return;
+        event.preventDefault();
+        window.open(selected.viewUrl, "_blank", "noopener,noreferrer");
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [selected]);
+
   const uploadMutation = useMutation({
     mutationFn: async (file: File) => {
       const html = await readHtmlFile(file);
@@ -386,12 +403,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
 
       <main
         id="workspace"
-        className={cn(
-          "grid min-h-0 w-full flex-1 overflow-hidden max-md:grid-cols-1 max-md:overflow-visible",
-          collapsed
-            ? "md:grid-cols-[minmax(0,1fr)]"
-            : "md:grid-cols-[230px_minmax(0,1fr)] lg:grid-cols-[280px_minmax(0,1fr)]",
-        )}
+        className="flex min-h-0 w-full flex-1 flex-col overflow-visible md:flex-row md:overflow-hidden"
       >
         <DocumentSidebar
           collapsed={collapsed}
@@ -405,9 +417,10 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
           onRefresh={handleRefresh}
           onSelect={handleSelect}
           onLoadMore={handleLoadMore}
+          onOpenCommandMenu={() => setCommandOpen(true)}
         />
 
-        <section className="flex min-h-0 min-w-0 flex-col bg-background">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
           {selected ? (
             <DocumentDetail
               document={selected}

@@ -339,6 +339,7 @@ test("SPA deep link loads document cleanly with zero console or CSP errors", asy
 test("command menu opens with Cmd/Ctrl+K and runs document and site actions", async ({
   page,
   request,
+  context,
 }) => {
   const doc = await (
     await request.post("/v1/documents", {
@@ -359,6 +360,13 @@ test("command menu opens with Cmd/Ctrl+K and runs document and site actions", as
     await page.goto("/");
     const dialog = page.locator("#command-dialog");
     const input = page.getByRole("combobox", { name: "Command menu" });
+
+    // Search documents field shows the ⌘K shortcut hint.
+    await expect(
+      page
+        .locator("#library")
+        .getByRole("button", { name: "Open command menu" }),
+    ).toHaveText("⌘K");
 
     await expect(dialog).not.toHaveAttribute("open", "");
     await page.keyboard.press("Control+k");
@@ -388,6 +396,17 @@ test("command menu opens with Cmd/Ctrl+K and runs document and site actions", as
         .frameLocator("#preview")
         .getByRole("heading", { name: "Palette Target" }),
     ).toBeVisible();
+
+    // Cmd/Ctrl+M opens the selected preview in a new tab.
+    const [openedTab] = await Promise.all([
+      context.waitForEvent("page"),
+      page.keyboard.press("Control+m"),
+    ]);
+    await expect(
+      openedTab.getByRole("heading", { name: "Palette Target" }),
+    ).toBeVisible();
+    expect(openedTab.url()).toBe(doc.viewUrl);
+    await openedTab.close();
 
     // Current document actions appear once a document is selected.
     await page.keyboard.press("Control+k");

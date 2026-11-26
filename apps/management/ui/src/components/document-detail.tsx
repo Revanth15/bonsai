@@ -86,6 +86,7 @@ export function DocumentDetail({
             href={doc.viewUrl}
             target="_blank"
             rel="noopener noreferrer"
+            title="Open page in new tab (⌘M)"
             className={cn(
               buttonVariants({ variant: "primary" }),
               "no-underline",
