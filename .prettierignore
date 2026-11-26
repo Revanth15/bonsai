@@ -3,6 +3,7 @@ node_modules
 dist
 apps/*/worker-configuration.d.ts
 apps/management/public/app.js
+apps/content/src/generated/storage-sdk.ts
 package-lock.json
 test-results
 playwright-report

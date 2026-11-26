@@ -7,7 +7,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "types": "wrangler types --strict-vars false --config apps/management/wrangler.jsonc --env-interface ManagementEnv apps/management/worker-configuration.d.ts && wrangler types --strict-vars false --config apps/content/wrangler.jsonc --env-interface ContentEnv apps/content/worker-configuration.d.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p apps/management/ui/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p apps/management/ui/tsconfig.json && tsc --noEmit -p apps/content/client/tsconfig.json",
     "test": "vitest run",
     "test:browser": "playwright test",
     "check": "npm run build && npm run typecheck && npm test && npm run test:browser",

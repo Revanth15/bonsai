@@ -2,6 +2,12 @@ import { env, applyD1Migrations } from "cloudflare:test";
 import { beforeAll, beforeEach, expect, it } from "vitest";
 import management from "../apps/management/src/index";
 import content from "../apps/content/src/index";
+import { hashText } from "../packages/contracts/src/http";
+import {
+  claimDocumentState,
+  getDocumentState,
+  updateDocumentState,
+} from "../packages/storage/src/index";
 const bindings = env as ManagementEnv & {
   TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
   TEST_PRODUCTION: {
@@ -69,7 +75,10 @@ it("round-trips exact UTF-8 bytes and returns isolated content headers", async (
   expect(served.headers.get("content-disposition")).toBe("inline");
   expect(doc.viewUrl).not.toContain("/v1/documents/");
   expect(served.headers.get("content-security-policy")).toContain(
-    "connect-src 'none'",
+    "connect-src 'self'",
+  );
+  expect(served.headers.get("content-security-policy")).toContain(
+    "script-src 'self' 'unsafe-inline'",
   );
   expect(served.headers.get("content-security-policy")).toContain(
     "sandbox allow-scripts allow-same-origin allow-downloads",
@@ -262,4 +271,380 @@ it("uses the custom-domain configuration for viewer URLs and frame isolation", a
     { ...contentEnv, ...contentConfig.vars },
   );
   expect(rejected.status).toBe(404);
+});
+
+it("serves the storage SDK on the content origin and rejects wrong hosts or methods", async () => {
+  const sdk = await content.fetch(
+    new Request("http://localhost:8788/__hd/storage.js"),
+    contentEnv,
+  );
+  expect(sdk.status).toBe(200);
+  expect(sdk.headers.get("content-type")).toBe(
+    "text/javascript; charset=utf-8",
+  );
+  expect(sdk.headers.get("cache-control")).toContain("no-transform");
+  expect(await sdk.text()).toContain("htmlDaemonStorage");
+  expect(
+    (
+      await content.fetch(
+        new Request("http://localhost:8788/__hd/storage.js", {
+          method: "POST",
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(405);
+  expect(
+    (
+      await content.fetch(
+        new Request("http://wrong.example/__hd/storage.js"),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(404);
+});
+
+it("creates, reads, updates with atomic versioning, cascades, and deletes D1 document state", async () => {
+  const docA = (await (await create({ title: "Doc A" })).json()) as {
+    id: string;
+  };
+  const docB = (await (await create({ title: "Doc B" })).json()) as {
+    id: string;
+  };
+  const stateUrl = (id: string) =>
+    `http://localhost:8788/api/v1/documents/${id}/state`;
+
+  const createdRes = await content.fetch(
+    new Request(stateUrl(docA.id), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data: { count: 1, note: "hello 🌱" } }),
+    }),
+    contentEnv,
+  );
+  expect(createdRes.status).toBe(201);
+  expect(createdRes.headers.get("etag")).toBe('"1"');
+  const created = (await createdRes.json()) as {
+    id: string;
+    documentId: string;
+    token: string;
+    mode: string;
+    data: { count: number; note: string };
+    version: number;
+  };
+  expect(created.documentId).toBe(docA.id);
+  expect(created.mode).toBe("link");
+  expect(created.data).toEqual({ count: 1, note: "hello 🌱" });
+  expect(created.token.length).toBeGreaterThanOrEqual(32);
+
+  // Raw token is never stored in D1; only its SHA-256 hash is persisted.
+  const rawRow = await bindings.DB.prepare(
+    "SELECT token_hash FROM document_states WHERE id=?",
+  )
+    .bind(created.id)
+    .first<{ token_hash: string }>();
+  expect(rawRow?.token_hash).toBe(await hashText(created.token));
+  expect(rawRow?.token_hash).not.toBe(created.token);
+
+  // Reading with valid token works, but never leaks across documents.
+  const fetched = await content.fetch(
+    new Request(stateUrl(docA.id), {
+      headers: { "X-State-Token": created.token },
+    }),
+    contentEnv,
+  );
+  expect(fetched.status).toBe(200);
+  expect(await fetched.json()).toMatchObject({
+    id: created.id,
+    data: { count: 1, note: "hello 🌱" },
+    version: 1,
+  });
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl(docB.id), {
+          headers: { "X-State-Token": created.token },
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(404);
+
+  // Concurrent conditional PUTs allow only one writer.
+  const put = () =>
+    content.fetch(
+      new Request(stateUrl(docA.id), {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-State-Token": created.token,
+          "If-Match": '"1"',
+        },
+        body: JSON.stringify({ data: { count: 2 } }),
+      }),
+      contentEnv,
+    );
+  const race = await Promise.all([put(), put()]);
+  expect(race.map((r) => r.status).sort()).toEqual([200, 412]);
+
+  // Deleting the state requires the current version.
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl(docA.id), {
+          method: "DELETE",
+          headers: {
+            "X-State-Token": created.token,
+            "If-Match": '"1"',
+          },
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(412);
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl(docA.id), {
+          method: "DELETE",
+          headers: {
+            "X-State-Token": created.token,
+            "If-Match": '"2"',
+          },
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(204);
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl(docA.id), {
+          headers: { "X-State-Token": created.token },
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(404);
+
+  // Deleting the parent document cascades and deletes its cloud states.
+  const second = (await (
+    await content.fetch(
+      new Request(stateUrl(docB.id), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data: { saved: true } }),
+      }),
+      contentEnv,
+    )
+  ).json()) as { token: string };
+  expect(
+    (
+      await request(`/v1/documents/${docB.id}`, {
+        method: "DELETE",
+        headers: { "If-Match": '"1"' },
+      })
+    ).status,
+  ).toBe(204);
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl(docB.id), {
+          headers: { "X-State-Token": second.token },
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(404);
+});
+
+it("enforces state API validation, size caps, auth headers, and same-origin checks", async () => {
+  const doc = (await (await create()).json()) as { id: string };
+  const stateUrl = `http://localhost:8788/api/v1/documents/${doc.id}/state`;
+
+  expect(
+    (
+      await content.fetch(
+        new Request("http://localhost:8788/api/v1/documents/not-a-uuid/state"),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await content.fetch(
+        new Request(`http://wrong.example/api/v1/documents/${doc.id}/state`),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(404);
+  expect((await content.fetch(new Request(stateUrl), contentEnv)).status).toBe(
+    401,
+  );
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl, { headers: { "X-State-Token": "short" } }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://evil.example",
+          },
+          body: JSON.stringify({ data: {} }),
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Sec-Fetch-Site": "cross-site",
+          },
+          body: JSON.stringify({ data: {} }),
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain" },
+          body: "{}",
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(415);
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: "a".repeat(524289) }),
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(413);
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: "\ud800" }),
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(400);
+
+  const created = (await (
+    await content.fetch(
+      new Request(stateUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data: { ok: true } }),
+      }),
+      contentEnv,
+    )
+  ).json()) as { token: string };
+
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            "X-State-Token": created.token,
+          },
+          body: JSON.stringify({ data: { ok: false } }),
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(428);
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            "X-State-Token": created.token,
+            "If-Match": '"1"',
+          },
+          body: JSON.stringify({}),
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(400);
+});
+
+it("supports claiming a link state into a future authenticated owner account", async () => {
+  const doc = (await (await create()).json()) as { id: string };
+  const stateUrl = `http://localhost:8788/api/v1/documents/${doc.id}/state`;
+  const created = (await (
+    await content.fetch(
+      new Request(stateUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data: { progress: 40 } }),
+      }),
+      contentEnv,
+    )
+  ).json()) as { token: string };
+
+  const tokenHash = await hashText(created.token);
+  const claimed = await claimDocumentState(
+    bindings.DB,
+    doc.id,
+    tokenHash,
+    "student-42",
+    true,
+  );
+  expect(claimed?.owner_id).toBe("student-42");
+  expect(claimed?.token_hash).toBeNull();
+  expect(claimed?.version).toBe(2);
+
+  // Old anonymous link token is revoked once claimed with revokeLinkToken=true.
+  expect(
+    await getDocumentState(bindings.DB, doc.id, { kind: "token", tokenHash }),
+  ).toBeNull();
+
+  // Future authenticated owner can read and conditionally update their state.
+  const ownerRow = await getDocumentState(bindings.DB, doc.id, {
+    kind: "owner",
+    ownerId: "student-42",
+  });
+  expect(JSON.parse(ownerRow!.data)).toEqual({ progress: 40 });
+  const updated = await updateDocumentState(
+    bindings.DB,
+    doc.id,
+    { kind: "owner", ownerId: "student-42" },
+    2,
+    JSON.stringify({ progress: 100 }),
+    16,
+  );
+  expect(updated?.version).toBe(3);
+  expect(JSON.parse(updated!.data)).toEqual({ progress: 100 });
 });

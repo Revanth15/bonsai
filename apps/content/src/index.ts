@@ -1,5 +1,38 @@
-import { UUID, viewUrl } from "../../../packages/contracts/src/index";
-import { getContent } from "../../../packages/storage/src/index";
+import {
+  ApiError,
+  MAX_STATE_BYTES,
+  STATE_TOKEN_HEADER,
+  UUID,
+  contentOriginFor,
+  viewUrl,
+  type CreatedDocumentStateRecord,
+  type DocumentStateRecord,
+} from "../../../packages/contracts/src/index";
+import {
+  checkFields,
+  checkSameOriginMutation,
+  checkStateData,
+  expectedVersion,
+  generateStateToken,
+  hashText,
+  parseStateToken,
+  readJsonObject,
+} from "../../../packages/contracts/src/http";
+import {
+  deleteDocumentState,
+  documentExists,
+  getContent,
+  getDocumentState,
+  insertDocumentState,
+  updateDocumentState,
+  type DocumentStateRow,
+  type StateAccess,
+} from "../../../packages/storage/src/index";
+import { STORAGE_SDK_JS } from "./generated/storage-sdk";
+
+const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
+const MAX_STATE_JSON_ENVELOPE = MAX_STATE_BYTES * 6 + 4096;
+
 export function contentHeaders(adminOrigin: string) {
   return {
     "Content-Type": "text/html; charset=utf-8",
@@ -10,18 +43,241 @@ export function contentHeaders(adminOrigin: string) {
     "Permissions-Policy":
       "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     "Origin-Agent-Cluster": "?1",
-    "Content-Security-Policy": `sandbox allow-scripts allow-same-origin allow-downloads; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors ${adminOrigin}`,
+    "Content-Security-Policy": `sandbox allow-scripts allow-same-origin allow-downloads; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'self'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors ${adminOrigin}`,
   };
 }
+
+function isValidSdkOrigin(template: string, url: URL): boolean {
+  const hostId = url.hostname.split(".")[0];
+  if (UUID.test(hostId) && url.origin === contentOriginFor(template, hostId))
+    return true;
+  return url.origin === contentOriginFor(template, PLACEHOLDER_ID);
+}
+
+function stateRecord(row: DocumentStateRow): DocumentStateRecord {
+  return {
+    id: row.id,
+    documentId: row.document_id,
+    mode: row.owner_id ? "account" : "link",
+    data: JSON.parse(row.data),
+    sizeBytes: row.size_bytes,
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function apiResponse(response: Response, requestId: string): Response {
+  const wrapped = new Response(response.body, response);
+  wrapped.headers.set("X-Request-Id", requestId);
+  wrapped.headers.set("X-Content-Type-Options", "nosniff");
+  wrapped.headers.set("Cache-Control", "no-store, no-transform");
+  wrapped.headers.set("Referrer-Policy", "no-referrer");
+  return wrapped;
+}
+
+async function resolveStateAccess(request: Request): Promise<StateAccess> {
+  // Future auth hook: resolve authenticated session / CLI bearer token into
+  // { kind: "owner", ownerId } here before falling back to X-State-Token.
+  const token = parseStateToken(request.headers.get(STATE_TOKEN_HEADER));
+  return { kind: "token", tokenHash: await hashText(token) };
+}
+
+async function missedStateMutation(
+  db: D1Database,
+  documentId: string,
+  access: StateAccess,
+): Promise<never> {
+  if (!(await getDocumentState(db, documentId, access)))
+    throw new ApiError(404, "NOT_FOUND", "State not found.");
+  throw new ApiError(
+    412,
+    "VERSION_CONFLICT",
+    "State changed. Reload the latest version before retrying.",
+  );
+}
+
+async function handleStateApi(
+  request: Request,
+  env: ContentEnv,
+  url: URL,
+  id: string,
+): Promise<Response> {
+  const requestId = crypto.randomUUID();
+  const method = request.method;
+  try {
+    if (!UUID.test(id))
+      throw new ApiError(
+        400,
+        "INVALID_ID",
+        "Expected a lowercase UUID document ID.",
+      );
+    if (url.origin !== contentOriginFor(env.CONTENT_BASE_URL, id))
+      throw new ApiError(404, "NOT_FOUND", "Document not found.");
+    if (!["GET", "HEAD"].includes(method))
+      checkSameOriginMutation(request, url);
+
+    if (method === "POST") {
+      const body = await readJsonObject(
+        request,
+        MAX_STATE_JSON_ENVELOPE,
+        "STATE_TOO_LARGE",
+      );
+      checkFields(body, ["data"]);
+      const dataValue = "data" in body ? body.data : {};
+      const { serialized, sizeBytes } = checkStateData(dataValue);
+      if (!(await documentExists(env.DB, id)))
+        throw new ApiError(404, "NOT_FOUND", "Document not found.");
+      const token = generateStateToken();
+      const tokenHash = await hashText(token);
+      const now = new Date().toISOString();
+      const row: DocumentStateRow = {
+        id: crypto.randomUUID(),
+        document_id: id,
+        owner_id: null,
+        token_hash: tokenHash,
+        data: serialized,
+        size_bytes: sizeBytes,
+        version: 1,
+        created_at: now,
+        updated_at: now,
+      };
+      await insertDocumentState(env.DB, row);
+      const created: CreatedDocumentStateRecord = {
+        ...stateRecord(row),
+        token,
+      };
+      return apiResponse(
+        Response.json(created, {
+          status: 201,
+          headers: {
+            Location: `/api/v1/documents/${id}/state`,
+            ETag: '"1"',
+          },
+        }),
+        requestId,
+      );
+    }
+
+    if (method === "GET") {
+      const access = await resolveStateAccess(request);
+      const row = await getDocumentState(env.DB, id, access);
+      if (!row) throw new ApiError(404, "NOT_FOUND", "State not found.");
+      return apiResponse(
+        Response.json(stateRecord(row), {
+          status: 200,
+          headers: { ETag: `"${row.version}"` },
+        }),
+        requestId,
+      );
+    }
+
+    if (method === "PUT") {
+      const access = await resolveStateAccess(request);
+      const version = expectedVersion(request);
+      const body = await readJsonObject(
+        request,
+        MAX_STATE_JSON_ENVELOPE,
+        "STATE_TOO_LARGE",
+      );
+      checkFields(body, ["data"]);
+      if (!("data" in body))
+        throw new ApiError(400, "INVALID_FIELD", "Provide data.");
+      const { serialized, sizeBytes } = checkStateData(body.data);
+      const row = await updateDocumentState(
+        env.DB,
+        id,
+        access,
+        version,
+        serialized,
+        sizeBytes,
+      );
+      if (!row) return await missedStateMutation(env.DB, id, access);
+      return apiResponse(
+        Response.json(stateRecord(row), {
+          status: 200,
+          headers: { ETag: `"${row.version}"` },
+        }),
+        requestId,
+      );
+    }
+
+    if (method === "DELETE") {
+      const access = await resolveStateAccess(request);
+      const version = expectedVersion(request);
+      if (!(await deleteDocumentState(env.DB, id, access, version)))
+        return await missedStateMutation(env.DB, id, access);
+      return apiResponse(new Response(null, { status: 204 }), requestId);
+    }
+
+    return apiResponse(
+      new Response(null, {
+        status: 405,
+        headers: { Allow: "GET, POST, PUT, DELETE" },
+      }),
+      requestId,
+    );
+  } catch (error) {
+    const known = error instanceof ApiError;
+    if (!known)
+      console.error(
+        JSON.stringify({
+          event: "state_request_failed",
+          requestId,
+          id,
+          message: error instanceof Error ? error.message : "Unknown error",
+        }),
+      );
+    return apiResponse(
+      Response.json(
+        {
+          error: {
+            code: known ? error.code : "INTERNAL_ERROR",
+            message: known ? error.message : "Internal server error.",
+            requestId,
+          },
+        },
+        { status: known ? error.status : 500 },
+      ),
+      requestId,
+    );
+  }
+}
+
 export default {
   async fetch(request: Request, env: ContentEnv): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/__hd/storage.js") {
+      const sdkHeaders = {
+        "Content-Type": "text/javascript; charset=utf-8",
+        "Cache-Control": "no-store, no-transform",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+      };
+      if (!isValidSdkOrigin(env.CONTENT_BASE_URL, url))
+        return new Response("Not found.", { status: 404, headers: sdkHeaders });
+      if (!["GET", "HEAD"].includes(request.method))
+        return new Response(null, {
+          status: 405,
+          headers: { ...sdkHeaders, Allow: "GET, HEAD" },
+        });
+      return new Response(request.method === "HEAD" ? null : STORAGE_SDK_JS, {
+        headers: sdkHeaders,
+      });
+    }
+
+    const stateMatch = /^\/api\/v1\/documents\/([^/]+)\/state$/.exec(
+      url.pathname,
+    );
+    if (stateMatch) return handleStateApi(request, env, url, stateMatch[1]);
+
     const headers = contentHeaders(env.ADMIN_ORIGIN);
     if (!["GET", "HEAD"].includes(request.method))
       return new Response(null, {
         status: 405,
         headers: { ...headers, Allow: "GET, HEAD" },
       });
-    const url = new URL(request.url);
     const candidate =
       url.pathname.match(/^\/d\/([^/]+)$/)?.[1] ?? url.hostname.split(".")[0];
     if (

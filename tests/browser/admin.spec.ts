@@ -174,3 +174,99 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
   await expect(sidebar).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 });
+
+test("documents can opt into D1 cloud sync links and persist across separate browser sessions", async ({
+  browser,
+  request,
+}) => {
+  const syncedHtml = `<!doctype html><html><head><meta charset="utf-8"><script src="/__hd/storage.js"></script></head><body>
+<h1>Sync fixture</h1>
+<input id="note" type="text" />
+<button id="save-now" type="button">Save</button>
+<output id="mode"></output>
+<script>
+const store = window.htmlDaemonStorage;
+const input = document.querySelector('#note');
+const modeOut = document.querySelector('#mode');
+async function render(state) {
+  input.value = state?.note ?? '';
+  modeOut.textContent = store.getMode();
+}
+store.subscribe((s) => { modeOut.textContent = s.mode; });
+store.mountSwitcher({ onReload: render });
+store.load({ note: '' }).then(render);
+input.oninput = () => store.save({ note: input.value });
+document.querySelector('#save-now').onclick = () => store.save({ note: input.value }, { immediate: true });
+</script></body></html>`;
+
+  const response = await request.post("/v1/documents", {
+    data: { title: "Sync fixture", filename: "sync.html", html: syncedHtml },
+  });
+  expect(response.status()).toBe(201);
+  const doc = await response.json();
+
+  const contextA = await browser.newContext();
+  const contextB = await browser.newContext();
+  try {
+    const pageA = await contextA.newPage();
+    let putCount = 0;
+    pageA.on("request", (req) => {
+      if (req.method() === "PUT" && req.url().endsWith("/state")) putCount++;
+    });
+
+    await pageA.goto(doc.viewUrl);
+    await expect(pageA.locator("#mode")).toHaveText("local");
+
+    // Local mode saves in browser localStorage and survives reload.
+    await pageA.locator("#note").fill("Draft on laptop A");
+    await pageA.reload();
+    await expect(pageA.locator("#note")).toHaveValue("Draft on laptop A");
+    await expect(pageA.locator("#mode")).toHaveText("local");
+
+    // Opt into cloud sync via the built-in switcher.
+    await pageA.getByRole("button", { name: "Sync to cloud" }).click();
+    await expect(pageA.locator("#mode")).toHaveText("cloud");
+    await expect(pageA).toHaveURL(/#s=[A-Za-z0-9_-]{32,}/);
+    const syncUrl = pageA.url();
+
+    // Typing saves locally right away without hammering D1 on every keystroke.
+    await pageA.locator("#note").fill("Synced from laptop A");
+    await expect(pageA.getByText("Unsynced changes")).toBeVisible();
+    expect(putCount).toBe(0);
+
+    // Clicking "Sync now" flushes buffered edits to D1 immediately.
+    await pageA.getByRole("button", { name: "Sync now" }).click();
+    await expect(pageA.getByText("Cloud synced")).toBeVisible();
+    expect(putCount).toBe(1);
+
+    // Open the unique sync link in a completely isolated browser context (laptop B).
+    const pageB = await contextB.newPage();
+    await pageB.goto(syncUrl);
+    await expect(pageB.locator("#mode")).toHaveText("cloud");
+    await expect(pageB.locator("#note")).toHaveValue("Synced from laptop A");
+
+    // Verify interval sync works automatically (using a short test interval).
+    await pageB.evaluate(() =>
+      window.htmlDaemonStorage?.configure({ syncIntervalMs: 250 }),
+    );
+    await pageB.locator("#note").fill("Edited on laptop B");
+    await expect(pageB.getByText("Unsynced changes")).toBeVisible();
+    await expect(pageB.getByText("Cloud synced")).toBeVisible();
+
+    await pageA.reload();
+    await expect(pageA.locator("#note")).toHaveValue("Edited on laptop B");
+
+    // Switching back to local copies state into localStorage and clears the hash token.
+    await pageA.getByRole("button", { name: "Use local" }).click();
+    await expect(pageA.locator("#mode")).toHaveText("local");
+    expect(pageA.url()).toBe(doc.viewUrl);
+    await pageA.reload();
+    await expect(pageA.locator("#note")).toHaveValue("Edited on laptop B");
+  } finally {
+    await contextA.close();
+    await contextB.close();
+    await request.delete(`/v1/documents/${doc.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+  }
+});

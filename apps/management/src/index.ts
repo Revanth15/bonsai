@@ -15,6 +15,7 @@ import {
   expectedVersion,
   parseCursor,
   checkFields,
+  checkSameOriginMutation,
 } from "./validation";
 
 function metadata(
@@ -49,20 +50,7 @@ async function route(request: Request, env: ManagementEnv): Promise<Response> {
   const url = new URL(request.url),
     path = url.pathname,
     method = request.method;
-  if (!["GET", "HEAD"].includes(method)) {
-    const origin = request.headers.get("origin");
-    if (
-      (origin && origin !== url.origin) ||
-      ["cross-site", "same-site"].includes(
-        request.headers.get("sec-fetch-site") ?? "",
-      )
-    )
-      throw new ApiError(
-        403,
-        "CROSS_ORIGIN_REQUEST",
-        "Cross-origin mutations are not allowed.",
-      );
-  }
+  if (!["GET", "HEAD"].includes(method)) checkSameOriginMutation(request, url);
   if (path === "/health" && method === "GET") return json({ status: "ok" });
   if (path === "/v1/documents") {
     if (method === "POST") {

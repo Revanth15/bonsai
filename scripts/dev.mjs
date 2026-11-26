@@ -2,12 +2,8 @@ import { readFile, readdir } from "node:fs/promises";
 import { build } from "esbuild";
 import { parse } from "jsonc-parser";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-await build({
-  entryPoints: ["apps/management/ui/app.ts"],
-  bundle: true,
-  outfile: "apps/management/public/app.js",
-  target: "es2022",
-});
+import { buildClientBundles } from "./build-client.mjs";
+await buildClientBundles(false);
 const workers = [];
 for (const app of ["management", "content"]) {
   const config = parse(await readFile(`apps/${app}/wrangler.jsonc`, "utf8"));
