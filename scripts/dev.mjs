@@ -24,7 +24,7 @@ for (const app of ["management", "content"]) {
     ...(app === "management"
       ? {
           assets: {
-            directory: "apps/management/public",
+            directory: "apps/management/dist",
             binding: "ASSETS",
             run_worker_first: true,
             routerConfig: { has_user_worker: true },

@@ -1,16 +1,16 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { build } from "esbuild";
+import { build as esbuild } from "esbuild";
+import { build as viteBuild } from "vite";
 
 export async function buildClientBundles(minify = true) {
-  await build({
-    entryPoints: ["apps/management/ui/app.ts"],
-    bundle: true,
-    minify,
-    sourcemap: false,
-    outfile: "apps/management/public/app.js",
-    target: "es2022",
+  await viteBuild({
+    configFile: "apps/management/ui/vite.config.ts",
+    build: {
+      minify: minify ? "esbuild" : false,
+    },
+    logLevel: "warn",
   });
-  const sdk = await build({
+  const sdk = await esbuild({
     entryPoints: ["apps/content/client/storage.ts"],
     bundle: true,
     minify,

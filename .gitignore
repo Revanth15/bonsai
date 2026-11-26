@@ -1,7 +1,7 @@
 node_modules/
 .wrangler/
 dist/
-apps/management/public/app.js
+apps/management/dist
 playwright-report/
 test-results/
 .dev.vars*

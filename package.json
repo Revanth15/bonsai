@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "dev:ui": "vite --config apps/management/ui/vite.config.ts",
     "build": "node scripts/build.mjs",
     "types": "wrangler types --strict-vars false --config apps/management/wrangler.jsonc --env-interface ManagementEnv apps/management/worker-configuration.d.ts && wrangler types --strict-vars false --config apps/content/wrangler.jsonc --env-interface ContentEnv apps/content/worker-configuration.d.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p apps/management/ui/tsconfig.json && tsc --noEmit -p apps/content/client/tsconfig.json",
@@ -19,14 +20,30 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.8.2",
     "@playwright/test": "1.65.1",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "26.6.6",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
     "esbuild": "0.28.2",
     "jsonc-parser": "3.3.1",
     "miniflare": "5.20261113.0-beta",
     "prettier": "3.10.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "7.0.2",
+    "vite": "^8.4.0",
     "vitest": "5.1.0",
     "wrangler": "4.162.0",
     "yaml": "2.9.1"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-router": "^1.170.46",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.81.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.1"
   }
 }

@@ -2,7 +2,7 @@ node_modules
 .wrangler
 dist
 apps/*/worker-configuration.d.ts
-apps/management/public/app.js
+apps/management/dist
 apps/content/src/generated/storage-sdk.ts
 package-lock.json
 test-results

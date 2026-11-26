@@ -189,11 +189,20 @@ async function route(request: Request, env: ManagementEnv): Promise<Response> {
     throw new ApiError(404, "NOT_FOUND", "API route not found.");
   if (!["GET", "HEAD"].includes(method))
     return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-  return env.ASSETS.fetch(request);
+  const asset = await env.ASSETS.fetch(request);
+  if (
+    asset.status === 404 &&
+    !path.startsWith("/assets/") &&
+    !path.includes(".")
+  ) {
+    return env.ASSETS.fetch(new Request(new URL("/", url), request));
+  }
+  return asset;
 }
 export default {
   async fetch(request: Request, env: ManagementEnv): Promise<Response> {
     const requestId = crypto.randomUUID();
+    const requestPath = new URL(request.url).pathname;
     let response: Response;
     try {
       response = await route(request, env);
@@ -221,7 +230,12 @@ export default {
     response = new Response(response.body, response);
     response.headers.set("X-Request-Id", requestId);
     response.headers.set("X-Content-Type-Options", "nosniff");
-    response.headers.set("Cache-Control", "no-store, no-transform");
+    response.headers.set(
+      "Cache-Control",
+      requestPath.startsWith("/assets/") && response.status === 200
+        ? "public, max-age=31536000, immutable"
+        : "no-store, no-transform",
+    );
     response.headers.set("Referrer-Policy", "no-referrer");
     if (!response.headers.has("Content-Security-Policy")) {
       const contentOrigin = new URL(

@@ -1,0 +1,352 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-surface: var(--surface);
+  --color-surface-sub: var(--surface-sub);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-active: var(--surface-active);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-border-hover: var(--border-hover);
+  --color-border-focus: var(--border-focus);
+  --color-secondary: var(--text-secondary);
+  --color-muted-foreground: var(--muted);
+  --color-primary: var(--accent);
+  --color-primary-hover: var(--accent-hover);
+  --color-primary-soft: var(--accent-soft);
+  --color-primary-border: var(--accent-border);
+  --color-primary-text: var(--accent-text);
+  --color-destructive: var(--danger);
+  --color-destructive-bg: var(--danger-bg);
+  --color-destructive-border: var(--danger-border);
+  --color-destructive-solid: var(--danger-solid);
+  --color-destructive-solid-hover: var(--danger-solid-hover);
+}
+
+:root {
+  color-scheme: dark;
+  font-family:
+    Inter,
+    ui-sans-serif,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  font-synthesis: none;
+  --bg: #0f0f0f;
+  --surface: #151515;
+  --surface-sub: #121212;
+  --surface-elevated: #1d1d1d;
+  --surface-hover: #252525;
+  --surface-active: #272727;
+  --border: #262626;
+  --border-strong: #383838;
+  --border-hover: #464646;
+  --border-focus: #525252;
+  --text: #ededed;
+  --text-secondary: #a3a3a3;
+  --muted: #767676;
+  --accent: #2ea06a;
+  --accent-hover: #268a5a;
+  --accent-soft: rgba(46, 160, 106, 0.14);
+  --accent-border: rgba(46, 160, 106, 0.35);
+  --accent-text: #4cc38a;
+  --danger: #e26d65;
+  --danger-bg: rgba(226, 109, 101, 0.12);
+  --danger-border: rgba(226, 109, 101, 0.32);
+  --danger-solid: #b93d35;
+  --danger-solid-hover: #a0332c;
+  --scrollbar-thumb: #333333;
+  --message-bg: #1a241f;
+  --message-text: #d6f5e3;
+  --message-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --message-error-bg: #271918;
+  --message-error-text: #f6c4c0;
+  --dialog-shadow: 0 24px 72px rgba(0, 0, 0, 0.65);
+  --dialog-backdrop: rgba(0, 0, 0, 0.72);
+  --menu-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --skeleton-base: #191919;
+  --skeleton-shine: #252525;
+  --skeleton-border: #232323;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f5f5;
+  --surface: #ffffff;
+  --surface-sub: #fafafa;
+  --surface-elevated: #ffffff;
+  --surface-hover: #f0f0f0;
+  --surface-active: #ebebeb;
+  --border: #e4e4e4;
+  --border-strong: #d0d0d0;
+  --border-hover: #b8b8b8;
+  --border-focus: #9a9a9a;
+  --text: #171717;
+  --text-secondary: #525252;
+  --muted: #737373;
+  --accent: #1f8a58;
+  --accent-hover: #197349;
+  --accent-soft: rgba(31, 138, 88, 0.11);
+  --accent-border: rgba(31, 138, 88, 0.32);
+  --accent-text: #197349;
+  --danger: #c6362e;
+  --danger-bg: rgba(198, 54, 46, 0.08);
+  --danger-border: rgba(198, 54, 46, 0.3);
+  --danger-solid: #c6362e;
+  --danger-solid-hover: #a82b24;
+  --scrollbar-thumb: #cccccc;
+  --message-bg: #eef9f2;
+  --message-text: #145335;
+  --message-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+  --message-error-bg: #fdf2f2;
+  --message-error-text: #9b221c;
+  --dialog-shadow: 0 24px 72px rgba(0, 0, 0, 0.18);
+  --dialog-backdrop: rgba(15, 15, 15, 0.42);
+  --menu-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+  --skeleton-base: #eaeaea;
+  --skeleton-shine: #f6f6f6;
+  --skeleton-border: #e0e0e0;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  body {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 680px) {
+    body {
+      height: auto;
+      min-height: 100dvh;
+      overflow: auto;
+    }
+  }
+}
+
+.library-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.toast-banner {
+  border: 1px solid var(--accent-border);
+  background: var(--message-bg);
+  color: var(--message-text);
+  box-shadow: var(--message-shadow);
+}
+
+.toast-banner.error {
+  border-color: var(--danger-border);
+  background: var(--message-error-bg);
+  color: var(--message-error-text);
+}
+
+.actions-menu-surface {
+  box-shadow: var(--menu-shadow);
+}
+
+.hd-dialog {
+  margin: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 24px;
+  max-width: 420px;
+  width: calc(100% - 32px);
+  background: var(--surface-elevated);
+  color: var(--text);
+  box-shadow: var(--dialog-shadow);
+}
+
+.hd-dialog::backdrop {
+  background: var(--dialog-backdrop);
+}
+
+/* Flicker-free preview morphing stage */
+.preview-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.preview-stage iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+.preview-stage[data-state="ready"] iframe {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body:has(dialog[open]) .preview-stage iframe {
+  pointer-events: none;
+}
+
+.preview-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--bg);
+  opacity: 0;
+  transform: scale(1);
+  filter: blur(0);
+  pointer-events: none;
+  transition: none;
+  will-change: opacity, transform, filter;
+}
+
+.preview-stage[data-state="loading"] .preview-loader {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+  pointer-events: auto;
+  transition: none;
+}
+
+.preview-stage[data-state="ready"] .preview-loader {
+  opacity: 0;
+  transform: scale(1.016);
+  filter: blur(6px);
+  pointer-events: none;
+  transition:
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 280ms ease;
+}
+
+.preview-progress {
+  position: relative;
+  width: 100%;
+  height: 2px;
+  overflow: hidden;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.preview-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--accent),
+    var(--accent-text),
+    transparent
+  );
+  transform: translateX(-100%);
+}
+
+.preview-stage[data-state="loading"] .preview-progress::after {
+  animation: progress-slide 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.preview-stage[data-state="loading"] .preview-skeleton {
+  animation: skeleton-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.skeleton-block {
+  position: relative;
+  overflow: hidden;
+  background: var(--skeleton-base);
+  border: 1px solid var(--skeleton-border);
+}
+
+.skeleton-block::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    var(--skeleton-shine) 50%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+}
+
+.preview-stage[data-state="loading"] .skeleton-block::after {
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(360%);
+  }
+}
+
+@keyframes skeleton-enter {
+  from {
+    opacity: 0.45;
+    transform: translateY(4px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview-stage iframe,
+  .preview-stage[data-state="ready"] iframe,
+  .preview-loader,
+  .preview-stage[data-state="ready"] .preview-loader {
+    transform: none;
+    filter: none;
+    transition: opacity 120ms linear;
+  }
+  .preview-stage[data-state="loading"] .preview-skeleton,
+  .preview-stage[data-state="loading"] .preview-progress::after,
+  .preview-stage[data-state="loading"] .skeleton-block::after {
+    animation: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .preview-stage {
+    min-height: 68dvh;
+  }
+}

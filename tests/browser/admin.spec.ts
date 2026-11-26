@@ -278,8 +278,60 @@ test("preview transitions from loading state to ready without reloading on renam
     await request.delete(`/v1/documents/${docA.id}`, {
       headers: { "If-Match": '"1"' },
     });
-    await request.delete(`/v1/documents/${docB.id}`, {
-      headers: { "If-Match": '"2"' },
+    const currentB = await request.get(`/v1/documents/${docB.id}`);
+    if (currentB.ok()) {
+      const latestB = await currentB.json();
+      await request.delete(`/v1/documents/${docB.id}`, {
+        headers: { "If-Match": `"${latestB.version}"` },
+      });
+    }
+  }
+});
+
+test("SPA deep link loads document cleanly with zero console or CSP errors", async ({
+  page,
+  request,
+}) => {
+  const doc = await (
+    await request.post("/v1/documents", {
+      data: {
+        title: "Deep link fixture",
+        filename: "deep-link.html",
+        html: "<!doctype html><html><body><h1>Deep Linked</h1></body></html>",
+      },
+    })
+  ).json();
+  const consoleErrors: string[] = [];
+  const assetCacheHeaders: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => consoleErrors.push(err.message));
+  page.on("response", (res) => {
+    if (new URL(res.url()).pathname.startsWith("/assets/")) {
+      assetCacheHeaders.push(res.headers()["cache-control"] ?? "");
+    }
+  });
+  try {
+    await page.goto(`/documents/${doc.id}`);
+    await expect(page.locator("#title")).toHaveText("Deep link fixture");
+    await expect(page.locator("#preview-stage")).toHaveAttribute(
+      "data-state",
+      "ready",
+    );
+    await expect(
+      page
+        .frameLocator("#preview")
+        .getByRole("heading", { name: "Deep Linked" }),
+    ).toBeVisible();
+    expect(consoleErrors).toEqual([]);
+    expect(assetCacheHeaders.length).toBeGreaterThan(0);
+    for (const header of assetCacheHeaders) {
+      expect(header).toContain("immutable");
+    }
+  } finally {
+    await request.delete(`/v1/documents/${doc.id}`, {
+      headers: { "If-Match": '"1"' },
     });
   }
 });
