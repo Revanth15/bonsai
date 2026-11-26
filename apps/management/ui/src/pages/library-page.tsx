@@ -5,9 +5,10 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Moon, PanelLeft, Plus, Sun } from "lucide-react";
+import { Moon, PanelLeft, Plus, Search, Sun } from "lucide-react";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
+import { CommandMenu } from "@/components/command-menu";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { DocumentDetail } from "@/components/document-detail";
 import { DeleteDialog, RenameDialog } from "@/components/document-dialogs";
@@ -49,8 +50,10 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
   const [reloadNonce, setReloadNonce] = useState(0);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (initialDocumentId !== undefined) {
@@ -328,6 +331,21 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
 
         <div className="flex items-center gap-2">
           <Button
+            id="open-command-menu"
+            type="button"
+            variant="default"
+            aria-label="Open command menu"
+            title="Command menu (⌘K)"
+            onClick={() => setCommandOpen(true)}
+            className="h-[30px] gap-2 px-2.5 text-secondary hover:text-foreground"
+          >
+            <Search className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden text-xs sm:inline">Search…</span>
+            <kbd className="hidden rounded border border-border bg-surface px-1 py-0.5 font-mono text-[10px] leading-none text-muted-foreground sm:inline-block">
+              ⌘K
+            </kbd>
+          </Button>
+          <Button
             id="toggle-theme"
             type="button"
             variant="ghost"
@@ -411,9 +429,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
               reloadNonce={reloadNonce}
               isReplacing={replaceMutation.isPending}
               onOpenRename={() => setRenameOpen(true)}
-              onReplaceFile={(file) =>
-                replaceMutation.mutate({ file, target: selected })
-              }
+              onTriggerReplace={() => replaceInputRef.current?.click()}
               onCopyUrl={() => void handleCopy("viewUrl")}
               onCopyId={() => void handleCopy("id")}
               onOpenDelete={() => setDeleteOpen(true)}
@@ -441,6 +457,44 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
           )}
         </section>
       </main>
+
+      <input
+        ref={replaceInputRef}
+        id="replace-file"
+        type="file"
+        accept=".html,text/html"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file && selected) {
+            replaceMutation.mutate({ file, target: selected });
+          }
+        }}
+      />
+
+      <CommandMenu
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        documents={documents}
+        selected={selected}
+        theme={theme}
+        sidebarCollapsed={collapsed}
+        onSelectDocument={handleSelect}
+        onUpload={() => uploadInputRef.current?.click()}
+        onRefresh={handleRefresh}
+        onToggleSidebar={toggleSidebar}
+        onToggleTheme={toggleTheme}
+        onGoHome={() => {
+          setSelectedId(null);
+          setCachedSelected(null);
+        }}
+        onOpenRename={() => setRenameOpen(true)}
+        onReplaceFile={() => replaceInputRef.current?.click()}
+        onCopyUrl={() => void handleCopy("viewUrl")}
+        onCopyId={() => void handleCopy("id")}
+        onOpenDelete={() => setDeleteOpen(true)}
+      />
 
       <RenameDialog
         open={renameOpen}

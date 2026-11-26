@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Copy,
   Download,
@@ -25,7 +25,7 @@ interface DocumentDetailProps {
   reloadNonce: number;
   isReplacing: boolean;
   onOpenRename: () => void;
-  onReplaceFile: (file: File) => void;
+  onTriggerReplace: () => void;
   onCopyUrl: () => void;
   onCopyId: () => void;
   onOpenDelete: () => void;
@@ -36,13 +36,12 @@ export function DocumentDetail({
   reloadNonce,
   isReplacing,
   onOpenRename,
-  onReplaceFile,
+  onTriggerReplace,
   onCopyUrl,
   onCopyId,
   onOpenDelete,
 }: DocumentDetailProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const replaceInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -131,7 +130,7 @@ export function DocumentDetail({
               disabled={isReplacing}
               onClick={() => {
                 setMenuOpen(false);
-                replaceInputRef.current?.click();
+                onTriggerReplace();
               }}
             >
               <Upload
@@ -187,19 +186,6 @@ export function DocumentDetail({
               <span>Delete</span>
             </DropdownMenuItem>
           </DropdownMenu>
-
-          <input
-            ref={replaceInputRef}
-            id="replace-file"
-            type="file"
-            accept=".html,text/html"
-            hidden
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) onReplaceFile(file);
-            }}
-          />
         </div>
       </div>
 

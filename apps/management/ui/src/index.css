@@ -179,6 +179,26 @@
   background: var(--dialog-backdrop);
 }
 
+.hd-command-dialog {
+  margin: min(14vh, 110px) auto auto;
+  padding: 0;
+  max-width: 540px;
+  width: calc(100% - 32px);
+  overflow: hidden;
+}
+
+[cmdk-label] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* Flicker-free preview morphing stage */
 .preview-stage {
   position: relative;

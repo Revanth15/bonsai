@@ -336,6 +336,83 @@ test("SPA deep link loads document cleanly with zero console or CSP errors", asy
   }
 });
 
+test("command menu opens with Cmd/Ctrl+K and runs document and site actions", async ({
+  page,
+  request,
+}) => {
+  const doc = await (
+    await request.post("/v1/documents", {
+      data: {
+        title: "Command palette fixture",
+        filename: "palette.html",
+        html: "<!doctype html><html><body><h1>Palette Target</h1></body></html>",
+      },
+    })
+  ).json();
+  const consoleErrors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+  try {
+    await page.goto("/");
+    const dialog = page.locator("#command-dialog");
+    const input = page.getByRole("combobox", { name: "Command menu" });
+
+    await expect(dialog).not.toHaveAttribute("open", "");
+    await page.keyboard.press("Control+k");
+    await expect(dialog).toBeVisible();
+    await expect(input).toBeFocused();
+
+    // Toggle light mode via command menu search + Enter.
+    await input.fill("light mode");
+    await expect(
+      page.getByRole("option", { name: /Switch to light mode/i }),
+    ).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+    // Open again with Meta+k and jump to a document.
+    await page.keyboard.press("Meta+k");
+    await expect(dialog).toBeVisible();
+    await input.fill("Command palette fixture");
+    await page
+      .getByRole("option", { name: /Command palette fixture/i })
+      .click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#title")).toHaveText("Command palette fixture");
+    await expect(
+      page
+        .frameLocator("#preview")
+        .getByRole("heading", { name: "Palette Target" }),
+    ).toBeVisible();
+
+    // Current document actions appear once a document is selected.
+    await page.keyboard.press("Control+k");
+    await expect(
+      page.getByRole("option", { name: /Rename document/i }),
+    ).toBeVisible();
+    await page.getByRole("option", { name: /Rename document/i }).click();
+    await expect(page.locator("#rename-dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#rename-dialog")).toBeHidden();
+
+    // Escape closes the command menu.
+    await page.locator("#open-command-menu").click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    expect(consoleErrors).toEqual([]);
+  } finally {
+    await request.delete(`/v1/documents/${doc.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+  }
+});
+
 test("plain localStorage documents get automatic D1 cloud sync via the expandable logo badge", async ({
   browser,
   request,
