@@ -193,9 +193,8 @@ export function DocumentDetail({
       <PreviewStage document={doc} reloadNonce={reloadNonce} />
 
       <p className="m-0 shrink-0 border-t border-border bg-surface-sub px-[18px] py-1.5 text-[11px] leading-[1.4] text-muted-foreground">
-        Page data defaults to browser local storage. Hover or click the
-        &lt;/&gt; badge on any page to sync its data to Cloudflare D1 via a
-        private link.
+        Progress is saved on this device. Use the &lt;/&gt; badge on any page to
+        sync across devices with a private link.
       </p>
     </div>
   );
