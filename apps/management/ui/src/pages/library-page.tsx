@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Moon, PanelLeft, Plus, Search, Sun } from "lucide-react";
+import { Moon, PanelLeft, Plus, Sun } from "lucide-react";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
 import { CommandMenu } from "@/components/command-menu";
@@ -330,21 +330,6 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            id="open-command-menu"
-            type="button"
-            variant="default"
-            aria-label="Open command menu"
-            title="Command menu (⌘K)"
-            onClick={() => setCommandOpen(true)}
-            className="h-[30px] gap-2 px-2.5 text-secondary hover:text-foreground"
-          >
-            <Search className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden text-xs sm:inline">Search…</span>
-            <kbd className="hidden rounded border border-border bg-surface px-1 py-0.5 font-mono text-[10px] leading-none text-muted-foreground sm:inline-block">
-              ⌘K
-            </kbd>
-          </Button>
           <Button
             id="toggle-theme"
             type="button"

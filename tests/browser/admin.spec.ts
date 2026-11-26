@@ -400,7 +400,7 @@ test("command menu opens with Cmd/Ctrl+K and runs document and site actions", as
     await expect(page.locator("#rename-dialog")).toBeHidden();
 
     // Escape closes the command menu.
-    await page.locator("#open-command-menu").click();
+    await page.keyboard.press("Control+k");
     await expect(dialog).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
