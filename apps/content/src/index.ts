@@ -28,14 +28,26 @@ import {
   type DocumentStateRow,
   type StateAccess,
 } from "../../../packages/storage/src/index";
-import { STORAGE_SDK_JS } from "./generated/storage-sdk";
+import { STORAGE_SDK_HASH, STORAGE_SDK_JS } from "./generated/storage-sdk";
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
 const MAX_STATE_JSON_ENVELOPE = MAX_STATE_BYTES * 6 + 4096;
-const DAEMON_STORAGE_TAG = '<script src="/__hd/storage.js"></script>';
+export const DAEMON_STORAGE_PATH = `/__hd/storage.${STORAGE_SDK_HASH}.js`;
+const DAEMON_STORAGE_TAG = `<script src="${DAEMON_STORAGE_PATH}"></script>`;
+const DAEMON_STORAGE_ETAG = `"${STORAGE_SDK_HASH}"`;
+
+function matchesIfNoneMatch(header: string | null, etag: string): boolean {
+  if (!header) return false;
+  if (header.trim() === "*") return true;
+  return header.split(",").some((candidate) => {
+    const trimmed = candidate.trim();
+    return trimmed === etag || trimmed === `W/${etag}`;
+  });
+}
 
 export function injectDaemonRuntime(html: string): string {
-  if (html.includes("/__hd/storage.js")) return html;
+  if (html.includes("/__hd/storage.") || html.includes("/__hd/storage.js"))
+    return html;
   const hasBom = html.startsWith("\uFEFF");
   const body = hasBom ? html.slice(1) : html;
   const bom = hasBom ? "\uFEFF" : "";
@@ -267,20 +279,45 @@ export default {
   async fetch(request: Request, env: ContentEnv): Promise<Response> {
     const url = new URL(request.url);
 
-    if (url.pathname === "/__hd/storage.js") {
+    if (
+      url.pathname === DAEMON_STORAGE_PATH ||
+      url.pathname === "/__hd/storage.js"
+    ) {
+      const isImmutable = url.pathname === DAEMON_STORAGE_PATH;
       const sdkHeaders = {
         "Content-Type": "text/javascript; charset=utf-8",
-        "Cache-Control": "no-store, no-transform",
+        "Cache-Control": isImmutable
+          ? "public, max-age=31536000, immutable, no-transform"
+          : "public, max-age=300, no-transform",
+        ETag: DAEMON_STORAGE_ETAG,
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
       };
       if (!isValidSdkOrigin(env.CONTENT_BASE_URL, url))
-        return new Response("Not found.", { status: 404, headers: sdkHeaders });
+        return new Response("Not found.", {
+          status: 404,
+          headers: {
+            ...sdkHeaders,
+            "Cache-Control": "no-store, no-transform",
+          },
+        });
       if (!["GET", "HEAD"].includes(request.method))
         return new Response(null, {
           status: 405,
-          headers: { ...sdkHeaders, Allow: "GET, HEAD" },
+          headers: {
+            ...sdkHeaders,
+            "Cache-Control": "no-store, no-transform",
+            Allow: "GET, HEAD",
+          },
         });
+      if (
+        matchesIfNoneMatch(
+          request.headers.get("if-none-match"),
+          DAEMON_STORAGE_ETAG,
+        )
+      ) {
+        return new Response(null, { status: 304, headers: sdkHeaders });
+      }
       return new Response(request.method === "HEAD" ? null : STORAGE_SDK_JS, {
         headers: sdkHeaders,
       });

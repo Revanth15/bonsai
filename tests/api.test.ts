@@ -1,7 +1,10 @@
 import { env, applyD1Migrations } from "cloudflare:test";
 import { beforeAll, beforeEach, expect, it } from "vitest";
 import management from "../apps/management/src/index";
-import content, { injectDaemonRuntime } from "../apps/content/src/index";
+import content, {
+  DAEMON_STORAGE_PATH,
+  injectDaemonRuntime,
+} from "../apps/content/src/index";
 import { hashText } from "../packages/contracts/src/http";
 import {
   claimDocumentState,
@@ -91,16 +94,21 @@ it("round-trips exact UTF-8 bytes and returns isolated content headers", async (
       "<!doctype html><html><head><title>x</title></head></html>",
     ),
   ).toBe(
-    '<!doctype html><html><head><script src="/__hd/storage.js"></script><title>x</title></head></html>',
+    `<!doctype html><html><head><script src="${DAEMON_STORAGE_PATH}"></script><title>x</title></head></html>`,
   );
   expect(injectDaemonRuntime("<h1>Fragment</h1>")).toBe(
-    '<script src="/__hd/storage.js"></script><h1>Fragment</h1>',
+    `<script src="${DAEMON_STORAGE_PATH}"></script><h1>Fragment</h1>`,
   );
   expect(
     injectDaemonRuntime(
       '<script src="/__hd/storage.js"></script><h1>Once</h1>',
     ),
   ).toBe('<script src="/__hd/storage.js"></script><h1>Once</h1>');
+  expect(
+    injectDaemonRuntime(
+      `<script src="${DAEMON_STORAGE_PATH}"></script><h1>Once</h1>`,
+    ),
+  ).toBe(`<script src="${DAEMON_STORAGE_PATH}"></script><h1>Once</h1>`);
 });
 it("atomically rejects stale writes, renames and deletes", async () => {
   const doc = (await (await create()).json()) as { id: string };
@@ -288,7 +296,29 @@ it("uses the custom-domain configuration for viewer URLs and frame isolation", a
   expect(rejected.status).toBe(404);
 });
 
-it("serves the storage SDK on the content origin and rejects wrong hosts or methods", async () => {
+it("serves the storage SDK on the content origin with caching and rejects wrong hosts or methods", async () => {
+  const hashedSdk = await content.fetch(
+    new Request(`http://localhost:8788${DAEMON_STORAGE_PATH}`),
+    contentEnv,
+  );
+  expect(hashedSdk.status).toBe(200);
+  expect(hashedSdk.headers.get("content-type")).toBe(
+    "text/javascript; charset=utf-8",
+  );
+  expect(hashedSdk.headers.get("cache-control")).toContain("immutable");
+  expect(hashedSdk.headers.get("cache-control")).toContain("no-transform");
+  const etag = hashedSdk.headers.get("etag");
+  expect(etag).toMatch(/^"[a-f0-9]{12}"$/);
+  expect(await hashedSdk.text()).toContain("htmlDaemonStorage");
+
+  const notModified = await content.fetch(
+    new Request(`http://localhost:8788${DAEMON_STORAGE_PATH}`, {
+      headers: { "If-None-Match": etag! },
+    }),
+    contentEnv,
+  );
+  expect(notModified.status).toBe(304);
+
   const sdk = await content.fetch(
     new Request("http://localhost:8788/__hd/storage.js"),
     contentEnv,
@@ -297,8 +327,19 @@ it("serves the storage SDK on the content origin and rejects wrong hosts or meth
   expect(sdk.headers.get("content-type")).toBe(
     "text/javascript; charset=utf-8",
   );
+  expect(sdk.headers.get("cache-control")).toContain("max-age=300");
   expect(sdk.headers.get("cache-control")).toContain("no-transform");
+  expect(sdk.headers.get("etag")).toBe(etag);
   expect(await sdk.text()).toContain("htmlDaemonStorage");
+
+  const aliasNotModified = await content.fetch(
+    new Request("http://localhost:8788/__hd/storage.js", {
+      headers: { "If-None-Match": `W/${etag}` },
+    }),
+    contentEnv,
+  );
+  expect(aliasNotModified.status).toBe(304);
+
   expect(
     (
       await content.fetch(
