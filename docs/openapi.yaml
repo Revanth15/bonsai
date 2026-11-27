@@ -286,6 +286,28 @@ paths:
         "415": *a6
         "428": *a7
         "500": *a8
+  /v1/documents/{id}/states:
+    parameters:
+      - *a15
+    get:
+      operationId: listDocumentStates
+      responses:
+        "200":
+          description: Cloud-synced state summaries for the document, newest updated first
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - states
+                properties:
+                  states:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DocumentStateSummary"
+        "400": *a1
+        "404": *a3
+        "500": *a8
 components:
   schemas:
     Document:
@@ -327,6 +349,43 @@ components:
           format: uri
         downloadUrl:
           type: string
+    DocumentStateSummary:
+      type: object
+      required:
+        - id
+        - documentId
+        - mode
+        - sizeBytes
+        - version
+        - createdAt
+        - updatedAt
+        - viewUrl
+      properties:
+        id:
+          type: string
+          format: uuid
+        documentId:
+          type: string
+          format: uuid
+        mode:
+          type: string
+          enum:
+            - link
+            - account
+        sizeBytes:
+          type: integer
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        viewUrl:
+          type: string
+          format: uri
     Error:
       type: object
       required:

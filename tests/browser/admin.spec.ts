@@ -184,10 +184,12 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
     await expect(sidebar).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(toggle).toHaveAttribute("aria-label", "Collapse sidebar");
+    await expect(toggle.locator("svg")).toHaveAttribute("data-state", "open");
     await toggle.click();
     await expect(sidebar).toBeHidden();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(toggle).toHaveAttribute("aria-label", "Expand sidebar");
+    await expect(toggle.locator("svg")).toHaveAttribute("data-state", "closed");
 
     // Hovering the left edge while collapsed reveals the floating peek sidebar.
     // Clicking pages opens them underneath without closing the peek sidebar until the pointer leaves.
@@ -195,6 +197,9 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
     await expect(peek).toBeHidden();
     await page.locator("#sidebar-peek-zone").hover();
     await expect(peek).toBeVisible();
+    await expect(
+      peek.getByRole("button", { name: "Dock sidebar" }).locator("svg"),
+    ).toHaveAttribute("data-state", "closed");
     await peek
       .getByRole("button", { name: "Peek sidebar fixture", exact: false })
       .click();
@@ -668,6 +673,119 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
   } finally {
     await contextA.close();
     await contextB.close();
+    await request.delete(`/v1/documents/${doc.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+  }
+});
+
+test("cloud synced versions dropdown lists synced states and navigates between them", async ({
+  browser,
+  page,
+  request,
+}) => {
+  const plainHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body>
+<h1>Sync Versions Fixture</h1>
+<input id="note" type="text" />
+<script>
+const KEY = 'sync-versions-note';
+const input = document.querySelector('#note');
+input.value = localStorage.getItem(KEY) || '';
+input.oninput = () => localStorage.setItem(KEY, input.value);
+</script></body></html>`;
+
+  const response = await request.post("/v1/documents", {
+    data: {
+      title: "Synced versions dropdown fixture",
+      filename: "synced-versions.html",
+      html: plainHtml,
+    },
+  });
+  expect(response.status()).toBe(201);
+  const doc = await response.json();
+
+  const ctxAlpha = await browser.newContext();
+  const ctxBeta = await browser.newContext();
+  try {
+    // Create two separate cloud-synced versions in isolated browser contexts.
+    const pageAlpha = await ctxAlpha.newPage();
+    await pageAlpha.goto(doc.viewUrl);
+    await pageAlpha.locator("#note").fill("Session Alpha");
+    await pageAlpha
+      .getByRole("button", { name: "HTML Daemon storage" })
+      .click();
+    await pageAlpha.getByRole("button", { name: "Sync to cloud" }).click();
+    await expect(pageAlpha).toHaveURL(/#s=[A-Za-z0-9_-]{32,}/);
+
+    const pageBeta = await ctxBeta.newPage();
+    await pageBeta.goto(doc.viewUrl);
+    await pageBeta.locator("#note").fill("Session Beta");
+    await pageBeta.getByRole("button", { name: "HTML Daemon storage" }).click();
+    await pageBeta.getByRole("button", { name: "Sync to cloud" }).click();
+    await expect(pageBeta).toHaveURL(/#s=[A-Za-z0-9_-]{32,}/);
+
+    const statesResponse = await request.get(`/v1/documents/${doc.id}/states`);
+    expect(statesResponse.status()).toBe(200);
+    const { states } = (await statesResponse.json()) as {
+      states: { id: string; viewUrl: string }[];
+    };
+    expect(states).toHaveLength(2);
+
+    await page.goto(`/documents/${doc.id}`);
+    await expect(page.locator("#title")).toHaveText(
+      "Synced versions dropdown fixture",
+    );
+
+    const syncTrigger = page.locator("#sync-versions");
+    const syncMenu = page.locator("#sync-versions-menu");
+    await expect(syncTrigger).toBeVisible();
+    await expect(syncTrigger).toContainText("2");
+    await syncTrigger.click();
+    await expect(syncMenu).toBeVisible();
+
+    // Select each synced version and verify the preview iframe loads its cloud state.
+    const seenValues: string[] = [];
+    for (const state of states) {
+      if (!(await syncMenu.isVisible())) {
+        await syncTrigger.click();
+        await expect(syncMenu).toBeVisible();
+      }
+      await syncMenu
+        .getByRole("menuitem", { name: new RegExp(state.id.slice(0, 8)) })
+        .click();
+      await expect(syncMenu).toBeHidden();
+      await expect(page.locator("#open")).toHaveAttribute(
+        "href",
+        state.viewUrl,
+      );
+      const frameInput = page.frameLocator("#preview").locator("#note");
+      await expect(frameInput).not.toHaveValue("");
+      seenValues.push(await frameInput.inputValue());
+    }
+    expect(seenValues.sort()).toEqual(["Session Alpha", "Session Beta"]);
+
+    // Verify opening a synced version directly in a new tab from the dropdown works.
+    await syncTrigger.click();
+    const targetState = states[0];
+    const [openedTab] = await Promise.all([
+      page.context().waitForEvent("page"),
+      syncMenu
+        .getByRole("link", {
+          name: `Open synced version ${targetState.id.slice(0, 8)} in new tab`,
+        })
+        .click(),
+    ]);
+    await expect(openedTab).toHaveURL(targetState.viewUrl);
+    await expect(openedTab.locator("#note")).not.toHaveValue("");
+    await openedTab.close();
+
+    // Switching back to local restores the default document URL.
+    await syncTrigger.click();
+    await syncMenu.locator("#sync-version-local").click();
+    await expect(page.locator("#open")).toHaveAttribute("href", doc.viewUrl);
+  } finally {
+    await ctxAlpha.close();
+    await ctxBeta.close();
     await request.delete(`/v1/documents/${doc.id}`, {
       headers: { "If-Match": '"1"' },
     });

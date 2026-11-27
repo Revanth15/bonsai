@@ -21,18 +21,26 @@ export interface DocumentStateRow {
   created_at: string;
   updated_at: string;
 }
+export type DocumentStateSummaryRow = Omit<
+  DocumentStateRow,
+  "data" | "token_hash"
+>;
 export type StateAccess =
-  { kind: "token"; tokenHash: string } | { kind: "owner"; ownerId: string };
+  | { kind: "token"; tokenHash: string }
+  | { kind: "owner"; ownerId: string }
+  | { kind: "id"; id: string };
 
 const columns =
   "id,title,filename,size_bytes,content_sha256,version,created_at,updated_at";
 const stateColumns =
   "id,document_id,owner_id,token_hash,data,size_bytes,version,created_at,updated_at";
+const stateSummaryColumns =
+  "id,document_id,owner_id,size_bytes,version,created_at,updated_at";
 
 function accessClause(access: StateAccess): [string, string] {
-  return access.kind === "token"
-    ? ["token_hash=?", access.tokenHash]
-    : ["owner_id=?", access.ownerId];
+  if (access.kind === "token") return ["token_hash=?", access.tokenHash];
+  if (access.kind === "owner") return ["owner_id=?", access.ownerId];
+  return ["id=? AND owner_id IS NULL", access.id];
 }
 
 export function getMetadata(db: D1Database, id: string) {
@@ -169,6 +177,20 @@ export async function insertDocumentState(
       row.updated_at,
     )
     .run();
+}
+export async function listDocumentStates(
+  db: D1Database,
+  documentId: string,
+  limit = 100,
+) {
+  return (
+    await db
+      .prepare(
+        `SELECT ${stateSummaryColumns} FROM document_states WHERE document_id=? AND owner_id IS NULL ORDER BY updated_at DESC, id DESC LIMIT ?`,
+      )
+      .bind(documentId, limit)
+      .all<DocumentStateSummaryRow>()
+  ).results;
 }
 export function getDocumentState(
   db: D1Database,

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PanelLeft, Plus, RefreshCw, Search } from "lucide-react";
+import { Plus, RefreshCw, Search } from "lucide-react";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
 import { AccountMenu } from "@/components/account-menu";
 import { Button } from "@/components/ui/button";
+import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import { useDismissable } from "@/hooks/use-dismissable";
 import type { Theme } from "@/hooks/use-theme";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
@@ -119,7 +120,7 @@ function SidebarContent({
           title={isDocked ? "Collapse sidebar (⌘B)" : "Dock sidebar (⌘B)"}
           onClick={onToggleSidebar}
         >
-          <PanelLeft className="h-4 w-4" aria-hidden="true" />
+          <SidebarIcon open={isDocked} className="h-4 w-4" aria-hidden="true" />
         </Button>
       </div>
 

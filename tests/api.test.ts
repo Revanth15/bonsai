@@ -717,3 +717,123 @@ it("supports claiming a link state into a future authenticated owner account", a
   expect(updated?.version).toBe(3);
   expect(JSON.parse(updated!.data)).toEqual({ progress: 100 });
 });
+
+it("lists cloud-synced states for a document and supports X-State-Id access", async () => {
+  const docA = (await (await create({ title: "Doc A" })).json()) as {
+    id: string;
+    viewUrl: string;
+  };
+  const docB = (await (await create({ title: "Doc B" })).json()) as {
+    id: string;
+  };
+  const stateUrl = (id: string) =>
+    `http://localhost:8788/api/v1/documents/${id}/state`;
+
+  expect((await request("/v1/documents/not-a-uuid/states")).status).toBe(400);
+  expect(
+    (await request("/v1/documents/00000000-0000-4000-8000-000000000000/states"))
+      .status,
+  ).toBe(404);
+  expect(
+    (await request(`/v1/documents/${docA.id}/states`, { method: "POST" }))
+      .status,
+  ).toBe(405);
+
+  const first = (await (
+    await content.fetch(
+      new Request(stateUrl(docA.id), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data: { label: "first" } }),
+      }),
+      contentEnv,
+    )
+  ).json()) as { id: string; token: string };
+
+  const second = (await (
+    await content.fetch(
+      new Request(stateUrl(docA.id), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data: { label: "second" } }),
+      }),
+      contentEnv,
+    )
+  ).json()) as { id: string; token: string };
+
+  // State belonging to another document must not appear in docA's list.
+  await content.fetch(
+    new Request(stateUrl(docB.id), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data: { label: "other-doc" } }),
+    }),
+    contentEnv,
+  );
+
+  // Reading and updating via X-State-Id works for docA, rejects invalid UUIDs and other documents.
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl(docA.id), {
+          headers: { "X-State-Id": "not-a-uuid" },
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await content.fetch(
+        new Request(stateUrl(docB.id), {
+          headers: { "X-State-Id": first.id },
+        }),
+        contentEnv,
+      )
+    ).status,
+  ).toBe(404);
+  const byIdRes = await content.fetch(
+    new Request(stateUrl(docA.id), {
+      headers: { "X-State-Id": first.id },
+    }),
+    contentEnv,
+  );
+  expect(byIdRes.status).toBe(200);
+  expect(await byIdRes.json()).toMatchObject({
+    id: first.id,
+    data: { label: "first" },
+    version: 1,
+  });
+
+  const updatedRes = await content.fetch(
+    new Request(stateUrl(docA.id), {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-State-Id": first.id,
+        "If-Match": '"1"',
+      },
+      body: JSON.stringify({ data: { label: "first-updated" } }),
+    }),
+    contentEnv,
+  );
+  expect(updatedRes.status).toBe(200);
+
+  const listRes = await request(`/v1/documents/${docA.id}/states`);
+  expect(listRes.status).toBe(200);
+  const listed = (await listRes.json()) as {
+    states: {
+      id: string;
+      documentId: string;
+      version: number;
+      viewUrl: string;
+    }[];
+  };
+  expect(listed.states).toHaveLength(2);
+  expect(listed.states.map((s) => s.id).sort()).toEqual(
+    [first.id, second.id].sort(),
+  );
+  const listedFirst = listed.states.find((s) => s.id === first.id)!;
+  expect(listedFirst.version).toBe(2);
+  expect(listedFirst.viewUrl).toBe(`${docA.viewUrl}#sid=${first.id}`);
+});

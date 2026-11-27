@@ -14,6 +14,7 @@ interface DropdownMenuProps {
   onOpenChange: (open: boolean) => void;
   trigger: ReactNode;
   children: ReactNode;
+  menuClassName?: string;
 }
 
 export function DropdownMenu({
@@ -23,6 +24,7 @@ export function DropdownMenu({
   onOpenChange,
   trigger,
   children,
+  menuClassName,
 }: DropdownMenuProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -41,7 +43,10 @@ export function DropdownMenu({
         id={menuId}
         role="menu"
         hidden={!open}
-        className="actions-menu-surface absolute top-[calc(100%+6px)] right-0 z-30 flex min-w-[172px] flex-col gap-0.5 rounded-lg border border-border-strong bg-surface-elevated p-[5px]"
+        className={cn(
+          "actions-menu-surface absolute top-[calc(100%+6px)] right-0 z-30 flex min-w-[172px] flex-col gap-0.5 rounded-lg border border-border-strong bg-surface-elevated p-[5px]",
+          menuClassName,
+        )}
       >
         {children}
       </div>

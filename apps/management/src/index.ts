@@ -4,6 +4,7 @@ import {
   UUID,
   viewUrl,
   type DocumentMetadata,
+  type DocumentStateSummary,
 } from "../../../packages/contracts/src/index";
 import * as store from "../../../packages/storage/src/index";
 import {
@@ -34,6 +35,21 @@ function metadata(
     updatedAt: row.updated_at,
     viewUrl: viewUrl(env.CONTENT_BASE_URL, row.id),
     downloadUrl: `/v1/documents/${row.id}/content`,
+  };
+}
+function stateSummary(
+  row: store.DocumentStateSummaryRow,
+  env: ManagementEnv,
+): DocumentStateSummary {
+  return {
+    id: row.id,
+    documentId: row.document_id,
+    mode: row.owner_id ? "account" : "link",
+    sizeBytes: row.size_bytes,
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    viewUrl: `${viewUrl(env.CONTENT_BASE_URL, row.document_id)}#sid=${row.id}`,
   };
 }
 const json = (value: unknown, status = 200, headers: HeadersInit = {}) =>
@@ -113,15 +129,28 @@ async function route(request: Request, env: ManagementEnv): Promise<Response> {
     }
     return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
   }
-  const match = /^\/v1\/documents\/([^/]+)(\/content)?$/.exec(path);
+  const match = /^\/v1\/documents\/([^/]+)(\/content|\/states)?$/.exec(path);
   if (match) {
-    const [, id, content] = match;
+    const [, id, subpath] = match;
+    const content = subpath === "/content";
+    const states = subpath === "/states";
     if (!UUID.test(id))
       throw new ApiError(
         400,
         "INVALID_ID",
         "Expected a lowercase UUID document ID.",
       );
+    if (states) {
+      if (method === "GET") {
+        if (!(await store.documentExists(env.DB, id)))
+          throw new ApiError(404, "NOT_FOUND", "Document not found.");
+        const rows = await store.listDocumentStates(env.DB, id);
+        return json({
+          states: rows.map((row) => stateSummary(row, env)),
+        });
+      }
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    }
     if (content && method === "GET") {
       const row = await store.getContent(env.DB, id);
       if (!row) throw new ApiError(404, "NOT_FOUND", "Document not found.");

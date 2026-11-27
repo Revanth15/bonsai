@@ -1,6 +1,7 @@
 import {
   ApiError,
   MAX_STATE_BYTES,
+  STATE_ID_HEADER,
   STATE_TOKEN_HEADER,
   UUID,
   contentOriginFor,
@@ -114,8 +115,25 @@ function apiResponse(response: Response, requestId: string): Response {
 
 async function resolveStateAccess(request: Request): Promise<StateAccess> {
   // Future auth hook: resolve authenticated session / CLI bearer token into
-  // { kind: "owner", ownerId } here before falling back to X-State-Token.
-  const token = parseStateToken(request.headers.get(STATE_TOKEN_HEADER));
+  // { kind: "owner", ownerId } here before falling back to X-State-Token / X-State-Id.
+  const tokenHeader = request.headers.get(STATE_TOKEN_HEADER);
+  if (tokenHeader !== null) {
+    const token = parseStateToken(tokenHeader);
+    return { kind: "token", tokenHash: await hashText(token) };
+  }
+  const stateIdHeader = request.headers.get(STATE_ID_HEADER);
+  if (stateIdHeader !== null) {
+    const stateId = stateIdHeader.trim();
+    if (!UUID.test(stateId)) {
+      throw new ApiError(
+        400,
+        "INVALID_STATE_ID",
+        "Expected a lowercase UUID state ID.",
+      );
+    }
+    return { kind: "id", id: stateId };
+  }
+  const token = parseStateToken(null);
   return { kind: "token", tokenHash: await hashText(token) };
 }
 

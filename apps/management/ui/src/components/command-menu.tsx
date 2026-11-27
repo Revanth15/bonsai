@@ -16,7 +16,6 @@ import {
   Home,
   Link2,
   Moon,
-  PanelLeft,
   Pencil,
   Plus,
   RefreshCw,
@@ -27,6 +26,7 @@ import {
 } from "lucide-react";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
 import { Dialog } from "@/components/ui/dialog";
+import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import type { Theme } from "@/hooks/use-theme";
 import { documentKeys, listDocuments } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -36,6 +36,7 @@ interface CommandMenuProps {
   onOpenChange: (open: boolean) => void;
   documents: DocumentMetadata[];
   selected?: DocumentMetadata;
+  activeViewUrl?: string;
   theme: Theme;
   sidebarCollapsed: boolean;
   onSelectDocument: (doc: DocumentMetadata) => void;
@@ -73,6 +74,7 @@ export function CommandMenu({
   onOpenChange,
   documents,
   selected,
+  activeViewUrl,
   theme,
   sidebarCollapsed,
   onSelectDocument,
@@ -154,7 +156,11 @@ export function CommandMenu({
           searchText: `open page in new tab ${selected.title} view preview external`,
           onSelect: () =>
             run(() => {
-              window.open(selected.viewUrl, "_blank", "noopener,noreferrer");
+              window.open(
+                activeViewUrl ?? selected.viewUrl,
+                "_blank",
+                "noopener,noreferrer",
+              );
             }),
           render: () => (
             <>
@@ -304,7 +310,8 @@ export function CommandMenu({
         onSelect: () => run(onToggleSidebar),
         render: () => (
           <>
-            <PanelLeft
+            <SidebarIcon
+              open={!sidebarCollapsed}
               className="h-3.5 w-3.5 text-secondary"
               aria-hidden="true"
             />
@@ -387,6 +394,7 @@ export function CommandMenu({
     return { groups, flat: matched };
   }, [
     selected,
+    activeViewUrl,
     sidebarCollapsed,
     theme,
     mergedDocuments,

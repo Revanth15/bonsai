@@ -6,14 +6,18 @@ const PREVIEW_LOAD_TIMEOUT_MS = 12000;
 
 interface PreviewStageProps {
   document: DocumentMetadata;
+  previewUrl?: string;
+  stateKey?: string;
   reloadNonce: number;
 }
 
 export function PreviewStage({
   document: doc,
+  previewUrl,
+  stateKey = "local",
   reloadNonce,
 }: PreviewStageProps) {
-  const loadKey = `${doc.id}:${doc.contentSha256}:${reloadNonce}`;
+  const loadKey = `${doc.id}:${doc.contentSha256}:${stateKey}:${reloadNonce}`;
   const [readyKey, setReadyKey] = useState<string | null>(null);
   const startedAtRef = useRef<number>(performance.now());
   const activeKeyRef = useRef<string>(loadKey);
@@ -108,7 +112,7 @@ export function PreviewStage({
         key={loadKey}
         id="preview"
         title="HTML document preview"
-        src={doc.viewUrl}
+        src={previewUrl ?? doc.viewUrl}
         sandbox="allow-scripts allow-same-origin allow-downloads"
         referrerPolicy="no-referrer"
         onLoad={handleIframeLoad}

@@ -77,6 +77,7 @@ export interface StorageBackend {
 }
 
 export const HASH_PARAM = "s";
+export const HASH_STATE_ID_PARAM = "sid";
 export const CLOUD_CACHE_PREFIX = "html-daemon:__cloud__:";
 export const DEFAULT_SYNC_INTERVAL_MS = 30_000;
 export const MIN_SYNC_INTERVAL_MS = 100;

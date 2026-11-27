@@ -1,4 +1,5 @@
 import {
+  STATE_ID_HEADER,
   STATE_TOKEN,
   STATE_TOKEN_HEADER,
   UUID,
@@ -13,6 +14,7 @@ import {
 import {
   CLOUD_CACHE_PREFIX,
   HASH_PARAM,
+  HASH_STATE_ID_PARAM,
   KEEPALIVE_LIMIT,
   MIN_SYNC_INTERVAL_MS,
   type CloudCacheEntry,
@@ -27,6 +29,9 @@ import {
   type SyncState,
 } from "./types";
 
+type CloudAuth =
+  { kind: "token"; value: string } | { kind: "id"; value: string };
+
 function resolveDocumentId(): string | null {
   const pathId = location.pathname.match(/^\/d\/([^/]+)$/)?.[1];
   if (pathId && UUID.test(pathId)) return pathId;
@@ -35,23 +40,46 @@ function resolveDocumentId(): string | null {
   return null;
 }
 
-function readTokenFromHash(): string | null {
+function readCloudAuthFromHash(): CloudAuth | null {
   const raw = location.hash.startsWith("#")
     ? location.hash.slice(1)
     : location.hash;
   if (!raw) return null;
   const params = new URLSearchParams(raw);
   const token = params.get(HASH_PARAM);
-  return token && STATE_TOKEN.test(token) ? token : null;
+  if (token && STATE_TOKEN.test(token)) {
+    return { kind: "token", value: token };
+  }
+  const stateId = params.get(HASH_STATE_ID_PARAM);
+  if (stateId && UUID.test(stateId)) {
+    return { kind: "id", value: stateId };
+  }
+  return null;
 }
 
-function buildUrlWithToken(token: string | null): string {
+function sameCloudAuth(a: CloudAuth | null, b: CloudAuth | null): boolean {
+  return a?.kind === b?.kind && a?.value === b?.value;
+}
+
+function authHeader(auth: CloudAuth): [string, string] {
+  return auth.kind === "token"
+    ? [STATE_TOKEN_HEADER, auth.value]
+    : [STATE_ID_HEADER, auth.value];
+}
+
+function buildUrlWithAuth(auth: CloudAuth | null): string {
   const raw = location.hash.startsWith("#")
     ? location.hash.slice(1)
     : location.hash;
   const params = new URLSearchParams(raw);
-  if (token) params.set(HASH_PARAM, token);
-  else params.delete(HASH_PARAM);
+  params.delete(HASH_PARAM);
+  params.delete(HASH_STATE_ID_PARAM);
+  if (auth) {
+    params.set(
+      auth.kind === "token" ? HASH_PARAM : HASH_STATE_ID_PARAM,
+      auth.value,
+    );
+  }
   const hash = params.toString();
   return (
     location.origin +
@@ -61,8 +89,8 @@ function buildUrlWithToken(token: string | null): string {
   );
 }
 
-function updateBrowserHash(token: string | null) {
-  const nextUrl = buildUrlWithToken(token);
+function updateBrowserHash(auth: CloudAuth | null) {
+  const nextUrl = buildUrlWithAuth(auth);
   try {
     history.replaceState(null, "", nextUrl);
   } catch {
@@ -70,8 +98,14 @@ function updateBrowserHash(token: string | null) {
       ? location.hash.slice(1)
       : location.hash;
     const params = new URLSearchParams(raw);
-    if (token) params.set(HASH_PARAM, token);
-    else params.delete(HASH_PARAM);
+    params.delete(HASH_PARAM);
+    params.delete(HASH_STATE_ID_PARAM);
+    if (auth) {
+      params.set(
+        auth.kind === "token" ? HASH_PARAM : HASH_STATE_ID_PARAM,
+        auth.value,
+      );
+    }
     const hash = params.toString();
     location.hash = hash ? `#${hash}` : "";
   }
@@ -126,8 +160,8 @@ export function createStorageRuntime(
 
   const documentId = resolveDocumentId();
   const defaultStateKey = `html-daemon:${documentId ?? location.pathname}:state`;
-  let token = readTokenFromHash();
-  let mode: StorageBackendMode = token ? "cloud" : "local";
+  let cloudAuth = readCloudAuthFromHash();
+  let mode: StorageBackendMode = cloudAuth ? "cloud" : "local";
   let version: number | null = null;
   let updatedAt: string | null = null;
   let syncState: SyncState = "idle";
@@ -143,6 +177,20 @@ export function createStorageRuntime(
 
   const listeners = new Set<(status: StorageStatus) => void>();
 
+  function notifyParentStateChanged() {
+    if (!documentId) return;
+    try {
+      if (window.parent !== window) {
+        window.parent.postMessage(
+          { type: "html-daemon:state-changed", documentId },
+          "*",
+        );
+      }
+    } catch {
+      // Ignore postMessage failures in restricted contexts.
+    }
+  }
+
   function stateEndpoint() {
     if (!documentId) {
       throw new Error("Unable to determine HTML Daemon document ID from URL.");
@@ -150,9 +198,12 @@ export function createStorageRuntime(
     return `/api/v1/documents/${documentId}/state`;
   }
 
-  function cloudCacheKey(activeToken: string | null): string | null {
-    if (!activeToken) return null;
-    return `${CLOUD_CACHE_PREFIX}${documentId ?? location.pathname}:${activeToken.slice(0, 16)}`;
+  function cloudCacheKey(activeAuth: CloudAuth | null): string | null {
+    if (!activeAuth) return null;
+    if (activeAuth.kind === "token") {
+      return `${CLOUD_CACHE_PREFIX}${documentId ?? location.pathname}:${activeAuth.value.slice(0, 16)}`;
+    }
+    return `${CLOUD_CACHE_PREFIX}${documentId ?? location.pathname}:id:${activeAuth.value.slice(0, 16)}`;
   }
 
   function mapToItems(): Record<string, string> {
@@ -167,7 +218,7 @@ export function createStorageRuntime(
   }
 
   function getShareUrl() {
-    return mode === "cloud" && token ? buildUrlWithToken(token) : null;
+    return mode === "cloud" && cloudAuth ? buildUrlWithAuth(cloudAuth) : null;
   }
 
   function getStatus(): StorageStatus {
@@ -201,8 +252,10 @@ export function createStorageRuntime(
     notify();
   }
 
-  function readCloudCache(activeToken: string | null): CloudCacheEntry | null {
-    const key = cloudCacheKey(activeToken);
+  function readCloudCache(
+    activeAuth: CloudAuth | null,
+  ): CloudCacheEntry | null {
+    const key = cloudCacheKey(activeAuth);
     if (!key || !realStorage) return null;
     try {
       const raw = realStorage.getItem(key);
@@ -236,12 +289,12 @@ export function createStorageRuntime(
   }
 
   function writeCloudCache(
-    activeToken: string | null,
+    activeAuth: CloudAuth | null,
     items: Record<string, string>,
     baseVersion: number | null,
     dirty: boolean,
   ) {
-    const key = cloudCacheKey(activeToken);
+    const key = cloudCacheKey(activeAuth);
     if (!key || !realStorage) return;
     try {
       const entry: CloudCacheEntry = {
@@ -256,8 +309,8 @@ export function createStorageRuntime(
     }
   }
 
-  function clearCloudCache(activeToken: string | null) {
-    const key = cloudCacheKey(activeToken);
+  function clearCloudCache(activeAuth: CloudAuth | null) {
+    const key = cloudCacheKey(activeAuth);
     if (!key || !realStorage) return;
     try {
       realStorage.removeItem(key);
@@ -274,10 +327,11 @@ export function createStorageRuntime(
   }
 
   function scheduleIntervalSync() {
-    if (syncTimer !== null || mode !== "cloud" || !token || !hasPending) return;
+    if (syncTimer !== null || mode !== "cloud" || !cloudAuth || !hasPending)
+      return;
     syncTimer = setTimeout(() => {
       syncTimer = null;
-      if (mode === "cloud" && token && hasPending) {
+      if (mode === "cloud" && cloudAuth && hasPending) {
         void drainCloudQueue().catch(() => {
           // Status and error state are already emitted to subscribers.
         });
@@ -286,9 +340,9 @@ export function createStorageRuntime(
   }
 
   function markCloudDirty() {
-    if (mode !== "cloud" || !token) return;
+    if (mode !== "cloud" || !cloudAuth) return;
     updatedAt = new Date().toISOString();
-    writeCloudCache(token, mapToItems(), version, true);
+    writeCloudCache(cloudAuth, mapToItems(), version, true);
     const wasPending = hasPending;
     hasPending = true;
     if (!inFlight) {
@@ -302,12 +356,13 @@ export function createStorageRuntime(
   }
 
   function hydrateCloudSynchronously() {
-    if (mode !== "cloud" || !token || !documentId) return;
-    const cached = readCloudCache(token);
+    if (mode !== "cloud" || !cloudAuth || !documentId) return;
+    const cached = readCloudCache(cloudAuth);
+    const [headerName, headerValue] = authHeader(cloudAuth);
     try {
       const xhr = new XMLHttpRequest();
       xhr.open("GET", stateEndpoint(), false);
-      xhr.setRequestHeader(STATE_TOKEN_HEADER, token);
+      xhr.setRequestHeader(headerName, headerValue);
       xhr.send();
       if (xhr.status === 200) {
         const record = JSON.parse(xhr.responseText) as DocumentStateRecord;
@@ -325,7 +380,7 @@ export function createStorageRuntime(
         } else {
           hydrateCloudMap(remoteItems);
           hasPending = false;
-          writeCloudCache(token, remoteItems, record.version, false);
+          writeCloudCache(cloudAuth, remoteItems, record.version, false);
           syncState = "saved";
         }
         return;
@@ -396,10 +451,11 @@ export function createStorageRuntime(
   }
 
   async function fetchCloudState(): Promise<DocumentStateRecord> {
-    if (!token) throw new Error("No cloud sync token is active.");
+    if (!cloudAuth) throw new Error("No cloud sync token is active.");
+    const [headerName, headerValue] = authHeader(cloudAuth);
     const response = await fetch(stateEndpoint(), {
       method: "GET",
-      headers: { [STATE_TOKEN_HEADER]: token },
+      headers: { [headerName]: headerValue },
     });
     if (!response.ok) throw await apiError(response);
     return (await response.json()) as DocumentStateRecord;
@@ -425,11 +481,12 @@ export function createStorageRuntime(
   async function drainCloudQueue(): Promise<void> {
     if (inFlight) {
       await inFlight;
-      if (!hasPending || mode !== "cloud" || !token) return;
+      if (!hasPending || mode !== "cloud" || !cloudAuth) return;
     }
     inFlight = (async () => {
-      while (hasPending && mode === "cloud" && token) {
-        const activeToken = token;
+      while (hasPending && mode === "cloud" && cloudAuth) {
+        const activeAuth = cloudAuth;
+        const [headerName, headerValue] = authHeader(activeAuth);
         const snapshot = mapToItems();
         hasPending = false;
         try {
@@ -446,7 +503,7 @@ export function createStorageRuntime(
             method: "PUT",
             headers: {
               "Content-Type": "application/json",
-              [STATE_TOKEN_HEADER]: activeToken,
+              [headerName]: headerValue,
               "If-Match": `"${version}"`,
             },
             body: JSON.stringify({ data: envelope }),
@@ -469,11 +526,12 @@ export function createStorageRuntime(
           version = updated.version;
           updatedAt = updated.updatedAt;
           writeCloudCache(
-            activeToken,
+            activeAuth,
             hasPending ? mapToItems() : snapshot,
             updated.version,
             hasPending,
           );
+          notifyParentStateChanged();
           if (hasPending) {
             setSyncState("pending");
             scheduleIntervalSync();
@@ -504,7 +562,7 @@ export function createStorageRuntime(
   }
 
   async function load<T = unknown>(fallback?: T): Promise<T | undefined> {
-    if (mode === "cloud" && version === null && token) {
+    if (mode === "cloud" && version === null && cloudAuth) {
       setSyncState("loading");
       try {
         const record = await fetchCloudState();
@@ -515,7 +573,7 @@ export function createStorageRuntime(
           defaultStateKey,
         );
         hydrateCloudMap(remoteItems);
-        writeCloudCache(token, remoteItems, record.version, false);
+        writeCloudCache(cloudAuth, remoteItems, record.version, false);
         setSyncState("saved");
       } catch (e) {
         const msg =
@@ -542,17 +600,17 @@ export function createStorageRuntime(
   async function reload<T = unknown>(): Promise<T | undefined> {
     clearSyncTimer();
     hasPending = false;
-    clearCloudCache(token);
+    clearCloudCache(cloudAuth);
     version = null;
     return load<T>();
   }
 
   async function enableCloudSync(initialData?: unknown) {
-    if (mode === "cloud" && token) {
+    if (mode === "cloud" && cloudAuth) {
       await flush();
       return {
-        shareUrl: buildUrlWithToken(token),
-        token,
+        shareUrl: buildUrlWithAuth(cloudAuth),
+        token: cloudAuth.value,
         version: version ?? 1,
       };
     }
@@ -573,19 +631,20 @@ export function createStorageRuntime(
       });
       if (!response.ok) throw await apiError(response);
       const created = (await response.json()) as CreatedDocumentStateRecord;
-      token = created.token;
+      cloudAuth = { kind: "token", value: created.token };
       mode = "cloud";
       version = created.version;
       updatedAt = created.updatedAt;
       hydrateCloudMap(items);
       hasPending = false;
       clearSyncTimer();
-      writeCloudCache(token, items, created.version, false);
-      updateBrowserHash(token);
+      writeCloudCache(cloudAuth, items, created.version, false);
+      updateBrowserHash(cloudAuth);
+      notifyParentStateChanged();
       setSyncState("saved");
       return {
-        shareUrl: buildUrlWithToken(token),
-        token,
+        shareUrl: buildUrlWithAuth(cloudAuth),
+        token: created.token,
         version: created.version,
       };
     } catch (e) {
@@ -603,9 +662,10 @@ export function createStorageRuntime(
       await drainCloudQueue();
     }
     hasPending = false;
-    const activeToken = token;
+    const activeAuth = cloudAuth;
     const activeVersion = version;
-    if (deleteRemote && mode === "cloud" && activeToken) {
+    if (deleteRemote && mode === "cloud" && activeAuth) {
+      const [headerName, headerValue] = authHeader(activeAuth);
       let targetVersion = activeVersion;
       if (targetVersion === null) {
         const current = await fetchCloudState();
@@ -614,7 +674,7 @@ export function createStorageRuntime(
       const response = await fetch(stateEndpoint(), {
         method: "DELETE",
         headers: {
-          [STATE_TOKEN_HEADER]: activeToken,
+          [headerName]: headerValue,
           "If-Match": `"${targetVersion}"`,
         },
       });
@@ -623,6 +683,7 @@ export function createStorageRuntime(
         setSyncState("error", err.message);
         throw err;
       }
+      notifyParentStateChanged();
     }
     if (copyToLocal && realStorage) {
       for (const [k, v] of cloudMap.entries()) {
@@ -634,9 +695,9 @@ export function createStorageRuntime(
         }
       }
     }
-    clearCloudCache(activeToken);
+    clearCloudCache(activeAuth);
     cloudMap.clear();
-    token = null;
+    cloudAuth = null;
     mode = "local";
     version = null;
     updateBrowserHash(null);
@@ -657,7 +718,7 @@ export function createStorageRuntime(
   function flushBestEffortOnExit() {
     if (
       mode !== "cloud" ||
-      !token ||
+      !cloudAuth ||
       !hasPending ||
       version === null ||
       inFlight
@@ -665,7 +726,8 @@ export function createStorageRuntime(
       return;
     }
     clearSyncTimer();
-    const activeToken = token;
+    const activeAuth = cloudAuth;
+    const [headerName, headerValue] = authHeader(activeAuth);
     const snapshot = mapToItems();
     const envelope: CloudStorageEnvelope = {
       format: "localStorage-v1",
@@ -678,7 +740,7 @@ export function createStorageRuntime(
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
-        [STATE_TOKEN_HEADER]: activeToken,
+        [headerName]: headerValue,
         "If-Match": `"${version}"`,
       },
       body,
@@ -691,7 +753,7 @@ export function createStorageRuntime(
           .catch(() => null)) as DocumentStateRecord | null;
         if (updated) {
           version = updated.version;
-          writeCloudCache(activeToken, snapshot, updated.version, false);
+          writeCloudCache(activeAuth, snapshot, updated.version, false);
         }
       })
       .catch(() => {
@@ -704,8 +766,8 @@ export function createStorageRuntime(
     if (document.visibilityState === "hidden") flushBestEffortOnExit();
   });
   window.addEventListener("hashchange", () => {
-    const nextToken = readTokenFromHash();
-    if (nextToken !== token) location.reload();
+    const nextAuth = readCloudAuthFromHash();
+    if (!sameCloudAuth(nextAuth, cloudAuth)) location.reload();
   });
 
   const runtime: StorageRuntime = {
@@ -725,7 +787,7 @@ export function createStorageRuntime(
     resetCloudForReload: () => {
       clearSyncTimer();
       hasPending = false;
-      clearCloudCache(token);
+      clearCloudCache(cloudAuth);
     },
   };
 

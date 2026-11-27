@@ -5,9 +5,10 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Moon, PanelLeft, Plus, Sun } from "lucide-react";
+import { Moon, Plus, Sun } from "lucide-react";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
+import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import { CommandMenu } from "@/components/command-menu";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { DocumentDetail } from "@/components/document-detail";
@@ -19,6 +20,7 @@ import {
   deleteDocument,
   documentKeys,
   getDocument,
+  listDocumentStates,
   listDocuments,
   replaceDocumentContent,
   updateDocumentDetails,
@@ -44,6 +46,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
   const [selectedId, setSelectedId] = useState<string | null>(
     initialDocumentId ?? null,
   );
+  const [selectedStateId, setSelectedStateId] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -80,6 +83,10 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     [listQuery.data],
   );
 
+  useEffect(() => {
+    setSelectedStateId(null);
+  }, [selectedId]);
+
   const detailQuery = useQuery({
     queryKey: documentKeys.detail(selectedId ?? ""),
     queryFn: ({ signal }) => getDocument(selectedId!, signal),
@@ -87,6 +94,52 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     initialData: () => documents.find((doc) => doc.id === selectedId),
     initialDataUpdatedAt: () => listQuery.dataUpdatedAt,
   });
+
+  const statesQuery = useQuery({
+    queryKey: documentKeys.states(selectedId ?? ""),
+    queryFn: ({ signal }) => listDocumentStates(selectedId!, signal),
+    enabled: Boolean(selectedId),
+  });
+
+  const documentStates = useMemo(
+    () => statesQuery.data?.states ?? [],
+    [statesQuery.data],
+  );
+
+  useEffect(() => {
+    if (
+      selectedStateId &&
+      statesQuery.data &&
+      !statesQuery.data.states.some((item) => item.id === selectedStateId)
+    ) {
+      setSelectedStateId(null);
+    }
+  }, [selectedStateId, statesQuery.data]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const onMessage = (event: MessageEvent) => {
+      if (
+        !event.data ||
+        typeof event.data !== "object" ||
+        (event.data as { type?: unknown }).type !== "html-daemon:state-changed"
+      ) {
+        return;
+      }
+      const preview = document.getElementById("preview");
+      if (
+        !(preview instanceof HTMLIFrameElement) ||
+        event.source !== preview.contentWindow
+      ) {
+        return;
+      }
+      void queryClient.invalidateQueries({
+        queryKey: documentKeys.states(selectedId),
+      });
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [queryClient, selectedId]);
 
   useEffect(() => {
     if (listQuery.error) {
@@ -116,6 +169,15 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     return documents.find((doc) => doc.id === selectedId);
   }, [selectedId, detailQuery.data, documents]);
 
+  const selectedState = useMemo(
+    () =>
+      selectedStateId
+        ? documentStates.find((item) => item.id === selectedStateId)
+        : undefined,
+    [selectedStateId, documentStates],
+  );
+  const activeViewUrl = selectedState?.viewUrl ?? selected?.viewUrl;
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -124,14 +186,14 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
         !event.shiftKey &&
         event.key.toLowerCase() === "m"
       ) {
-        if (!selected) return;
+        if (!activeViewUrl) return;
         event.preventDefault();
-        window.open(selected.viewUrl, "_blank", "noopener,noreferrer");
+        window.open(activeViewUrl, "_blank", "noopener,noreferrer");
       }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [selected]);
+  }, [activeViewUrl]);
 
   const uploadMutation = useMutation({
     mutationFn: async (file: File) => {
@@ -256,6 +318,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     refetch: refetchList,
   } = listQuery;
   const { refetch: refetchDetail } = detailQuery;
+  const { refetch: refetchStates } = statesQuery;
 
   const handleSelect = useCallback(
     (doc: DocumentMetadata) => {
@@ -270,8 +333,15 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     if (selectedId) {
       setReloadNonce((n) => n + 1);
       void refetchDetail();
+      void refetchStates();
     }
-  }, [refetchList, refetchDetail, selectedId]);
+  }, [refetchList, refetchDetail, refetchStates, selectedId]);
+
+  const handleRefreshStates = useCallback(() => {
+    if (selectedId) {
+      void refetchStates();
+    }
+  }, [refetchStates, selectedId]);
 
   const handleLoadMore = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) {
@@ -283,7 +353,11 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     async (field: "viewUrl" | "id") => {
       if (!selected) return;
       try {
-        await navigator.clipboard.writeText(selected[field]);
+        const value =
+          field === "viewUrl"
+            ? (activeViewUrl ?? selected.viewUrl)
+            : selected.id;
+        await navigator.clipboard.writeText(value);
         showMessage(
           field === "id" ? "Document ID copied." : "Viewing link copied.",
         );
@@ -294,7 +368,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
         );
       }
     },
-    [selected, showMessage],
+    [selected, activeViewUrl, showMessage],
   );
 
   const themeLabel =
@@ -352,11 +426,16 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
           {selected ? (
             <DocumentDetail
               document={selected}
+              states={documentStates}
+              isLoadingStates={statesQuery.isFetching}
+              selectedStateId={selectedStateId}
               reloadNonce={reloadNonce}
               isReplacing={replaceMutation.isPending}
               isUploading={uploadMutation.isPending}
               sidebarCollapsed={collapsed}
               theme={theme}
+              onSelectState={setSelectedStateId}
+              onRefreshStates={handleRefreshStates}
               onToggleSidebar={toggleSidebar}
               onGoHome={handleGoHome}
               onUpload={handleTriggerUpload}
@@ -383,7 +462,11 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
                       title="Expand sidebar (⌘B)"
                       onClick={toggleSidebar}
                     >
-                      <PanelLeft className="h-4 w-4" aria-hidden="true" />
+                      <SidebarIcon
+                        open={false}
+                        className="h-4 w-4"
+                        aria-hidden="true"
+                      />
                     </Button>
                     <a
                       href="/"
@@ -499,6 +582,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
         onOpenChange={setCommandOpen}
         documents={documents}
         selected={selected}
+        activeViewUrl={activeViewUrl}
         theme={theme}
         sidebarCollapsed={collapsed}
         onSelectDocument={handleSelect}

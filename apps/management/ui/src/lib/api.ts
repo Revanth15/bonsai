@@ -1,6 +1,7 @@
 import type {
   DocumentList,
   DocumentMetadata,
+  DocumentStateList,
 } from "../../../../../packages/contracts/src/index";
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -20,6 +21,7 @@ export const documentKeys = {
   list: (search: string) => [...documentKeys.lists(), search] as const,
   details: () => [...documentKeys.all, "detail"] as const,
   detail: (id: string) => [...documentKeys.details(), id] as const,
+  states: (id: string) => [...documentKeys.detail(id), "states"] as const,
 };
 
 export function listDocuments(
@@ -40,6 +42,13 @@ export function getDocument(
   signal?: AbortSignal,
 ): Promise<DocumentMetadata> {
   return apiFetch<DocumentMetadata>(`/v1/documents/${id}`, { signal });
+}
+
+export function listDocumentStates(
+  id: string,
+  signal?: AbortSignal,
+): Promise<DocumentStateList> {
+  return apiFetch<DocumentStateList>(`/v1/documents/${id}/states`, { signal });
 }
 
 export function createDocument(input: {
