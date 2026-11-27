@@ -615,7 +615,7 @@ export function DocumentDetail({
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 px-2.5 pb-1.5">
+      <div className="flex min-h-0 flex-1 px-2.5 pb-2.5">
         <PreviewStage
           document={doc}
           previewUrl={activeViewUrl}
@@ -623,24 +623,6 @@ export function DocumentDetail({
           reloadNonce={reloadNonce}
         />
       </div>
-
-      <p className="m-0 shrink-0 bg-frame px-4 pt-0.5 pb-2 text-[11px] leading-[1.4] text-muted-foreground">
-        {selectedState ? (
-          <>
-            Viewing cloud-synced state{" "}
-            <span className="font-mono text-secondary">
-              {selectedState.id.slice(0, 8)}
-            </span>{" "}
-            (v{selectedState.version}). Changes made here sync automatically to
-            the cloud.
-          </>
-        ) : (
-          <>
-            Progress is saved on this device. Use the &lt;/&gt; badge on any
-            page to sync across devices with a private link.
-          </>
-        )}
-      </p>
     </div>
   );
 }
