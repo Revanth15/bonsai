@@ -85,6 +85,9 @@ it("round-trips exact UTF-8 bytes and returns isolated content headers", async (
   expect(served.headers.get("content-security-policy")).toContain(
     "sandbox allow-scripts allow-same-origin allow-downloads allow-modals",
   );
+  expect(served.headers.get("content-security-policy")).toContain(
+    "frame-src blob:;",
+  );
   expect(new Uint8Array(await served.arrayBuffer())).toEqual(
     new TextEncoder().encode(injectDaemonRuntime(html)),
   );
@@ -289,7 +292,7 @@ it("uses the custom-domain configuration for viewer URLs and frame isolation", a
   );
   expect(response.status).toBe(201);
   expect(response.headers.get("content-security-policy")).toContain(
-    `frame-src ${contentOrigin};`,
+    `frame-src ${contentOrigin} blob:;`,
   );
   const doc = (await response.json()) as { id: string; viewUrl: string };
   expect(doc.viewUrl).toBe(`${contentOrigin}/d/${doc.id}`);
