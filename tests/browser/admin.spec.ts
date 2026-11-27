@@ -17,7 +17,17 @@ test("admin upload, preview, storage, rename, replace, download and delete", asy
     mimeType: "text/html",
     buffer: Buffer.from(html),
   });
-  await expect(page.locator("#message")).toHaveText("Document saved.");
+  await expect(
+    page.locator("[data-sonner-toast]", { hasText: "Document saved." }),
+  ).toBeVisible();
+  await expect(page.locator("[data-sonner-toaster]")).toHaveAttribute(
+    "data-y-position",
+    "top",
+  );
+  await expect(page.locator("[data-sonner-toaster]")).toHaveAttribute(
+    "data-x-position",
+    "center",
+  );
   const viewUrl = await page.locator("#open").getAttribute("href");
   expect(viewUrl).toContain("localhost:8788/d/");
   const id = viewUrl!.split("/").at(-1)!;
@@ -72,7 +82,9 @@ test("admin upload, preview, storage, rename, replace, download and delete", asy
   await page.locator("#more-actions").click();
   await page.locator("#delete").click();
   await page.getByRole("button", { name: "Delete file", exact: true }).click();
-  await expect(page.locator("#message")).toHaveText("Document deleted.");
+  await expect(
+    page.locator("[data-sonner-toast]", { hasText: "Document deleted." }),
+  ).toBeVisible();
   expect((await request.get(viewUrl!)).status()).toBe(404);
 });
 test("content sandbox blocks parent navigation and outside network requests", async ({
@@ -806,9 +818,11 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
     await page
       .getByRole("button", { name: "Delete version", exact: true })
       .click();
-    await expect(page.locator("#message")).toHaveText(
-      "Cloud synced version deleted.",
-    );
+    await expect(
+      page.locator("[data-sonner-toast]", {
+        hasText: "Cloud synced version deleted.",
+      }),
+    ).toBeVisible();
     await expect(page.locator("#open")).toHaveAttribute("href", doc.viewUrl);
     await expect(page.locator("#title")).toHaveText(
       "Synced versions dropdown fixture",

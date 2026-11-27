@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Moon, Plus, Sun } from "lucide-react";
+import { Toaster, toast } from "sonner";
 import type {
   DocumentMetadata,
   DocumentStateSummary,
@@ -35,11 +36,6 @@ import {
 } from "@/lib/api";
 import { cn, readHtmlFile } from "@/lib/utils";
 
-interface ToastState {
-  text: string;
-  error: boolean;
-}
-
 interface LibraryPageProps {
   initialDocumentId?: string;
 }
@@ -61,7 +57,6 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
   const [deleteStateTarget, setDeleteStateTarget] =
     useState<DocumentStateSummary | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
-  const [toast, setToast] = useState<ToastState | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
 
@@ -75,10 +70,6 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     const timer = setTimeout(() => setDebouncedSearch(searchInput), 200);
     return () => clearTimeout(timer);
   }, [searchInput]);
-
-  const showMessage = useCallback((text: string, error = false) => {
-    setToast(text ? { text, error } : null);
-  }, []);
 
   const listQuery = useInfiniteQuery({
     queryKey: documentKeys.list(debouncedSearch),
@@ -154,25 +145,23 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
 
   useEffect(() => {
     if (listQuery.error) {
-      showMessage(
+      toast.error(
         listQuery.error instanceof Error
           ? listQuery.error.message
           : "Something went wrong.",
-        true,
       );
     }
-  }, [listQuery.error, showMessage]);
+  }, [listQuery.error]);
 
   useEffect(() => {
     if (detailQuery.error) {
-      showMessage(
+      toast.error(
         detailQuery.error instanceof Error
           ? detailQuery.error.message
           : "Something went wrong.",
-        true,
       );
     }
-  }, [detailQuery.error, showMessage]);
+  }, [detailQuery.error]);
 
   const selected = useMemo<DocumentMetadata | undefined>(() => {
     if (!selectedId) return undefined;
@@ -219,13 +208,10 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
       queryClient.setQueryData(documentKeys.detail(item.id), item);
       setSelectedId(item.id);
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
-      showMessage("Document saved.");
+      toast.success("Document saved.");
     },
     onError: (err) => {
-      showMessage(
-        err instanceof Error ? err.message : "Something went wrong.",
-        true,
-      );
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
@@ -254,13 +240,10 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
       setSelectedId(item.id);
       setReloadNonce((n) => n + 1);
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
-      showMessage("Document replaced.");
+      toast.success("Document replaced.");
     },
     onError: (err) => {
-      showMessage(
-        err instanceof Error ? err.message : "Something went wrong.",
-        true,
-      );
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
@@ -289,13 +272,10 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
       setRenameOpen(false);
       queryClient.setQueryData(documentKeys.detail(item.id), item);
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
-      showMessage("Document details saved.");
+      toast.success("Document details saved.");
     },
     onError: (err) => {
-      showMessage(
-        err instanceof Error ? err.message : "Something went wrong.",
-        true,
-      );
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
@@ -312,13 +292,10 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
       setSelectedId(null);
       queryClient.removeQueries({ queryKey: documentKeys.detail(target.id) });
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
-      showMessage("Document deleted.");
+      toast.success("Document deleted.");
     },
     onError: (err) => {
-      showMessage(
-        err instanceof Error ? err.message : "Something went wrong.",
-        true,
-      );
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
@@ -335,13 +312,10 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
       await queryClient.invalidateQueries({
         queryKey: documentKeys.states(target.documentId),
       });
-      showMessage("Cloud synced version deleted.");
+      toast.success("Cloud synced version deleted.");
     },
     onError: (err) => {
-      showMessage(
-        err instanceof Error ? err.message : "Something went wrong.",
-        true,
-      );
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
@@ -392,17 +366,16 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
             ? (activeViewUrl ?? selected.viewUrl)
             : selected.id;
         await navigator.clipboard.writeText(value);
-        showMessage(
+        toast.success(
           field === "id" ? "Document ID copied." : "Viewing link copied.",
         );
       } catch (err) {
-        showMessage(
+        toast.error(
           err instanceof Error ? err.message : "Failed to copy to clipboard.",
-          true,
         );
       }
     },
-    [selected, activeViewUrl, showMessage],
+    [selected, activeViewUrl],
   );
 
   const themeLabel =
@@ -416,19 +389,18 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
 
   return (
     <div className="flex h-full flex-col">
-      <div
-        id="message"
-        role="status"
-        aria-live="polite"
-        hidden={!toast}
-        onClick={() => showMessage("")}
-        className={cn(
-          "toast-banner fixed right-4 bottom-4 z-50 cursor-pointer rounded-lg px-3.5 py-2.5 text-[12.5px]",
-          toast?.error && "error",
-        )}
-      >
-        {toast?.text}
-      </div>
+      <Toaster
+        position="top-center"
+        theme={theme}
+        offset={14}
+        toastOptions={{
+          classNames: {
+            toast: "hd-sonner-toast",
+            success: "hd-sonner-success",
+            error: "hd-sonner-error",
+          },
+        }}
+      />
 
       <main
         id="workspace"
@@ -453,7 +425,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
           onUpload={handleTriggerUpload}
           onToggleTheme={toggleTheme}
           onGoHome={handleGoHome}
-          onNotify={(text) => showMessage(text)}
+          onNotify={(text) => toast(text)}
         />
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-frame">

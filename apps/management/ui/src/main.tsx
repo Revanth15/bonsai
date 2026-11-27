@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import "sonner/dist/styles.css";
 import { LibraryPage } from "@/pages/library-page";
 import "./index.css";
 

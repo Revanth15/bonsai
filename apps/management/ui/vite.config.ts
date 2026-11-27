@@ -1,13 +1,33 @@
 import { resolve } from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 const rootDir = import.meta.dirname;
 
+function stripSonnerStyleInjection(): Plugin {
+  return {
+    name: "strip-sonner-style-injection",
+    enforce: "pre",
+    transform(code, id) {
+      if (!id.includes("/sonner/dist/") && !id.includes("\\sonner\\dist\\")) {
+        return null;
+      }
+      if (!code.includes("__insertCSS(")) return null;
+      return {
+        code: code.replace(/__insertCSS\("[\s\S]*?"\);?/g, ""),
+        map: null,
+      };
+    },
+  };
+}
+
 export default defineConfig({
   root: rootDir,
-  plugins: [react(), tailwindcss()],
+  plugins: [stripSonnerStyleInjection(), react(), tailwindcss()],
+  optimizeDeps: {
+    exclude: ["sonner"],
+  },
   resolve: {
     alias: {
       "@": resolve(rootDir, "src"),

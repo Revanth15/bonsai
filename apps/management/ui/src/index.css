@@ -299,14 +299,34 @@
     visibility 0s linear 0s;
 }
 
-.toast-banner {
-  border: 1px solid var(--accent-border);
-  background: var(--message-bg);
-  color: var(--message-text);
+[data-sonner-toaster] {
+  font-family: inherit !important;
+  --normal-bg: var(--surface-elevated);
+  --normal-border: var(--border-strong);
+  --normal-text: var(--text);
+  --success-bg: var(--message-bg);
+  --success-border: var(--accent-border);
+  --success-text: var(--message-text);
+  --error-bg: var(--message-error-bg);
+  --error-border: var(--danger-border);
+  --error-text: var(--message-error-text);
+  --border-radius: 10px;
+}
+
+[data-sonner-toast].hd-sonner-toast {
+  padding: 10px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
   box-shadow: var(--message-shadow);
 }
 
-.toast-banner.error {
+[data-sonner-toast].hd-sonner-success {
+  border-color: var(--accent-border);
+  background: var(--message-bg);
+  color: var(--message-text);
+}
+
+[data-sonner-toast].hd-sonner-error {
   border-color: var(--danger-border);
   background: var(--message-error-bg);
   color: var(--message-error-text);
