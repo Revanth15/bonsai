@@ -19,10 +19,13 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Sun,
   Trash2,
   Upload,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
 import { Dialog } from "@/components/ui/dialog";
@@ -37,6 +40,9 @@ interface CommandMenuProps {
   documents: DocumentMetadata[];
   selected?: DocumentMetadata;
   activeViewUrl?: string;
+  previewZoom: number;
+  canZoomIn: boolean;
+  canZoomOut: boolean;
   theme: Theme;
   sidebarCollapsed: boolean;
   onSelectDocument: (doc: DocumentMetadata) => void;
@@ -45,6 +51,9 @@ interface CommandMenuProps {
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
   onGoHome: () => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onResetZoom: () => void;
   onOpenRename: () => void;
   onReplaceFile: () => void;
   onCopyUrl: () => void;
@@ -75,6 +84,9 @@ export function CommandMenu({
   documents,
   selected,
   activeViewUrl,
+  previewZoom,
+  canZoomIn,
+  canZoomOut,
   theme,
   sidebarCollapsed,
   onSelectDocument,
@@ -83,6 +95,9 @@ export function CommandMenu({
   onToggleSidebar,
   onToggleTheme,
   onGoHome,
+  onZoomIn,
+  onZoomOut,
+  onResetZoom,
   onOpenRename,
   onReplaceFile,
   onCopyUrl,
@@ -253,6 +268,72 @@ export function CommandMenu({
             </>
           ),
         },
+        ...(canZoomIn
+          ? [
+              {
+                id: "doc-zoom-in",
+                group: "Current document" as const,
+                searchText: "zoom in preview larger bigger magnify scale",
+                onSelect: () => run(onZoomIn),
+                render: () => (
+                  <>
+                    <ZoomIn
+                      className="h-3.5 w-3.5 text-secondary"
+                      aria-hidden="true"
+                    />
+                    <span>Zoom in preview</span>
+                    <span className="ml-auto font-mono text-[10.5px] tracking-wider text-muted-foreground">
+                      ⌘⇧+
+                    </span>
+                  </>
+                ),
+              },
+            ]
+          : []),
+        ...(canZoomOut
+          ? [
+              {
+                id: "doc-zoom-out",
+                group: "Current document" as const,
+                searchText: "zoom out preview smaller shrink scale",
+                onSelect: () => run(onZoomOut),
+                render: () => (
+                  <>
+                    <ZoomOut
+                      className="h-3.5 w-3.5 text-secondary"
+                      aria-hidden="true"
+                    />
+                    <span>Zoom out preview</span>
+                    <span className="ml-auto font-mono text-[10.5px] tracking-wider text-muted-foreground">
+                      ⌘⇧−
+                    </span>
+                  </>
+                ),
+              },
+            ]
+          : []),
+        ...(previewZoom !== 100
+          ? [
+              {
+                id: "doc-zoom-reset",
+                group: "Current document" as const,
+                searchText: "reset preview zoom 100% actual size default scale",
+                onSelect: () => run(onResetZoom),
+                render: () => (
+                  <>
+                    <RotateCcw
+                      className="h-3.5 w-3.5 text-secondary"
+                      aria-hidden="true"
+                    />
+                    <span>Reset preview zoom ({previewZoom}% → 100%)</span>
+                    <span className="ml-auto font-mono text-[10.5px] tracking-wider text-muted-foreground">
+                      ⌘⇧0
+                    </span>
+                  </>
+                ),
+              },
+            ]
+          : []),
         {
           id: "doc-delete",
           group: "Current document",
@@ -395,11 +476,17 @@ export function CommandMenu({
   }, [
     selected,
     activeViewUrl,
+    previewZoom,
+    canZoomIn,
+    canZoomOut,
     sidebarCollapsed,
     theme,
     mergedDocuments,
     query,
     onOpenChange,
+    onZoomIn,
+    onZoomOut,
+    onResetZoom,
     onOpenRename,
     onReplaceFile,
     onCopyUrl,

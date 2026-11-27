@@ -367,6 +367,7 @@
   min-height: 0;
   width: 100%;
   overflow: hidden;
+  isolation: isolate;
   border-radius: 12px;
   border: 1px solid var(--border);
   box-shadow: var(--preview-shadow);
@@ -526,7 +527,9 @@ body:has(#sidebar-peek[data-open="true"]) .preview-stage iframe {
     transform: none;
   }
   .preview-stage iframe,
-  .preview-stage[data-state="ready"] iframe,
+  .preview-stage[data-state="ready"] iframe {
+    transition: opacity 120ms linear;
+  }
   .preview-loader,
   .preview-stage[data-state="ready"] .preview-loader {
     transform: none;

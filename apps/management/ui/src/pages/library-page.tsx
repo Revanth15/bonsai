@@ -21,6 +21,7 @@ import {
   DeleteStateDialog,
   RenameDialog,
 } from "@/components/document-dialogs";
+import { usePreviewZoom } from "@/hooks/use-preview-zoom";
 import { useSidebar } from "@/hooks/use-sidebar";
 import { useTheme } from "@/hooks/use-theme";
 import {
@@ -169,6 +170,17 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     return documents.find((doc) => doc.id === selectedId);
   }, [selectedId, detailQuery.data, documents]);
 
+  const {
+    zoom: previewZoom,
+    canZoomIn,
+    canZoomOut,
+    zoomIn,
+    zoomOut,
+    setZoom,
+    resetZoom,
+    clearDocumentZoom,
+  } = usePreviewZoom(selected?.id);
+
   const selectedState = useMemo(
     () =>
       selectedStateId
@@ -290,6 +302,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     onSuccess: async (_, target) => {
       setDeleteOpen(false);
       setSelectedId(null);
+      clearDocumentZoom(target.id);
       queryClient.removeQueries({ queryKey: documentKeys.detail(target.id) });
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       toast.success("Document deleted.");
@@ -436,6 +449,9 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
               isLoadingStates={statesQuery.isFetching}
               selectedStateId={selectedStateId}
               reloadNonce={reloadNonce}
+              previewZoom={previewZoom}
+              canZoomIn={canZoomIn}
+              canZoomOut={canZoomOut}
               isReplacing={replaceMutation.isPending}
               isUploading={uploadMutation.isPending}
               sidebarCollapsed={collapsed}
@@ -447,6 +463,10 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
               onGoHome={handleGoHome}
               onUpload={handleTriggerUpload}
               onToggleTheme={toggleTheme}
+              onZoomIn={zoomIn}
+              onZoomOut={zoomOut}
+              onSetZoom={setZoom}
+              onResetZoom={resetZoom}
               onOpenRename={() => setRenameOpen(true)}
               onTriggerReplace={() => replaceInputRef.current?.click()}
               onCopyUrl={() => void handleCopy("viewUrl")}
@@ -590,6 +610,9 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
         documents={documents}
         selected={selected}
         activeViewUrl={activeViewUrl}
+        previewZoom={previewZoom}
+        canZoomIn={canZoomIn}
+        canZoomOut={canZoomOut}
         theme={theme}
         sidebarCollapsed={collapsed}
         onSelectDocument={handleSelect}
@@ -598,6 +621,9 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
         onToggleSidebar={toggleSidebar}
         onToggleTheme={toggleTheme}
         onGoHome={handleGoHome}
+        onZoomIn={zoomIn}
+        onZoomOut={zoomOut}
+        onResetZoom={resetZoom}
         onOpenRename={() => setRenameOpen(true)}
         onReplaceFile={() => replaceInputRef.current?.click()}
         onCopyUrl={() => void handleCopy("viewUrl")}

@@ -8,11 +8,13 @@ import {
   ExternalLink,
   Laptop,
   Link2,
+  Minus,
   Moon,
   MoreVertical,
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Sun,
   Trash2,
   Upload,
@@ -31,6 +33,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { PreviewStage } from "@/components/preview-stage";
 import { useDismissable } from "@/hooks/use-dismissable";
+import {
+  clampPreviewZoom,
+  MAX_PREVIEW_ZOOM,
+  MIN_PREVIEW_ZOOM,
+} from "@/hooks/use-preview-zoom";
 import type { Theme } from "@/hooks/use-theme";
 import { cn, formatBytes, formatDate, formatDateTime } from "@/lib/utils";
 
@@ -40,6 +47,9 @@ interface DocumentDetailProps {
   isLoadingStates: boolean;
   selectedStateId: string | null;
   reloadNonce: number;
+  previewZoom: number;
+  canZoomIn: boolean;
+  canZoomOut: boolean;
   isReplacing: boolean;
   isUploading: boolean;
   sidebarCollapsed: boolean;
@@ -51,6 +61,10 @@ interface DocumentDetailProps {
   onGoHome: () => void;
   onUpload: () => void;
   onToggleTheme: () => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onSetZoom: (zoom: number) => void;
+  onResetZoom: () => void;
   onOpenRename: () => void;
   onTriggerReplace: () => void;
   onCopyUrl: () => void;
@@ -64,6 +78,9 @@ export function DocumentDetail({
   isLoadingStates,
   selectedStateId,
   reloadNonce,
+  previewZoom,
+  canZoomIn,
+  canZoomOut,
   isReplacing,
   isUploading,
   sidebarCollapsed,
@@ -75,6 +92,10 @@ export function DocumentDetail({
   onGoHome,
   onUpload,
   onToggleTheme,
+  onZoomIn,
+  onZoomOut,
+  onSetZoom,
+  onResetZoom,
   onOpenRename,
   onTriggerReplace,
   onCopyUrl,
@@ -84,7 +105,28 @@ export function DocumentDetail({
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
   const [metaOpen, setMetaOpen] = useState(false);
+  const [zoomDraft, setZoomDraft] = useState(String(previewZoom));
   const metaWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setZoomDraft(String(previewZoom));
+  }, [previewZoom, menuOpen]);
+
+  const commitZoomDraft = () => {
+    const cleaned = zoomDraft.replace(/%/g, "").trim();
+    if (!cleaned) {
+      setZoomDraft(String(previewZoom));
+      return;
+    }
+    const parsed = Number(cleaned);
+    if (!Number.isFinite(parsed)) {
+      setZoomDraft(String(previewZoom));
+      return;
+    }
+    const clamped = clampPreviewZoom(parsed);
+    onSetZoom(clamped);
+    setZoomDraft(String(clamped));
+  };
 
   useEffect(() => {
     setMenuOpen(false);
@@ -511,11 +553,27 @@ export function DocumentDetail({
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
 
+          {previewZoom !== 100 ? (
+            <Button
+              id="zoom-indicator"
+              type="button"
+              variant="default"
+              aria-label={`Reset preview zoom (${previewZoom}%)`}
+              title={`Preview zoom: ${previewZoom}% · Click to reset to 100%`}
+              onClick={onResetZoom}
+              className="h-[30px] gap-1 border-primary-border! bg-primary-soft! px-2 font-mono text-[11px]! text-primary-text! tabular-nums"
+            >
+              <RotateCcw className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>{previewZoom}%</span>
+            </Button>
+          ) : null}
+
           <DropdownMenu
             id="actions-menu-wrap"
             menuId="actions-menu"
             open={menuOpen}
             onOpenChange={setMenuOpen}
+            menuClassName="min-w-[224px]"
             trigger={
               <Button
                 id="more-actions"
@@ -551,6 +609,98 @@ export function DocumentDetail({
                 {formattedSize} · v{doc.version} · Updated {formattedUpdated}
               </div>
             </div>
+            <div
+              role="group"
+              aria-label="Preview zoom"
+              className="flex flex-col gap-1.5 px-2 py-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Zoom
+                </span>
+                {previewZoom !== 100 ? (
+                  <button
+                    id="zoom-reset"
+                    type="button"
+                    aria-label="Reset preview zoom"
+                    title="Reset preview zoom to 100% (⌘⇧0)"
+                    onClick={onResetZoom}
+                    className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-primary-text transition-colors hover:underline"
+                  >
+                    Reset
+                  </button>
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="font-mono text-[10px] text-muted-foreground"
+                  >
+                    ⌘⇧−/+
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  id="zoom-out"
+                  type="button"
+                  disabled={!canZoomOut}
+                  aria-label="Zoom out preview"
+                  title="Zoom out preview (⌘⇧-)"
+                  onClick={onZoomOut}
+                  className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-surface text-secondary transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-border disabled:hover:bg-surface disabled:hover:text-secondary"
+                >
+                  <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <label className="flex h-7 min-w-0 flex-1 items-center rounded-md border border-border-strong bg-background px-2 transition-colors focus-within:border-border-focus">
+                  <input
+                    id="zoom-input"
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Preview zoom percentage"
+                    title={`Enter zoom percentage (${MIN_PREVIEW_ZOOM}%–${MAX_PREVIEW_ZOOM}%)`}
+                    value={zoomDraft}
+                    onFocus={(event) => event.currentTarget.select()}
+                    onChange={(event) => setZoomDraft(event.target.value)}
+                    onBlur={commitZoomDraft}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        commitZoomDraft();
+                        event.currentTarget.blur();
+                      } else if (event.key === "Escape") {
+                        setZoomDraft(String(previewZoom));
+                      } else if (event.key === "ArrowUp") {
+                        event.preventDefault();
+                        const step = event.shiftKey ? 10 : 1;
+                        onSetZoom(previewZoom + step);
+                      } else if (event.key === "ArrowDown") {
+                        event.preventDefault();
+                        const step = event.shiftKey ? 10 : 1;
+                        onSetZoom(previewZoom - step);
+                      }
+                    }}
+                    className="w-full min-w-0 border-0 bg-transparent text-center font-mono text-xs font-medium text-foreground tabular-nums outline-none"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 font-mono text-[11px] text-muted-foreground select-none"
+                  >
+                    %
+                  </span>
+                </label>
+                <button
+                  id="zoom-in"
+                  type="button"
+                  disabled={!canZoomIn}
+                  aria-label="Zoom in preview"
+                  title="Zoom in preview (⌘⇧+)"
+                  onClick={onZoomIn}
+                  className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-surface text-secondary transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-border disabled:hover:bg-surface disabled:hover:text-secondary"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <DropdownMenuSeparator />
             <DropdownMenuItem
               id="replace"
               disabled={isReplacing}
@@ -621,6 +771,7 @@ export function DocumentDetail({
           previewUrl={activeViewUrl}
           stateKey={selectedState?.id ?? "local"}
           reloadNonce={reloadNonce}
+          zoom={previewZoom}
         />
       </div>
     </div>

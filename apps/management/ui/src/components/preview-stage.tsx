@@ -9,6 +9,7 @@ interface PreviewStageProps {
   previewUrl?: string;
   stateKey?: string;
   reloadNonce: number;
+  zoom?: number;
 }
 
 export function PreviewStage({
@@ -16,6 +17,7 @@ export function PreviewStage({
   previewUrl,
   stateKey = "local",
   reloadNonce,
+  zoom = 100,
 }: PreviewStageProps) {
   const loadKey = `${doc.id}:${doc.contentSha256}:${stateKey}:${reloadNonce}`;
   const [readyKey, setReadyKey] = useState<string | null>(null);
@@ -106,8 +108,25 @@ export function PreviewStage({
     }
   };
 
+  const scale = zoom / 100;
+  const iframeStyle =
+    zoom !== 100
+      ? {
+          width: `${100 / scale}%`,
+          height: `${100 / scale}%`,
+          transform: `scale(${scale})`,
+          transformOrigin: "0 0",
+          borderRadius: 0,
+        }
+      : undefined;
+
   return (
-    <div id="preview-stage" className="preview-stage" data-state={state}>
+    <div
+      id="preview-stage"
+      className="preview-stage"
+      data-state={state}
+      data-zoom={String(zoom)}
+    >
       <iframe
         key={loadKey}
         id="preview"
@@ -115,6 +134,7 @@ export function PreviewStage({
         src={previewUrl ?? doc.viewUrl}
         sandbox="allow-scripts allow-same-origin allow-downloads"
         referrerPolicy="no-referrer"
+        style={iframeStyle}
         onLoad={handleIframeLoad}
       />
       <div

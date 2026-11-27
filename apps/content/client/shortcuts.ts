@@ -7,27 +7,52 @@ export function registerPreviewShortcuts(): void {
     }
   })();
 
+  const postToParent = (type: string) => {
+    try {
+      window.parent.postMessage({ type }, "*");
+    } catch {
+      // Ignore postMessage failures in restricted contexts.
+    }
+  };
+
   const onShortcutKeyDown = (event: KeyboardEvent) => {
     if (
       event.defaultPrevented ||
       !(event.metaKey || event.ctrlKey) ||
-      event.altKey ||
-      event.shiftKey
+      event.altKey
     ) {
+      return;
+    }
+    if (event.shiftKey) {
+      if (!isEmbeddedPreview) return;
+      const zoomMessage =
+        event.key === "+" ||
+        event.key === "=" ||
+        event.code === "Equal" ||
+        event.code === "NumpadAdd"
+          ? "html-daemon:zoom-in"
+          : event.key === "-" ||
+              event.key === "_" ||
+              event.code === "Minus" ||
+              event.code === "NumpadSubtract"
+            ? "html-daemon:zoom-out"
+            : event.key === "0" ||
+                event.key === ")" ||
+                event.code === "Digit0" ||
+                event.code === "Numpad0"
+              ? "html-daemon:zoom-reset"
+              : null;
+      if (zoomMessage) {
+        event.preventDefault();
+        postToParent(zoomMessage);
+      }
       return;
     }
     const key = event.key.toLowerCase();
     if (key === "s") {
       event.preventDefault();
       if (isEmbeddedPreview && !event.repeat) {
-        try {
-          window.parent.postMessage(
-            { type: "html-daemon:toggle-sidebar" },
-            "*",
-          );
-        } catch {
-          // Ignore postMessage failures in restricted contexts.
-        }
+        postToParent("html-daemon:toggle-sidebar");
       }
       return;
     }
@@ -40,14 +65,7 @@ export function registerPreviewShortcuts(): void {
       if (isEditable) return;
       event.preventDefault();
       if (!event.repeat) {
-        try {
-          window.parent.postMessage(
-            { type: "html-daemon:toggle-sidebar" },
-            "*",
-          );
-        } catch {
-          // Ignore postMessage failures in restricted contexts.
-        }
+        postToParent("html-daemon:toggle-sidebar");
       }
     }
   };

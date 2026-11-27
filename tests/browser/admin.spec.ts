@@ -867,3 +867,162 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
     });
   }
 });
+
+test("preview zoom scales only the preview HTML from document options, custom input, and Cmd/Ctrl+Shift shortcuts", async ({
+  page,
+  request,
+}) => {
+  const zoomHtml = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:16px}#box{width:200px;height:60px;background:#2ea06a}</style></head><body><h1>Zoom Target</h1><div id="box"></div><button id="bump">Bump</button><output id="clicks">0</output><script>
+let count=0;document.querySelector('#bump').onclick=()=>{document.querySelector('#clicks').textContent=String(++count);};
+</script></body></html>`;
+  const docA = await (
+    await request.post("/v1/documents", {
+      data: {
+        title: "Zoom fixture A",
+        filename: "zoom-a.html",
+        html: zoomHtml,
+      },
+    })
+  ).json();
+  const docB = await (
+    await request.post("/v1/documents", {
+      data: {
+        title: "Zoom fixture B",
+        filename: "zoom-b.html",
+        html: "<!doctype html><html><body><h1>Zoom Target B</h1></body></html>",
+      },
+    })
+  ).json();
+
+  const consoleErrors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+  try {
+    await page.goto(`/documents/${docA.id}`);
+    const stage = page.locator("#preview-stage");
+    const iframe = page.locator("#preview");
+    const frame = page.frameLocator("#preview");
+    const header = page.locator("#selected > header");
+
+    await expect(stage).toHaveAttribute("data-state", "ready");
+    await expect(stage).toHaveAttribute("data-zoom", "100");
+    await expect(page.locator("#zoom-indicator")).toHaveCount(0);
+
+    // Mutate in-memory iframe state to verify zooming never reloads the preview.
+    await frame.locator("#bump").click();
+    await expect(frame.locator("#clicks")).toHaveText("1");
+
+    const baseHeaderHeight = (await header.boundingBox())!.height;
+    const baseStageWidth = (await stage.boundingBox())!.width;
+    const baseInnerWidth = await frame
+      .locator("body")
+      .evaluate(() => window.innerWidth);
+
+    // Open Document options and verify minus / input / plus controls.
+    await page.locator("#more-actions").click();
+    await expect(page.locator("#actions-menu")).toBeVisible();
+    const zoomInput = page.locator("#zoom-input");
+    await expect(zoomInput).toHaveValue("100");
+    await expect(page.locator("#zoom-reset")).toHaveCount(0);
+
+    // Zoom in twice via + button (100% -> 110% -> 125%).
+    await page.locator("#zoom-in").click();
+    await expect(page.locator("#actions-menu")).toBeVisible();
+    await expect(zoomInput).toHaveValue("110");
+    await expect(page.locator("#zoom-reset")).toBeVisible();
+
+    await page.locator("#zoom-in").click();
+    await expect(zoomInput).toHaveValue("125");
+    await expect(stage).toHaveAttribute("data-zoom", "125");
+    await expect(page.locator("#zoom-indicator")).toBeVisible();
+    await expect(page.locator("#zoom-indicator")).toContainText("125%");
+
+    // Only the preview iframe scales; header & stage keep their exact size, iframe internal viewport shrinks by 1/1.25, and JS state survives.
+    await expect(frame.locator("#clicks")).toHaveText("1");
+    expect((await header.boundingBox())!.height).toBeCloseTo(
+      baseHeaderHeight,
+      1,
+    );
+    expect((await stage.boundingBox())!.width).toBeCloseTo(baseStageWidth, 1);
+    const transformIn = await iframe.evaluate(
+      (el) => getComputedStyle(el).transform,
+    );
+    expect(transformIn).toBe("matrix(1.25, 0, 0, 1.25, 0, 0)");
+    const zoomedInInnerWidth = await frame
+      .locator("body")
+      .evaluate(() => window.innerWidth);
+    expect(Math.abs(zoomedInInnerWidth - baseInnerWidth / 1.25)).toBeLessThan(
+      3,
+    );
+
+    // Custom zoom percentage input (135%) works and +/- steps cleanly from it.
+    await zoomInput.fill("135");
+    await zoomInput.press("Enter");
+    await expect(stage).toHaveAttribute("data-zoom", "135");
+    await expect(zoomInput).toHaveValue("135");
+    await page.locator("#zoom-in").click();
+    await expect(zoomInput).toHaveValue("150");
+    await page.locator("#zoom-out").click();
+    await expect(zoomInput).toHaveValue("125");
+
+    // Switching to another document uses its own zoom (default 100%).
+    await page.keyboard.press("Escape");
+    await page
+      .getByRole("button", { name: "Zoom fixture B", exact: false })
+      .click();
+    await expect(stage).toHaveAttribute("data-state", "ready");
+    await expect(stage).toHaveAttribute("data-zoom", "100");
+    await expect(page.locator("#zoom-indicator")).toHaveCount(0);
+
+    // Switching back and reloading restores docA's 125% zoom.
+    await page
+      .getByRole("button", { name: "Zoom fixture A", exact: false })
+      .click();
+    await expect(stage).toHaveAttribute("data-zoom", "125");
+    await page.reload();
+    await expect(stage).toHaveAttribute("data-state", "ready");
+    await expect(stage).toHaveAttribute("data-zoom", "125");
+    await expect(page.locator("#zoom-indicator")).toContainText("125%");
+
+    // Cmd/Ctrl+Shift+- and Cmd/Ctrl+Shift+= work on the management page.
+    await page.keyboard.press("Meta+Shift+Minus");
+    await expect(stage).toHaveAttribute("data-zoom", "110");
+    await page.keyboard.press("Control+Shift+Equal");
+    await expect(stage).toHaveAttribute("data-zoom", "125");
+    await page.keyboard.press("Meta+Shift+Digit0");
+    await expect(stage).toHaveAttribute("data-zoom", "100");
+    await expect(page.locator("#zoom-indicator")).toHaveCount(0);
+
+    // Cmd/Ctrl+Shift+- and Cmd/Ctrl+Shift+= also work when focus is inside the preview iframe.
+    await frame.getByRole("heading", { name: "Zoom Target" }).click();
+    await page.keyboard.press("Meta+Shift+Minus");
+    await expect(stage).toHaveAttribute("data-zoom", "90");
+    await page.keyboard.press("Control+Shift+Minus");
+    await expect(stage).toHaveAttribute("data-zoom", "80");
+    const zoomedOutInnerWidth = await frame
+      .locator("body")
+      .evaluate(() => window.innerWidth);
+    expect(Math.abs(zoomedOutInnerWidth - baseInnerWidth / 0.8)).toBeLessThan(
+      3,
+    );
+    await page.keyboard.press("Meta+Shift+Equal");
+    await expect(stage).toHaveAttribute("data-zoom", "90");
+
+    // Reset via the header zoom indicator restores 100%.
+    await page.locator("#zoom-indicator").click();
+    await expect(stage).toHaveAttribute("data-zoom", "100");
+    await expect(page.locator("#zoom-indicator")).toHaveCount(0);
+
+    expect(consoleErrors).toEqual([]);
+  } finally {
+    await request.delete(`/v1/documents/${docA.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+    await request.delete(`/v1/documents/${docB.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+  }
+});
