@@ -836,4 +836,56 @@ it("lists cloud-synced states for a document and supports X-State-Id access", as
   const listedFirst = listed.states.find((s) => s.id === first.id)!;
   expect(listedFirst.version).toBe(2);
   expect(listedFirst.viewUrl).toBe(`${docA.viewUrl}#sid=${first.id}`);
+
+  // Deleting an individual cloud-synced state requires a valid ID and matching If-Match version,
+  // and leaves the parent document and other synced states intact.
+  expect(
+    (
+      await request(`/v1/documents/${docA.id}/states/not-a-uuid`, {
+        method: "DELETE",
+        headers: { "If-Match": '"1"' },
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    (await request(`/v1/documents/${docA.id}/states/${first.id}`)).status,
+  ).toBe(405);
+  expect(
+    (
+      await request(`/v1/documents/${docA.id}/states/${first.id}`, {
+        method: "DELETE",
+      })
+    ).status,
+  ).toBe(428);
+  expect(
+    (
+      await request(`/v1/documents/${docA.id}/states/${first.id}`, {
+        method: "DELETE",
+        headers: { "If-Match": '"1"' },
+      })
+    ).status,
+  ).toBe(412);
+  expect(
+    (
+      await request(`/v1/documents/${docB.id}/states/${first.id}`, {
+        method: "DELETE",
+        headers: { "If-Match": '"2"' },
+      })
+    ).status,
+  ).toBe(404);
+  expect(
+    (
+      await request(`/v1/documents/${docA.id}/states/${first.id}`, {
+        method: "DELETE",
+        headers: { "If-Match": '"2"' },
+      })
+    ).status,
+  ).toBe(204);
+
+  // Parent document and the remaining synced state still exist.
+  expect((await request(`/v1/documents/${docA.id}`)).status).toBe(200);
+  const afterDelete = (await (
+    await request(`/v1/documents/${docA.id}/states`)
+  ).json()) as { states: { id: string }[] };
+  expect(afterDelete.states.map((s) => s.id)).toEqual([second.id]);
 });

@@ -46,6 +46,7 @@ interface DocumentDetailProps {
   theme: Theme;
   onSelectState: (stateId: string | null) => void;
   onRefreshStates: () => void;
+  onRequestDeleteState: (state: DocumentStateSummary) => void;
   onToggleSidebar: () => void;
   onGoHome: () => void;
   onUpload: () => void;
@@ -69,6 +70,7 @@ export function DocumentDetail({
   theme,
   onSelectState,
   onRefreshStates,
+  onRequestDeleteState,
   onToggleSidebar,
   onGoHome,
   onUpload,
@@ -458,17 +460,35 @@ export function DocumentDetail({
                           />
                         ) : null}
                       </button>
-                      <a
-                        href={item.viewUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Open synced version ${shortId} in new tab`}
-                        title="Open synced version in new tab"
-                        onClick={() => setSyncMenuOpen(false)}
-                        className="mr-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-muted-foreground no-underline transition-colors hover:bg-surface-active hover:text-foreground"
-                      >
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                      </a>
+                      <div className="mr-1 flex shrink-0 items-center gap-0.5">
+                        <a
+                          href={item.viewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open synced version ${shortId} in new tab`}
+                          title="Open synced version in new tab"
+                          onClick={() => setSyncMenuOpen(false)}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-muted-foreground no-underline transition-colors hover:bg-surface-active hover:text-foreground"
+                        >
+                          <ExternalLink
+                            className="h-3 w-3"
+                            aria-hidden="true"
+                          />
+                        </a>
+                        <button
+                          type="button"
+                          aria-label={`Delete synced version ${shortId}`}
+                          title="Delete synced version"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSyncMenuOpen(false);
+                            onRequestDeleteState(item);
+                          }}
+                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-bg hover:text-destructive"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })
@@ -589,7 +609,7 @@ export function DocumentDetail({
               }}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Delete</span>
+              <span>Delete document</span>
             </DropdownMenuItem>
           </DropdownMenu>
         </div>

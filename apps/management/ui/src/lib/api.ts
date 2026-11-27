@@ -106,3 +106,17 @@ export function deleteDocument(input: {
     headers: { "If-Match": `"${input.version}"` },
   });
 }
+
+export function deleteDocumentState(input: {
+  documentId: string;
+  stateId: string;
+  version: number;
+}): Promise<void> {
+  return apiFetch<void>(
+    `/v1/documents/${input.documentId}/states/${input.stateId}`,
+    {
+      method: "DELETE",
+      headers: { "If-Match": `"${input.version}"` },
+    },
+  );
+}

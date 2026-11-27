@@ -6,18 +6,26 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Moon, Plus, Sun } from "lucide-react";
-import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
+import type {
+  DocumentMetadata,
+  DocumentStateSummary,
+} from "../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import { CommandMenu } from "@/components/command-menu";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { DocumentDetail } from "@/components/document-detail";
-import { DeleteDialog, RenameDialog } from "@/components/document-dialogs";
+import {
+  DeleteDialog,
+  DeleteStateDialog,
+  RenameDialog,
+} from "@/components/document-dialogs";
 import { useSidebar } from "@/hooks/use-sidebar";
 import { useTheme } from "@/hooks/use-theme";
 import {
   createDocument,
   deleteDocument,
+  deleteDocumentState,
   documentKeys,
   getDocument,
   listDocumentStates,
@@ -50,6 +58,8 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
   const [reloadNonce, setReloadNonce] = useState(0);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteStateTarget, setDeleteStateTarget] =
+    useState<DocumentStateSummary | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -85,6 +95,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
 
   useEffect(() => {
     setSelectedStateId(null);
+    setDeleteStateTarget(null);
   }, [selectedId]);
 
   const detailQuery = useQuery({
@@ -311,6 +322,29 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     },
   });
 
+  const deleteStateMutation = useMutation({
+    mutationFn: (target: DocumentStateSummary) =>
+      deleteDocumentState({
+        documentId: target.documentId,
+        stateId: target.id,
+        version: target.version,
+      }),
+    onSuccess: async (_, target) => {
+      setDeleteStateTarget(null);
+      setSelectedStateId((current) => (current === target.id ? null : current));
+      await queryClient.invalidateQueries({
+        queryKey: documentKeys.states(target.documentId),
+      });
+      showMessage("Cloud synced version deleted.");
+    },
+    onError: (err) => {
+      showMessage(
+        err instanceof Error ? err.message : "Something went wrong.",
+        true,
+      );
+    },
+  });
+
   const {
     hasNextPage,
     isFetchingNextPage,
@@ -436,6 +470,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
               theme={theme}
               onSelectState={setSelectedStateId}
               onRefreshStates={handleRefreshStates}
+              onRequestDeleteState={setDeleteStateTarget}
               onToggleSidebar={toggleSidebar}
               onGoHome={handleGoHome}
               onUpload={handleTriggerUpload}
@@ -617,6 +652,18 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
         onOpenChange={setDeleteOpen}
         onConfirm={() => {
           if (selected) deleteMutation.mutate(selected);
+        }}
+      />
+
+      <DeleteStateDialog
+        open={Boolean(deleteStateTarget)}
+        state={deleteStateTarget ?? undefined}
+        isPending={deleteStateMutation.isPending}
+        onOpenChange={(open) => {
+          if (!open) setDeleteStateTarget(null);
+        }}
+        onConfirm={() => {
+          if (deleteStateTarget) deleteStateMutation.mutate(deleteStateTarget);
         }}
       />
     </div>

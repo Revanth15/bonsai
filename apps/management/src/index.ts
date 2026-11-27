@@ -63,6 +63,24 @@ async function missedMutation(db: D1Database, id: string): Promise<never> {
     "Document changed. Fetch its current version before retrying.",
   );
 }
+async function missedStateMutation(
+  db: D1Database,
+  documentId: string,
+  stateId: string,
+): Promise<never> {
+  if (
+    !(await store.documentStateExists(db, documentId, {
+      kind: "id",
+      id: stateId,
+    }))
+  )
+    throw new ApiError(404, "NOT_FOUND", "Cloud state not found.");
+  throw new ApiError(
+    412,
+    "VERSION_CONFLICT",
+    "Cloud state changed. Refresh its current version before retrying.",
+  );
+}
 async function route(request: Request, env: ManagementEnv): Promise<Response> {
   const url = new URL(request.url),
     path = url.pathname,
@@ -215,6 +233,39 @@ async function route(request: Request, env: ManagementEnv): Promise<Response> {
       status: 405,
       headers: { Allow: content ? "GET, PUT" : "GET, PATCH, DELETE" },
     });
+  }
+  const stateItemMatch = /^\/v1\/documents\/([^/]+)\/states\/([^/]+)$/.exec(
+    path,
+  );
+  if (stateItemMatch) {
+    const [, id, stateId] = stateItemMatch;
+    if (!UUID.test(id))
+      throw new ApiError(
+        400,
+        "INVALID_ID",
+        "Expected a lowercase UUID document ID.",
+      );
+    if (!UUID.test(stateId))
+      throw new ApiError(
+        400,
+        "INVALID_STATE_ID",
+        "Expected a lowercase UUID state ID.",
+      );
+    if (method === "DELETE") {
+      const version = expectedVersion(request);
+      if (
+        !(await store.deleteDocumentState(
+          env.DB,
+          id,
+          { kind: "id", id: stateId },
+          version,
+        ))
+      ) {
+        return missedStateMutation(env.DB, id, stateId);
+      }
+      return new Response(null, { status: 204 });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "DELETE" } });
   }
   if (path.startsWith("/v1/"))
     throw new ApiError(404, "NOT_FOUND", "API route not found.");

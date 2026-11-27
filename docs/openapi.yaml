@@ -308,6 +308,28 @@ paths:
         "400": *a1
         "404": *a3
         "500": *a8
+  /v1/documents/{id}/states/{stateId}:
+    parameters:
+      - *a15
+      - name: stateId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: deleteDocumentState
+      parameters:
+        - *a14
+      responses:
+        "204":
+          description: Permanently deleted cloud-synced state
+        "400": *a1
+        "403": *a2
+        "404": *a3
+        "412": *a4
+        "428": *a7
+        "500": *a8
 components:
   schemas:
     Document:

@@ -1,8 +1,12 @@
 import { useState, type FormEvent } from "react";
-import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
+import type {
+  DocumentMetadata,
+  DocumentStateSummary,
+} from "../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { formatBytes, formatDateTime } from "@/lib/utils";
 
 interface RenameDialogProps {
   open: boolean;
@@ -136,7 +140,8 @@ export function DeleteDialog({
             {doc.title}
           </p>
           <p className="m-0 text-[13px] leading-[1.5] text-secondary">
-            This permanently removes the saved HTML.
+            This permanently removes the saved HTML and all of its cloud-synced
+            versions.
           </p>
           <div className="mt-[22px] flex justify-end gap-2">
             <Button
@@ -148,6 +153,65 @@ export function DeleteDialog({
             </Button>
             <Button type="submit" variant="destructive" disabled={isPending}>
               Delete file
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </Dialog>
+  );
+}
+
+interface DeleteStateDialogProps {
+  open: boolean;
+  state?: DocumentStateSummary;
+  isPending: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => void;
+}
+
+export function DeleteStateDialog({
+  open,
+  state,
+  isPending,
+  onOpenChange,
+  onConfirm,
+}: DeleteStateDialogProps) {
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    onConfirm();
+  };
+
+  return (
+    <Dialog id="delete-state-dialog" open={open} onOpenChange={onOpenChange}>
+      {open && state ? (
+        <form id="delete-state-form" onSubmit={handleSubmit}>
+          <p className="mt-0 mb-2.5 text-[10px] font-semibold tracking-[1.6px] text-muted-foreground">
+            DELETE CLOUD SYNC
+          </p>
+          <h2 className="mt-0 mb-[18px] text-[19px] font-semibold tracking-[-0.3px]">
+            Delete this synced version?
+          </h2>
+          <p
+            id="delete-state-name"
+            className="my-3 font-mono text-[13px] text-foreground"
+          >
+            {state.id.slice(0, 8)} · v{state.version} ·{" "}
+            {formatBytes(state.sizeBytes)} · {formatDateTime(state.updatedAt)}
+          </p>
+          <p className="m-0 text-[13px] leading-[1.5] text-secondary">
+            This permanently removes this cloud-synced progress. The HTML file
+            and any other synced versions are kept.
+          </p>
+          <div className="mt-[22px] flex justify-end gap-2">
+            <Button
+              id="delete-state-cancel"
+              type="button"
+              onClick={() => onOpenChange(false)}
+            >
+              Keep version
+            </Button>
+            <Button type="submit" variant="destructive" disabled={isPending}>
+              Delete version
             </Button>
           </div>
         </form>

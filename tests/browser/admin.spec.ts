@@ -783,6 +783,49 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
     await syncTrigger.click();
     await syncMenu.locator("#sync-version-local").click();
     await expect(page.locator("#open")).toHaveAttribute("href", doc.viewUrl);
+
+    // Deleting an individual synced version removes only that state and falls back to local if active.
+    const toDelete = states[0];
+    const remaining = states[1];
+    await syncTrigger.click();
+    await syncMenu
+      .getByRole("menuitem", { name: new RegExp(toDelete.id.slice(0, 8)) })
+      .click();
+    await expect(page.locator("#open")).toHaveAttribute(
+      "href",
+      toDelete.viewUrl,
+    );
+
+    await syncTrigger.click();
+    await syncMenu
+      .getByRole("button", {
+        name: `Delete synced version ${toDelete.id.slice(0, 8)}`,
+      })
+      .click();
+    await expect(page.locator("#delete-state-dialog")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Delete version", exact: true })
+      .click();
+    await expect(page.locator("#message")).toHaveText(
+      "Cloud synced version deleted.",
+    );
+    await expect(page.locator("#open")).toHaveAttribute("href", doc.viewUrl);
+    await expect(page.locator("#title")).toHaveText(
+      "Synced versions dropdown fixture",
+    );
+    await expect(syncTrigger).toContainText("1");
+
+    await syncTrigger.click();
+    await expect(
+      syncMenu.getByRole("menuitem", {
+        name: new RegExp(toDelete.id.slice(0, 8)),
+      }),
+    ).toHaveCount(0);
+    await expect(
+      syncMenu.getByRole("menuitem", {
+        name: new RegExp(remaining.id.slice(0, 8)),
+      }),
+    ).toBeVisible();
   } finally {
     await ctxAlpha.close();
     await ctxBeta.close();
