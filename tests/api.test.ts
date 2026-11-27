@@ -83,7 +83,7 @@ it("round-trips exact UTF-8 bytes and returns isolated content headers", async (
     "script-src 'self' 'unsafe-inline'",
   );
   expect(served.headers.get("content-security-policy")).toContain(
-    "sandbox allow-scripts allow-same-origin allow-downloads",
+    "sandbox allow-scripts allow-same-origin allow-downloads allow-modals",
   );
   expect(new Uint8Array(await served.arrayBuffer())).toEqual(
     new TextEncoder().encode(injectDaemonRuntime(html)),

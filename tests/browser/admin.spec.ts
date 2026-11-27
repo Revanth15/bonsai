@@ -167,6 +167,71 @@ document.querySelector('#export').onclick=()=>{const blob=new Blob([JSON.stringi
     });
   }
 });
+test("documents can open window.confirm dialogs in preview and standalone views", async ({
+  page,
+  request,
+  context,
+}) => {
+  const modalHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Modal test</h1><button id="ask">Confirm action</button><output id="result">idle</output><script>
+document.querySelector('#ask').onclick=()=>{document.querySelector('#result').textContent=window.confirm('Proceed?')?'confirmed':'cancelled';};
+</script></body></html>`;
+  const response = await request.post("/v1/documents", {
+    data: {
+      title: "Modal test",
+      filename: "modal-test.html",
+      html: modalHtml,
+    },
+  });
+  const doc = await response.json();
+  const consoleErrors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  try {
+    await page.goto(`/documents/${doc.id}`);
+    const frame = page.frameLocator("#preview");
+    await expect(
+      frame.getByRole("heading", { name: "Modal test" }),
+    ).toBeVisible();
+
+    page.once("dialog", async (dialog) => {
+      expect(dialog.type()).toBe("confirm");
+      expect(dialog.message()).toBe("Proceed?");
+      await dialog.accept();
+    });
+    await frame.locator("#ask").click();
+    await expect(frame.locator("#result")).toHaveText("confirmed");
+
+    page.once("dialog", async (dialog) => {
+      expect(dialog.type()).toBe("confirm");
+      await dialog.dismiss();
+    });
+    await frame.locator("#ask").click();
+    await expect(frame.locator("#result")).toHaveText("cancelled");
+
+    const [standalone] = await Promise.all([
+      context.waitForEvent("page"),
+      page.locator("#open").click(),
+    ]);
+    await expect(
+      standalone.getByRole("heading", { name: "Modal test" }),
+    ).toBeVisible();
+    standalone.once("dialog", async (dialog) => {
+      expect(dialog.type()).toBe("confirm");
+      expect(dialog.message()).toBe("Proceed?");
+      await dialog.accept();
+    });
+    await standalone.locator("#ask").click();
+    await expect(standalone.locator("#result")).toHaveText("confirmed");
+    await standalone.close();
+
+    expect(consoleErrors).toEqual([]);
+  } finally {
+    await request.delete(`/v1/documents/${doc.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+  }
+});
 test("sidebar can be collapsed, expanded, and persists across reloads", async ({
   page,
   request,

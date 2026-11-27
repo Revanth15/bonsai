@@ -132,7 +132,7 @@ export function PreviewStage({
         id="preview"
         title="HTML document preview"
         src={previewUrl ?? doc.viewUrl}
-        sandbox="allow-scripts allow-same-origin allow-downloads"
+        sandbox="allow-scripts allow-same-origin allow-downloads allow-modals"
         referrerPolicy="no-referrer"
         style={iframeStyle}
         onLoad={handleIframeLoad}
