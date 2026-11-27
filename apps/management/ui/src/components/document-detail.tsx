@@ -14,7 +14,6 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
   Sun,
   Trash2,
   Upload,
@@ -552,21 +551,6 @@ export function DocumentDetail({
             <span>Open page</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
-
-          {previewZoom !== 100 ? (
-            <Button
-              id="zoom-indicator"
-              type="button"
-              variant="default"
-              aria-label={`Reset preview zoom (${previewZoom}%)`}
-              title={`Preview zoom: ${previewZoom}% · Click to reset to 100%`}
-              onClick={onResetZoom}
-              className="h-[30px] gap-1 border-primary-border! bg-primary-soft! px-2 font-mono text-[11px]! text-primary-text! tabular-nums"
-            >
-              <RotateCcw className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>{previewZoom}%</span>
-            </Button>
-          ) : null}
 
           <DropdownMenu
             id="actions-menu-wrap"

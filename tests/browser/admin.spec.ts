@@ -909,7 +909,6 @@ let count=0;document.querySelector('#bump').onclick=()=>{document.querySelector(
 
     await expect(stage).toHaveAttribute("data-state", "ready");
     await expect(stage).toHaveAttribute("data-zoom", "100");
-    await expect(page.locator("#zoom-indicator")).toHaveCount(0);
 
     // Mutate in-memory iframe state to verify zooming never reloads the preview.
     await frame.locator("#bump").click();
@@ -937,8 +936,6 @@ let count=0;document.querySelector('#bump').onclick=()=>{document.querySelector(
     await page.locator("#zoom-in").click();
     await expect(zoomInput).toHaveValue("125");
     await expect(stage).toHaveAttribute("data-zoom", "125");
-    await expect(page.locator("#zoom-indicator")).toBeVisible();
-    await expect(page.locator("#zoom-indicator")).toContainText("125%");
 
     // Only the preview iframe scales; header & stage keep their exact size, iframe internal viewport shrinks by 1/1.25, and JS state survives.
     await expect(frame.locator("#clicks")).toHaveText("1");
@@ -975,7 +972,6 @@ let count=0;document.querySelector('#bump').onclick=()=>{document.querySelector(
       .click();
     await expect(stage).toHaveAttribute("data-state", "ready");
     await expect(stage).toHaveAttribute("data-zoom", "100");
-    await expect(page.locator("#zoom-indicator")).toHaveCount(0);
 
     // Switching back and reloading restores docA's 125% zoom.
     await page
@@ -985,7 +981,6 @@ let count=0;document.querySelector('#bump').onclick=()=>{document.querySelector(
     await page.reload();
     await expect(stage).toHaveAttribute("data-state", "ready");
     await expect(stage).toHaveAttribute("data-zoom", "125");
-    await expect(page.locator("#zoom-indicator")).toContainText("125%");
 
     // Cmd/Ctrl+Shift+- and Cmd/Ctrl+Shift+= work on the management page.
     await page.keyboard.press("Meta+Shift+Minus");
@@ -994,7 +989,6 @@ let count=0;document.querySelector('#bump').onclick=()=>{document.querySelector(
     await expect(stage).toHaveAttribute("data-zoom", "125");
     await page.keyboard.press("Meta+Shift+Digit0");
     await expect(stage).toHaveAttribute("data-zoom", "100");
-    await expect(page.locator("#zoom-indicator")).toHaveCount(0);
 
     // Cmd/Ctrl+Shift+- and Cmd/Ctrl+Shift+= also work when focus is inside the preview iframe.
     await frame.getByRole("heading", { name: "Zoom Target" }).click();
@@ -1011,10 +1005,11 @@ let count=0;document.querySelector('#bump').onclick=()=>{document.querySelector(
     await page.keyboard.press("Meta+Shift+Equal");
     await expect(stage).toHaveAttribute("data-zoom", "90");
 
-    // Reset via the header zoom indicator restores 100%.
-    await page.locator("#zoom-indicator").click();
+    // Reset via the Document options menu restores 100%.
+    await page.locator("#more-actions").click();
+    await page.locator("#zoom-reset").click();
     await expect(stage).toHaveAttribute("data-zoom", "100");
-    await expect(page.locator("#zoom-indicator")).toHaveCount(0);
+    await expect(page.locator("#zoom-reset")).toHaveCount(0);
 
     expect(consoleErrors).toEqual([]);
   } finally {
