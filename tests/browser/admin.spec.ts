@@ -682,6 +682,25 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
     expect(pageA.url()).toBe(doc.viewUrl);
     await pageA.reload();
     await expect(pageA.locator("#note")).toHaveValue("Edited on laptop B");
+
+    // Touch tap on mobile only expands the pill and does not trigger cloud sync
+    // until the user explicitly taps "Sync to cloud".
+    const touchContext = await browser.newContext({ hasTouch: true });
+    try {
+      const touchPage = await touchContext.newPage();
+      await touchPage.goto(doc.viewUrl);
+      const touchLogo = touchPage.getByRole("button", {
+        name: "HTML Daemon storage",
+      });
+      await touchLogo.tap();
+      await expect(touchLogo).toHaveAttribute("aria-expanded", "true");
+      await expect(
+        touchPage.getByRole("button", { name: "Sync to cloud" }),
+      ).toBeVisible();
+      expect(touchPage.url()).toBe(doc.viewUrl);
+    } finally {
+      await touchContext.close();
+    }
   } finally {
     await contextA.close();
     await contextB.close();

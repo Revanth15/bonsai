@@ -35,6 +35,7 @@ const MAX_STATE_JSON_ENVELOPE = MAX_STATE_BYTES * 6 + 4096;
 const DAEMON_STORAGE_PATH = `/__hd/storage.${STORAGE_SDK_HASH}.js`;
 const DAEMON_STORAGE_TAG = `<script src="${DAEMON_STORAGE_PATH}"></script>`;
 const DAEMON_STORAGE_ETAG = `"${STORAGE_SDK_HASH}"`;
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2ea06a"/><path d="M11.5 11L6.5 16L11.5 21M20.5 11L25.5 16L20.5 21M17.5 9.5L14.5 22.5" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 function matchesIfNoneMatch(header: string | null, etag: string): boolean {
   if (!header) return false;
@@ -293,6 +294,23 @@ async function handleStateApi(
 export default {
   async fetch(request: Request, env: ContentEnv): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/favicon.svg" || url.pathname === "/favicon.ico") {
+      if (!["GET", "HEAD"].includes(request.method)) {
+        return new Response(null, {
+          status: 405,
+          headers: { Allow: "GET, HEAD" },
+        });
+      }
+      return new Response(request.method === "HEAD" ? null : FAVICON_SVG, {
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=86400",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+        },
+      });
+    }
 
     if (
       url.pathname === DAEMON_STORAGE_PATH ||

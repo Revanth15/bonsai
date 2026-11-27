@@ -31,8 +31,7 @@ export function mountStorageSwitcher(
       *, *::before, *::after { box-sizing: border-box; }
       :host { all: initial; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; z-index: 2147483000; ${posCss} }
       .shell { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-      .bar { display: inline-flex; align-items: center; gap: 8px; padding: 4px; border-radius: 999px; background: rgba(21, 21, 21, 0.92); color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 4px 16px rgba(0,0,0,0.28); font-size: 12px; line-height: 1; backdrop-filter: blur(8px); transition: box-shadow 140ms ease; }
-      .bar.collapsed { gap: 0; }
+      .bar { display: inline-flex; align-items: center; padding: 4px; border-radius: 999px; background: rgba(21, 21, 21, 0.92); color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 4px 16px rgba(0,0,0,0.28); font-size: 12px; line-height: 1; backdrop-filter: blur(8px); transition: box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1); }
       @media (prefers-color-scheme: light) {
         .bar { background: rgba(255, 255, 255, 0.96); color: #18181b; border-color: rgba(24,24,27,0.14); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
         button.action { background: rgba(24,24,27,0.06); color: #18181b; border-color: rgba(24,24,27,0.14); }
@@ -41,29 +40,37 @@ export function mountStorageSwitcher(
         .link-input { background: #f4f4f5; color: #18181b; border-color: rgba(24,24,27,0.16); }
         .status-badge { border-color: #ffffff; }
       }
-      .logo-btn { position: relative; appearance: none; border: none; padding: 0; margin: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; }
-      .mark { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 8px; background: #2ea06a; color: #ffffff; border-radius: 999px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: -0.4px; }
+      .logo-btn { position: relative; appearance: none; border: none; padding: 0; margin: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; flex: none; }
+      .mark { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 8px; background: #2ea06a; color: #ffffff; border-radius: 999px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: -0.4px; transition: background-color 140ms ease; }
       .logo-btn:hover .mark { background: #268a5a; }
-      .status-badge { position: absolute; right: -1px; top: -1px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #151515; background: #a1a1aa; }
+      .status-badge { position: absolute; right: -1px; top: -1px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #151515; background: #a1a1aa; opacity: 1; transform: scale(1); transition: opacity 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1); }
+      .bar:not(.collapsed) .status-badge { opacity: 0; transform: scale(0.4); pointer-events: none; }
       .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #a1a1aa; }
       .dot.cloud, .status-badge.cloud { background: #22c55e; }
       .dot.saving, .dot.pending, .status-badge.saving, .status-badge.pending { background: #eab308; }
       .dot.error, .dot.conflict, .status-badge.error, .status-badge.conflict { background: #ef4444; }
-      .controls { display: inline-flex; align-items: center; gap: 6px; }
+      .controls-wrap { display: grid; grid-template-columns: 1fr; margin-left: 8px; opacity: 1; visibility: visible; transition: grid-template-columns 220ms cubic-bezier(0.22, 1, 0.36, 1), margin-left 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease 40ms, visibility 0ms linear 0ms; }
+      .bar.collapsed .controls-wrap { grid-template-columns: 0fr; margin-left: 0; opacity: 0; visibility: hidden; pointer-events: none; transition: grid-template-columns 180ms cubic-bezier(0.4, 0, 0.2, 1), margin-left 180ms cubic-bezier(0.4, 0, 0.2, 1), opacity 110ms ease, visibility 0ms linear 180ms; }
+      .controls { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
       .label { font-weight: 600; white-space: nowrap; margin-right: 2px; }
-      button.action { appearance: none; display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.09); color: inherit; font: inherit; font-weight: 500; line-height: 1; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+      button.action { appearance: none; display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.09); color: inherit; font: inherit; font-weight: 500; line-height: 1; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: background-color 140ms ease; }
       button.action:hover { background: rgba(255,255,255,0.17); }
       button.action:disabled { opacity: 0.55; cursor: default; }
       button.action.primary { background: #2ea06a; border-color: #2ea06a; color: #ffffff; }
       button.action.primary:hover { background: #268a5a; }
-      .panel { display: none; width: min(340px, calc(100vw - 24px)); padding: 10px; border-radius: 16px; background: #151515; color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 8px 24px rgba(0,0,0,0.32); font-size: 12px; line-height: 1.4; }
-      .panel.open { display: block; }
+      @keyframes panel-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+      .panel { display: none; width: min(340px, calc(100vw - 24px)); padding: 10px; border-radius: 16px; background: #151515; color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 8px 24px rgba(0,0,0,0.32); font-size: 12px; line-height: 1.4; transform-origin: bottom right; }
+      .panel.open { display: block; animation: panel-in 180ms cubic-bezier(0.22, 1, 0.36, 1); }
       .panel p { margin: 0 0 8px; padding: 0 2px; }
       .link-row { display: flex; gap: 6px; align-items: center; }
       .link-input { flex: 1; min-width: 0; height: 28px; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.18); background: #222222; color: #ededed; }
       .panel button.action { height: 28px; padding: 0 10px; border-radius: 6px; }
       .err { color: #ef4444; margin-top: 6px; padding: 0 2px; }
       [hidden] { display: none !important; }
+      @media (prefers-reduced-motion: reduce) {
+        .bar, .mark, .status-badge, .controls-wrap, button.action { transition: none; }
+        .panel.open { animation: none; }
+      }
     </style>
     <div class="shell" id="shell" role="region" aria-label="HTML Daemon storage sync">
       <div class="panel" id="panel">
@@ -79,14 +86,16 @@ export function mountStorageSwitcher(
           <span class="mark">&lt;/&gt;</span>
           <span class="status-badge" id="status-badge"></span>
         </button>
-        <div class="controls" id="controls" hidden>
-          <span class="dot" id="dot"></span>
-          <span class="label" id="label">Local storage</span>
-          <button type="button" class="action primary" id="sync-btn">Sync to cloud</button>
-          <button type="button" class="action primary" id="flush-btn" hidden>Sync now</button>
-          <button type="button" class="action" id="link-btn" hidden>Sync link</button>
-          <button type="button" class="action" id="reload-btn" hidden>Reload</button>
-          <button type="button" class="action" id="local-btn" hidden>Use local</button>
+        <div class="controls-wrap" id="controls-wrap" aria-hidden="true">
+          <div class="controls" id="controls">
+            <span class="dot" id="dot"></span>
+            <span class="label" id="label">Local storage</span>
+            <button type="button" class="action primary" id="sync-btn">Sync to cloud</button>
+            <button type="button" class="action primary" id="flush-btn" hidden>Sync now</button>
+            <button type="button" class="action" id="link-btn" hidden>Sync link</button>
+            <button type="button" class="action" id="reload-btn" hidden>Reload</button>
+            <button type="button" class="action" id="local-btn" hidden>Use local</button>
+          </div>
         </div>
       </div>
     </div>`;
@@ -95,7 +104,7 @@ export function mountStorageSwitcher(
   const bar = shadow.getElementById("bar")!;
   const logoBtn = shadow.getElementById("logo-btn") as HTMLButtonElement;
   const statusBadge = shadow.getElementById("status-badge")!;
-  const controls = shadow.getElementById("controls")!;
+  const controlsWrap = shadow.getElementById("controls-wrap")!;
   const dot = shadow.getElementById("dot")!;
   const label = shadow.getElementById("label")!;
   const syncBtn = shadow.getElementById("sync-btn") as HTMLButtonElement;
@@ -151,8 +160,8 @@ export function mountStorageSwitcher(
 
     const expanded = isExpanded(status);
     bar.classList.toggle("collapsed", !expanded);
-    controls.hidden = !expanded;
-    statusBadge.hidden = expanded;
+    controlsWrap.setAttribute("aria-hidden", String(!expanded));
+    (controlsWrap as HTMLElement & { inert?: boolean }).inert = !expanded;
     logoBtn.setAttribute("aria-expanded", String(expanded));
 
     if (status.mode === "local") {
@@ -222,7 +231,8 @@ export function mountStorageSwitcher(
     }, 1800);
   }
 
-  shell.addEventListener("mouseenter", () => {
+  shell.addEventListener("pointerenter", (event) => {
+    if (event.pointerType !== "mouse") return;
     if (hoverTimer) {
       clearTimeout(hoverTimer);
       hoverTimer = null;
@@ -231,7 +241,8 @@ export function mountStorageSwitcher(
     render(runtime.getStatus());
   });
 
-  shell.addEventListener("mouseleave", () => {
+  shell.addEventListener("pointerleave", (event) => {
+    if (event.pointerType !== "mouse") return;
     if (hoverTimer) clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => {
       hoverTimer = null;
