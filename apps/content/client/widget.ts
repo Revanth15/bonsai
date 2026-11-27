@@ -28,10 +28,11 @@ export function mountStorageSwitcher(
         }[position];
 
   shadow.innerHTML = `<style>
+      *, *::before, *::after { box-sizing: border-box; }
       :host { all: initial; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; z-index: 2147483000; ${posCss} }
       .shell { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-      .bar { display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px 4px 4px; border-radius: 999px; background: rgba(21, 21, 21, 0.92); color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 4px 16px rgba(0,0,0,0.28); font-size: 12px; line-height: 1.2; backdrop-filter: blur(8px); transition: padding 140ms ease, box-shadow 140ms ease; }
-      .bar.collapsed { padding: 3px; gap: 0; }
+      .bar { display: inline-flex; align-items: center; gap: 8px; padding: 4px; border-radius: 999px; background: rgba(21, 21, 21, 0.92); color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 4px 16px rgba(0,0,0,0.28); font-size: 12px; line-height: 1; backdrop-filter: blur(8px); transition: box-shadow 140ms ease; }
+      .bar.collapsed { gap: 0; }
       @media (prefers-color-scheme: light) {
         .bar { background: rgba(255, 255, 255, 0.96); color: #18181b; border-color: rgba(24,24,27,0.14); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
         button.action { background: rgba(24,24,27,0.06); color: #18181b; border-color: rgba(24,24,27,0.14); }
@@ -41,26 +42,27 @@ export function mountStorageSwitcher(
         .status-badge { border-color: #ffffff; }
       }
       .logo-btn { position: relative; appearance: none; border: none; padding: 0; margin: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; }
-      .mark { display: inline-flex; align-items: center; justify-content: center; background: #2ea06a; color: #ffffff; border-radius: 999px; padding: 4px 7px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: -0.4px; }
+      .mark { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 8px; background: #2ea06a; color: #ffffff; border-radius: 999px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: -0.4px; }
       .logo-btn:hover .mark { background: #268a5a; }
-      .status-badge { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid #151515; background: #a1a1aa; }
+      .status-badge { position: absolute; right: -1px; top: -1px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #151515; background: #a1a1aa; }
       .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #a1a1aa; }
       .dot.cloud, .status-badge.cloud { background: #22c55e; }
       .dot.saving, .dot.pending, .status-badge.saving, .status-badge.pending { background: #eab308; }
       .dot.error, .dot.conflict, .status-badge.error, .status-badge.conflict { background: #ef4444; }
-      .controls { display: inline-flex; align-items: center; gap: 7px; }
-      .label { font-weight: 600; white-space: nowrap; }
-      button.action { appearance: none; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.09); color: inherit; font: inherit; font-weight: 500; padding: 4px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+      .controls { display: inline-flex; align-items: center; gap: 6px; }
+      .label { font-weight: 600; white-space: nowrap; margin-right: 2px; }
+      button.action { appearance: none; display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.09); color: inherit; font: inherit; font-weight: 500; line-height: 1; border-radius: 999px; cursor: pointer; white-space: nowrap; }
       button.action:hover { background: rgba(255,255,255,0.17); }
       button.action:disabled { opacity: 0.55; cursor: default; }
       button.action.primary { background: #2ea06a; border-color: #2ea06a; color: #ffffff; }
       button.action.primary:hover { background: #268a5a; }
-      .panel { display: none; width: min(340px, calc(100vw - 24px)); padding: 10px 12px; border-radius: 12px; background: #151515; color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 8px 24px rgba(0,0,0,0.32); font-size: 12px; line-height: 1.4; }
+      .panel { display: none; width: min(340px, calc(100vw - 24px)); padding: 10px; border-radius: 16px; background: #151515; color: #ededed; border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 8px 24px rgba(0,0,0,0.32); font-size: 12px; line-height: 1.4; }
       .panel.open { display: block; }
-      .panel p { margin: 0 0 8px; }
+      .panel p { margin: 0 0 8px; padding: 0 2px; }
       .link-row { display: flex; gap: 6px; align-items: center; }
-      .link-input { flex: 1; min-width: 0; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 5px 7px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.18); background: #222222; color: #ededed; }
-      .err { color: #ef4444; margin-top: 6px; }
+      .link-input { flex: 1; min-width: 0; height: 28px; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.18); background: #222222; color: #ededed; }
+      .panel button.action { height: 28px; padding: 0 10px; border-radius: 6px; }
+      .err { color: #ef4444; margin-top: 6px; padding: 0 2px; }
       [hidden] { display: none !important; }
     </style>
     <div class="shell" id="shell" role="region" aria-label="HTML Daemon storage sync">
