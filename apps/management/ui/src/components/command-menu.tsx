@@ -122,8 +122,33 @@ export function CommandMenu({
         onOpenChange(!open);
       }
     };
+    const onMessage = (event: MessageEvent) => {
+      if (
+        !event.data ||
+        typeof event.data !== "object" ||
+        (event.data as { type?: unknown }).type !==
+          "html-daemon:toggle-command-menu"
+      ) {
+        return;
+      }
+      const preview = document.getElementById("preview");
+      if (
+        !(preview instanceof HTMLIFrameElement) ||
+        event.source !== preview.contentWindow
+      ) {
+        return;
+      }
+      if (!open) {
+        window.focus();
+      }
+      onOpenChange(!open);
+    };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("message", onMessage);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("message", onMessage);
+    };
   }, [open, onOpenChange]);
 
   useEffect(() => {

@@ -56,6 +56,20 @@ export function registerPreviewShortcuts(): void {
       }
       return;
     }
+    if (key === "k" && isEmbeddedPreview) {
+      event.preventDefault();
+      if (!event.repeat) {
+        postToParent("html-daemon:toggle-command-menu");
+      }
+      return;
+    }
+    if (key === "m" && isEmbeddedPreview) {
+      event.preventDefault();
+      if (!event.repeat) {
+        postToParent("html-daemon:open-page");
+      }
+      return;
+    }
     if (key === "b" && isEmbeddedPreview) {
       const target = event.target as HTMLElement | null;
       const isEditable =

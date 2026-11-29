@@ -197,6 +197,10 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
   const activeViewUrl = selectedState?.viewUrl ?? selected?.viewUrl;
 
   useEffect(() => {
+    const openActivePage = () => {
+      if (!activeViewUrl) return;
+      window.open(activeViewUrl, "_blank", "noopener,noreferrer");
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         (event.metaKey || event.ctrlKey) &&
@@ -206,11 +210,32 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
       ) {
         if (!activeViewUrl) return;
         event.preventDefault();
-        window.open(activeViewUrl, "_blank", "noopener,noreferrer");
+        openActivePage();
       }
     };
+    const onMessage = (event: MessageEvent) => {
+      if (
+        !event.data ||
+        typeof event.data !== "object" ||
+        (event.data as { type?: unknown }).type !== "html-daemon:open-page"
+      ) {
+        return;
+      }
+      const preview = document.getElementById("preview");
+      if (
+        !(preview instanceof HTMLIFrameElement) ||
+        event.source !== preview.contentWindow
+      ) {
+        return;
+      }
+      openActivePage();
+    };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("message", onMessage);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("message", onMessage);
+    };
   }, [activeViewUrl]);
 
   const uploadMutation = useMutation({

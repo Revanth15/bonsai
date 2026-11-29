@@ -645,6 +645,26 @@ test("command menu opens with Cmd/Ctrl+K and runs document and site actions", as
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
 
+    // Cmd/Ctrl+K and Cmd/Ctrl+M also work when focus is inside the preview iframe.
+    const previewFrame = page.frameLocator("#preview");
+    await previewFrame.getByRole("heading", { name: "Palette Target" }).click();
+    await page.keyboard.press("Meta+k");
+    await expect(dialog).toBeVisible();
+    await expect(input).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await previewFrame.getByRole("heading", { name: "Palette Target" }).click();
+    const [iframeOpenedTab] = await Promise.all([
+      context.waitForEvent("page"),
+      page.keyboard.press("Control+m"),
+    ]);
+    await expect(
+      iframeOpenedTab.getByRole("heading", { name: "Palette Target" }),
+    ).toBeVisible();
+    expect(iframeOpenedTab.url()).toBe(doc.viewUrl);
+    await iframeOpenedTab.close();
+
     expect(consoleErrors).toEqual([]);
   } finally {
     await request.delete(`/v1/documents/${doc.id}`, {
