@@ -1086,3 +1086,172 @@ let count=0;document.querySelector('#bump').onclick=()=>{document.querySelector(
     });
   }
 });
+
+test("mobile framing fills viewport cleanly and sidebar, header, and dropdowns animate open and close on mobile and desktop", async ({
+  page,
+  request,
+}) => {
+  const docA = await (
+    await request.post("/v1/documents", {
+      data: {
+        title: "SE101 Past Year Exam Practice Hub",
+        filename: "se101.html",
+        html: "<!doctype html><html><head><meta charset='utf-8'><style>body{margin:0;background:#0d1117;color:#fff;font-family:sans-serif;padding:16px}</style></head><body><h1>SE101 Practice</h1></body></html>",
+      },
+    })
+  ).json();
+  const docB = await (
+    await request.post("/v1/documents", {
+      data: {
+        title: "SE102 Notes",
+        filename: "se102.html",
+        html: "<!doctype html><html><body><h1>SE102 Notes</h1></body></html>",
+      },
+    })
+  ).json();
+
+  const consoleErrors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+  try {
+    // 1. Mobile viewport (390x844): full-bleed framing with zero bottom gap and slide-over drawer.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/documents/${docA.id}`);
+
+    const sidebar = page.locator("#library");
+    const backdrop = page.locator("#sidebar-backdrop");
+    const header = page.locator("#selected > header");
+    const stage = page.locator("#preview-stage");
+
+    await expect(stage).toHaveAttribute("data-state", "ready");
+    await expect(sidebar).toBeHidden();
+    await expect(backdrop).toBeHidden();
+
+    const headerBox = (await header.boundingBox())!;
+    const stageBox = (await stage.boundingBox())!;
+    const titleBox = (await page.locator("#title").boundingBox())!;
+
+    expect(headerBox.height).toBeCloseTo(50, 1);
+    expect(stageBox.width).toBeCloseTo(390, 1);
+    expect(stageBox.y + stageBox.height).toBeCloseTo(844, 1);
+    expect(titleBox.width).toBeGreaterThan(120);
+
+    // No horizontal overflow on mobile.
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+
+    // Opening mobile sidebar reveals full-height drawer and backdrop with CSS transitions.
+    await page.locator("#toggle-sidebar").click();
+    await expect(sidebar).toBeVisible();
+    await expect(backdrop).toBeVisible();
+    const drawerBox = (await sidebar.boundingBox())!;
+    expect(drawerBox.height).toBeCloseTo(844, 1);
+
+    const mobileTransitions = await page.evaluate(() => {
+      const aside = document.getElementById("library")!;
+      const drop = document.getElementById("sidebar-backdrop")!;
+      return {
+        drawerDuration: getComputedStyle(aside).transitionDuration,
+        backdropDuration: getComputedStyle(drop).transitionDuration,
+      };
+    });
+    expect(mobileTransitions.drawerDuration).not.toBe("0s");
+    expect(mobileTransitions.backdropDuration).not.toBe("0s");
+
+    // Selecting a document inside the mobile drawer auto-closes the drawer smoothly.
+    await sidebar
+      .getByRole("button", { name: "SE102 Notes", exact: false })
+      .click();
+    await expect(page.locator("#title")).toHaveText("SE102 Notes");
+    await expect(sidebar).toBeHidden();
+    await expect(backdrop).toBeHidden();
+
+    // Tapping the backdrop closes the mobile drawer and keeps content mounted during close.
+    await page.locator("#toggle-sidebar").click();
+    await expect(sidebar).toBeVisible();
+    await backdrop.click({ position: { x: 360, y: 400 } });
+    await expect(sidebar).toBeHidden();
+    expect(await sidebar.locator(".sidebar-inner > *").count()).toBeGreaterThan(
+      0,
+    );
+
+    // Mobile dropdown menus fit inside viewport and animate open/close.
+    await page.locator("#more-actions").click();
+    const actionsMenu = page.locator("#actions-menu");
+    await expect(actionsMenu).toBeVisible();
+    const actionsBox = (await actionsMenu.boundingBox())!;
+    expect(actionsBox.x).toBeGreaterThanOrEqual(0);
+    expect(actionsBox.x + actionsBox.width).toBeLessThanOrEqual(390);
+    expect(
+      await actionsMenu.evaluate(
+        (el) => getComputedStyle(el).transitionDuration,
+      ),
+    ).not.toBe("0s");
+    await page.keyboard.press("Escape");
+    await expect(actionsMenu).toBeHidden();
+
+    // 2. Desktop viewport (1280x720): welcome header, document header slots, sidebar, and dropdowns animate.
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/");
+
+    const welcomeHeaderShell = page.locator(".header-collapse-shell");
+    await expect(sidebar).toBeVisible();
+    await expect(welcomeHeaderShell).toHaveAttribute("data-open", "false");
+    expect(
+      await welcomeHeaderShell.evaluate(
+        (el) => getComputedStyle(el).transitionDuration,
+      ),
+    ).not.toBe("0s");
+
+    await page.locator("#toggle-sidebar").click();
+    await expect(sidebar).toBeHidden();
+    await expect(welcomeHeaderShell).toHaveAttribute("data-open", "true");
+    await expect(welcomeHeaderShell).toBeVisible();
+
+    await page.locator("#toggle-sidebar").click();
+    await expect(sidebar).toBeVisible();
+    await expect(welcomeHeaderShell).toHaveAttribute("data-open", "false");
+
+    // Open a document and verify header left/right slots animate in sync with sidebar.
+    await page
+      .getByRole("button", {
+        name: "SE101 Past Year Exam Practice Hub",
+        exact: false,
+      })
+      .click();
+    await expect(stage).toHaveAttribute("data-state", "ready");
+    const headerSlots = page.locator("#selected > header .header-slot");
+    await expect(headerSlots).toHaveCount(2);
+    await expect(headerSlots.nth(0)).toHaveAttribute("data-open", "false");
+    await expect(headerSlots.nth(1)).toHaveAttribute("data-open", "false");
+    expect(
+      await headerSlots
+        .nth(0)
+        .evaluate((el) => getComputedStyle(el).transitionDuration),
+    ).not.toBe("0s");
+
+    await page.locator("#toggle-sidebar").click();
+    await expect(sidebar).toBeHidden();
+    await expect(headerSlots.nth(0)).toHaveAttribute("data-open", "true");
+    await expect(headerSlots.nth(1)).toHaveAttribute("data-open", "true");
+
+    await page.locator("#toggle-sidebar").click();
+    await expect(sidebar).toBeVisible();
+    await expect(headerSlots.nth(0)).toHaveAttribute("data-open", "false");
+    await expect(headerSlots.nth(1)).toHaveAttribute("data-open", "false");
+
+    expect(consoleErrors).toEqual([]);
+  } finally {
+    await request.delete(`/v1/documents/${docA.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+    await request.delete(`/v1/documents/${docB.id}`, {
+      headers: { "If-Match": '"1"' },
+    });
+  }
+});

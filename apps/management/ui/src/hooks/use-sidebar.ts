@@ -2,8 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 
 const SIDEBAR_STORAGE_KEY = "html-daemon:sidebar-collapsed";
 const TOGGLE_SIDEBAR_MESSAGE = "html-daemon:toggle-sidebar";
+const MOBILE_MEDIA_QUERY = "(max-width: 767px)";
 
-function readInitialCollapsed(): boolean {
+function readIsMobile(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia(MOBILE_MEDIA_QUERY).matches;
+}
+
+function readDesktopCollapsed(): boolean {
   try {
     return localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
   } catch {
@@ -11,17 +17,47 @@ function readInitialCollapsed(): boolean {
   }
 }
 
+function readInitialCollapsed(): boolean {
+  if (readIsMobile()) return true;
+  return readDesktopCollapsed();
+}
+
 export function useSidebar() {
+  const [isMobile, setIsMobile] = useState<boolean>(readIsMobile);
   const [collapsed, setCollapsedState] =
     useState<boolean>(readInitialCollapsed);
 
-  const toggleSidebar = useCallback(() => {
-    setCollapsedState((current) => {
-      const next = !current;
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const media = window.matchMedia(MOBILE_MEDIA_QUERY);
+    const onChange = (event: MediaQueryListEvent) => {
+      setIsMobile(event.matches);
+      setCollapsedState(event.matches ? true : readDesktopCollapsed());
+    };
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+
+  const setCollapsed = useCallback((next: boolean) => {
+    setCollapsedState(next);
+    if (!readIsMobile()) {
       try {
         localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
       } catch {
         // Ignore storage errors in restricted contexts.
+      }
+    }
+  }, []);
+
+  const toggleSidebar = useCallback(() => {
+    setCollapsedState((current) => {
+      const next = !current;
+      if (!readIsMobile()) {
+        try {
+          localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+        } catch {
+          // Ignore storage errors in restricted contexts.
+        }
       }
       return next;
     });
@@ -70,5 +106,5 @@ export function useSidebar() {
     };
   }, [toggleSidebar]);
 
-  return { collapsed, toggleSidebar };
+  return { collapsed, setCollapsed, toggleSidebar, isMobile };
 }

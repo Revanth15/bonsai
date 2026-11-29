@@ -19,13 +19,12 @@ export function SidebarIcon({ open, ...props }: SidebarIconProps) {
       data-state={open ? "open" : "closed"}
       {...props}
     >
-      {open ? (
-        <path
-          d="M5 3h4v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"
-          fill="currentColor"
-          stroke="none"
-        />
-      ) : null}
+      <path
+        d="M5 3h4v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"
+        fill="currentColor"
+        stroke="none"
+        className="sidebar-icon-fill"
+      />
       <rect width="18" height="18" x="3" y="3" rx="2" />
       <path d="M9 3v18" />
     </svg>

@@ -10,6 +10,8 @@ import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 interface DocumentSidebarProps {
   collapsed: boolean;
+  isMobile: boolean;
+  animate: boolean;
   documents: DocumentMetadata[];
   selectedId?: string;
   search: string;
@@ -30,13 +32,18 @@ interface DocumentSidebarProps {
   onNotify: (message: string) => void;
 }
 
-interface SidebarContentProps extends Omit<DocumentSidebarProps, "collapsed"> {
+interface SidebarContentProps extends Omit<
+  DocumentSidebarProps,
+  "collapsed" | "isMobile" | "animate"
+> {
   variant: "docked" | "peek";
+  activeIds: boolean;
   onAccountMenuOpenChange?: (open: boolean) => void;
 }
 
 function SidebarContent({
   variant,
+  activeIds,
   documents,
   selectedId,
   search,
@@ -110,7 +117,7 @@ function SidebarContent({
         </a>
 
         <Button
-          id={isDocked ? "toggle-sidebar" : undefined}
+          id={activeIds ? "toggle-sidebar" : undefined}
           type="button"
           variant="ghost"
           size="icon"
@@ -126,7 +133,7 @@ function SidebarContent({
 
       <div className="flex shrink-0 flex-col gap-2 border-b border-border px-2.5 pt-2.5 pb-2.5">
         <Button
-          id={isDocked ? "upload" : undefined}
+          id={activeIds ? "upload" : undefined}
           type="button"
           variant={selectedId ? "default" : "primary"}
           disabled={isUploading}
@@ -141,7 +148,7 @@ function SidebarContent({
           <label className="flex min-w-0 flex-1 items-center gap-[7px] rounded-md border border-border-strong bg-background px-2.5 py-[6px] text-muted-foreground focus-within:border-border-focus">
             <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <input
-              id={isDocked ? "search" : undefined}
+              id={activeIds ? "search" : undefined}
               type="search"
               value={search}
               onChange={(event) => onSearchChange(event.target.value)}
@@ -167,7 +174,7 @@ function SidebarContent({
           </label>
 
           <Button
-            id={isDocked ? "refresh" : undefined}
+            id={activeIds ? "refresh" : undefined}
             type="button"
             variant="ghost"
             size="icon"
@@ -185,16 +192,16 @@ function SidebarContent({
       </div>
 
       <div
-        id={isDocked ? "library-scroll" : undefined}
+        id={activeIds ? "library-scroll" : undefined}
         ref={scrollRef}
-        className="library-scroll min-h-0 flex-1 overflow-y-auto p-2 max-md:max-h-[190px]"
+        className="library-scroll min-h-0 flex-1 overflow-y-auto p-2"
       >
         <div className="flex items-center justify-between px-2 pt-0.5 pb-1.5">
           <span className="text-[10.5px] font-semibold tracking-[0.7px] text-muted-foreground uppercase">
             Documents
           </span>
           <span
-            id={isDocked ? "count" : undefined}
+            id={activeIds ? "count" : undefined}
             className="text-[10.5px] font-medium text-muted-foreground"
           >
             {countLabel}
@@ -202,7 +209,7 @@ function SidebarContent({
         </div>
 
         <div
-          id={isDocked ? "documents" : undefined}
+          id={activeIds ? "documents" : undefined}
           className="flex flex-col gap-0.5"
         >
           {documents.length === 0 ? (
@@ -250,7 +257,7 @@ function SidebarContent({
         </div>
 
         <Button
-          id={isDocked ? "more" : undefined}
+          id={activeIds ? "more" : undefined}
           type="button"
           hidden={!hasNextPage}
           disabled={isFetchingNextPage}
@@ -260,14 +267,14 @@ function SidebarContent({
           {isFetchingNextPage ? "Loading…" : "Load more"}
         </Button>
         <div
-          id={isDocked ? "sentinel" : undefined}
+          id={activeIds ? "sentinel" : undefined}
           ref={sentinelRef}
           className="h-px w-full"
         />
       </div>
 
       <AccountMenu
-        activeIdPrefix={isDocked}
+        activeIdPrefix={activeIds}
         theme={theme}
         onToggleTheme={onToggleTheme}
         onOpenCommandMenu={onOpenCommandMenu}
@@ -278,20 +285,22 @@ function SidebarContent({
   );
 }
 
-export function DocumentSidebar({ collapsed, ...props }: DocumentSidebarProps) {
-  const [animate, setAnimate] = useState(false);
+const PEEK_EXIT_MS = 220;
+
+export function DocumentSidebar({
+  collapsed,
+  isMobile,
+  animate,
+  ...props
+}: DocumentSidebarProps) {
   const [peeking, setPeeking] = useState(false);
+  const [peekKeepMounted, setPeekKeepMounted] = useState(false);
   const peekRef = useRef<HTMLDivElement>(null);
   const hoveredRef = useRef(false);
   const peekAccountMenuOpenRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
-
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setAnimate(true));
-    return () => cancelAnimationFrame(id);
-  }, []);
 
   const clearCloseTimer = useCallback(() => {
     if (closeTimerRef.current !== undefined) {
@@ -301,15 +310,36 @@ export function DocumentSidebar({ collapsed, ...props }: DocumentSidebarProps) {
   }, []);
 
   useEffect(() => {
-    if (!collapsed) {
+    if (!collapsed || isMobile) {
       clearCloseTimer();
       hoveredRef.current = false;
       peekAccountMenuOpenRef.current = false;
       setPeeking(false);
     }
-  }, [collapsed, clearCloseTimer]);
+  }, [collapsed, isMobile, clearCloseTimer]);
+
+  useEffect(() => {
+    if (peeking) {
+      setPeekKeepMounted(true);
+      return;
+    }
+    const timer = setTimeout(() => setPeekKeepMounted(false), PEEK_EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [peeking]);
 
   useEffect(() => clearCloseTimer, [clearCloseTimer]);
+
+  useEffect(() => {
+    if (!isMobile || collapsed) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== "Escape") return;
+      if (document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      props.onToggleSidebar();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isMobile, collapsed, props.onToggleSidebar]);
 
   useDismissable({
     open: peeking,
@@ -346,18 +376,30 @@ export function DocumentSidebar({ collapsed, ...props }: DocumentSidebarProps) {
     }, 160);
   }, [clearCloseTimer]);
 
+  const renderPeekContent = peeking || peekKeepMounted;
+
   return (
     <>
+      <div
+        id="sidebar-backdrop"
+        aria-hidden={!isMobile || collapsed}
+        data-open={isMobile && !collapsed}
+        data-animate={animate}
+        onClick={props.onToggleSidebar}
+        className="sidebar-backdrop md:hidden"
+      />
+
       <aside
         id="library"
         aria-label="Documents"
         aria-hidden={collapsed}
+        inert={collapsed}
         data-collapsed={collapsed}
         data-animate={animate}
         className="sidebar-shell bg-surface"
       >
         <div className="sidebar-inner">
-          {!collapsed ? <SidebarContent variant="docked" {...props} /> : null}
+          <SidebarContent variant="docked" activeIds={!collapsed} {...props} />
         </div>
       </aside>
 
@@ -376,6 +418,7 @@ export function DocumentSidebar({ collapsed, ...props }: DocumentSidebarProps) {
             role="complementary"
             aria-label="Quick documents sidebar"
             aria-hidden={!peeking}
+            inert={!peeking}
             data-open={peeking}
             onMouseEnter={openPeek}
             onMouseLeave={scheduleClosePeek}
@@ -386,9 +429,10 @@ export function DocumentSidebar({ collapsed, ...props }: DocumentSidebarProps) {
             }}
             className="sidebar-peek hidden md:flex"
           >
-            {peeking ? (
+            {renderPeekContent ? (
               <SidebarContent
                 variant="peek"
+                activeIds={false}
                 {...props}
                 onOpenCommandMenu={() => {
                   setPeeking(false);

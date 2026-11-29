@@ -52,6 +52,8 @@ interface DocumentDetailProps {
   isReplacing: boolean;
   isUploading: boolean;
   sidebarCollapsed: boolean;
+  isMobile: boolean;
+  animateHeader: boolean;
   theme: Theme;
   onSelectState: (stateId: string | null) => void;
   onRefreshStates: () => void;
@@ -83,6 +85,8 @@ export function DocumentDetail({
   isReplacing,
   isUploading,
   sidebarCollapsed,
+  isMobile,
+  animateHeader,
   theme,
   onSelectState,
   onRefreshStates,
@@ -149,27 +153,44 @@ export function DocumentDetail({
     ? states.find((item) => item.id === selectedStateId)
     : undefined;
   const activeViewUrl = selectedState?.viewUrl ?? doc.viewUrl;
+  const showLeftControls = isMobile || sidebarCollapsed;
+  const showRightControls = !isMobile && sidebarCollapsed;
 
   return (
     <div id="selected" className="flex h-full min-h-0 flex-1 flex-col bg-frame">
-      <header className="flex h-[50px] shrink-0 items-center justify-between gap-3 bg-frame px-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {sidebarCollapsed ? (
-            <>
+      <header className="flex h-[50px] shrink-0 items-center justify-between gap-2 bg-frame px-2.5 sm:gap-3 sm:px-3">
+        <div className="flex min-w-0 flex-1 items-center">
+          <div
+            data-open={showLeftControls}
+            data-animate={animateHeader}
+            aria-hidden={!showLeftControls}
+            inert={!showLeftControls}
+            className={cn(
+              "header-slot",
+              showLeftControls ? "mr-1.5 sm:mr-2" : "mr-0",
+            )}
+          >
+            <div className="header-slot-inner gap-1.5 sm:gap-2">
               <Button
-                id="toggle-sidebar"
+                id={sidebarCollapsed ? "toggle-sidebar" : undefined}
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label="Expand sidebar"
-                aria-expanded={false}
+                aria-label={
+                  sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
+                }
+                aria-expanded={!sidebarCollapsed}
                 aria-controls="library"
-                title="Expand sidebar (⌘B)"
+                title={
+                  sidebarCollapsed
+                    ? "Expand sidebar (⌘B)"
+                    : "Collapse sidebar (⌘B)"
+                }
                 onClick={onToggleSidebar}
                 className="shrink-0"
               >
                 <SidebarIcon
-                  open={false}
+                  open={!sidebarCollapsed}
                   className="h-4 w-4"
                   aria-hidden="true"
                 />
@@ -189,7 +210,7 @@ export function DocumentDetail({
                     onGoHome();
                   }
                 }}
-                className="flex shrink-0 items-center rounded-md p-0.5 no-underline transition-colors hover:bg-surface-hover"
+                className="hidden shrink-0 items-center rounded-md p-0.5 no-underline transition-colors hover:bg-surface-hover sm:flex"
               >
                 <span className="rounded-md bg-primary px-1.5 py-1 font-mono text-[12px] leading-none font-semibold text-white">
                   &lt;/&gt;
@@ -197,23 +218,23 @@ export function DocumentDetail({
               </a>
               <span
                 aria-hidden="true"
-                className="shrink-0 text-[15px] text-border-hover select-none"
+                className="hidden shrink-0 text-[15px] text-border-hover select-none sm:inline"
               >
                 /
               </span>
-            </>
-          ) : null}
+            </div>
+          </div>
 
           <div
             className={cn(
-              "flex min-w-0 items-center gap-1.5",
-              !sidebarCollapsed && "pl-1",
+              "flex min-w-0 items-center gap-1 transition-[padding] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:gap-1.5",
+              !showLeftControls && "pl-1",
             )}
           >
             <h2
               id="title"
               title={doc.title}
-              className="m-0 truncate text-[14.5px] font-semibold tracking-[-0.25px]"
+              className="m-0 truncate text-[14px] font-semibold tracking-[-0.25px] sm:text-[14.5px]"
             >
               {doc.title}
             </h2>
@@ -263,8 +284,11 @@ export function DocumentDetail({
                 id="meta-popover"
                 role="region"
                 aria-label="Document metadata"
-                hidden={!metaOpen}
-                className="actions-menu-surface absolute top-[calc(100%+6px)] left-0 z-30 min-w-[260px] rounded-lg border border-border-strong bg-surface-elevated px-3 py-2.5"
+                aria-hidden={!metaOpen}
+                inert={!metaOpen}
+                data-open={metaOpen}
+                data-origin="top-left"
+                className="hd-popover actions-menu-surface absolute top-[calc(100%+6px)] left-0 z-30 min-w-[260px] rounded-lg border border-border-strong bg-surface-elevated px-3 py-2.5"
               >
                 <dl className="m-0 grid grid-cols-[68px_1fr] gap-x-2.5 gap-y-1.5 text-[11.5px]">
                   <dt className="text-muted-foreground">Filename</dt>
@@ -288,10 +312,17 @@ export function DocumentDetail({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {sidebarCollapsed ? (
-            <>
+          <div
+            data-side="right"
+            data-open={showRightControls}
+            data-animate={animateHeader}
+            aria-hidden={!showRightControls}
+            inert={!showRightControls}
+            className="header-slot hidden md:grid"
+          >
+            <div className="header-slot-inner gap-1.5">
               <Button
-                id="upload"
+                id={showRightControls ? "upload" : undefined}
                 type="button"
                 variant="ghost"
                 size="icon"
@@ -303,7 +334,7 @@ export function DocumentDetail({
                 <Plus className="h-4 w-4" aria-hidden="true" />
               </Button>
               <Button
-                id="toggle-theme"
+                id={showRightControls ? "toggle-theme" : undefined}
                 type="button"
                 variant="ghost"
                 size="icon"
@@ -319,17 +350,17 @@ export function DocumentDetail({
               </Button>
               <span
                 aria-hidden="true"
-                className="mx-0.5 hidden h-[18px] w-px bg-border sm:block"
+                className="mx-0.5 h-[18px] w-px bg-border"
               />
-            </>
-          ) : null}
+            </div>
+          </div>
 
           <DropdownMenu
             id="sync-versions-menu-wrap"
             menuId="sync-versions-menu"
             open={syncMenuOpen}
             onOpenChange={setSyncMenuOpen}
-            menuClassName="w-[290px] sm:w-[310px]"
+            menuClassName="w-[min(310px,calc(100vw-20px))]"
             trigger={
               <Button
                 id="sync-versions"
@@ -349,7 +380,7 @@ export function DocumentDetail({
                   if (next) onRefreshStates();
                 }}
                 className={cn(
-                  "h-[30px] gap-1.5 px-2.5",
+                  "h-[30px] gap-1.5 px-2 sm:px-2.5",
                   selectedState
                     ? "border-primary-border! bg-primary-soft! text-primary-text!"
                     : syncMenuOpen
@@ -542,13 +573,14 @@ export function DocumentDetail({
             href={activeViewUrl}
             target="_blank"
             rel="noopener noreferrer"
+            aria-label="Open page"
             title="Open page in new tab (⌘M)"
             className={cn(
               buttonVariants({ variant: "primary" }),
-              "no-underline",
+              "h-[30px] w-[30px] p-0 no-underline sm:h-auto sm:w-auto sm:px-3 sm:py-[7px]",
             )}
           >
-            <span>Open page</span>
+            <span className="hidden sm:inline">Open page</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
 
@@ -557,7 +589,7 @@ export function DocumentDetail({
             menuId="actions-menu"
             open={menuOpen}
             onOpenChange={setMenuOpen}
-            menuClassName="min-w-[224px]"
+            menuClassName="min-w-[224px] max-w-[calc(100vw-20px)]"
             trigger={
               <Button
                 id="more-actions"
@@ -733,6 +765,41 @@ export function DocumentDetail({
               <Copy className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
               <span>Copy ID</span>
             </DropdownMenuItem>
+            <div className="md:hidden">
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                disabled={isUploading}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onUpload();
+                }}
+              >
+                <Plus
+                  className="h-3.5 w-3.5 text-secondary"
+                  aria-hidden="true"
+                />
+                <span>Upload HTML</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  setMenuOpen(false);
+                  onToggleTheme();
+                }}
+              >
+                {theme === "light" ? (
+                  <Moon
+                    className="h-3.5 w-3.5 text-secondary"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Sun
+                    className="h-3.5 w-3.5 text-secondary"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{theme === "light" ? "Dark mode" : "Light mode"}</span>
+              </DropdownMenuItem>
+            </div>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               id="delete"
@@ -749,7 +816,7 @@ export function DocumentDetail({
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 px-2.5 pb-2.5">
+      <div className="flex min-h-0 flex-1 p-0 md:px-2.5 md:pb-2.5">
         <PreviewStage
           document={doc}
           previewUrl={activeViewUrl}

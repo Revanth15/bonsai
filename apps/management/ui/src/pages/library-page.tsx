@@ -44,7 +44,13 @@ interface LibraryPageProps {
 export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
   const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
-  const { collapsed, toggleSidebar } = useSidebar();
+  const { collapsed, setCollapsed, toggleSidebar, isMobile } = useSidebar();
+  const [animateLayout, setAnimateLayout] = useState(false);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setAnimateLayout(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -219,6 +225,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     onSuccess: async (item) => {
       queryClient.setQueryData(documentKeys.detail(item.id), item);
       setSelectedId(item.id);
+      if (isMobile) setCollapsed(true);
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       toast.success("Document saved.");
     },
@@ -345,8 +352,9 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     (doc: DocumentMetadata) => {
       queryClient.setQueryData(documentKeys.detail(doc.id), doc);
       setSelectedId(doc.id);
+      if (isMobile) setCollapsed(true);
     },
-    [queryClient],
+    [queryClient, isMobile, setCollapsed],
   );
 
   const handleRefresh = useCallback(() => {
@@ -395,13 +403,15 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
   const handleGoHome = useCallback(() => {
     setSelectedId(null);
-  }, []);
+    if (isMobile) setCollapsed(true);
+  }, [isMobile, setCollapsed]);
   const handleTriggerUpload = useCallback(() => {
     uploadInputRef.current?.click();
   }, []);
+  const showWelcomeHeader = isMobile || collapsed;
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       <Toaster
         position="top-center"
         theme={theme}
@@ -417,10 +427,12 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
 
       <main
         id="workspace"
-        className="relative flex min-h-0 w-full flex-1 flex-col overflow-visible md:flex-row md:overflow-hidden"
+        className="relative flex min-h-0 w-full flex-1 flex-row overflow-hidden"
       >
         <DocumentSidebar
           collapsed={collapsed}
+          isMobile={isMobile}
+          animate={animateLayout}
           documents={documents}
           selectedId={selected?.id}
           search={searchInput}
@@ -455,6 +467,8 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
               isReplacing={replaceMutation.isPending}
               isUploading={uploadMutation.isPending}
               sidebarCollapsed={collapsed}
+              isMobile={isMobile}
+              animateHeader={animateLayout}
               theme={theme}
               onSelectState={setSelectedStateId}
               onRefreshStates={handleRefreshStates}
@@ -475,88 +489,103 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
             />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col">
-              {collapsed ? (
-                <header className="flex h-[50px] shrink-0 items-center justify-between gap-3 bg-frame px-3">
-                  <div className="flex items-center gap-2">
-                    <Button
-                      id="toggle-sidebar"
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Expand sidebar"
-                      aria-expanded={false}
-                      aria-controls="library"
-                      title="Expand sidebar (⌘B)"
-                      onClick={toggleSidebar}
-                    >
-                      <SidebarIcon
-                        open={false}
-                        className="h-4 w-4"
-                        aria-hidden="true"
-                      />
-                    </Button>
-                    <a
-                      href="/"
-                      aria-label="HTML Daemon home"
-                      onClick={(event) => {
-                        if (
-                          !event.metaKey &&
-                          !event.ctrlKey &&
-                          !event.shiftKey &&
-                          !event.altKey
-                        ) {
-                          event.preventDefault();
-                          handleGoHome();
+              <div
+                data-open={showWelcomeHeader}
+                data-animate={animateLayout}
+                aria-hidden={!showWelcomeHeader}
+                inert={!showWelcomeHeader}
+                className="header-collapse-shell"
+              >
+                <div className="header-collapse-inner">
+                  <header className="flex h-[50px] shrink-0 items-center justify-between gap-2 bg-frame px-2.5 sm:gap-3 sm:px-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Button
+                        id={collapsed ? "toggle-sidebar" : undefined}
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={
+                          collapsed ? "Expand sidebar" : "Collapse sidebar"
                         }
-                      }}
-                      className="flex items-center gap-2 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline"
-                    >
-                      <span className="rounded-md bg-primary px-1.5 py-1 font-mono text-[12px] leading-none font-semibold text-white">
-                        &lt;/&gt;
-                      </span>
-                      <span>HTML Daemon</span>
-                    </a>
-                  </div>
+                        aria-expanded={!collapsed}
+                        aria-controls="library"
+                        title={
+                          collapsed
+                            ? "Expand sidebar (⌘B)"
+                            : "Collapse sidebar (⌘B)"
+                        }
+                        onClick={toggleSidebar}
+                        className="shrink-0"
+                      >
+                        <SidebarIcon
+                          open={!collapsed}
+                          className="h-4 w-4"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                      <a
+                        href="/"
+                        aria-label="HTML Daemon home"
+                        onClick={(event) => {
+                          if (
+                            !event.metaKey &&
+                            !event.ctrlKey &&
+                            !event.shiftKey &&
+                            !event.altKey
+                          ) {
+                            event.preventDefault();
+                            handleGoHome();
+                          }
+                        }}
+                        className="flex min-w-0 items-center gap-2 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline"
+                      >
+                        <span className="shrink-0 rounded-md bg-primary px-1.5 py-1 font-mono text-[12px] leading-none font-semibold text-white">
+                          &lt;/&gt;
+                        </span>
+                        <span className="truncate">HTML Daemon</span>
+                      </a>
+                    </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      id="toggle-theme"
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={themeLabel}
-                      title={themeLabel}
-                      onClick={toggleTheme}
-                    >
-                      {theme === "light" ? (
-                        <Moon className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <Sun className="h-4 w-4" aria-hidden="true" />
-                      )}
-                    </Button>
-                    <Button
-                      id="upload"
-                      type="button"
-                      variant="primary"
-                      disabled={uploadMutation.isPending}
-                      onClick={handleTriggerUpload}
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Upload HTML</span>
-                    </Button>
-                  </div>
-                </header>
-              ) : null}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        id={collapsed ? "toggle-theme" : undefined}
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={themeLabel}
+                        title={themeLabel}
+                        onClick={toggleTheme}
+                      >
+                        {theme === "light" ? (
+                          <Moon className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <Sun className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </Button>
+                      <Button
+                        id={collapsed ? "upload" : undefined}
+                        type="button"
+                        variant="primary"
+                        disabled={uploadMutation.isPending}
+                        onClick={handleTriggerUpload}
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Upload HTML</span>
+                      </Button>
+                    </div>
+                  </header>
+                </div>
+              </div>
 
               <div
                 className={cn(
-                  "flex min-h-0 flex-1 px-2.5 pb-2.5",
-                  !collapsed && "pt-2.5",
+                  "flex min-h-0 flex-1 px-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] transition-[padding] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:pb-2.5",
+                  showWelcomeHeader ? "pt-0" : "pt-2.5",
                 )}
               >
                 <div
                   id="welcome"
-                  className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border bg-background p-10 text-center max-md:min-h-[320px]"
+                  className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border bg-background p-6 text-center sm:p-10"
                 >
                   <div className="mb-5 rounded-[14px] border border-border bg-surface-elevated px-5 py-6 font-mono text-[22px] text-secondary">
                     &lt;html&gt;

@@ -1,4 +1,10 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   BadgeCheck,
@@ -28,7 +34,10 @@ interface MenuPosition {
   bottom?: number;
   top?: number;
   minWidth?: number;
+  origin: "top-left" | "bottom-left";
 }
+
+const ACCOUNT_MENU_EXIT_MS = 150;
 
 export function AccountMenu({
   activeIdPrefix = false,
@@ -39,6 +48,8 @@ export function AccountMenu({
   onOpenChange,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [pos, setPos] = useState<MenuPosition | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -51,11 +62,23 @@ export function AccountMenu({
     [onOpenChange],
   );
 
+  useEffect(() => {
+    if (!activeIdPrefix && open) {
+      setMenuOpen(false);
+    }
+  }, [activeIdPrefix, open, setMenuOpen]);
+
   useLayoutEffect(() => {
     if (!open) {
-      setPos(null);
-      return;
+      setVisible(false);
+      const timer = setTimeout(() => {
+        setMounted(false);
+        setPos(null);
+      }, ACCOUNT_MENU_EXIT_MS);
+      return () => clearTimeout(timer);
     }
+
+    setMounted(true);
 
     const updatePosition = () => {
       const trigger = triggerRef.current;
@@ -68,6 +91,7 @@ export function AccountMenu({
           left: Math.min(rect.right + 10, window.innerWidth - 252),
           bottom: Math.max(8, window.innerHeight - rect.bottom),
           minWidth: 240,
+          origin: "bottom-left",
         });
       } else {
         const spaceAbove = rect.top;
@@ -76,21 +100,25 @@ export function AccountMenu({
             left: Math.max(8, rect.left),
             bottom: window.innerHeight - rect.top + 8,
             minWidth: Math.min(260, window.innerWidth - 16),
+            origin: "bottom-left",
           });
         } else {
           setPos({
             left: Math.max(8, rect.left),
             top: rect.bottom + 8,
             minWidth: Math.min(260, window.innerWidth - 16),
+            origin: "top-left",
           });
         }
       }
     };
 
     updatePosition();
+    const rafId = requestAnimationFrame(() => setVisible(true));
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
     return () => {
+      cancelAnimationFrame(rafId);
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };
@@ -109,7 +137,7 @@ export function AccountMenu({
   const themeText = theme === "light" ? "Dark mode" : "Light mode";
 
   return (
-    <div className="shrink-0 border-t border-border p-2">
+    <div className="shrink-0 border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       <button
         ref={triggerRef}
         id={activeIdPrefix ? "account-menu-trigger" : undefined}
@@ -141,13 +169,17 @@ export function AccountMenu({
         />
       </button>
 
-      {open && pos
+      {mounted && pos
         ? createPortal(
             <div
               ref={menuRef}
               id={activeIdPrefix ? "account-menu" : undefined}
               role="menu"
               aria-label="Account options"
+              aria-hidden={!visible}
+              inert={!visible}
+              data-open={visible}
+              data-origin={pos.origin}
               style={{
                 left: `${pos.left}px`,
                 bottom:
@@ -155,7 +187,7 @@ export function AccountMenu({
                 top: pos.top !== undefined ? `${pos.top}px` : undefined,
                 minWidth: pos.minWidth ? `${pos.minWidth}px` : undefined,
               }}
-              className="actions-menu-surface fixed z-50 flex flex-col rounded-xl border border-border-strong bg-surface-elevated p-1.5 text-foreground"
+              className="hd-popover actions-menu-surface fixed z-60 flex flex-col rounded-xl border border-border-strong bg-surface-elevated p-1.5 text-foreground"
             >
               <div className="flex items-center gap-2.5 px-2 py-1.5">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-primary-text">

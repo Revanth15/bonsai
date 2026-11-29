@@ -42,9 +42,11 @@ export function DropdownMenu({
       <div
         id={menuId}
         role="menu"
-        hidden={!open}
+        aria-hidden={!open}
+        inert={!open}
+        data-open={open}
         className={cn(
-          "actions-menu-surface absolute top-[calc(100%+6px)] right-0 z-30 flex min-w-[172px] flex-col gap-0.5 rounded-lg border border-border-strong bg-surface-elevated p-[5px]",
+          "hd-popover actions-menu-surface absolute top-[calc(100%+6px)] right-0 z-30 flex min-w-[172px] flex-col gap-0.5 rounded-lg border border-border-strong bg-surface-elevated p-[5px]",
           menuClassName,
         )}
       >
