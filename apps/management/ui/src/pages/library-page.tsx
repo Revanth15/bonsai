@@ -370,7 +370,6 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     fetchNextPage,
     refetch: refetchList,
   } = listQuery;
-  const { refetch: refetchDetail } = detailQuery;
   const { refetch: refetchStates } = statesQuery;
 
   const handleSelect = useCallback(
@@ -384,12 +383,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
 
   const handleRefresh = useCallback(() => {
     void refetchList();
-    if (selectedId) {
-      setReloadNonce((n) => n + 1);
-      void refetchDetail();
-      void refetchStates();
-    }
-  }, [refetchList, refetchDetail, refetchStates, selectedId]);
+  }, [refetchList]);
 
   const handleRefreshStates = useCallback(() => {
     if (selectedId) {
@@ -464,7 +458,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
           onSearchChange={setSearchInput}
           hasNextPage={Boolean(listQuery.hasNextPage)}
           isFetchingNextPage={listQuery.isFetchingNextPage}
-          isRefreshing={listQuery.isRefetching || detailQuery.isRefetching}
+          isRefreshing={listQuery.isRefetching}
           isUploading={uploadMutation.isPending}
           theme={theme}
           onRefresh={handleRefresh}
