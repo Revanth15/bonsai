@@ -1,0 +1,1629 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HTML Daemon — Rebuild & Scaling Architecture Plan</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 0;
+        font-family: var(--font-sans, ui-sans-serif, system-ui, -apple-system, sans-serif);
+        color: var(--foreground, #111827);
+        line-height: 1.5;
+        font-size: 13.5px;
+      }
+
+      .plan-root {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      /* Navigation bar */
+      .tab-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 6px;
+        background: var(--card, #f8fafc);
+        border: 1px solid var(--border, #e2e8f0);
+        border-radius: var(--radius, 10px);
+      }
+
+      .tab-btn {
+        appearance: none;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted-foreground, #64748b);
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        padding: 7px 11px;
+        border-radius: calc(var(--radius, 10px) - 3px);
+        cursor: pointer;
+        transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      }
+
+      .tab-btn:hover {
+        color: var(--foreground, #111827);
+        background: var(--muted, #f1f5f9);
+      }
+
+      .tab-btn[aria-selected="true"] {
+        background: var(--primary, #2ea06a);
+        color: var(--primary-foreground, #ffffff);
+      }
+
+      .tab-panel {
+        display: none;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .tab-panel.active {
+        display: flex;
+      }
+
+      /* Cards */
+      .box {
+        background: var(--card, #ffffff);
+        border: 1px solid var(--border, #e2e8f0);
+        border-radius: var(--radius, 10px);
+        padding: 16px;
+      }
+
+      .box-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      .box-title {
+        margin: 0;
+        font-size: 14.5px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+
+      .box-subtitle {
+        margin: 2px 0 0;
+        font-size: 12px;
+        color: var(--muted-foreground, #64748b);
+      }
+
+      /* KPI strip */
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .kpi {
+        background: var(--card, #ffffff);
+        border: 1px solid var(--border, #e2e8f0);
+        border-radius: var(--radius, 10px);
+        padding: 12px 14px;
+      }
+
+      .kpi-label {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted-foreground, #64748b);
+      }
+
+      .kpi-value {
+        margin-top: 3px;
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--foreground, #111827);
+      }
+
+      .kpi-note {
+        margin-top: 2px;
+        font-size: 11.5px;
+        color: var(--muted-foreground, #64748b);
+      }
+
+      /* Pills & badges */
+      .pill-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .pill {
+        appearance: none;
+        border: 1px solid var(--border, #cbd5e1);
+        background: var(--secondary, #f1f5f9);
+        color: var(--secondary-foreground, #334155);
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: all 0.15s ease;
+      }
+
+      .pill .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        display: inline-block;
+      }
+
+      .pill.active {
+        border-color: var(--primary, #2ea06a);
+        background: var(--primary, #2ea06a);
+        color: var(--primary-foreground, #ffffff);
+      }
+
+      .pill.active .dot {
+        background: #ffffff !important;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--border, #cbd5e1);
+        background: var(--muted, #f1f5f9);
+        color: var(--foreground, #111827);
+      }
+
+      .badge-s1 { border-color: var(--chart-1, #2ea06a); color: var(--chart-1, #2ea06a); background: transparent; }
+      .badge-s2 { border-color: var(--chart-2, #3b82f6); color: var(--chart-2, #3b82f6); background: transparent; }
+      .badge-s3 { border-color: var(--chart-3, #8b5cf6); color: var(--chart-3, #8b5cf6); background: transparent; }
+      .badge-s4 { border-color: var(--chart-4, #f59e0b); color: var(--chart-4, #f59e0b); background: transparent; }
+      .badge-s5 { border-color: var(--chart-5, #ec4899); color: var(--chart-5, #ec4899); background: transparent; }
+
+      /* SVG container */
+      .svg-wrap {
+        width: 100%;
+        overflow-x: auto;
+        border-radius: calc(var(--radius, 10px) - 2px);
+        background: var(--muted, rgba(127, 127, 127, 0.06));
+        border: 1px solid var(--border, #e2e8f0);
+        padding: 8px;
+      }
+
+      .svg-wrap svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+
+      .er-node {
+        cursor: pointer;
+        transition: opacity 0.2s ease;
+      }
+
+      .er-node:hover .er-box {
+        stroke-width: 2.2;
+      }
+
+      .er-node.dimmed {
+        opacity: 0.2;
+      }
+
+      .er-edge {
+        transition: opacity 0.2s ease;
+      }
+
+      .er-edge.dimmed {
+        opacity: 0.12;
+      }
+
+      /* Table Inspector */
+      .inspector {
+        margin-top: 12px;
+        padding: 14px;
+        border-radius: calc(var(--radius, 10px) - 2px);
+        border: 1px solid var(--border, #e2e8f0);
+        background: var(--popover, var(--muted, #f8fafc));
+      }
+
+      .inspector-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+
+      .inspector-title {
+        font-family: var(--font-mono, ui-monospace, monospace);
+        font-size: 13.5px;
+        font-weight: 700;
+      }
+
+      .col-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+      }
+
+      .col-table th,
+      .col-table td {
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--border, #e2e8f0);
+        vertical-align: top;
+      }
+
+      .col-table th {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted-foreground, #64748b);
+      }
+
+      .col-table tr:last-child td {
+        border-bottom: none;
+      }
+
+      code,
+      pre {
+        font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+      }
+
+      code {
+        font-size: 11.5px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: var(--code-background, rgba(127, 127, 127, 0.12));
+      }
+
+      pre {
+        margin: 0;
+        padding: 12px;
+        border-radius: calc(var(--radius, 10px) - 2px);
+        background: var(--code-background, #0f172a);
+        color: var(--foreground, #e2e8f0);
+        border: 1px solid var(--border, #334155);
+        font-size: 11.5px;
+        line-height: 1.5;
+        overflow-x: auto;
+        white-space: pre;
+      }
+
+      .copy-btn {
+        appearance: none;
+        border: 1px solid var(--border, #cbd5e1);
+        background: var(--secondary, #f1f5f9);
+        color: var(--secondary-foreground, #1e293b);
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .copy-btn:hover {
+        border-color: var(--primary, #2ea06a);
+      }
+
+      /* Two-column layouts */
+      .two-col {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .three-col {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      /* Deep link demo */
+      .deeplink-box {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .btn-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .action-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 12px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none;
+        border: 1px solid var(--border, #cbd5e1);
+        background: var(--secondary, #f1f5f9);
+        color: var(--secondary-foreground, #0f172a);
+        cursor: pointer;
+      }
+
+      .action-link.primary {
+        background: var(--primary, #2ea06a);
+        color: var(--primary-foreground, #ffffff);
+        border-color: var(--primary, #2ea06a);
+      }
+
+      /* Stage roadmap */
+      .stage-card {
+        border: 1px solid var(--border, #e2e8f0);
+        border-radius: var(--radius, 10px);
+        padding: 14px;
+        background: var(--card, #ffffff);
+      }
+
+      .stage-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+
+      .check-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .check-list li {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        font-size: 12.5px;
+      }
+
+      .check-list input[type="checkbox"] {
+        margin-top: 3px;
+        accent-color: var(--primary, #2ea06a);
+      }
+
+      .exit-gate {
+        margin-top: 10px;
+        padding: 8px 10px;
+        border-radius: 7px;
+        font-size: 12px;
+        background: var(--accent-surface, rgba(46, 160, 106, 0.1));
+        border: 1px solid var(--border, #cbd5e1);
+      }
+
+      .progress-track {
+        width: 100%;
+        height: 8px;
+        border-radius: 999px;
+        background: var(--muted, #e2e8f0);
+        overflow: hidden;
+      }
+
+      .progress-fill {
+        height: 100%;
+        background: var(--primary, #2ea06a);
+        width: 0%;
+        transition: width 0.2s ease;
+      }
+
+      .callout {
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border, #cbd5e1);
+        background: var(--warning-surface, rgba(245, 158, 11, 0.08));
+        font-size: 12px;
+      }
+
+      .r2-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      .r2-item {
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--border, #e2e8f0);
+        background: var(--muted, rgba(127, 127, 127, 0.06));
+        font-size: 11.5px;
+      }
+
+      .r2-item strong {
+        display: block;
+        margin-bottom: 2px;
+      }
+
+      @media (max-width: 640px) {
+        .kpi-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .two-col,
+        .three-col,
+        .r2-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="plan-root">
+      <!-- Top Tabs -->
+      <div class="tab-bar" role="tablist" aria-label="Rebuild plan sections">
+        <button class="tab-btn" role="tab" aria-selected="true" data-tab="er-flows">
+          1. ER &amp; Flows
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="schemas">
+          2. SQL Schemas (DDL)
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="quiz-mcp">
+          3. Quiz v1, MCP &amp; Grading
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="roadmap">
+          4. 5-Stage Plan &amp; Tiers
+        </button>
+      </div>
+
+      <!-- TAB 1: ER DIAGRAM & FLOWS -->
+      <section class="tab-panel active" id="panel-er-flows" role="tabpanel">
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-label">Edge Stack</div>
+            <div class="kpi-value">Workers + D1 + R2 + KV</div>
+            <div class="kpi-note">~$0.05–$0.15/mo COGS per active user</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Document Kinds</div>
+            <div class="kpi-value">Quiz JSON + HTML</div>
+            <div class="kpi-note">~85% fewer LLM tokens for quizzes</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Auth &amp; MCP</div>
+            <div class="kpi-value">Better Auth + OAuth 2.1</div>
+            <div class="kpi-note">$0 per-MAU student tax · Remote /mcp</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Monetization</div>
+            <div class="kpi-value">Free · Demon · Centre</div>
+            <div class="kpi-note">Stripe ($3.99/mo · $24–29/yr · $9.99 pass)</div>
+          </div>
+        </div>
+
+        <!-- Interactive ER Diagram -->
+        <div class="box">
+          <div class="box-header">
+            <div>
+              <h2 class="box-title">Database ER Diagram (Cloudflare D1 — All 5 Stages)</h2>
+              <p class="box-subtitle">
+                Filter by build stage or click any table to inspect columns, constraints, and indexes.
+              </p>
+            </div>
+            <div class="pill-row" id="stage-filters">
+              <button class="pill active" data-stage="all">All Stages</button>
+              <button class="pill" data-stage="1">
+                <span class="dot" style="background: var(--chart-1, #2ea06a)"></span>S1 Storage
+              </button>
+              <button class="pill" data-stage="2">
+                <span class="dot" style="background: var(--chart-2, #3b82f6)"></span>S2 Auth
+              </button>
+              <button class="pill" data-stage="3">
+                <span class="dot" style="background: var(--chart-3, #8b5cf6)"></span>S3 Quiz
+              </button>
+              <button class="pill" data-stage="4">
+                <span class="dot" style="background: var(--chart-4, #f59e0b)"></span>S4 Billing
+              </button>
+              <button class="pill" data-stage="5">
+                <span class="dot" style="background: var(--chart-5, #ec4899)"></span>S5 Tuition
+              </button>
+            </div>
+          </div>
+
+          <div class="svg-wrap">
+            <svg viewBox="0 0 700 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="HTML Daemon D1 Entity Relationship Diagram">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--muted-foreground, #64748b)" />
+                </marker>
+              </defs>
+
+              <!-- Relationship lines -->
+              <g id="er-edges" fill="none" stroke="var(--muted-foreground, #94a3b8)" stroke-width="1.35">
+                <!-- workspaces -> workspace_members -->
+                <path class="er-edge" data-stages="1,2" d="M 162 48 L 208 48" marker-end="url(#arrow)" />
+                <!-- workspaces -> api_keys -->
+                <path class="er-edge" data-stages="1,2" d="M 162 64 L 186 64 L 186 122 L 208 122" marker-end="url(#arrow)" />
+                <!-- workspaces -> subscriptions -->
+                <path class="er-edge" data-stages="1,4" d="M 88 94 L 88 132" marker-end="url(#arrow)" />
+                <!-- workspaces -> folders -->
+                <path class="er-edge" data-stages="1" d="M 162 84 L 176 84 L 176 248 L 164 248" marker-end="url(#arrow)" />
+                <!-- workspaces -> documents -->
+                <path class="er-edge" data-stages="1" d="M 162 74 L 194 74 L 194 212 L 216 212" marker-end="url(#arrow)" />
+                <!-- folders -> documents -->
+                <path class="er-edge" data-stages="1" d="M 162 256 L 216 256" stroke-dasharray="4 3" marker-end="url(#arrow)" />
+                <!-- users -> workspace_members -->
+                <path class="er-edge" data-stages="2" d="M 412 48 L 370 48" marker-end="url(#arrow)" />
+                <!-- users -> api_keys -->
+                <path class="er-edge" data-stages="2" d="M 412 66 L 392 66 L 392 122 L 370 122" marker-end="url(#arrow)" />
+                <!-- documents -> document_versions -->
+                <path class="er-edge" data-stages="1" d="M 380 206 L 422 206" marker-end="url(#arrow)" />
+                <!-- documents -> document_states -->
+                <path class="er-edge" data-stages="1,2" d="M 380 264 L 404 264 L 404 294 L 422 294" marker-end="url(#arrow)" />
+                <!-- documents -> quiz_attempts -->
+                <path class="er-edge" data-stages="1,3" d="M 298 308 L 298 342" marker-end="url(#arrow)" />
+                <!-- quiz_attempts -> quiz_attempt_items -->
+                <path class="er-edge" data-stages="3" d="M 380 398 L 422 398" marker-end="url(#arrow)" />
+                <!-- workspaces -> classes (clean left rail) -->
+                <path class="er-edge" data-stages="1,5" d="M 14 54 L 6 54 L 6 350 L 22 350" marker-end="url(#arrow)" />
+                <!-- classes -> assignments -->
+                <path class="er-edge" data-stages="5" d="M 100 392 L 100 408" marker-end="url(#arrow)" />
+                <!-- assignments -> quiz_attempts -->
+                <path class="er-edge" data-stages="3,5" d="M 178 434 L 216 434" stroke-dasharray="4 3" marker-end="url(#arrow)" />
+                <!-- document_versions -> assignments (pinned) -->
+                <path class="er-edge" data-stages="1,5" d="M 594 212 L 693 212 L 693 463 L 154 463 L 154 460" stroke-dasharray="3 3" marker-end="url(#arrow)" />
+                <!-- quiz_attempt_items -> grade_audit_log -->
+                <path class="er-edge" data-stages="3,5" d="M 594 398 L 604 398" marker-end="url(#arrow)" />
+              </g>
+
+              <!-- STAGE 1: workspaces -->
+              <g class="er-node" data-table="workspaces" data-stage="1" transform="translate(14, 14)">
+                <rect class="er-box" width="148" height="80" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-1, #2ea06a)" stroke-width="1.6" />
+                <rect width="148" height="22" rx="8" fill="var(--chart-1, #2ea06a)" />
+                <rect y="14" width="148" height="8" fill="var(--chart-1, #2ea06a)" />
+                <text x="9" y="15" font-size="10.5" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">workspaces</text>
+                <text x="126" y="15" font-size="9.5" font-weight="700" fill="#ffffff">S1</text>
+                <text x="9" y="38" font-size="9.5" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">PK id</text>
+                <text x="9" y="53" font-size="9.5" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">type · plan_tier</text>
+                <text x="9" y="68" font-size="9.5" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">storage_used_bytes</text>
+              </g>
+
+              <!-- STAGE 2: workspace_members -->
+              <g class="er-node" data-table="workspace_members" data-stage="2" transform="translate(210, 14)">
+                <rect class="er-box" width="158" height="68" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-2, #3b82f6)" stroke-width="1.6" />
+                <rect width="158" height="22" rx="8" fill="var(--chart-2, #3b82f6)" />
+                <rect y="14" width="158" height="8" fill="var(--chart-2, #3b82f6)" />
+                <text x="9" y="15" font-size="10.2" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">workspace_members</text>
+                <text x="137" y="15" font-size="9.5" font-weight="700" fill="#ffffff">S2</text>
+                <text x="9" y="38" font-size="9.3" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">PK workspace_id,user_id</text>
+                <text x="9" y="54" font-size="9.3" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">role (owner|teacher..)</text>
+              </g>
+
+              <!-- STAGE 2: better_auth_users -->
+              <g class="er-node" data-table="better_auth" data-stage="2" transform="translate(412, 14)">
+                <rect class="er-box" width="272" height="74" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-2, #3b82f6)" stroke-width="1.6" />
+                <rect width="272" height="22" rx="8" fill="var(--chart-2, #3b82f6)" />
+                <rect y="14" width="272" height="8" fill="var(--chart-2, #3b82f6)" />
+                <text x="10" y="15" font-size="10.2" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">Better Auth (user · session · mcp)</text>
+                <text x="250" y="15" font-size="9.5" font-weight="700" fill="#ffffff">S2</text>
+                <text x="10" y="38" font-size="9.5" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">PK id · email · name · image</text>
+                <text x="10" y="53" font-size="9.5" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">+ KV session cache + OAuth 2.1 MCP</text>
+                <text x="10" y="67" font-size="9.3" fill="var(--muted-foreground, #64748b)" font-family="var(--font-mono, monospace)">organization · member · verification</text>
+              </g>
+
+              <!-- STAGE 2: api_keys -->
+              <g class="er-node" data-table="api_keys" data-stage="2" transform="translate(210, 96)">
+                <rect class="er-box" width="158" height="62" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-2, #3b82f6)" stroke-width="1.6" />
+                <rect width="158" height="20" rx="8" fill="var(--chart-2, #3b82f6)" />
+                <rect y="12" width="158" height="8" fill="var(--chart-2, #3b82f6)" />
+                <text x="9" y="14" font-size="10.5" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">api_keys</text>
+                <text x="137" y="14" font-size="9.5" font-weight="700" fill="#ffffff">S2</text>
+                <text x="9" y="35" font-size="9.5" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">PK id · UQ key_hash</text>
+                <text x="9" y="50" font-size="9.3" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">FK workspace_id · scopes</text>
+              </g>
+
+              <!-- STAGE 4: subscriptions -->
+              <g class="er-node" data-table="subscriptions" data-stage="4" transform="translate(14, 134)">
+                <rect class="er-box" width="148" height="72" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-4, #f59e0b)" stroke-width="1.6" />
+                <rect width="148" height="20" rx="8" fill="var(--chart-4, #f59e0b)" />
+                <rect y="12" width="148" height="8" fill="var(--chart-4, #f59e0b)" />
+                <text x="9" y="14" font-size="10.5" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">subscriptions</text>
+                <text x="126" y="14" font-size="9.5" font-weight="700" fill="#ffffff">S4</text>
+                <text x="9" y="35" font-size="9.5" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">UQ workspace_id</text>
+                <text x="9" y="50" font-size="9.5" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">stripe_sub · cycle</text>
+                <text x="9" y="64" font-size="9.3" fill="var(--muted-foreground, #64748b)" font-family="var(--font-mono, monospace)">+ webhook_events</text>
+              </g>
+
+              <!-- STAGE 1: folders -->
+              <g class="er-node" data-table="folders" data-stage="1" transform="translate(14, 222)">
+                <rect class="er-box" width="148" height="60" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-1, #2ea06a)" stroke-width="1.6" />
+                <rect width="148" height="20" rx="8" fill="var(--chart-1, #2ea06a)" />
+                <rect y="12" width="148" height="8" fill="var(--chart-1, #2ea06a)" />
+                <text x="9" y="14" font-size="10.5" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">folders</text>
+                <text x="126" y="14" font-size="9.5" font-weight="700" fill="#ffffff">S1</text>
+                <text x="9" y="35" font-size="9.3" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">PK id · FK parent_id</text>
+                <text x="9" y="50" font-size="9.2" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">FK workspace_id · name</text>
+              </g>
+
+              <!-- STAGE 1: documents (central hub) -->
+              <g class="er-node" data-table="documents" data-stage="1" transform="translate(218, 174)">
+                <rect class="er-box" width="162" height="134" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-1, #2ea06a)" stroke-width="2" />
+                <rect width="162" height="22" rx="8" fill="var(--chart-1, #2ea06a)" />
+                <rect y="14" width="162" height="8" fill="var(--chart-1, #2ea06a)" />
+                <text x="9" y="15" font-size="10.5" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">documents (+ FTS5)</text>
+                <text x="140" y="15" font-size="9.5" font-weight="700" fill="#ffffff">S1</text>
+                <text x="9" y="38" font-size="9.5" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">PK id · FK workspace_id</text>
+                <text x="9" y="53" font-size="9.5" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">kind ('html' | 'quiz')</text>
+                <text x="9" y="68" font-size="9.5" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">r2_key · version · sha</text>
+                <text x="9" y="83" font-size="9.5" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">visibility · passcode</text>
+                <text x="9" y="98" font-size="9.5" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">subject · tags_json</text>
+                <text x="9" y="113" font-size="9.5" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">question_count · size</text>
+                <text x="9" y="127" font-size="9.2" fill="var(--chart-1, #2ea06a)" font-family="var(--font-mono, monospace)">→ R2 immutable blobs</text>
+              </g>
+
+              <!-- STAGE 1: document_versions -->
+              <g class="er-node" data-table="document_versions" data-stage="1" transform="translate(424, 174)">
+                <rect class="er-box" width="170" height="74" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-1, #2ea06a)" stroke-width="1.6" />
+                <rect width="170" height="20" rx="8" fill="var(--chart-1, #2ea06a)" />
+                <rect y="12" width="170" height="8" fill="var(--chart-1, #2ea06a)" />
+                <text x="9" y="14" font-size="10.5" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">document_versions</text>
+                <text x="148" y="14" font-size="9.5" font-weight="700" fill="#ffffff">S1</text>
+                <text x="9" y="35" font-size="9.3" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">UQ (document_id, version)</text>
+                <text x="9" y="50" font-size="9.3" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">r2_key · content_sha256</text>
+                <text x="9" y="64" font-size="9.2" fill="var(--muted-foreground, #64748b)" font-family="var(--font-mono, monospace)">30-ver restore &amp; exam pin</text>
+              </g>
+
+              <!-- STAGE 1/2: document_states -->
+              <g class="er-node" data-table="document_states" data-stage="2" transform="translate(424, 260)">
+                <rect class="er-box" width="170" height="68" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-2, #3b82f6)" stroke-width="1.6" />
+                <rect width="170" height="20" rx="8" fill="var(--chart-2, #3b82f6)" />
+                <rect y="12" width="170" height="8" fill="var(--chart-2, #3b82f6)" />
+                <text x="9" y="14" font-size="10.5" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">document_states</text>
+                <text x="148" y="14" font-size="9.5" font-weight="700" fill="#ffffff">S2</text>
+                <text x="9" y="35" font-size="9.5" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">FK doc_id · owner_id</text>
+                <text x="9" y="50" font-size="9.5" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">token_hash · data · ver</text>
+                <text x="9" y="63" font-size="9.2" fill="var(--muted-foreground, #64748b)" font-family="var(--font-mono, monospace)">HTML cloud sync + claim()</text>
+              </g>
+
+              <!-- STAGE 3: quiz_attempts -->
+              <g class="er-node" data-table="quiz_attempts" data-stage="3" transform="translate(218, 344)">
+                <rect class="er-box" width="162" height="108" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-3, #8b5cf6)" stroke-width="1.8" />
+                <rect width="162" height="20" rx="8" fill="var(--chart-3, #8b5cf6)" />
+                <rect y="12" width="162" height="8" fill="var(--chart-3, #8b5cf6)" />
+                <text x="9" y="14" font-size="10.5" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">quiz_attempts</text>
+                <text x="140" y="14" font-size="9.5" font-weight="700" fill="#ffffff">S3</text>
+                <text x="9" y="35" font-size="9.5" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">PK id · FK document_id</text>
+                <text x="9" y="50" font-size="9.2" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">user_id · assignment_id?</text>
+                <text x="9" y="65" font-size="9.2" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">mode · status (ai_draft)</text>
+                <text x="9" y="80" font-size="9.2" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">auto/manual/final_score</text>
+                <text x="9" y="95" font-size="9.2" fill="var(--muted-foreground, #64748b)" font-family="var(--font-mono, monospace)">answers_json · feedback</text>
+              </g>
+
+              <!-- STAGE 3: quiz_attempt_items -->
+              <g class="er-node" data-table="quiz_attempt_items" data-stage="3" transform="translate(424, 344)">
+                <rect class="er-box" width="170" height="108" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-3, #8b5cf6)" stroke-width="1.6" />
+                <rect width="170" height="20" rx="8" fill="var(--chart-3, #8b5cf6)" />
+                <rect y="12" width="170" height="8" fill="var(--chart-3, #8b5cf6)" />
+                <text x="9" y="14" font-size="10.5" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">quiz_attempt_items</text>
+                <text x="148" y="14" font-size="9.5" font-weight="700" fill="#ffffff">S3</text>
+                <text x="9" y="35" font-size="9.5" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">PK attempt_id, q_id</text>
+                <text x="9" y="50" font-size="9.5" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">topic · difficulty</text>
+                <text x="9" y="65" font-size="9.3" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">is_correct · pts · graded</text>
+                <text x="9" y="80" font-size="9.3" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">feedback · answered_at</text>
+                <text x="9" y="96" font-size="9.2" fill="var(--chart-3, #8b5cf6)" font-family="var(--font-mono, monospace)">Powers Mistake Bank &amp; MCP</text>
+              </g>
+
+              <!-- STAGE 5: classes + enrollments -->
+              <g class="er-node" data-table="classes" data-stage="5" transform="translate(24, 314)">
+                <rect class="er-box" width="154" height="78" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-5, #ec4899)" stroke-width="1.6" />
+                <rect width="154" height="20" rx="8" fill="var(--chart-5, #ec4899)" />
+                <rect y="12" width="154" height="8" fill="var(--chart-5, #ec4899)" />
+                <text x="9" y="14" font-size="10.2" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">classes + enrolls</text>
+                <text x="133" y="14" font-size="9.5" font-weight="700" fill="#ffffff">S5</text>
+                <text x="9" y="35" font-size="9.3" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">PK id · UQ join_code</text>
+                <text x="9" y="50" font-size="9.2" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">FK workspace_id · name</text>
+                <text x="9" y="65" font-size="9" fill="var(--muted-foreground, #64748b)" font-family="var(--font-mono, monospace)">class_enrollments (role)</text>
+              </g>
+
+              <!-- STAGE 5: assignments -->
+              <g class="er-node" data-table="assignments" data-stage="5" transform="translate(24, 410)">
+                <rect class="er-box" width="154" height="48" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-5, #ec4899)" stroke-width="1.6" />
+                <rect width="154" height="19" rx="8" fill="var(--chart-5, #ec4899)" />
+                <rect y="11" width="154" height="8" fill="var(--chart-5, #ec4899)" />
+                <text x="9" y="13" font-size="10.5" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">assignments</text>
+                <text x="133" y="13" font-size="9.5" font-weight="700" fill="#ffffff">S5</text>
+                <text x="9" y="33" font-size="9.3" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">doc_ver · due · timer</text>
+                <text x="9" y="44" font-size="9" fill="var(--muted-foreground, #64748b)" font-family="var(--font-mono, monospace)">show_results_policy</text>
+              </g>
+
+              <!-- STAGE 5: grade_audit_log -->
+              <g class="er-node" data-table="grade_audit_log" data-stage="5" transform="translate(606, 344)">
+                <rect class="er-box" width="80" height="108" rx="8" fill="var(--card, #ffffff)" stroke="var(--chart-5, #ec4899)" stroke-width="1.6" />
+                <rect width="80" height="22" rx="8" fill="var(--chart-5, #ec4899)" />
+                <rect y="14" width="80" height="8" fill="var(--chart-5, #ec4899)" />
+                <text x="7" y="15" font-size="9.8" font-weight="700" fill="#ffffff" font-family="var(--font-mono, monospace)">audit_log</text>
+                <text x="7" y="38" font-size="9" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">attempt_id</text>
+                <text x="7" y="53" font-size="9" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">actor_src</text>
+                <text x="7" y="68" font-size="9" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">prev_score</text>
+                <text x="7" y="83" font-size="9" fill="var(--muted-foreground, #475569)" font-family="var(--font-mono, monospace)">new_score</text>
+                <text x="7" y="98" font-size="9" fill="var(--chart-5, #ec4899)" font-family="var(--font-mono, monospace)">S5 Audit</text>
+              </g>
+
+              <!-- R2 Callout Box -->
+              <g transform="translate(412, 98)">
+                <rect width="272" height="60" rx="8" fill="var(--muted, rgba(46,160,106,0.08))" stroke="var(--chart-1, #2ea06a)" stroke-dasharray="4 3" stroke-width="1.3" />
+                <text x="10" y="18" font-size="10" font-weight="700" fill="var(--chart-1, #2ea06a)" font-family="var(--font-mono, monospace)">Cloudflare R2 (Immutable · $0 Egress)</text>
+                <text x="10" y="34" font-size="9.5" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">w/{ws}/d/{doc}/v{n}.html</text>
+                <text x="10" y="49" font-size="9.5" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">w/{ws}/d/{doc}/v{n}.quiz[.public].json</text>
+              </g>
+            </svg>
+          </div>
+
+          <!-- Dynamic Table Inspector -->
+          <div class="inspector" id="table-inspector">
+            <div class="inspector-head">
+              <span class="inspector-title" id="insp-name">documents</span>
+              <span class="badge badge-s1" id="insp-stage">Stage 1 — Core Storage</span>
+            </div>
+            <p class="box-subtitle" id="insp-desc" style="margin-bottom: 8px">
+              Unified metadata table for both standalone HTML files and structured quiz-v1 JSON. Bodies live in R2.
+            </p>
+            <table class="col-table">
+              <thead>
+                <tr>
+                  <th>Column</th>
+                  <th>Type / Constraint</th>
+                  <th>Purpose</th>
+                </tr>
+              </thead>
+              <tbody id="insp-rows"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- End-to-End Flow SVG -->
+        <div class="box">
+          <div class="box-header">
+            <div>
+              <h2 class="box-title">End-to-End Quiz Lifecycle &amp; 1-Click AI Grading Flow</h2>
+              <p class="box-subtitle">
+                Deterministic $0 grading for 8/9 question types + 1-click Claude/ChatGPT prefill deep link via Remote MCP for open-ended feedback &amp; growth coaching.
+              </p>
+            </div>
+          </div>
+
+          <div class="svg-wrap">
+            <svg viewBox="0 0 700 265" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="End-to-end quiz lifecycle and 1-click AI grading flow">
+              <defs>
+                <marker id="flow-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--primary, #2ea06a)" />
+                </marker>
+                <marker id="flow-arr-2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--chart-3, #8b5cf6)" />
+                </marker>
+              </defs>
+
+              <!-- Row 1: Create -> Take -> Auto-grade -->
+              <rect x="10" y="16" width="206" height="86" rx="9" fill="var(--card, #ffffff)" stroke="var(--chart-1, #2ea06a)" stroke-width="1.6" />
+              <text x="22" y="36" font-size="10.8" font-weight="700" fill="var(--chart-1, #2ea06a)">1. Create / Upload (-85% tokens)</text>
+              <text x="22" y="54" font-size="10.5" fill="var(--foreground, #111827)">Claude · ChatGPT · CLI · Web UI</text>
+              <text x="22" y="70" font-size="10" fill="var(--muted-foreground, #475569)">Zod validates quiz-v1 JSON → saves</text>
+              <text x="22" y="84" font-size="10" fill="var(--muted-foreground, #475569)">immutable v{n} to R2 + metadata to D1</text>
+
+              <path d="M 218 59 L 244 59" stroke="var(--primary, #2ea06a)" stroke-width="1.8" marker-end="url(#flow-arr)" />
+
+              <rect x="247" y="16" width="206" height="86" rx="9" fill="var(--card, #ffffff)" stroke="var(--chart-2, #3b82f6)" stroke-width="1.6" />
+              <text x="259" y="36" font-size="11" font-weight="700" fill="var(--chart-2, #3b82f6)">2. Take Quiz (First-Party Player)</text>
+              <text x="259" y="54" font-size="10.5" fill="var(--foreground, #111827)">Practice or Timed Exam Mode</text>
+              <text x="259" y="70" font-size="10" fill="var(--muted-foreground, #475569)">Exam mode strips solution server-side.</text>
+              <text x="259" y="84" font-size="10" fill="var(--muted-foreground, #475569)">Cloud-synced progress across devices.</text>
+
+              <path d="M 455 59 L 481 59" stroke="var(--primary, #2ea06a)" stroke-width="1.8" marker-end="url(#flow-arr)" />
+
+              <rect x="484" y="16" width="206" height="86" rx="9" fill="var(--card, #ffffff)" stroke="var(--chart-1, #2ea06a)" stroke-width="1.6" />
+              <text x="496" y="36" font-size="11" font-weight="700" fill="var(--chart-1, #2ea06a)">3. Instant Edge Auto-Grade ($0)</text>
+              <text x="496" y="54" font-size="10.5" fill="var(--foreground, #111827)">Worker grades 8/9 types in &lt;10ms</text>
+              <text x="496" y="70" font-size="10" fill="var(--muted-foreground, #475569)">Writes quiz_attempts + item rows</text>
+              <text x="496" y="84" font-size="10" fill="var(--muted-foreground, #475569)">(Mistake Bank + Topic Mastery ready)</text>
+
+              <!-- Down arrow to Row 2 -->
+              <path d="M 587 104 L 587 136" stroke="var(--chart-3, #8b5cf6)" stroke-width="1.8" marker-end="url(#flow-arr-2)" />
+
+              <!-- Row 2: 1-Click Deep Link -> MCP Tool Call -> Growth Loop -->
+              <rect x="484" y="140" width="206" height="106" rx="9" fill="var(--card, #ffffff)" stroke="var(--chart-3, #8b5cf6)" stroke-width="1.6" />
+              <text x="496" y="160" font-size="11" font-weight="700" fill="var(--chart-3, #8b5cf6)">4. 1-Click Prefill Deep Link</text>
+              <text x="496" y="178" font-size="10.5" fill="var(--foreground, #111827)">"Review in Claude / ChatGPT"</text>
+              <text x="496" y="194" font-size="10" fill="var(--muted-foreground, #475569)">Opens claude.ai/new?q=... or</text>
+              <text x="496" y="208" font-size="10" fill="var(--muted-foreground, #475569)">chatgpt.com/?q=... with attemptId.</text>
+              <text x="496" y="224" font-size="10" font-weight="600" fill="var(--chart-3, #8b5cf6)">Uses student's own sub ($0 API cost)</text>
+              <text x="496" y="238" font-size="9.5" fill="var(--muted-foreground, #64748b)">User hits Enter once →</text>
+
+              <path d="M 482 193 L 456 193" stroke="var(--chart-3, #8b5cf6)" stroke-width="1.8" marker-end="url(#flow-arr-2)" />
+
+              <rect x="247" y="140" width="206" height="106" rx="9" fill="var(--card, #ffffff)" stroke="var(--chart-3, #8b5cf6)" stroke-width="1.6" />
+              <text x="259" y="160" font-size="11" font-weight="700" fill="var(--chart-3, #8b5cf6)">5. Remote MCP Round-Trip</text>
+              <text x="259" y="178" font-size="10" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">get_attempt_detail(att_id)</text>
+              <text x="259" y="194" font-size="10" fill="var(--muted-foreground, #475569)">LLM grades free_response vs rubric</text>
+              <text x="259" y="210" font-size="10" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">save_attempt_feedback(...)</text>
+              <text x="259" y="226" font-size="10" fill="var(--muted-foreground, #475569)">(Stage 5 exams: ai_draft + audit log)</text>
+              <text x="259" y="240" font-size="9.5" fill="var(--muted-foreground, #64748b)">Results UI refreshes automatically</text>
+
+              <path d="M 245 193 L 219 193" stroke="var(--chart-3, #8b5cf6)" stroke-width="1.8" marker-end="url(#flow-arr-2)" />
+
+              <rect x="10" y="140" width="206" height="106" rx="9" fill="var(--card, #ffffff)" stroke="var(--chart-4, #f59e0b)" stroke-width="1.6" />
+              <text x="22" y="160" font-size="11" font-weight="700" fill="var(--chart-4, #f59e0b)">6. Closed-Loop Growth Engine</text>
+              <text x="22" y="178" font-size="10" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">get_growth_summary()</text>
+              <text x="22" y="194" font-size="10" fill="var(--foreground, #111827)" font-family="var(--font-mono, monospace)">get_missed_questions()</text>
+              <text x="22" y="212" font-size="10" fill="var(--muted-foreground, #475569)">LLM sees exact weak topics &amp; generates</text>
+              <text x="22" y="226" font-size="10" fill="var(--muted-foreground, #475569)">targeted remedial drills back to Step 1!</text>
+              <text x="22" y="240" font-size="9.5" font-weight="600" fill="var(--chart-4, #f59e0b)">↑ Feeds next targeted quiz</text>
+
+              <!-- Loop back arrow -->
+              <path d="M 113 138 L 113 106" stroke="var(--chart-4, #f59e0b)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#flow-arr)" />
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: SQL SCHEMAS -->
+      <section class="tab-panel" id="panel-schemas" role="tabpanel">
+        <div class="box">
+          <div class="box-header">
+            <div>
+              <h2 class="box-title">Stage-by-Stage D1 SQL Schemas (SQLite STRICT)</h2>
+              <p class="box-subtitle">
+                Every migration builds cleanly on existing <code>0001</code>–<code>0003</code> tables with zero breaking rewrites.
+              </p>
+            </div>
+            <div class="pill-row" id="sql-tabs">
+              <button class="pill active" data-sql="s1">0004 · Stage 1</button>
+              <button class="pill" data-sql="s2">0005 · Stage 2</button>
+              <button class="pill" data-sql="s3">0006 · Stage 3</button>
+              <button class="pill" data-sql="s4">0007 · Stage 4</button>
+              <button class="pill" data-sql="s5">0008 · Stage 5</button>
+            </div>
+          </div>
+
+          <div class="box-header" style="margin-bottom: 6px">
+            <span id="sql-filename" style="font-family: var(--font-mono, monospace); font-weight: 700; font-size: 12.5px">
+              migrations/0004_workspaces_r2_versions.sql
+            </span>
+            <button class="copy-btn" id="copy-sql-btn">Copy SQL</button>
+          </div>
+          <pre id="sql-code"></pre>
+
+          <div class="r2-grid">
+            <div class="r2-item">
+              <strong>HTML Document Body (R2)</strong>
+              <code>w/{workspaceId}/d/{docId}/v{version}.html</code>
+            </div>
+            <div class="r2-item">
+              <strong>Quiz JSON Full + Public Projection (R2)</strong>
+              <code>w/{workspaceId}/d/{docId}/v{version}.quiz[.public].json</code>
+            </div>
+            <div class="r2-item">
+              <strong>Zero-Downtime Migration</strong>
+              Dual-read R2 → fallback legacy D1 <code>documents.html</code> → run <code>backfill-r2.mjs</code> → reclaim D1 space.
+            </div>
+            <div class="r2-item">
+              <strong>Edge Caching &amp; Read Scale</strong>
+              Immutable R2 keys cached in Cloudflare Cache API + D1 Global Read Replication via Sessions API.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: QUIZ v1, MCP & 1-CLICK GRADING -->
+      <section class="tab-panel" id="panel-quiz-mcp" role="tabpanel">
+        <div class="box">
+          <div class="box-header">
+            <div>
+              <h2 class="box-title">Tier 1 Question Types (quiz-v1) + stimulus_group</h2>
+              <p class="box-subtitle">
+                All prompts/options share one XSS-safe Markdown + KaTeX + Code + sanitized SVG renderer. Every question isolates its answer key inside <code>solution</code> for 1-line Exam Mode stripping.
+              </p>
+            </div>
+          </div>
+          <table class="col-table">
+            <thead>
+              <tr>
+                <th>Type ID</th>
+                <th>Behavior</th>
+                <th>Grading</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>mcq_single</code></td><td>Single choice, shuffle flag, per-option distractor explanations</td><td><span class="badge badge-s1">Auto $0</span></td></tr>
+              <tr><td><code>mcq_multi</code></td><td>Multi-select with strict or partial-credit scoring</td><td><span class="badge badge-s1">Auto $0</span></td></tr>
+              <tr><td><code>true_false</code></td><td>True / False (optional 3rd <em>Not Given</em> for comprehension)</td><td><span class="badge badge-s1">Auto $0</span></td></tr>
+              <tr><td><code>fill_blank</code></td><td>Inline <code>{{b1}}</code> blanks — typed OR word-bank/dropdown</td><td><span class="badge badge-s1">Auto $0</span></td></tr>
+              <tr><td><code>short_answer</code></td><td><code>acceptedAnswers[]</code>, normalization, regex, or manual mode</td><td><span class="badge badge-s1">Auto $0</span></td></tr>
+              <tr><td><code>numeric</code></td><td>Value ± abs/% tolerance, units, fraction/decimal equivalence</td><td><span class="badge badge-s1">Auto $0</span></td></tr>
+              <tr><td><code>matching</code></td><td>Pair left ↔ right items (supports extra distractors &amp; partial credit)</td><td><span class="badge badge-s1">Auto $0</span></td></tr>
+              <tr><td><code>ordering</code></td><td>Drag/reorder steps into sequence (proofs, timelines, algorithms)</td><td><span class="badge badge-s1">Auto $0</span></td></tr>
+              <tr><td><code>free_response</code></td><td>Open text + marking rubric + model answer</td><td><span class="badge badge-s3">1-Click MCP / Teacher</span></td></tr>
+              <tr><td><code>stimulus_group</code></td><td>Shared passage, diagram, table, or code wrapping Q1(a), Q1(b), Q1(c)</td><td><span class="badge badge-s2">Wrapper</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="box deeplink-box">
+          <div class="box-header" style="margin-bottom: 2px">
+            <div>
+              <h2 class="box-title">1-Click "Grade &amp; Review in Claude / ChatGPT" Deep Link</h2>
+              <p class="box-subtitle">
+                Because third-party apps cannot silently spend a user's consumer Claude/ChatGPT subscription, the results page generates a tiny prefilled chat URL pointing at <code>attemptId</code>.
+              </p>
+            </div>
+          </div>
+          <pre id="deeplink-preview">https://claude.ai/new?q=Use+the+HTML+Daemon+MCP+to+fetch+attempt+att_8f92a1,+grade+my+open-ended+answers+against+the+rubric,+save+feedback+via+save_attempt_feedback,+and+coach+me+on+my+weak+spots.</pre>
+          <div class="btn-row">
+            <button class="action-link primary" data-provider="claude">Preview Claude URL</button>
+            <button class="action-link" data-provider="chatgpt">Preview ChatGPT URL</button>
+            <button class="action-link" id="copy-prompt-btn">Copy Raw Prompt</button>
+          </div>
+          <div class="callout">
+            <strong>Security &amp; Exam Guardrails:</strong>
+            (1) <code>save_attempt_feedback</code> only works on the caller's own self-study attempts—never on teacher-assigned exams.
+            (2) Student <code>free_response</code> text returned by MCP is explicitly delimited as untrusted data to defeat prompt injection.
+            (3) Stage 5 teacher MCP grading writes <code>status = 'ai_draft'</code> + <code>grade_audit_log</code> with <code>If-Match</code> version checks.
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="box">
+            <h3 class="box-title" style="margin-bottom: 6px">Student / Creator MCP Tools (Stage 3)</h3>
+            <ul class="check-list" style="gap: 4px; font-size: 12px">
+              <li><code>list_documents</code> / <code>search_documents</code> / <code>get_document</code></li>
+              <li><code>create_quiz</code> / <code>patch_quiz</code> (Zod validated)</li>
+              <li><code>upload_html</code> / <code>replace_html</code> / <code>rename_document</code> / <code>delete_document</code></li>
+              <li><code>list_attempts</code> / <code>get_attempt_detail</code></li>
+              <li><code>save_attempt_feedback</code> (self-study open-ended grading)</li>
+              <li><code>get_growth_summary</code> (~1–2 KB SQL mastery trend)</li>
+              <li><code>get_missed_questions</code> (targeted remedial drills)</li>
+              <li>Resource: <code>hd://schemas/quiz-v1</code></li>
+            </ul>
+          </div>
+          <div class="box">
+            <h3 class="box-title" style="margin-bottom: 6px">Teacher / Tuition MCP Tools (Stage 5)</h3>
+            <ul class="check-list" style="gap: 4px; font-size: 12px">
+              <li><code>list_ungraded_submissions</code> (class/assignment queue)</li>
+              <li><code>grade_submission</code> / <code>update_marks</code> → writes <code>ai_draft</code></li>
+              <li><code>get_class_growth</code> (class heatmap &amp; at-risk students)</li>
+              <li><code>assign_quiz</code> (version-pinned with due date &amp; timer)</li>
+            </ul>
+            <p class="box-subtitle" style="margin-top: 10px">
+              <strong>Public CLI Skill (<code>skills/html-daemon</code>):</strong>
+              <code>hd login</code> or <code>HTML_DAEMON_API_KEY</code> (<code>0600</code>) · <code>validate-quiz</code> · <code>upload-quiz</code> · <code>patch-quiz</code> · <code>upload-html</code> · <code>attempts</code> · <code>growth</code>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: 5-STAGE ROADMAP & TIERS -->
+      <section class="tab-panel" id="panel-roadmap" role="tabpanel">
+        <div class="box">
+          <div class="box-header">
+            <div>
+              <h2 class="box-title">Staged Completion Tracker</h2>
+              <p class="box-subtitle" id="progress-label">0 of 20 milestones checked (saved in browser localStorage)</p>
+            </div>
+            <span class="badge" id="progress-pct">0%</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-head">
+            <strong>Stage 1 — Scale, R2 Storage, Schema &amp; <code>packages/core</code></strong>
+            <span class="badge badge-s1">Foundation</span>
+          </div>
+          <ul class="check-list">
+            <li><input type="checkbox" data-check="s1-1" /><span>Provision R2 buckets (<code>CONTENT_BUCKET</code>) in staging &amp; prod + Miniflare local R2 in <code>scripts/dev.mjs</code>.</span></li>
+            <li><input type="checkbox" data-check="s1-2" /><span>Ship <code>0004_workspaces_r2_versions.sql</code> (<code>workspaces</code>, <code>folders</code>, <code>document_versions</code>, <code>kind</code>, <code>documents_fts</code>).</span></li>
+            <li><input type="checkbox" data-check="s1-3" /><span>Extract domain logic from <code>apps/management/src/index.ts</code> into shared <code>packages/core/</code> + <code>WorkspaceEntitlements</code>.</span></li>
+            <li><input type="checkbox" data-check="s1-4" /><span>Dual-read R2/D1 + <code>scripts/backfill-r2.mjs</code> + Cloudflare Cache API + D1 Read Replication (Sessions API).</span></li>
+          </ul>
+          <div class="exit-gate"><strong>Exit gate:</strong> <code>npm run check</code> passes 100%; R2 writes, version snapshots, and FTS5 search verified locally &amp; in staging.</div>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-head">
+            <strong>Stage 2 — Auth, Workspaces &amp; Account-Bound Cloud Sync</strong>
+            <span class="badge badge-s2">Multi-Tenant</span>
+          </div>
+          <ul class="check-list">
+            <li><input type="checkbox" data-check="s2-1" /><span>Bind <code>AUTH_KV</code> and integrate <strong>Better Auth</strong> (D1 + KV, Email/Google/Magic Link, <code>organization</code>, <code>apiKey</code>, <code>@better-auth/mcp</code>, <code>jwt</code>).</span></li>
+            <li><input type="checkbox" data-check="s2-2" /><span>Enforce host-only auth cookies on management origin; scope all <code>packages/core</code> calls by <code>workspaceId</code> + role.</span></li>
+            <li><input type="checkbox" data-check="s2-3" /><span>Replace Guest placeholders in <code>account-menu.tsx</code> with Sign In / Workspace Switcher / API Keys UI; backfill legacy docs.</span></li>
+            <li><input type="checkbox" data-check="s2-4" /><span>Mint Ed25519 document-scoped Viewer JWTs for <code>apps/content</code>; wire <code>document_states.owner_id</code> + <code>claimDocumentState()</code>; remove sync XHR &amp; add ±20% jitter.</span></li>
+          </ul>
+          <div class="exit-gate"><strong>Exit gate:</strong> User isolation tests pass; zero cookie leakage to <code>111416.xyz</code>; API keys &amp; legacy <code>#s=</code> claim verified.</div>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-head">
+            <strong>Stage 3 — Quiz JSON v1, First-Party Player, Remote MCP &amp; 1-Click Grading</strong>
+            <span class="badge badge-s3">Core Product</span>
+          </div>
+          <ul class="check-list">
+            <li><input type="checkbox" data-check="s3-1" /><span>Implement Zod <code>quiz-v1</code> (9 Tier-1 types + <code>stimulus_group</code>), <code>stripQuizSolutions()</code>, and deterministic $0 grader.</span></li>
+            <li><input type="checkbox" data-check="s3-2" /><span>Ship <code>0006_quiz_attempts_analytics.sql</code> + Mistake Bank + compact SQL <code>get_growth_summary</code>.</span></li>
+            <li><input type="checkbox" data-check="s3-3" /><span>Build React Quiz Player (Markdown + KaTeX + Code + SVG, Practice/Exam modes, Print-to-PDF, 1-click Claude/ChatGPT prefill links).</span></li>
+            <li><input type="checkbox" data-check="s3-4" /><span>Ship Remote <code>/mcp</code> endpoint (OAuth 2.1 + Student tools + <code>hd://schemas/quiz-v1</code>) and public CLI skill (<code>skills/html-daemon</code>).</span></li>
+          </ul>
+          <div class="exit-gate"><strong>Exit gate:</strong> E2E create quiz via MCP/CLI → take in Playwright → auto-grade + MCP <code>save_attempt_feedback</code> + Mistake Bank + growth summary.</div>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-head">
+            <strong>Stage 4 — Monetization (Free vs. Demon)</strong>
+            <span class="badge badge-s4">Billing</span>
+          </div>
+          <ul class="check-list">
+            <li><input type="checkbox" data-check="s4-1" /><span>Ship <code>0007_billing_subscriptions.sql</code> + KV-cached <code>WorkspaceEntitlements</code> middleware.</span></li>
+            <li><input type="checkbox" data-check="s4-2" /><span>Integrate <strong>Stripe</strong> (Monthly $3.99, Annual $24–$29, 4-mo Semester Pass $9.99, Customer Portal, HMAC webhooks).</span></li>
+            <li><input type="checkbox" data-check="s4-3" /><span>Enforce plan quotas (1 MiB vs 10 MiB HTML, 20 vs unlimited docs, 3 vs unlimited syncs, Mistake Bank, Exam Mode, 30-ver restore, passcodes).</span></li>
+            <li><input type="checkbox" data-check="s4-4" /><span>Build Pricing, Upgrade, Billing Management, and Version History Restore UI.</span></li>
+          </ul>
+          <div class="exit-gate"><strong>Exit gate:</strong> Stripe CLI webhook idempotency &amp; entitlement enforcement tests pass across all billing lifecycles.</div>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-head">
+            <strong>Stage 5 — Teachers &amp; Tuition Centres (LMS Lite)</strong>
+            <span class="badge badge-s5">B2B Scale</span>
+          </div>
+          <ul class="check-list">
+            <li><input type="checkbox" data-check="s5-1" /><span>Ship <code>0008_tuition_centres_lms.sql</code>, org seat billing (<code>centre</code> tier), and Teacher/Student RBAC.</span></li>
+            <li><input type="checkbox" data-check="s5-2" /><span>Build Classes, join codes/CSV roster import, version-pinned Assignments, locked submissions, and Teacher Grading Queue (<code>ai_draft</code> approval + audit log).</span></li>
+            <li><input type="checkbox" data-check="s5-3" /><span>Expose Teacher MCP tools (<code>list_ungraded_submissions</code>, <code>grade_submission</code>, <code>get_class_growth</code>, <code>assign_quiz</code>).</span></li>
+            <li><input type="checkbox" data-check="s5-4" /><span>Add Durable Objects for timed exams, Cloudflare Queues for async notifications/grading, and revisit dedicated wildcard HTML sandbox domain.</span></li>
+          </ul>
+          <div class="exit-gate"><strong>Exit gate:</strong> Teacher assigns pinned quiz → timed exam → locked submit → MCP <code>ai_draft</code> grade → teacher release &amp; CSV gradebook export.</div>
+        </div>
+
+        <!-- Pricing Summary -->
+        <div class="three-col">
+          <div class="box">
+            <span class="badge">Free · $0</span>
+            <h3 class="box-title" style="margin: 8px 0 6px">Try &amp; Adopt</h3>
+            <ul class="check-list" style="font-size: 12px; gap: 4px">
+              <li>20 docs/quizzes · 1 MiB HTML · 25 MiB total</li>
+              <li><strong>Remote MCP + 1-Click AI Deep Links + CLI included</strong></li>
+              <li>3 cloud-synced docs (128 KiB state)</li>
+              <li>Practice mode · 1 API key</li>
+            </ul>
+          </div>
+          <div class="box" style="border-color: var(--primary, #2ea06a)">
+            <span class="badge badge-s1">Demon · $3.99/mo · $24–29/yr · $9.99/4mo</span>
+            <h3 class="box-title" style="margin: 8px 0 6px">Serious Study</h3>
+            <ul class="check-list" style="font-size: 12px; gap: 4px">
+              <li>Unlimited docs (2k soft cap) · 10 MiB HTML · 5 GiB R2</li>
+              <li>Unlimited auto cloud sync (1 MiB state)</li>
+              <li><strong>Mistake Bank + Topic Mastery + MCP Growth Tools</strong></li>
+              <li>Exam Simulation + PDF export · 30-ver history · Passcodes</li>
+            </ul>
+          </div>
+          <div class="box">
+            <span class="badge badge-s5">Centre (Stage 5) · B2B Seats</span>
+            <h3 class="box-title" style="margin: 8px 0 6px">Tuition Centres</h3>
+            <ul class="check-list" style="font-size: 12px; gap: 4px">
+              <li>Org workspaces + Teacher/Student RBAC</li>
+              <li>Classes, join codes, version-pinned Assignments</li>
+              <li>Timed anti-cheat exams (Durable Objects)</li>
+              <li>Grading queue, Teacher MCP, PDF/Stripe invoices &amp; PayNow/FPX</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      const TABLE_META = {
+        workspaces: {
+          stage: "Stage 1 — Core Storage",
+          badge: "badge-s1",
+          desc: "Every user starts with a 'personal' workspace. Stage 5 tuition centres become 'organization' workspaces with zero schema rewrite.",
+          cols: [
+            ["id", "TEXT PRIMARY KEY", "UUID workspace identifier"],
+            ["type", "TEXT CHECK ('personal'|'organization')", "Separates solo accounts from tuition centres"],
+            ["plan_tier", "TEXT DEFAULT 'free'", "'free' | 'demon' | 'centre' — drives WorkspaceEntitlements"],
+            ["storage_used_bytes", "INTEGER DEFAULT 0", "Tracked R2 quota usage per workspace"],
+          ],
+        },
+        folders: {
+          stage: "Stage 1 — Core Storage",
+          badge: "badge-s1",
+          desc: "Hierarchical subject/module folders scoped to a workspace.",
+          cols: [
+            ["id", "TEXT PRIMARY KEY", "Folder UUID"],
+            ["workspace_id", "TEXT FK → workspaces(id)", "Owning workspace (CASCADE delete)"],
+            ["parent_id", "TEXT FK → folders(id)", "Optional nesting (SET NULL on delete)"],
+            ["name", "TEXT (1..100)", "Subject or folder label (e.g., H2 Physics)"],
+          ],
+        },
+        documents: {
+          stage: "Stage 1 — Core Storage",
+          badge: "badge-s1",
+          desc: "Unified metadata catalog for both standalone HTML and quiz-v1 JSON. Bodies live in R2; indexed in documents_fts (FTS5).",
+          cols: [
+            ["id", "TEXT PRIMARY KEY", "Stable UUID URL identifier"],
+            ["workspace_id / owner_id", "TEXT FK → workspaces(id)", "Multi-tenant partition key (indexed)"],
+            ["kind / schema_version", "TEXT ('html'|'quiz') / INT", "Discriminator for sandbox viewer vs first-party Quiz Player"],
+            ["r2_key / version / sha", "TEXT / INT / TEXT", "Points to immutable R2 object + If-Match optimistic concurrency"],
+            ["visibility / passcode_hash", "TEXT / TEXT", "'private'|'unlisted'|'workspace'|'assigned' + optional passcode/expiry"],
+            ["subject / tags_json / question_count", "TEXT / TEXT / INT", "Fast library filtering & FTS5 search metadata"],
+          ],
+        },
+        document_versions: {
+          stage: "Stage 1 — Core Storage",
+          badge: "badge-s1",
+          desc: "Immutable R2 snapshot per document version. Powers Demon 30-version restore AND Stage 5 version-pinned exam assignments.",
+          cols: [
+            ["id", "TEXT PRIMARY KEY", "Version record UUID"],
+            ["document_id, version", "UNIQUE (document_id, version)", "Exact immutable version pinned by assignments"],
+            ["r2_key / content_sha256", "TEXT / TEXT", "Immutable R2 blob key (edge-cacheable)"],
+            ["created_by / change_summary", "TEXT / TEXT", "Audit trail for manual, CLI, or MCP patches"],
+          ],
+        },
+        workspace_members: {
+          stage: "Stage 2 — Auth & RBAC",
+          badge: "badge-s2",
+          desc: "Role-based membership joining Better Auth users to personal or organization workspaces.",
+          cols: [
+            ["workspace_id, user_id", "COMPOSITE PRIMARY KEY", "One role per user per workspace"],
+            ["role", "TEXT CHECK", "'owner' | 'admin' | 'teacher' | 'student'"],
+            ["joined_at", "TEXT", "UTC ISO timestamp"],
+          ],
+        },
+        better_auth: {
+          stage: "Stage 2 — Auth & RBAC",
+          badge: "badge-s2",
+          desc: "Better Auth D1 tables + KV secondary session cache (<10ms edge reads) + OAuth 2.1 provider tables via @better-auth/mcp.",
+          cols: [
+            ["user / session / account", "Better Auth core", "Email/password, Google OAuth, Magic Link; $0 per-MAU student cost"],
+            ["organization / member", "Better Auth org plugin", "Tuition centre multi-tenancy & invitations"],
+            ["oauth_client / oauth_token", "@better-auth/mcp + jwt", "OAuth 2.1 PKCE + CIMD for Claude.ai, ChatGPT, Claude Desktop"],
+          ],
+        },
+        api_keys: {
+          stage: "Stage 2 — Auth & RBAC",
+          badge: "badge-s2",
+          desc: "Scoped Personal Access Tokens (hd_live_...) for the shareable CLI & Agent Skill.",
+          cols: [
+            ["id / workspace_id / user_id", "TEXT", "Owner and workspace scope"],
+            ["key_prefix / key_hash", "TEXT / TEXT UNIQUE", "Display prefix + SHA-256 hash (raw key shown once)"],
+            ["scopes_json / expires_at", "TEXT / TEXT", "Fine-grained scopes + optional expiry/revocation"],
+          ],
+        },
+        document_states: {
+          stage: "Stage 2 — Account Cloud Sync",
+          badge: "badge-s2",
+          desc: "Already exists in 0002_document_states.sql! Wired to owner_id for automatic HTML cloud sync + claimDocumentState() for legacy #s= links.",
+          cols: [
+            ["id / document_id", "TEXT / FK → documents(id)", "Cascades on document delete"],
+            ["owner_id / token_hash", "TEXT / TEXT UNIQUE", "Partial unique (document_id, owner_id) + legacy capability token"],
+            ["data / version", "TEXT / INTEGER", "JSON payload + If-Match concurrency"],
+          ],
+        },
+        quiz_attempts: {
+          stage: "Stage 3 — Quiz Attempts & Grading",
+          badge: "badge-s3",
+          desc: "Tracks every self-study practice/exam attempt and (in Stage 5) formal teacher-assigned submissions.",
+          cols: [
+            ["id / document_id / document_version", "TEXT / TEXT / INT", "Pins exact quiz version taken"],
+            ["user_id / assignment_id", "TEXT / TEXT NULL", "NULL for self-study; FK for Stage 5 assignments"],
+            ["mode / status", "TEXT / TEXT", "('practice'|'exam') · ('in_progress'|'submitted'|'ai_draft'|'graded'|'returned')"],
+            ["auto_score / manual_score / final_score", "REAL", "Separates deterministic $0 marks from open-ended/teacher marks"],
+            ["answers_json / overall_feedback", "TEXT / TEXT", "Full response snapshot + coaching feedback from MCP/teacher"],
+          ],
+        },
+        quiz_attempt_items: {
+          stage: "Stage 3 — Mistake Bank & Analytics",
+          badge: "badge-s3",
+          desc: "Denormalized per-question rows powering instant SQL Mistake Bank, Topic Mastery dashboards, and compact 1–2 KB MCP get_growth_summary.",
+          cols: [
+            ["attempt_id, question_id", "COMPOSITE PRIMARY KEY", "Links every question outcome to its attempt"],
+            ["topic / difficulty / question_type", "TEXT", "Indexed by (user_id, topic, answered_at DESC)"],
+            ["is_correct / points_awarded", "INT (0|1|NULL) / REAL", "Indexed by (user_id, is_correct) for instant Mistake Bank"],
+            ["graded_by / feedback", "TEXT / TEXT", "'pending'|'auto'|'self'|'mcp_ai_draft'|'teacher'"],
+          ],
+        },
+        subscriptions: {
+          stage: "Stage 4 — Stripe Billing",
+          badge: "badge-s4",
+          desc: "Synced from Stripe webhooks (idempotent via billing_webhook_events) and cached in KV so hot paths never call Stripe.",
+          cols: [
+            ["workspace_id", "TEXT UNIQUE FK", "One active billing record per workspace"],
+            ["provider / provider_sub_id", "TEXT / TEXT UNIQUE", "Provider-agnostic ('stripe'|'paddle'|'polar')"],
+            ["plan_tier / billing_cycle", "TEXT / TEXT", "'free'|'demon'|'centre' · 'monthly'|'annual'|'semester_pass'"],
+            ["status / seat_limit / current_period_end", "TEXT / INT / TEXT", "Controls live WorkspaceEntitlements & seat cap"],
+          ],
+        },
+        classes: {
+          stage: "Stage 5 — Tuition Centres",
+          badge: "badge-s5",
+          desc: "Organizes students and teachers inside an organization workspace with join codes and CSV roster import.",
+          cols: [
+            ["id / workspace_id", "TEXT", "Scoped to tuition centre workspace"],
+            ["name / subject / join_code", "TEXT / TEXT / UNIQUE", "Student self-join code or teacher enrollment"],
+            ["class_enrollments", "JOIN TABLE", "(class_id, user_id, role ['teacher'|'student'], student_code)"],
+          ],
+        },
+        assignments: {
+          stage: "Stage 5 — Tuition Centres",
+          badge: "badge-s5",
+          desc: "Assigns a version-pinned quiz/HTML document to a class with deadlines, timers (Durable Objects), and result visibility rules.",
+          cols: [
+            ["id / class_id", "TEXT", "Target class"],
+            ["document_id, document_version", "TEXT, INT", "Pins exact version so edits never corrupt live exams"],
+            ["opens_at / due_at / time_limit_sec", "TEXT / TEXT / INT", "Server-enforced exam window & countdown"],
+            ["grading_mode / show_results_policy", "TEXT / TEXT", "('auto'|'manual'|'hybrid') · ('immediate'|'after_due'|'manual_release')"],
+          ],
+        },
+        grade_audit_log: {
+          stage: "Stage 5 — Grading Audit Trail",
+          badge: "badge-s5",
+          desc: "Immutable log of every mark change across auto-grader, teacher UI, and Teacher MCP tools.",
+          cols: [
+            ["id / attempt_id / question_id", "TEXT", "Which submission/question changed"],
+            ["actor_user_id / actor_source", "TEXT / ('web'|'mcp'|'auto')", "Full provenance for disputes & moderation"],
+            ["previous_score / new_score / reason", "REAL / REAL / TEXT", "Tracks every override or AI draft approval"],
+          ],
+        },
+      };
+
+      const SQL_DDL = {
+        s1: {
+          file: "migrations/0004_workspaces_r2_versions.sql",
+          sql: `CREATE TABLE workspaces (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL CHECK(type IN ('personal', 'organization')),
+  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120),
+  slug TEXT UNIQUE,
+  plan_tier TEXT NOT NULL DEFAULT 'free' CHECK(plan_tier IN ('free', 'demon', 'centre')),
+  storage_used_bytes INTEGER NOT NULL DEFAULT 0 CHECK(storage_used_bytes >= 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE folders (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  parent_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
+  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 100),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX folders_workspace ON folders(workspace_id, parent_id, name);
+
+-- Evolve documents (rebuild table cleanly in migration):
+-- Adds: workspace_id, owner_id, kind ('html'|'quiz'), schema_version,
+--       r2_key, html (nullable during R2 backfill), visibility,
+--       passcode_hash, expires_at, folder_id, subject, tags_json, question_count
+CREATE INDEX documents_workspace_list
+  ON documents(workspace_id, created_at DESC, id DESC);
+CREATE INDEX documents_workspace_folder
+  ON documents(workspace_id, folder_id, created_at DESC);
+
+CREATE TABLE document_versions (
+  id TEXT PRIMARY KEY,
+  document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL CHECK(version > 0),
+  kind TEXT NOT NULL CHECK(kind IN ('html', 'quiz')),
+  r2_key TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL CHECK(size_bytes > 0),
+  content_sha256 TEXT NOT NULL,
+  created_by TEXT,
+  change_summary TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(document_id, version)
+) STRICT;
+CREATE INDEX document_versions_doc ON document_versions(document_id, version DESC);
+
+CREATE VIRTUAL TABLE documents_fts USING fts5(
+  document_id UNINDEXED,
+  workspace_id UNINDEXED,
+  title,
+  subject,
+  tags,
+  filename
+);`,
+        },
+        s2: {
+          file: "migrations/0005_auth_members_apikeys.sql",
+          sql: `-- Paired with Better Auth managed D1 tables:
+-- user, session, account, verification, organization, member, invitation,
+-- plus @better-auth/mcp OAuth 2.1 client & token tables.
+
+CREATE TABLE workspace_members (
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('owner', 'admin', 'teacher', 'student')),
+  joined_at TEXT NOT NULL,
+  PRIMARY KEY (workspace_id, user_id)
+) STRICT;
+CREATE INDEX workspace_members_user ON workspace_members(user_id, workspace_id);
+
+CREATE TABLE api_keys (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 80),
+  key_prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  scopes_json TEXT NOT NULL DEFAULT '["documents:write","attempts:write"]',
+  last_used_at TEXT,
+  expires_at TEXT,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX api_keys_workspace ON api_keys(workspace_id, user_id);`,
+        },
+        s3: {
+          file: "migrations/0006_quiz_attempts_analytics.sql",
+          sql: `CREATE TABLE quiz_attempts (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  document_version INTEGER NOT NULL CHECK(document_version > 0),
+  user_id TEXT NOT NULL,
+  assignment_id TEXT, -- NULL for self-study; populated in Stage 5
+  mode TEXT NOT NULL CHECK(mode IN ('practice', 'exam')),
+  status TEXT NOT NULL CHECK(status IN ('in_progress', 'submitted', 'ai_draft', 'graded', 'returned')),
+  started_at TEXT NOT NULL,
+  submitted_at TEXT,
+  duration_sec INTEGER CHECK(duration_sec >= 0),
+  auto_score REAL NOT NULL DEFAULT 0,
+  manual_score REAL NOT NULL DEFAULT 0,
+  final_score REAL NOT NULL DEFAULT 0,
+  max_score REAL NOT NULL DEFAULT 0,
+  answers_json TEXT NOT NULL DEFAULT '{}',
+  overall_feedback TEXT,
+  version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0),
+  updated_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX quiz_attempts_user_doc ON quiz_attempts(user_id, document_id, started_at DESC);
+CREATE INDEX quiz_attempts_user_time ON quiz_attempts(user_id, submitted_at DESC);
+CREATE INDEX quiz_attempts_assignment ON quiz_attempts(assignment_id, status)
+  WHERE assignment_id IS NOT NULL;
+
+CREATE TABLE quiz_attempt_items (
+  attempt_id TEXT NOT NULL REFERENCES quiz_attempts(id) ON DELETE CASCADE,
+  question_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  question_type TEXT NOT NULL,
+  topic TEXT,
+  difficulty TEXT CHECK(difficulty IN ('easy', 'medium', 'hard')),
+  response_json TEXT NOT NULL DEFAULT 'null',
+  is_correct INTEGER CHECK(is_correct IN (0, 1)),
+  points_awarded REAL NOT NULL DEFAULT 0,
+  max_points REAL NOT NULL DEFAULT 0,
+  graded_by TEXT NOT NULL DEFAULT 'pending'
+    CHECK(graded_by IN ('pending', 'auto', 'self', 'mcp_ai_draft', 'teacher')),
+  feedback TEXT,
+  answered_at TEXT NOT NULL,
+  PRIMARY KEY (attempt_id, question_id)
+) STRICT;
+CREATE INDEX attempt_items_mistakes ON quiz_attempt_items(user_id, is_correct, answered_at DESC);
+CREATE INDEX attempt_items_topic ON quiz_attempt_items(user_id, topic, answered_at DESC);`,
+        },
+        s4: {
+          file: "migrations/0007_billing_subscriptions.sql",
+          sql: `CREATE TABLE subscriptions (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL UNIQUE REFERENCES workspaces(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL CHECK(provider IN ('stripe', 'paddle', 'polar')),
+  provider_customer_id TEXT NOT NULL,
+  provider_sub_id TEXT UNIQUE,
+  plan_tier TEXT NOT NULL CHECK(plan_tier IN ('free', 'demon', 'centre')),
+  billing_cycle TEXT NOT NULL CHECK(billing_cycle IN ('monthly', 'annual', 'semester_pass')),
+  status TEXT NOT NULL CHECK(status IN ('active', 'trialing', 'past_due', 'canceled', 'expired')),
+  seat_limit INTEGER NOT NULL DEFAULT 1 CHECK(seat_limit >= 1),
+  current_period_start TEXT NOT NULL,
+  current_period_end TEXT NOT NULL,
+  cancel_at_period_end INTEGER NOT NULL DEFAULT 0 CHECK(cancel_at_period_end IN (0, 1)),
+  updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE billing_webhook_events (
+  event_id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  processed_at TEXT NOT NULL
+) STRICT;`,
+        },
+        s5: {
+          file: "migrations/0008_tuition_centres_lms.sql",
+          sql: `CREATE TABLE classes (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120),
+  subject TEXT,
+  join_code TEXT NOT NULL UNIQUE,
+  archived_at TEXT,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX classes_workspace ON classes(workspace_id, archived_at);
+
+CREATE TABLE class_enrollments (
+  class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('teacher', 'student')),
+  student_code TEXT,
+  enrolled_at TEXT NOT NULL,
+  PRIMARY KEY (class_id, user_id)
+) STRICT;
+CREATE INDEX class_enrollments_user ON class_enrollments(user_id, class_id);
+
+CREATE TABLE assignments (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE RESTRICT,
+  document_version INTEGER NOT NULL CHECK(document_version > 0),
+  title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 200),
+  instructions TEXT,
+  opens_at TEXT,
+  due_at TEXT,
+  time_limit_sec INTEGER CHECK(time_limit_sec > 0),
+  max_attempts INTEGER NOT NULL DEFAULT 1 CHECK(max_attempts >= 1),
+  grading_mode TEXT NOT NULL DEFAULT 'hybrid' CHECK(grading_mode IN ('auto', 'manual', 'hybrid')),
+  show_results_policy TEXT NOT NULL DEFAULT 'manual_release'
+    CHECK(show_results_policy IN ('immediate', 'after_due', 'manual_release')),
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX assignments_class_due ON assignments(class_id, due_at DESC);
+
+CREATE TABLE grade_audit_log (
+  id TEXT PRIMARY KEY,
+  attempt_id TEXT NOT NULL REFERENCES quiz_attempts(id) ON DELETE CASCADE,
+  question_id TEXT,
+  actor_user_id TEXT NOT NULL,
+  actor_source TEXT NOT NULL CHECK(actor_source IN ('web', 'mcp', 'auto')),
+  previous_score REAL,
+  new_score REAL NOT NULL,
+  reason TEXT,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX grade_audit_attempt ON grade_audit_log(attempt_id, created_at DESC);`,
+        },
+      };
+
+      // Tabs
+      const tabBtns = document.querySelectorAll(".tab-btn");
+      const tabPanels = document.querySelectorAll(".tab-panel");
+      tabBtns.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = btn.dataset.tab;
+          tabBtns.forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+          tabPanels.forEach((p) => p.classList.toggle("active", p.id === "panel-" + target));
+        });
+      });
+
+      // ER Table Inspector
+      function renderInspector(key) {
+        const meta = TABLE_META[key];
+        if (!meta) return;
+        document.getElementById("insp-name").textContent = key;
+        const badge = document.getElementById("insp-stage");
+        badge.textContent = meta.stage;
+        badge.className = "badge " + meta.badge;
+        document.getElementById("insp-desc").textContent = meta.desc;
+        const tbody = document.getElementById("insp-rows");
+        tbody.innerHTML = "";
+        meta.cols.forEach(([col, type, desc]) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td><code>${col}</code></td><td><code>${type}</code></td><td>${desc}</td>`;
+          tbody.appendChild(tr);
+        });
+      }
+
+      document.querySelectorAll(".er-node").forEach((node) => {
+        node.addEventListener("click", () => renderInspector(node.dataset.table));
+      });
+      renderInspector("documents");
+
+      // Stage Filters
+      document.querySelectorAll("#stage-filters .pill").forEach((pill) => {
+        pill.addEventListener("click", () => {
+          const stage = pill.dataset.stage;
+          document.querySelectorAll("#stage-filters .pill").forEach((p) => p.classList.toggle("active", p === pill));
+          document.querySelectorAll(".er-node").forEach((n) => {
+            n.classList.toggle("dimmed", stage !== "all" && n.dataset.stage !== stage);
+          });
+          document.querySelectorAll(".er-edge").forEach((e) => {
+            const list = (e.dataset.stages || "").split(",");
+            e.classList.toggle("dimmed", stage !== "all" && !list.includes(stage));
+          });
+        });
+      });
+
+      // SQL Switcher
+      let activeSql = "s1";
+      function renderSql(key) {
+        activeSql = key;
+        document.getElementById("sql-filename").textContent = SQL_DDL[key].file;
+        document.getElementById("sql-code").textContent = SQL_DDL[key].sql;
+        document.querySelectorAll("#sql-tabs .pill").forEach((p) => p.classList.toggle("active", p.dataset.sql === key));
+      }
+      document.querySelectorAll("#sql-tabs .pill").forEach((p) => {
+        p.addEventListener("click", () => renderSql(p.dataset.sql));
+      });
+      renderSql("s1");
+
+      document.getElementById("copy-sql-btn").addEventListener("click", (e) => {
+        navigator.clipboard?.writeText(SQL_DDL[activeSql].sql);
+        e.target.textContent = "Copied!";
+        setTimeout(() => (e.target.textContent = "Copy SQL"), 1200);
+      });
+
+      // Deep-link previewer
+      const RAW_PROMPT =
+        "Use the HTML Daemon MCP to fetch attempt att_8f92a1, grade my open-ended answers against the rubric, save feedback via save_attempt_feedback, and coach me on my weak spots.";
+      const DEEPLINKS = {
+        claude: "https://claude.ai/new?q=" + encodeURIComponent(RAW_PROMPT).replace(/%20/g, "+"),
+        chatgpt: "https://chatgpt.com/?q=" + encodeURIComponent(RAW_PROMPT).replace(/%20/g, "+"),
+      };
+      document.querySelectorAll("[data-provider]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.getElementById("deeplink-preview").textContent = DEEPLINKS[btn.dataset.provider];
+          document.querySelectorAll("[data-provider]").forEach((b) => b.classList.toggle("primary", b === btn));
+        });
+      });
+      document.getElementById("copy-prompt-btn").addEventListener("click", (e) => {
+        navigator.clipboard?.writeText(RAW_PROMPT);
+        e.target.textContent = "Copied!";
+        setTimeout(() => (e.target.textContent = "Copy Raw Prompt"), 1200);
+      });
+
+      // Roadmap checklist persistence
+      const STORAGE_KEY = "hd-rebuild-plan-checks-v1";
+      const checkboxes = Array.from(document.querySelectorAll("input[data-check]"));
+      function loadChecks() {
+        try {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+          checkboxes.forEach((cb) => (cb.checked = Boolean(saved[cb.dataset.check])));
+        } catch {}
+        updateProgress();
+      }
+      function updateProgress() {
+        const done = checkboxes.filter((c) => c.checked).length;
+        const pct = Math.round((done / checkboxes.length) * 100);
+        document.getElementById("progress-label").textContent = `${done} of ${checkboxes.length} milestones checked`;
+        document.getElementById("progress-pct").textContent = `${pct}%`;
+        document.getElementById("progress-fill").style.width = `${pct}%`;
+      }
+      checkboxes.forEach((cb) => {
+        cb.addEventListener("change", () => {
+          try {
+            const state = {};
+            checkboxes.forEach((c) => (state[c.dataset.check] = c.checked));
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          } catch {}
+          updateProgress();
+        });
+      });
+      loadChecks();
+    </script>
+  </body>
+</html>
