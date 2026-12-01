@@ -13,7 +13,12 @@ import * as store from "../../storage/src/index";
 import { createD1Kysely } from "../../storage/src/kysely-d1";
 import { authenticateApiKey } from "./api-keys";
 import type { ActorContext } from "./authz";
-import { resolveEntitlements, type WorkspaceEntitlements } from "./entitlements";
+import {
+  resolveEntitlements,
+  resolveWorkspaceEntitlements,
+  toEntitlementsSummary,
+  type WorkspaceEntitlements,
+} from "./entitlements";
 import { hashPassword, verifyPassword } from "./password";
 import { isLocalOrigin } from "./viewer-jwt";
 import {
@@ -25,6 +30,7 @@ const DEV_ONLY_AUTH_SECRET =
   "html-daemon-local-dev-secret-do-not-use-in-production-0123456789abcdef";
 
 export interface AuthEnvConfig {
+  AUTH_KV?: KVNamespace;
   BETTER_AUTH_URL?: string;
   BETTER_AUTH_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
@@ -241,13 +247,22 @@ export async function resolveRequestAuth(options: {
       );
     }
 
+    const { entitlements } = await resolveWorkspaceEntitlements({
+      db,
+      kv: env.AUTH_KV,
+      workspaceId: activeWorkspace.id,
+      fallbackTier: activeWorkspace.planTier,
+      waitUntil,
+    });
+    activeWorkspace.planTier = entitlements.tier;
+
     return {
       authenticated: true,
       actor: authenticated.actor,
       user: null,
       activeWorkspace,
       workspaces: [activeWorkspace],
-      entitlements: resolveEntitlements(activeWorkspace.planTier),
+      entitlements,
       providers,
     };
   }
@@ -308,13 +323,22 @@ export async function resolveRequestAuth(options: {
     scopes: ["*"],
   };
 
+  const { entitlements } = await resolveWorkspaceEntitlements({
+    db,
+    kv: env.AUTH_KV,
+    workspaceId: activeWorkspace.id,
+    fallbackTier: activeWorkspace.planTier,
+    waitUntil,
+  });
+  activeWorkspace.planTier = entitlements.tier;
+
   return {
     authenticated: true,
     actor,
     user,
     activeWorkspace,
     workspaces,
-    entitlements: resolveEntitlements(activeWorkspace.planTier),
+    entitlements,
     providers,
   };
 }
@@ -325,6 +349,9 @@ export function toSessionResponse(auth: ResolvedRequestAuth): SessionResponse {
     user: auth.user,
     activeWorkspace: auth.activeWorkspace,
     workspaces: auth.workspaces,
+    ...(auth.authenticated
+      ? { entitlements: toEntitlementsSummary(auth.entitlements) }
+      : {}),
     providers: auth.providers,
   };
 }

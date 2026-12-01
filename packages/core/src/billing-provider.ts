@@ -1,0 +1,932 @@
+import {
+  ApiError,
+  type BillingCycle,
+  type BillingPlanOffer,
+  type BillingProviderName,
+  type CheckoutPlanId,
+  type PlanTier,
+  type SubscriptionStatus,
+} from "../../contracts/src/index";
+import { timingSafeEqual } from "./password";
+import { isLocalOrigin } from "./viewer-jwt";
+
+export const DEV_ONLY_STRIPE_WEBHOOK_SECRET =
+  "whsec_html_daemon_local_dev_only_secret_0123456789abcdef";
+
+const STRIPE_API_BASE = "https://api.stripe.com/v1";
+const STRIPE_API_VERSION = "2024-12-18.acacia";
+export const STRIPE_WEBHOOK_TOLERANCE_SECONDS = 300;
+export const SEMESTER_PASS_DURATION_MS = 120 * 24 * 60 * 60 * 1000; // 4 months (120 days)
+
+export interface BillingEnvConfig {
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  STRIPE_PRICE_DEMON_MONTHLY?: string;
+  STRIPE_PRICE_DEMON_ANNUAL?: string;
+  STRIPE_PRICE_DEMON_SEMESTER_PASS?: string;
+  STRIPE_PRICE_CENTRE_MONTHLY?: string;
+  STRIPE_PRICE_CENTRE_ANNUAL?: string;
+}
+
+export interface CreateCheckoutInput {
+  workspaceId: string;
+  userId: string;
+  userEmail?: string | null;
+  planId: CheckoutPlanId;
+  seats: number;
+  existingCustomerId?: string | null;
+  successUrl: string;
+  cancelUrl: string;
+  idempotencyKey: string;
+}
+
+export interface CreateCheckoutResult {
+  url: string;
+  sessionId: string;
+}
+
+export interface CreatePortalInput {
+  customerId: string;
+  returnUrl: string;
+}
+
+export interface CreatePortalResult {
+  url: string;
+}
+
+export interface NormalizedWebhookSubscriptionData {
+  providerCustomerId: string;
+  providerSubId: string | null;
+  workspaceId: string | null;
+  planTier: PlanTier;
+  billingCycle: BillingCycle;
+  status: SubscriptionStatus;
+  seatLimit: number;
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+  cancelAtPeriodEnd: boolean;
+}
+
+export type NormalizedBillingEvent =
+  | {
+      kind: "checkout_completed";
+      eventId: string;
+      eventType: string;
+      eventCreated: number;
+      provider: BillingProviderName;
+      mode: "subscription" | "payment";
+      paymentStatus: string;
+      workspaceId: string | null;
+      providerCustomerId: string | null;
+      providerSubId: string | null;
+      planTier: PlanTier;
+      billingCycle: BillingCycle;
+      seatLimit: number;
+      currentPeriodStart?: string;
+      currentPeriodEnd?: string;
+    }
+  | {
+      kind: "subscription_upserted";
+      eventId: string;
+      eventType: string;
+      eventCreated: number;
+      provider: BillingProviderName;
+      subscription: NormalizedWebhookSubscriptionData;
+    }
+  | {
+      kind: "subscription_deleted";
+      eventId: string;
+      eventType: string;
+      eventCreated: number;
+      provider: BillingProviderName;
+      providerCustomerId: string;
+      providerSubId: string;
+      workspaceId: string | null;
+      currentPeriodStart: string;
+      currentPeriodEnd: string;
+    }
+  | {
+      kind: "invoice_payment_failed";
+      eventId: string;
+      eventType: string;
+      eventCreated: number;
+      provider: BillingProviderName;
+      providerCustomerId: string;
+      providerSubId: string | null;
+      workspaceId: string | null;
+    }
+  | {
+      kind: "invoice_paid";
+      eventId: string;
+      eventType: string;
+      eventCreated: number;
+      provider: BillingProviderName;
+      providerCustomerId: string;
+      providerSubId: string | null;
+      workspaceId: string | null;
+      currentPeriodStart: string | null;
+      currentPeriodEnd: string | null;
+    }
+  | {
+      kind: "charge_refunded";
+      eventId: string;
+      eventType: string;
+      eventCreated: number;
+      provider: BillingProviderName;
+      providerCustomerId: string | null;
+      workspaceId: string | null;
+      fullyRefunded: boolean;
+    }
+  | {
+      kind: "ignored";
+      eventId: string;
+      eventType: string;
+      eventCreated: number;
+      provider: BillingProviderName;
+    };
+
+export interface BillingProvider {
+  readonly name: BillingProviderName;
+  isCheckoutConfigured(): boolean;
+  getPlanOffers(): BillingPlanOffer[];
+  createCheckoutSession(
+    input: CreateCheckoutInput,
+  ): Promise<CreateCheckoutResult>;
+  createPortalSession(input: CreatePortalInput): Promise<CreatePortalResult>;
+  verifyAndParseWebhook(
+    rawBody: string,
+    signatureHeader: string | null,
+    nowMs?: number,
+  ): Promise<NormalizedBillingEvent>;
+}
+
+const PLAN_CATALOG_DEFINITIONS: ReadonlyArray<{
+  id: CheckoutPlanId;
+  tier: PlanTier;
+  billingCycle: BillingCycle;
+  name: string;
+  priceCents: number;
+  intervalLabel: string;
+  badge?: string;
+  priceEnvKey: keyof BillingEnvConfig;
+  mode: "subscription" | "payment";
+}> = [
+  {
+    id: "demon_annual",
+    tier: "demon",
+    billingCycle: "annual",
+    name: "Demon Annual",
+    priceCents: 2900,
+    intervalLabel: "$29 / year ($2.42/mo)",
+    badge: "Best Value · Save 39%",
+    priceEnvKey: "STRIPE_PRICE_DEMON_ANNUAL",
+    mode: "subscription",
+  },
+  {
+    id: "demon_monthly",
+    tier: "demon",
+    billingCycle: "monthly",
+    name: "Demon Monthly",
+    priceCents: 399,
+    intervalLabel: "$3.99 / month",
+    priceEnvKey: "STRIPE_PRICE_DEMON_MONTHLY",
+    mode: "subscription",
+  },
+  {
+    id: "demon_semester_pass",
+    tier: "demon",
+    billingCycle: "semester_pass",
+    name: "4-Month Semester Pass",
+    priceCents: 999,
+    intervalLabel: "$9.99 one-time · 4 months",
+    badge: "No Auto-Renew",
+    priceEnvKey: "STRIPE_PRICE_DEMON_SEMESTER_PASS",
+    mode: "payment",
+  },
+  {
+    id: "centre_monthly",
+    tier: "centre",
+    billingCycle: "monthly",
+    name: "Tuition Centre Monthly",
+    priceCents: 2900,
+    intervalLabel: "Per seat / month (Stage 5)",
+    priceEnvKey: "STRIPE_PRICE_CENTRE_MONTHLY",
+    mode: "subscription",
+  },
+  {
+    id: "centre_annual",
+    tier: "centre",
+    billingCycle: "annual",
+    name: "Tuition Centre Annual",
+    priceCents: 29000,
+    intervalLabel: "Per seat / year (Stage 5)",
+    priceEnvKey: "STRIPE_PRICE_CENTRE_ANNUAL",
+    mode: "subscription",
+  },
+];
+
+function bytesToHex(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+function hexToBytes(hex: string): Uint8Array | null {
+  if (hex.length === 0 || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) {
+    return null;
+  }
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+async function computeHmacSha256(
+  secret: string,
+  payload: string,
+): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(payload),
+  );
+  return new Uint8Array(sig);
+}
+
+/**
+ * Generates a valid Stripe `Stripe-Signature` header (`t=...,v1=...`) for a raw
+ * webhook body. Useful for local testing and Stripe CLI parity tests.
+ */
+export async function signStripeWebhookHeader(
+  rawBody: string,
+  secret: string,
+  timestampSeconds = Math.floor(Date.now() / 1000),
+): Promise<string> {
+  const mac = await computeHmacSha256(secret, `${timestampSeconds}.${rawBody}`);
+  return `t=${timestampSeconds},v1=${bytesToHex(mac)}`;
+}
+
+export async function verifyStripeWebhookSignature(options: {
+  rawBody: string;
+  signatureHeader: string | null;
+  secret: string;
+  toleranceSeconds?: number;
+  nowMs?: number;
+}): Promise<{ timestampSeconds: number }> {
+  const { rawBody, signatureHeader, secret } = options;
+  const tolerance = options.toleranceSeconds ?? STRIPE_WEBHOOK_TOLERANCE_SECONDS;
+  const nowSec = Math.floor((options.nowMs ?? Date.now()) / 1000);
+
+  if (!signatureHeader || signatureHeader.trim().length === 0) {
+    throw new ApiError(
+      400,
+      "INVALID_WEBHOOK_SIGNATURE",
+      "Missing Stripe-Signature header.",
+    );
+  }
+
+  let timestampSeconds: number | null = null;
+  const v1Signatures: string[] = [];
+
+  for (const part of signatureHeader.split(",")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key === "t") {
+      if (!/^\d{1,12}$/.test(val)) {
+        throw new ApiError(
+          400,
+          "INVALID_WEBHOOK_SIGNATURE",
+          "Malformed webhook timestamp.",
+        );
+      }
+      timestampSeconds = Number(val);
+    } else if (key === "v1" && val.length > 0) {
+      v1Signatures.push(val);
+    }
+  }
+
+  if (timestampSeconds === null || v1Signatures.length === 0) {
+    throw new ApiError(
+      400,
+      "INVALID_WEBHOOK_SIGNATURE",
+      "Stripe-Signature header missing timestamp or v1 signature.",
+    );
+  }
+
+  if (Math.abs(nowSec - timestampSeconds) > tolerance) {
+    throw new ApiError(
+      400,
+      "INVALID_WEBHOOK_SIGNATURE",
+      "Webhook timestamp outside allowed replay window.",
+    );
+  }
+
+  const expectedMac = await computeHmacSha256(
+    secret,
+    `${timestampSeconds}.${rawBody}`,
+  );
+
+  // Check every v1 candidate (supports Stripe webhook secret rotation).
+  let matched = false;
+  for (const hexSig of v1Signatures) {
+    const candidateBytes = hexToBytes(hexSig);
+    if (candidateBytes && timingSafeEqual(candidateBytes, expectedMac)) {
+      matched = true;
+    }
+  }
+
+  if (!matched) {
+    throw new ApiError(
+      400,
+      "INVALID_WEBHOOK_SIGNATURE",
+      "Stripe webhook signature verification failed.",
+    );
+  }
+
+  return { timestampSeconds };
+}
+
+export function resolveStripeWebhookSecret(
+  env: BillingEnvConfig,
+  origin: string,
+): string {
+  const configured = env.STRIPE_WEBHOOK_SECRET?.trim();
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  if (isLocalOrigin(origin)) {
+    return DEV_ONLY_STRIPE_WEBHOOK_SECRET;
+  }
+  throw new ApiError(
+    500,
+    "BILLING_CONFIG_ERROR",
+    "STRIPE_WEBHOOK_SECRET is required outside localhost.",
+  );
+}
+
+function unixSecondsToIso(value: unknown, fallbackMs: number): string {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return new Date(value * 1000).toISOString();
+  }
+  return new Date(fallbackMs).toISOString();
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function parsePlanTier(raw: unknown, fallback: PlanTier = "demon"): PlanTier {
+  if (raw === "free" || raw === "demon" || raw === "centre") return raw;
+  return fallback;
+}
+
+function parseBillingCycle(
+  raw: unknown,
+  fallback: BillingCycle = "monthly",
+): BillingCycle {
+  if (raw === "monthly" || raw === "annual" || raw === "semester_pass") {
+    return raw;
+  }
+  return fallback;
+}
+
+function mapStripeSubscriptionStatus(raw: unknown): SubscriptionStatus {
+  switch (raw) {
+    case "active":
+      return "active";
+    case "trialing":
+      return "trialing";
+    case "past_due":
+    case "unpaid":
+      return "past_due";
+    case "canceled":
+      return "canceled";
+    default:
+      return "expired";
+  }
+}
+
+function inferTierAndCycleFromPriceId(
+  priceId: string | null,
+  env: BillingEnvConfig,
+  interval?: string | null,
+): { tier?: PlanTier; cycle?: BillingCycle } {
+  if (priceId) {
+    if (priceId === env.STRIPE_PRICE_DEMON_MONTHLY) {
+      return { tier: "demon", cycle: "monthly" };
+    }
+    if (priceId === env.STRIPE_PRICE_DEMON_ANNUAL) {
+      return { tier: "demon", cycle: "annual" };
+    }
+    if (priceId === env.STRIPE_PRICE_DEMON_SEMESTER_PASS) {
+      return { tier: "demon", cycle: "semester_pass" };
+    }
+    if (priceId === env.STRIPE_PRICE_CENTRE_MONTHLY) {
+      return { tier: "centre", cycle: "monthly" };
+    }
+    if (priceId === env.STRIPE_PRICE_CENTRE_ANNUAL) {
+      return { tier: "centre", cycle: "annual" };
+    }
+  }
+  if (interval === "year") return { cycle: "annual" };
+  if (interval === "month") return { cycle: "monthly" };
+  return {};
+}
+
+export class StripeBillingProvider implements BillingProvider {
+  readonly name: BillingProviderName = "stripe";
+
+  constructor(
+    private readonly env: BillingEnvConfig,
+    private readonly origin: string,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  isCheckoutConfigured(): boolean {
+    return Boolean(this.env.STRIPE_SECRET_KEY?.trim());
+  }
+
+  getPlanOffers(): BillingPlanOffer[] {
+    const hasSecret = this.isCheckoutConfigured();
+    return PLAN_CATALOG_DEFINITIONS.map((def) => ({
+      id: def.id,
+      tier: def.tier,
+      billingCycle: def.billingCycle,
+      name: def.name,
+      priceCents: def.priceCents,
+      currency: "usd",
+      intervalLabel: def.intervalLabel,
+      ...(def.badge ? { badge: def.badge } : {}),
+      available:
+        hasSecret &&
+        Boolean(this.env[def.priceEnvKey]?.trim()) &&
+        def.tier === "demon",
+    }));
+  }
+
+  private requireSecretKey(): string {
+    const key = this.env.STRIPE_SECRET_KEY?.trim();
+    if (!key) {
+      throw new ApiError(
+        503,
+        "BILLING_NOT_CONFIGURED",
+        "Stripe checkout is not configured in this environment. Configure STRIPE_SECRET_KEY and price IDs to enable live checkout.",
+      );
+    }
+    return key;
+  }
+
+  private resolvePriceConfig(planId: CheckoutPlanId) {
+    const def = PLAN_CATALOG_DEFINITIONS.find((item) => item.id === planId);
+    if (!def) {
+      throw new ApiError(400, "INVALID_PLAN", `Unsupported plan '${planId}'.`);
+    }
+    const priceId = this.env[def.priceEnvKey]?.trim();
+    if (!priceId) {
+      throw new ApiError(
+        503,
+        "BILLING_PRICE_NOT_CONFIGURED",
+        `Stripe price ID (${def.priceEnvKey}) is not configured for ${def.name}.`,
+      );
+    }
+    return { ...def, priceId };
+  }
+
+  private async stripePost<T>(
+    path: string,
+    params: URLSearchParams,
+    idempotencyKey?: string,
+  ): Promise<T> {
+    const secretKey = this.requireSecretKey();
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${secretKey}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Stripe-Version": STRIPE_API_VERSION,
+    };
+    if (idempotencyKey) {
+      headers["Idempotency-Key"] = idempotencyKey;
+    }
+
+    const res = await this.fetchImpl(`${STRIPE_API_BASE}${path}`, {
+      method: "POST",
+      headers,
+      body: params.toString(),
+    });
+
+    const data = (await res.json().catch(() => null)) as
+      | (T & { error?: { message?: string; code?: string } })
+      | null;
+
+    if (!res.ok || !data) {
+      throw new ApiError(
+        502,
+        "BILLING_PROVIDER_ERROR",
+        data?.error?.message
+          ? `Stripe error: ${data.error.message}`
+          : "Unable to communicate with Stripe billing API.",
+      );
+    }
+    return data;
+  }
+
+  async createCheckoutSession(
+    input: CreateCheckoutInput,
+  ): Promise<CreateCheckoutResult> {
+    const plan = this.resolvePriceConfig(input.planId);
+    const params = new URLSearchParams();
+    params.set("mode", plan.mode);
+    params.set("success_url", input.successUrl);
+    params.set("cancel_url", input.cancelUrl);
+    params.set("client_reference_id", input.workspaceId);
+    params.set("line_items[0][price]", plan.priceId);
+    params.set("line_items[0][quantity]", String(input.seats));
+    params.set("allow_promotion_codes", "true");
+
+    params.set("metadata[workspace_id]", input.workspaceId);
+    params.set("metadata[user_id]", input.userId);
+    params.set("metadata[plan_tier]", plan.tier);
+    params.set("metadata[billing_cycle]", plan.billingCycle);
+    params.set("metadata[seat_limit]", String(input.seats));
+
+    if (plan.mode === "subscription") {
+      params.set("subscription_data[metadata][workspace_id]", input.workspaceId);
+      params.set("subscription_data[metadata][plan_tier]", plan.tier);
+      params.set(
+        "subscription_data[metadata][billing_cycle]",
+        plan.billingCycle,
+      );
+      params.set("subscription_data[metadata][seat_limit]", String(input.seats));
+    } else {
+      // Ensure one-time Semester Pass creates a Stripe customer for receipts & future upgrades.
+      if (!input.existingCustomerId) {
+        params.set("customer_creation", "always");
+      }
+      params.set("payment_intent_data[metadata][workspace_id]", input.workspaceId);
+      params.set("payment_intent_data[metadata][plan_tier]", plan.tier);
+      params.set(
+        "payment_intent_data[metadata][billing_cycle]",
+        plan.billingCycle,
+      );
+    }
+
+    if (input.existingCustomerId) {
+      params.set("customer", input.existingCustomerId);
+    } else if (input.userEmail) {
+      params.set("customer_email", input.userEmail);
+    }
+
+    const session = await this.stripePost<{ id?: string; url?: string }>(
+      "/checkout/sessions",
+      params,
+      input.idempotencyKey,
+    );
+    if (!session.id || !session.url) {
+      throw new ApiError(
+        502,
+        "BILLING_PROVIDER_ERROR",
+        "Stripe did not return a valid Checkout session URL.",
+      );
+    }
+    return {
+      sessionId: session.id,
+      url: session.url,
+    };
+  }
+
+  async createPortalSession(
+    input: CreatePortalInput,
+  ): Promise<CreatePortalResult> {
+    const params = new URLSearchParams();
+    params.set("customer", input.customerId);
+    params.set("return_url", input.returnUrl);
+
+    const session = await this.stripePost<{ url?: string }>(
+      "/billing_portal/sessions",
+      params,
+    );
+    if (!session.url) {
+      throw new ApiError(
+        502,
+        "BILLING_PROVIDER_ERROR",
+        "Stripe did not return a valid Customer Portal URL.",
+      );
+    }
+    return { url: session.url };
+  }
+
+  async verifyAndParseWebhook(
+    rawBody: string,
+    signatureHeader: string | null,
+    nowMs = Date.now(),
+  ): Promise<NormalizedBillingEvent> {
+    const secret = resolveStripeWebhookSecret(this.env, this.origin);
+    await verifyStripeWebhookSignature({
+      rawBody,
+      signatureHeader,
+      secret,
+      nowMs,
+    });
+
+    let parsed: Record<string, unknown>;
+    try {
+      const raw = JSON.parse(rawBody);
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        throw new Error("not object");
+      }
+      parsed = raw as Record<string, unknown>;
+    } catch {
+      throw new ApiError(400, "INVALID_WEBHOOK_PAYLOAD", "Invalid JSON body.");
+    }
+
+    const eventId = asString(parsed.id);
+    const eventType = asString(parsed.type);
+    const eventCreated =
+      typeof parsed.created === "number" && Number.isFinite(parsed.created)
+        ? Math.max(0, Math.floor(parsed.created))
+        : Math.floor(nowMs / 1000);
+    if (!eventId || !eventType) {
+      throw new ApiError(
+        400,
+        "INVALID_WEBHOOK_PAYLOAD",
+        "Webhook event missing id or type.",
+      );
+    }
+
+    const dataObj = asRecord(asRecord(parsed.data).object);
+    const metadata = asRecord(dataObj.metadata);
+
+    if (
+      eventType === "checkout.session.completed" ||
+      eventType === "checkout.session.async_payment_succeeded"
+    ) {
+      const mode =
+        dataObj.mode === "payment" ? "payment" : "subscription";
+      const workspaceId =
+        asString(metadata.workspace_id) ?? asString(dataObj.client_reference_id);
+      const providerCustomerId = asString(dataObj.customer);
+      const providerSubId = asString(dataObj.subscription);
+      const paymentStatus = asString(dataObj.payment_status) ?? "paid";
+      const planTier = parsePlanTier(metadata.plan_tier, "demon");
+      const billingCycle = parseBillingCycle(
+        metadata.billing_cycle,
+        mode === "payment" ? "semester_pass" : "monthly",
+      );
+      const seatLimitRaw = Number(metadata.seat_limit ?? 1);
+      const seatLimit =
+        Number.isInteger(seatLimitRaw) && seatLimitRaw >= 1 ? seatLimitRaw : 1;
+
+      const startMs = eventCreated * 1000;
+      const defaultEndMs =
+        billingCycle === "semester_pass"
+          ? startMs + SEMESTER_PASS_DURATION_MS
+          : billingCycle === "annual"
+            ? startMs + 365 * 24 * 60 * 60 * 1000
+            : startMs + 30 * 24 * 60 * 60 * 1000;
+
+      return {
+        kind: "checkout_completed",
+        eventId,
+        eventType,
+        eventCreated,
+        provider: "stripe",
+        mode,
+        paymentStatus,
+        workspaceId,
+        providerCustomerId,
+        providerSubId,
+        planTier,
+        billingCycle,
+        seatLimit,
+        currentPeriodStart: unixSecondsToIso(
+          dataObj.current_period_start,
+          startMs,
+        ),
+        currentPeriodEnd: unixSecondsToIso(
+          dataObj.current_period_end,
+          defaultEndMs,
+        ),
+      };
+    }
+
+    if (
+      eventType === "customer.subscription.created" ||
+      eventType === "customer.subscription.updated"
+    ) {
+      const providerSubId = asString(dataObj.id);
+      const providerCustomerId = asString(dataObj.customer);
+      if (!providerSubId || !providerCustomerId) {
+        throw new ApiError(
+          400,
+          "INVALID_WEBHOOK_PAYLOAD",
+          "Subscription event missing id or customer.",
+        );
+      }
+
+      const itemsData = Array.isArray(asRecord(dataObj.items).data)
+        ? (asRecord(dataObj.items).data as unknown[])
+        : [];
+      const firstItem = asRecord(itemsData[0]);
+      const priceObj = asRecord(firstItem.price);
+      const recurringObj = asRecord(priceObj.recurring);
+      const priceId = asString(priceObj.id);
+      const interval = asString(recurringObj.interval);
+      const inferred = inferTierAndCycleFromPriceId(
+        priceId,
+        this.env,
+        interval,
+      );
+
+      const planTier = parsePlanTier(
+        metadata.plan_tier ?? inferred.tier,
+        "demon",
+      );
+      const billingCycle = parseBillingCycle(
+        metadata.billing_cycle ?? inferred.cycle,
+        "monthly",
+      );
+      const rawQty =
+        typeof firstItem.quantity === "number" && firstItem.quantity >= 1
+          ? Math.floor(firstItem.quantity)
+          : Number(metadata.seat_limit ?? 1);
+      const seatLimit =
+        Number.isInteger(rawQty) && rawQty >= 1 ? rawQty : 1;
+
+      const startMs = eventCreated * 1000;
+      const defaultEndMs =
+        billingCycle === "annual"
+          ? startMs + 365 * 24 * 60 * 60 * 1000
+          : startMs + 30 * 24 * 60 * 60 * 1000;
+
+      return {
+        kind: "subscription_upserted",
+        eventId,
+        eventType,
+        eventCreated,
+        provider: "stripe",
+        subscription: {
+          providerCustomerId,
+          providerSubId,
+          workspaceId: asString(metadata.workspace_id),
+          planTier,
+          billingCycle,
+          status: mapStripeSubscriptionStatus(dataObj.status),
+          seatLimit,
+          currentPeriodStart: unixSecondsToIso(
+            dataObj.current_period_start,
+            startMs,
+          ),
+          currentPeriodEnd: unixSecondsToIso(
+            dataObj.current_period_end,
+            defaultEndMs,
+          ),
+          cancelAtPeriodEnd: Boolean(dataObj.cancel_at_period_end),
+        },
+      };
+    }
+
+    if (eventType === "customer.subscription.deleted") {
+      const providerSubId = asString(dataObj.id);
+      const providerCustomerId = asString(dataObj.customer);
+      if (!providerSubId || !providerCustomerId) {
+        throw new ApiError(
+          400,
+          "INVALID_WEBHOOK_PAYLOAD",
+          "Subscription deletion event missing id or customer.",
+        );
+      }
+      const startMs = eventCreated * 1000;
+      return {
+        kind: "subscription_deleted",
+        eventId,
+        eventType,
+        eventCreated,
+        provider: "stripe",
+        providerCustomerId,
+        providerSubId,
+        workspaceId: asString(metadata.workspace_id),
+        currentPeriodStart: unixSecondsToIso(
+          dataObj.current_period_start,
+          startMs,
+        ),
+        currentPeriodEnd: unixSecondsToIso(dataObj.current_period_end, startMs),
+      };
+    }
+
+    if (eventType === "invoice.payment_failed") {
+      const providerCustomerId = asString(dataObj.customer);
+      if (!providerCustomerId) {
+        return {
+          kind: "ignored",
+          eventId,
+          eventType,
+          eventCreated,
+          provider: "stripe",
+        };
+      }
+      const subDetailsMeta = asRecord(
+        asRecord(dataObj.subscription_details).metadata,
+      );
+      return {
+        kind: "invoice_payment_failed",
+        eventId,
+        eventType,
+        eventCreated,
+        provider: "stripe",
+        providerCustomerId,
+        providerSubId: asString(dataObj.subscription),
+        workspaceId:
+          asString(subDetailsMeta.workspace_id) ??
+          asString(metadata.workspace_id),
+      };
+    }
+
+    if (
+      eventType === "invoice.paid" ||
+      eventType === "invoice.payment_succeeded"
+    ) {
+      const providerCustomerId = asString(dataObj.customer);
+      if (!providerCustomerId) {
+        return {
+          kind: "ignored",
+          eventId,
+          eventType,
+          eventCreated,
+          provider: "stripe",
+        };
+      }
+      const linesData = Array.isArray(asRecord(dataObj.lines).data)
+        ? (asRecord(dataObj.lines).data as unknown[])
+        : [];
+      const firstLine = asRecord(linesData[0]);
+      const linePeriod = asRecord(firstLine.period);
+      const subDetailsMeta = asRecord(
+        asRecord(dataObj.subscription_details).metadata,
+      );
+      return {
+        kind: "invoice_paid",
+        eventId,
+        eventType,
+        eventCreated,
+        provider: "stripe",
+        providerCustomerId,
+        providerSubId: asString(dataObj.subscription),
+        workspaceId:
+          asString(subDetailsMeta.workspace_id) ??
+          asString(metadata.workspace_id),
+        currentPeriodStart:
+          typeof linePeriod.start === "number"
+            ? unixSecondsToIso(linePeriod.start, eventCreated * 1000)
+            : typeof dataObj.period_start === "number"
+              ? unixSecondsToIso(dataObj.period_start, eventCreated * 1000)
+              : null,
+        currentPeriodEnd:
+          typeof linePeriod.end === "number"
+            ? unixSecondsToIso(linePeriod.end, eventCreated * 1000)
+            : typeof dataObj.period_end === "number"
+              ? unixSecondsToIso(dataObj.period_end, eventCreated * 1000)
+              : null,
+      };
+    }
+
+    if (eventType === "charge.refunded") {
+      return {
+        kind: "charge_refunded",
+        eventId,
+        eventType,
+        eventCreated,
+        provider: "stripe",
+        providerCustomerId: asString(dataObj.customer),
+        workspaceId: asString(metadata.workspace_id),
+        fullyRefunded: Boolean(dataObj.refunded),
+      };
+    }
+
+    return {
+      kind: "ignored",
+      eventId,
+      eventType,
+      eventCreated,
+      provider: "stripe",
+    };
+  }
+}
