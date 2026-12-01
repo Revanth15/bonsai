@@ -19,6 +19,7 @@ import { checkStateData } from "../../contracts/src/http";
 import * as store from "../../storage/src/index";
 import { assertPermission, hasPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
+import { assertFeatureEnabled } from "./entitlements";
 import { gradeQuizAttempt } from "./quiz-grader";
 import { loadPinnedQuizVersion } from "./quizzes";
 import { validatePositiveVersion, validateUuid } from "./validation";
@@ -231,6 +232,15 @@ export async function startQuizAttempt(
       );
     }
     mode = input.mode;
+  }
+
+  if (mode === "exam") {
+    assertFeatureEnabled(
+      ctx.entitlements.canUseExamMode,
+      "exam_mode",
+      "Exam Simulation Mode requires a Demon plan. Upgrade to unlock timed exam simulations.",
+      ctx.entitlements,
+    );
   }
 
   const now = currentTimestamp(ctx);

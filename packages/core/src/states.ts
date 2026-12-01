@@ -16,6 +16,11 @@ import {
 import * as store from "../../storage/src/index";
 import { assertPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
+import {
+  assertCloudSyncWithinQuota,
+  resolveWorkspaceEntitlements,
+  type WorkspaceEntitlements,
+} from "./entitlements";
 import { validatePositiveVersion, validateUuid } from "./validation";
 
 function toStateSummary(
@@ -158,6 +163,19 @@ export async function deleteDocumentStateById(
   }
 }
 
+async function resolveDocumentWorkspaceEntitlements(
+  ctx: CoreContext,
+  workspaceId: string,
+): Promise<WorkspaceEntitlements> {
+  const { entitlements } = await resolveWorkspaceEntitlements({
+    db: ctx.db,
+    workspaceId,
+    enforceQuotas: ctx.entitlements.enforceQuotas,
+    waitUntil: ctx.waitUntil,
+  });
+  return entitlements;
+}
+
 export async function createPublicDocumentState(
   ctx: CoreContext,
   documentIdInput: string,
@@ -169,10 +187,6 @@ export async function createPublicDocumentState(
 ): Promise<{ row: store.DocumentStateRow; token?: string }> {
   const documentId = validateUuid(documentIdInput);
   const viewerClaims = options.viewerClaims ?? null;
-  const { serialized, sizeBytes } = checkStateData(
-    dataValue,
-    ctx.entitlements.maxStateBytes,
-  );
 
   if (viewerClaims) {
     if (viewerClaims.docId !== documentId) {
@@ -189,7 +203,19 @@ export async function createPublicDocumentState(
         "Viewer token does not permit state writes.",
       );
     }
-    await assertDocumentAccessibleForContentState(ctx, documentId, viewerClaims);
+    const doc = await assertDocumentAccessibleForContentState(
+      ctx,
+      documentId,
+      viewerClaims,
+    );
+    const wsEntitlements = await resolveDocumentWorkspaceEntitlements(
+      ctx,
+      doc.workspace_id,
+    );
+    const { serialized, sizeBytes } = checkStateData(
+      dataValue,
+      wsEntitlements.maxStateBytes,
+    );
 
     const existing = await store.getDocumentState(ctx.db, documentId, {
       kind: "owner",
@@ -201,6 +227,23 @@ export async function createPublicDocumentState(
         "STATE_ALREADY_EXISTS",
         "Account cloud state already exists for this document. Use PUT with If-Match to update it.",
       );
+    }
+
+    if (
+      wsEntitlements.enforceQuotas &&
+      wsEntitlements.maxCloudSyncedDocs !== null
+    ) {
+      const alreadySynced = await store.documentHasAnyCloudState(
+        ctx.db,
+        documentId,
+      );
+      if (!alreadySynced) {
+        const syncedDocCount = await store.countWorkspaceCloudSyncedDocuments(
+          ctx.db,
+          doc.workspace_id,
+        );
+        assertCloudSyncWithinQuota(syncedDocCount, wsEntitlements);
+      }
     }
 
     const now = currentTimestamp(ctx);
@@ -219,10 +262,40 @@ export async function createPublicDocumentState(
     return { row };
   }
 
+  let doc: store.DocumentContentPointerRow | null = null;
   if (options.enforceVisibility ?? true) {
-    await assertDocumentAccessibleForContentState(ctx, documentId, null);
-  } else if (!(await store.documentExists(ctx.db, documentId))) {
-    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+    doc = await assertDocumentAccessibleForContentState(ctx, documentId, null);
+  } else {
+    doc = await store.getDocumentContentPointer(ctx.db, documentId);
+    if (!doc) {
+      throw new ApiError(404, "NOT_FOUND", "Document not found.");
+    }
+  }
+
+  const wsEntitlements = await resolveDocumentWorkspaceEntitlements(
+    ctx,
+    doc.workspace_id,
+  );
+  const { serialized, sizeBytes } = checkStateData(
+    dataValue,
+    wsEntitlements.maxStateBytes,
+  );
+
+  if (
+    wsEntitlements.enforceQuotas &&
+    wsEntitlements.maxCloudSyncedDocs !== null
+  ) {
+    const alreadySynced = await store.documentHasAnyCloudState(
+      ctx.db,
+      documentId,
+    );
+    if (!alreadySynced) {
+      const syncedDocCount = await store.countWorkspaceCloudSyncedDocuments(
+        ctx.db,
+        doc.workspace_id,
+      );
+      assertCloudSyncWithinQuota(syncedDocCount, wsEntitlements);
+    }
   }
 
   const token = generateStateToken();
@@ -288,13 +361,21 @@ export async function updatePublicDocumentState(
       "Viewer token does not permit state writes.",
     );
   }
+  let doc: store.DocumentContentPointerRow | null = null;
   if (options.enforceVisibility ?? true) {
-    await assertDocumentAccessibleForContentState(ctx, documentId, viewerClaims);
+    doc = await assertDocumentAccessibleForContentState(
+      ctx,
+      documentId,
+      viewerClaims,
+    );
+  } else {
+    doc = await store.getDocumentContentPointer(ctx.db, documentId);
   }
-  const { serialized, sizeBytes } = checkStateData(
-    dataValue,
-    ctx.entitlements.maxStateBytes,
-  );
+  const maxStateBytes = doc
+    ? (await resolveDocumentWorkspaceEntitlements(ctx, doc.workspace_id))
+        .maxStateBytes
+    : ctx.entitlements.maxStateBytes;
+  const { serialized, sizeBytes } = checkStateData(dataValue, maxStateBytes);
   const row = await store.updateDocumentState(
     ctx.db,
     documentId,

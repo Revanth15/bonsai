@@ -18,9 +18,19 @@ import { assertPermission, hasPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
 import {
   assertDocumentCountWithinQuota,
+  assertFeatureEnabled,
   assertHtmlWithinLimit,
   assertStorageWithinQuota,
 } from "./entitlements";
+import {
+  createDocumentUnlockToken,
+  documentUnlockCookieName,
+  hashDocumentPasscode,
+  validateDocumentExpiresAt,
+  validateDocumentPasscode,
+  verifyDocumentPasscode,
+  verifyDocumentUnlockToken,
+} from "./passcode";
 import { buildViewerUrl, signViewerJwt } from "./viewer-jwt";
 import {
   encodeDocumentCursor,
@@ -435,6 +445,8 @@ export async function getPublicDocumentHtml(
     injectRuntime: (html: string) => string;
     viewerClaims?: ViewerTokenClaims | null;
     enforceVisibility?: boolean;
+    unlockCookieToken?: string | null;
+    passcode?: string | null;
   },
 ): Promise<PublicContentResult | null> {
   const id = validateUuid(documentIdInput);
@@ -452,7 +464,17 @@ export async function getPublicDocumentHtml(
   ]);
   if (!row || row.kind !== "html") return null;
 
-  if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+  const hasValidOwnerToken = Boolean(
+    viewerClaims &&
+      viewerClaims.docId === row.id &&
+      viewerClaims.workspaceId === row.workspace_id,
+  );
+
+  if (
+    !hasValidOwnerToken &&
+    row.expires_at &&
+    Date.parse(row.expires_at) <= Date.now()
+  ) {
     throw new ApiError(
       410,
       "DOCUMENT_EXPIRED",
@@ -461,12 +483,31 @@ export async function getPublicDocumentHtml(
   }
 
   if (enforceVisibility && row.visibility !== "unlisted") {
-    if (
-      !viewerClaims ||
-      viewerClaims.docId !== row.id ||
-      viewerClaims.workspaceId !== row.workspace_id
-    ) {
+    if (!hasValidOwnerToken) {
       return null;
+    }
+  }
+
+  // Passcode gate for anonymous unlisted access (authenticated workspace owners via Viewer JWT bypass it).
+  if (enforceVisibility && !hasValidOwnerToken && row.passcode_hash) {
+    let unlocked = await verifyDocumentUnlockToken(
+      row.id,
+      row.passcode_hash,
+      options.unlockCookieToken,
+    );
+    if (!unlocked && options.passcode) {
+      unlocked = await verifyDocumentPasscode(
+        row.passcode_hash,
+        options.passcode,
+      );
+    }
+    if (!unlocked) {
+      throw new ApiError(
+        401,
+        "PASSCODE_REQUIRED",
+        "This document is protected by a passcode.",
+        { documentTitle: row.title, hasPasscode: true },
+      );
     }
   }
 
@@ -533,6 +574,53 @@ export async function getPublicDocumentHtml(
     workspaceId: row.workspace_id,
     source: "d1-legacy",
     accountState,
+  };
+}
+
+export async function unlockPublicHtmlDocument(
+  ctx: CoreContext,
+  documentIdInput: string,
+  passcodeInput: string,
+): Promise<
+  | { unlocked: true; cookieName: string; token: string; maxAgeSeconds: number }
+  | { unlocked: false; documentTitle: string }
+> {
+  const id = validateUuid(documentIdInput);
+  const row = await store.getDocumentContentPointer(ctx.db, id);
+  if (!row || row.kind !== "html" || row.visibility !== "unlisted") {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+  if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+    throw new ApiError(
+      410,
+      "DOCUMENT_EXPIRED",
+      "This document link has expired.",
+    );
+  }
+  if (!row.passcode_hash) {
+    return {
+      unlocked: true,
+      cookieName: documentUnlockCookieName(row.id),
+      token: "",
+      maxAgeSeconds: 0,
+    };
+  }
+  const ok = await verifyDocumentPasscode(
+    row.passcode_hash,
+    passcodeInput.trim(),
+  );
+  if (!ok) {
+    return { unlocked: false, documentTitle: row.title };
+  }
+  const { token, maxAgeSeconds } = await createDocumentUnlockToken(
+    row.id,
+    row.passcode_hash,
+  );
+  return {
+    unlocked: true,
+    cookieName: documentUnlockCookieName(row.id),
+    token,
+    maxAgeSeconds,
   };
 }
 
@@ -756,6 +844,10 @@ export interface UpdateDocumentMetadataInput {
   hasTags?: boolean;
   tags?: unknown;
   visibility?: unknown;
+  hasPasscode?: boolean;
+  passcode?: unknown;
+  hasExpiresAt?: boolean;
+  expiresAt?: unknown;
 }
 
 export async function updateDocumentMetadata(
@@ -800,13 +892,49 @@ export async function updateDocumentMetadata(
       ? validateVisibility(input.visibility)
       : undefined;
 
+  const now = currentTimestamp(ctx);
+
+  let passcodeHash: string | null | undefined = undefined;
+  if (input.hasPasscode) {
+    const rawPasscode = validateDocumentPasscode(input.passcode);
+    if (rawPasscode !== null) {
+      assertFeatureEnabled(
+        ctx.entitlements.canUsePasscodeLinks,
+        "passcode_links",
+        "Passcode-protected share links require a Demon plan.",
+        ctx.entitlements,
+      );
+      passcodeHash = await hashDocumentPasscode(rawPasscode);
+    } else {
+      passcodeHash = null;
+    }
+  }
+
+  let expiresAt: string | null | undefined = undefined;
+  if (input.hasExpiresAt) {
+    const validatedExpiry = validateDocumentExpiresAt(input.expiresAt, now);
+    if (validatedExpiry !== null) {
+      assertFeatureEnabled(
+        ctx.entitlements.canUsePasscodeLinks,
+        "passcode_links",
+        "Expiring share links require a Demon plan.",
+        ctx.entitlements,
+      );
+      expiresAt = validatedExpiry;
+    } else {
+      expiresAt = null;
+    }
+  }
+
   if (
     title === undefined &&
     filename === undefined &&
     !input.hasFolderId &&
     !input.hasSubject &&
     !input.hasTags &&
-    visibility === undefined
+    visibility === undefined &&
+    !input.hasPasscode &&
+    !input.hasExpiresAt
   ) {
     throw new ApiError(
       400,
@@ -828,7 +956,11 @@ export async function updateDocumentMetadata(
     hasTags: input.hasTags,
     tagsJson,
     visibility,
-    now: currentTimestamp(ctx),
+    hasPasscodeHash: input.hasPasscode,
+    passcodeHash,
+    hasExpiresAt: input.hasExpiresAt,
+    expiresAt,
+    now,
   });
 
   if (!updated) {
@@ -972,6 +1104,12 @@ export async function restoreDocumentVersion(
   },
 ): Promise<DocumentMetadata> {
   assertPermission(ctx.actor, "documents:write");
+  assertFeatureEnabled(
+    ctx.entitlements.canRestoreVersions,
+    "version_restore",
+    "Restoring previous document versions requires a Demon plan. Upgrade to unlock 30-version history & restore.",
+    ctx.entitlements,
+  );
   const id = validateUuid(input.documentId);
   const targetVersion = validatePositiveVersion(input.targetVersion);
   const expectedVersion = validatePositiveVersion(input.expectedVersion);

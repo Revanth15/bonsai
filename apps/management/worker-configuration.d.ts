@@ -13,6 +13,13 @@ interface __BaseEnv_ManagementEnv {
 	VIEWER_JWT_PUBLIC_KEY?: string;
 	GOOGLE_CLIENT_ID?: string;
 	GOOGLE_CLIENT_SECRET?: string;
+	STRIPE_SECRET_KEY?: string;
+	STRIPE_WEBHOOK_SECRET?: string;
+	STRIPE_PRICE_DEMON_MONTHLY?: string;
+	STRIPE_PRICE_DEMON_ANNUAL?: string;
+	STRIPE_PRICE_DEMON_SEMESTER_PASS?: string;
+	STRIPE_PRICE_CENTRE_MONTHLY?: string;
+	STRIPE_PRICE_CENTRE_ANNUAL?: string;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
@@ -30,6 +37,13 @@ declare namespace Cloudflare {
 		VIEWER_JWT_PUBLIC_KEY?: string;
 		GOOGLE_CLIENT_ID?: string;
 		GOOGLE_CLIENT_SECRET?: string;
+		STRIPE_SECRET_KEY?: string;
+		STRIPE_WEBHOOK_SECRET?: string;
+		STRIPE_PRICE_DEMON_MONTHLY?: string;
+		STRIPE_PRICE_DEMON_ANNUAL?: string;
+		STRIPE_PRICE_DEMON_SEMESTER_PASS?: string;
+		STRIPE_PRICE_CENTRE_MONTHLY?: string;
+		STRIPE_PRICE_CENTRE_ANNUAL?: string;
 	}
 	interface ProductionEnv {
 		AUTH_KV?: KVNamespace;
@@ -43,6 +57,13 @@ declare namespace Cloudflare {
 		VIEWER_JWT_PUBLIC_KEY?: string;
 		GOOGLE_CLIENT_ID?: string;
 		GOOGLE_CLIENT_SECRET?: string;
+		STRIPE_SECRET_KEY?: string;
+		STRIPE_WEBHOOK_SECRET?: string;
+		STRIPE_PRICE_DEMON_MONTHLY?: string;
+		STRIPE_PRICE_DEMON_ANNUAL?: string;
+		STRIPE_PRICE_DEMON_SEMESTER_PASS?: string;
+		STRIPE_PRICE_CENTRE_MONTHLY?: string;
+		STRIPE_PRICE_CENTRE_ANNUAL?: string;
 	}
 	interface Env extends __BaseEnv_ManagementEnv {}
 }

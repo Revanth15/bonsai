@@ -29,6 +29,7 @@ import {
   assertDocumentCountWithinQuota,
   assertStorageWithinQuota,
 } from "./entitlements";
+import { verifyDocumentPasscode } from "./passcode";
 import {
   validateChangeSummary,
   validatePositiveVersion,
@@ -799,6 +800,7 @@ function toPublicUnlistedMetadata(
 async function resolvePublicUnlistedQuizRow(
   ctx: CoreContext,
   documentIdInput: string,
+  passcode?: string | null,
 ): Promise<store.DocumentMetadataRow> {
   const id = validateUuid(documentIdInput);
   const row = await store.getDocumentMetadataById(ctx.db, id);
@@ -812,14 +814,39 @@ async function resolvePublicUnlistedQuizRow(
       "This document link has expired.",
     );
   }
+  if (row.passcode_hash) {
+    const trimmed = passcode?.trim() ?? "";
+    if (!trimmed) {
+      throw new ApiError(
+        401,
+        "PASSCODE_REQUIRED",
+        "Enter the passcode to open this shared quiz.",
+        { documentTitle: row.title, hasPasscode: true },
+      );
+    }
+    const ok = await verifyDocumentPasscode(row.passcode_hash, trimmed);
+    if (!ok) {
+      throw new ApiError(
+        403,
+        "INVALID_PASSCODE",
+        "Incorrect passcode. Please try again.",
+        { documentTitle: row.title, hasPasscode: true },
+      );
+    }
+  }
   return row;
 }
 
 export async function getPublicUnlistedQuiz(
   ctx: CoreContext,
   documentIdInput: string,
+  options: { passcode?: string | null } = {},
 ): Promise<QuizDocumentResponse> {
-  const row = await resolvePublicUnlistedQuizRow(ctx, documentIdInput);
+  const row = await resolvePublicUnlistedQuizRow(
+    ctx,
+    documentIdInput,
+    options.passcode,
+  );
   const fullQuiz = await loadPinnedQuizVersion(ctx, row, row.version);
   const stripped = stripQuizSolutions(fullQuiz, { stripHints: false });
   return {
@@ -836,9 +863,14 @@ export async function gradePublicUnlistedQuiz(
     answers: unknown;
     mode?: unknown;
     durationSec?: unknown;
+    passcode?: string | null;
   },
 ): Promise<QuizAttemptDetail> {
-  const row = await resolvePublicUnlistedQuizRow(ctx, documentIdInput);
+  const row = await resolvePublicUnlistedQuizRow(
+    ctx,
+    documentIdInput,
+    input.passcode,
+  );
   if (
     !input.answers ||
     typeof input.answers !== "object" ||

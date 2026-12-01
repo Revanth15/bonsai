@@ -14,6 +14,7 @@ import {
 import * as store from "../../storage/src/index";
 import { assertPermission } from "./authz";
 import type { CoreContext } from "./context";
+import { assertFeatureEnabled } from "./entitlements";
 import { createQuiz, loadPinnedQuizVersion } from "./quizzes";
 import { validateSubject, validateUuid } from "./validation";
 
@@ -51,6 +52,12 @@ export async function getMissedQuestions(
   } = {},
 ): Promise<MistakeBankResponse> {
   assertPermission(ctx.actor, "attempts:read");
+  assertFeatureEnabled(
+    ctx.entitlements.canUseMistakeBank,
+    "mistake_bank",
+    "Mistake Bank requires a Demon plan. Upgrade to review and drill missed questions.",
+    ctx.entitlements,
+  );
   const userId = requireUserId(ctx);
 
   const limit = input.limit ?? 25;
@@ -157,6 +164,12 @@ export async function createRetryMissedQuiz(
 ): Promise<QuizDocumentResponse> {
   assertPermission(ctx.actor, "attempts:read");
   assertPermission(ctx.actor, "documents:write");
+  assertFeatureEnabled(
+    ctx.entitlements.canUseMistakeBank,
+    "mistake_bank",
+    "Retry Missed Questions requires a Demon plan. Upgrade to generate targeted retry drills.",
+    ctx.entitlements,
+  );
   const userId = requireUserId(ctx);
 
   const limit = Math.min(input.limit ?? 15, 30);
@@ -248,6 +261,12 @@ export async function getGrowthSummary(
   } = {},
 ): Promise<GrowthSummaryResponse> {
   assertPermission(ctx.actor, "attempts:read");
+  assertFeatureEnabled(
+    ctx.entitlements.canUseGrowthAnalytics,
+    "growth_analytics",
+    "Topic Mastery & Growth Analytics require a Demon plan. Upgrade to track study progress over time.",
+    ctx.entitlements,
+  );
   const userId = requireUserId(ctx);
 
   const days = input.days ?? 30;

@@ -5,6 +5,7 @@ import {
   MAX_QUIZ_BYTES,
   MAX_STATE_BYTES,
   OAUTH_ACCESS_TOKEN_PREFIX,
+  PASSCODE_HEADER,
   viewUrl,
 } from "../../../packages/contracts/src/index";
 import {
@@ -428,12 +429,21 @@ async function route(
       );
     }
 
+    const { entitlements: mcpEntitlements } =
+      await core.resolveWorkspaceEntitlements({
+        db,
+        kv: env.AUTH_KV,
+        workspaceId: mcpActor.workspaceId,
+        fallbackTier: mcpWorkspacePlan,
+        waitUntil,
+      });
+
     const mcpCtx = core.createCoreContext({
       db,
       bucket: env.CONTENT_BUCKET,
       cache: edgeCache,
       actor: mcpActor,
-      entitlements: core.resolveEntitlements(mcpWorkspacePlan),
+      entitlements: mcpEntitlements,
       contentBaseUrl: env.CONTENT_BASE_URL,
       waitUntil,
     });
@@ -480,6 +490,30 @@ async function route(
     return wrapped;
   }
 
+  // Stripe Billing Webhook (server-to-server, verified strictly via raw-body HMAC-SHA256).
+  if (path === "/v1/billing/webhooks/stripe") {
+    if (method !== "POST") {
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    }
+    await core.assertRateLimit({
+      kv: env.AUTH_KV,
+      namespace: "billing_webhook",
+      key: core.extractClientIp(request),
+      limit: 300,
+      windowSeconds: 60,
+    });
+    const rawBody = await readText(request, 262_144, "WEBHOOK_TOO_LARGE");
+    const result = await core.handleBillingWebhook({
+      db,
+      kv: env.AUTH_KV,
+      env,
+      origin: authBaseOrigin,
+      rawBody,
+      signatureHeader: request.headers.get("stripe-signature"),
+    });
+    return json(result, 200);
+  }
+
   // Session & auth provider discovery endpoint (always returns 200 so SPA boots cleanly).
   if (path === "/v1/session") {
     if (method === "GET") {
@@ -510,6 +544,16 @@ async function route(
       limit: 60,
       windowSeconds: 60,
     });
+    const passcode = request.headers.get(PASSCODE_HEADER);
+    if (passcode) {
+      await core.assertRateLimit({
+        kv: env.AUTH_KV,
+        namespace: "public-quiz-passcode",
+        key: `${core.extractClientIp(request)}:${publicQuizGradeMatch[1]}`,
+        limit: 15,
+        windowSeconds: 300,
+      });
+    }
     const body = await readJson(request, true, MAX_STATE_BYTES);
     checkFields(body, ["answers", "mode", "durationSec"]);
     const publicCtx = core.createCoreContext({
@@ -526,6 +570,7 @@ async function route(
         answers: body.answers ?? {},
         mode: body.mode,
         durationSec: body.durationSec,
+        passcode,
       },
     );
     return json(graded);
@@ -535,6 +580,16 @@ async function route(
   if (publicQuizMatch) {
     if (method !== "GET") {
       return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    }
+    const passcode = request.headers.get(PASSCODE_HEADER);
+    if (passcode) {
+      await core.assertRateLimit({
+        kv: env.AUTH_KV,
+        namespace: "public-quiz-passcode",
+        key: `${core.extractClientIp(request)}:${publicQuizMatch[1]}`,
+        limit: 15,
+        windowSeconds: 300,
+      });
     }
     const publicCtx = core.createCoreContext({
       db,
@@ -546,6 +601,7 @@ async function route(
     const quizRes = await core.getPublicUnlistedQuiz(
       publicCtx,
       publicQuizMatch[1],
+      { passcode },
     );
     return json(quizRes);
   }
@@ -622,6 +678,56 @@ async function route(
       return json(await core.getWorkspace(coreCtx));
     }
     return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  }
+
+  // --- Stage 4: Billing, Entitlements & Stripe Checkout/Portal ---
+
+  if (path === "/v1/billing") {
+    if (method === "GET") {
+      return json(
+        await core.getWorkspaceBillingStatus(coreCtx, env, authBaseOrigin),
+      );
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  }
+
+  if (path === "/v1/billing/checkout") {
+    if (method === "POST") {
+      const body = await readJson(request);
+      checkFields(body, ["planId", "seats", "successPath", "cancelPath"]);
+      const sessionRes = await core.createWorkspaceCheckoutSession(
+        coreCtx,
+        {
+          planId: body.planId,
+          seats: body.seats,
+          successPath: body.successPath,
+          cancelPath: body.cancelPath,
+        },
+        env,
+        authBaseOrigin,
+        { userEmail: resolvedAuth.user?.email ?? null },
+      );
+      return json(sessionRes, 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
+  if (path === "/v1/billing/portal") {
+    if (method === "POST") {
+      let body: Record<string, unknown> = {};
+      if (request.headers.get("content-type")) {
+        body = await readJson(request);
+        checkFields(body, ["returnPath"]);
+      }
+      const portalRes = await core.createWorkspacePortalSession(
+        coreCtx,
+        { returnPath: body.returnPath },
+        env,
+        authBaseOrigin,
+      );
+      return json(portalRes, 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
 
   if (path === "/v1/workspaces") {
@@ -912,6 +1018,8 @@ async function route(
         "subject",
         "tags",
         "visibility",
+        "passcode",
+        "expiresAt",
       ]);
       const updated = await core.updateDocumentMetadata(coreCtx, {
         documentId: id,
@@ -925,6 +1033,10 @@ async function route(
         hasTags: "tags" in body,
         tags: body.tags,
         visibility: body.visibility,
+        hasPasscode: "passcode" in body,
+        passcode: body.passcode,
+        hasExpiresAt: "expiresAt" in body,
+        expiresAt: body.expiresAt,
       });
       return json(updated, 200, { ETag: `"${updated.version}"` });
     }
@@ -1394,7 +1506,8 @@ export default {
       requestPath.startsWith("/api/auth/") ||
       requestPath.startsWith("/oauth/") ||
       requestPath === "/mcp" ||
-      requestPath === "/v1/session";
+      requestPath === "/v1/session" ||
+      requestPath.startsWith("/v1/billing");
     const session = openDbSession(env.DB, {
       bookmark: extractRequestBookmark(request),
       preferPrimary,

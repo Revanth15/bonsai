@@ -1,6 +1,7 @@
 import {
   ApiError,
-  MAX_STATE_BYTES,
+  MAX_DEMON_STATE_BYTES,
+  PASSCODE_HEADER,
   STATE_ID_HEADER,
   STATE_TOKEN_HEADER,
   UUID,
@@ -31,7 +32,7 @@ import * as core from "../../../packages/core/src/index";
 import { STORAGE_SDK_HASH, STORAGE_SDK_JS } from "./generated/storage-sdk";
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
-const MAX_STATE_JSON_ENVELOPE = MAX_STATE_BYTES * 6 + 4096;
+const MAX_STATE_JSON_ENVELOPE = MAX_DEMON_STATE_BYTES * 6 + 4096;
 const DAEMON_STORAGE_PATH = `/__hd/storage.${STORAGE_SDK_HASH}.js`;
 const DAEMON_STORAGE_TAG = `<script src="${DAEMON_STORAGE_PATH}"></script>`;
 const DAEMON_STORAGE_ETAG = `"${STORAGE_SDK_HASH}"`;
@@ -101,6 +102,71 @@ export function injectInitialAccountState(
     );
   }
   return tag + renderedHtml;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function passcodeGateResponse(
+  documentId: string,
+  title: string,
+  adminOrigin: string,
+  errorMessage?: string,
+): Response {
+  const safeTitle = escapeHtml(title || "Protected document");
+  const safeError = errorMessage ? escapeHtml(errorMessage) : "";
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${safeTitle} · Passcode Required</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f6f7f8; color: #111827; }
+  @media (prefers-color-scheme: dark) { body { background: #111315; color: #f3f4f6; } .card { background: #1a1d21; border-color: #2c3138; } input { background: #111315; border-color: #323841; color: #f3f4f6; } }
+  .card { width: 100%; max-width: 380px; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 24px; box-shadow: 0 8px 30px rgba(0,0,0,0.06); }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: #2ea06a; background: rgba(46,160,106,0.12); padding: 4px 10px; border-radius: 999px; margin-bottom: 12px; }
+  h1 { margin: 0 0 6px; font-size: 18px; font-weight: 600; }
+  p { margin: 0 0 18px; font-size: 13px; line-height: 1.5; opacity: 0.78; }
+  label { display: block; font-size: 12px; font-weight: 500; margin-bottom: 6px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid #d1d5db; font-size: 14px; margin-bottom: 12px; }
+  button { width: 100%; padding: 10px 14px; border-radius: 8px; border: 0; background: #2ea06a; color: #ffffff; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+  button:hover { background: #258758; }
+  .err { background: rgba(220,38,38,0.1); border: 1px solid rgba(220,38,38,0.28); color: #dc2626; font-size: 12.5px; padding: 8px 10px; border-radius: 8px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge">Passcode protected</div>
+    <h1>${safeTitle}</h1>
+    <p>Enter the passcode provided by the document owner to view this page.</p>
+    ${safeError ? `<div class="err" role="alert">${safeError}</div>` : ""}
+    <form method="POST" action="/d/${encodeURIComponent(documentId)}/unlock">
+      <label for="passcode">Passcode</label>
+      <input id="passcode" name="passcode" type="password" required autocomplete="off" autofocus placeholder="Enter passcode" />
+      <button type="submit">Unlock document</button>
+    </form>
+  </main>
+</body>
+</html>`;
+  return new Response(html, {
+    status: 401,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Disposition": "inline",
+      "Cache-Control": "no-store, no-transform",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "same-origin",
+      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors ${adminOrigin}`,
+    },
+  });
 }
 
 export function contentHeaders(adminOrigin: string) {
@@ -462,6 +528,99 @@ export default {
     if (stateMatch)
       return handleStateApi(request, env, url, stateMatch[1], ctx);
 
+    // Passcode unlock handler for passcode-protected unlisted HTML documents.
+    const unlockMatch = /^\/d\/([^/]+)\/unlock$/.exec(url.pathname);
+    if (unlockMatch) {
+      const unlockId = unlockMatch[1];
+      const gateHeaders = contentHeaders(env.ADMIN_ORIGIN);
+      if (
+        !UUID.test(unlockId) ||
+        `${url.origin}/d/${unlockId}` !== viewUrl(env.CONTENT_BASE_URL, unlockId)
+      ) {
+        return new Response("Document not found.", {
+          status: 404,
+          headers: gateHeaders,
+        });
+      }
+      if (request.method !== "POST") {
+        return new Response(null, {
+          status: 405,
+          headers: { ...gateHeaders, Allow: "POST" },
+        });
+      }
+      try {
+        checkSameOriginMutation(request, url);
+        const ct = (request.headers.get("content-type") ?? "").toLowerCase();
+        let passcode = "";
+        if (ct.includes("application/x-www-form-urlencoded")) {
+          const buf = new Uint8Array(await request.arrayBuffer());
+          if (buf.byteLength > 4096) {
+            throw new ApiError(413, "PAYLOAD_TOO_LARGE", "Request too large.");
+          }
+          const text = new TextDecoder("utf-8").decode(buf);
+          passcode = new URLSearchParams(text).get("passcode") ?? "";
+        } else if (ct.includes("application/json")) {
+          const body = await readJsonObject(request, 4096, "PAYLOAD_TOO_LARGE");
+          passcode = typeof body.passcode === "string" ? body.passcode : "";
+        } else {
+          return new Response("Unsupported media type.", {
+            status: 415,
+            headers: gateHeaders,
+          });
+        }
+
+        const session = openDbSession(env.DB, {
+          bookmark: extractRequestBookmark(request),
+          preferPrimary: false,
+        });
+        const coreCtx = core.createCoreContext({
+          db: session.db,
+          bucket: env.CONTENT_BUCKET,
+          cache: edgeCache,
+          contentBaseUrl: env.CONTENT_BASE_URL,
+          waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
+        });
+        const unlocked = await core.unlockPublicHtmlDocument(
+          coreCtx,
+          unlockId,
+          passcode,
+        );
+        if (!unlocked.unlocked) {
+          return passcodeGateResponse(
+            unlockId,
+            unlocked.documentTitle,
+            env.ADMIN_ORIGIN,
+            "Incorrect passcode. Please try again.",
+          );
+        }
+        const secureAttr = url.protocol === "https:" ? "; Secure" : "";
+        const cookieHeader = unlocked.token
+          ? `${unlocked.cookieName}=${unlocked.token}; Path=/d/${unlockId}; Max-Age=${unlocked.maxAgeSeconds}; HttpOnly; SameSite=Lax${secureAttr}`
+          : "";
+        return new Response(null, {
+          status: 303,
+          headers: {
+            Location: `/d/${unlockId}`,
+            "Cache-Control": "no-store, no-transform",
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+            ...(cookieHeader ? { "Set-Cookie": cookieHeader } : {}),
+          },
+        });
+      } catch (error) {
+        if (error instanceof ApiError) {
+          return new Response(error.message, {
+            status: error.status,
+            headers: gateHeaders,
+          });
+        }
+        return new Response("Unable to unlock document.", {
+          status: 500,
+          headers: gateHeaders,
+        });
+      }
+    }
+
     const headers = contentHeaders(env.ADMIN_ORIGIN);
     if (!["GET", "HEAD"].includes(request.method))
       return new Response(null, {
@@ -507,11 +666,19 @@ export default {
       waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
     });
 
+    const unlockCookieToken = core.extractCookieValue(
+      request.headers.get("cookie"),
+      core.documentUnlockCookieName(id),
+    );
+    const headerPasscode = request.headers.get(PASSCODE_HEADER);
+
     try {
       const result = await core.getPublicDocumentHtml(coreCtx, id, {
         sdkHash: STORAGE_SDK_HASH,
         injectRuntime: injectDaemonRuntime,
         viewerClaims,
+        unlockCookieToken,
+        passcode: headerPasscode,
       });
       if (!result) {
         if (await core.isUnlistedQuiz(coreCtx, id)) {
@@ -551,6 +718,13 @@ export default {
       });
     } catch (error) {
       if (error instanceof ApiError) {
+        if (error.code === "PASSCODE_REQUIRED") {
+          const docTitle =
+            typeof error.details?.documentTitle === "string"
+              ? error.details.documentTitle
+              : "Protected document";
+          return passcodeGateResponse(id, docTitle, env.ADMIN_ORIGIN);
+        }
         return new Response(error.message, { status: error.status, headers });
       }
       console.error(JSON.stringify({ event: "content_read_failed", id }));

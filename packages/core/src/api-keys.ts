@@ -17,6 +17,7 @@ import {
   type Permission,
 } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
+import { assertApiKeyWithinQuota } from "./entitlements";
 import { validateUuid } from "./validation";
 
 const VALID_SCOPE_SET = new Set<string>(ALL_SCOPES);
@@ -175,14 +176,7 @@ export async function createApiKey(
       ctx.db,
       ctx.actor.workspaceId,
     );
-    if (activeCount >= ctx.entitlements.maxApiKeys) {
-      throw new ApiError(
-        403,
-        "API_KEY_QUOTA_EXCEEDED",
-        `Plan limit of ${ctx.entitlements.maxApiKeys} active API keys reached.`,
-        { tier: ctx.entitlements.tier, maxApiKeys: ctx.entitlements.maxApiKeys },
-      );
-    }
+    assertApiKeyWithinQuota(activeCount, ctx.entitlements);
   }
 
   const { rawKey, prefix } = generateRawApiKey();
