@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 
 interface AccountMenuProps {
   activeIdPrefix?: boolean;
+  isVisible?: boolean;
   session: SessionResponse;
   theme: Theme;
   onToggleTheme: () => void;
@@ -57,6 +58,7 @@ function getInitials(
 
 export function AccountMenu({
   activeIdPrefix = false,
+  isVisible = activeIdPrefix,
   session,
   theme,
   onToggleTheme,
@@ -99,12 +101,12 @@ export function AccountMenu({
   );
 
   useEffect(() => {
-    if (!activeIdPrefix && (open || infoOpen)) {
+    if (!isVisible && (open || infoOpen)) {
       setOpen(false);
       setInfoOpen(false);
       onOpenChange?.(false);
     }
-  }, [activeIdPrefix, open, infoOpen, onOpenChange]);
+  }, [isVisible, open, infoOpen, onOpenChange]);
 
   useLayoutEffect(() => {
     if (!open) {

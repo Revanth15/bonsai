@@ -89,6 +89,30 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   ).toBeVisible();
   await page.keyboard.press("Escape");
 
+  // 2b. Collapse sidebar -> hover left edge peek sidebar -> open account menu by clicking name!
+  await page.locator("#toggle-sidebar").click();
+  await expect(page.locator("#sidebar-peek-zone")).toBeVisible();
+  await page.locator("#sidebar-peek-zone").hover();
+  await expect(page.locator("#sidebar-peek")).toHaveAttribute(
+    "data-open",
+    "true",
+  );
+  await page
+    .locator('#sidebar-peek button[aria-label="Account menu"]')
+    .click();
+  await expect(
+    page.locator('div[role="menu"][aria-label="Account options"][data-open="true"]'),
+  ).toBeVisible();
+  await page
+    .locator(
+      'div[role="menu"][aria-label="Account options"][data-open="true"] button[role="menuitem"]',
+      { hasText: "Plan & billing" },
+    )
+    .click();
+  await expect(page.locator("#plan-billing-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.locator("#toggle-sidebar").click();
+
   // 3. Free user sees Study Growth & Mistake Bank upgrade gate
   await page.locator("#nav-study-insights").click();
   await expect(

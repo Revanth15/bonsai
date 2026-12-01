@@ -47,12 +47,14 @@ interface SidebarContentProps extends Omit<
 > {
   variant: "docked" | "peek";
   activeIds: boolean;
+  isVisible: boolean;
   onAccountMenuOpenChange?: (open: boolean) => void;
 }
 
 function SidebarContent({
   variant,
   activeIds,
+  isVisible,
   documents,
   selectedId,
   insightsOpen,
@@ -312,6 +314,7 @@ function SidebarContent({
 
         <AccountMenu
           activeIdPrefix={activeIds}
+          isVisible={isVisible}
           session={session}
           theme={theme}
           onToggleTheme={onToggleTheme}
@@ -439,7 +442,12 @@ export function DocumentSidebar({
         className="sidebar-shell bg-surface"
       >
         <div className="sidebar-inner">
-          <SidebarContent variant="docked" activeIds={!collapsed} {...props} />
+          <SidebarContent
+            variant="docked"
+            activeIds={!collapsed}
+            isVisible={!collapsed}
+            {...props}
+          />
         </div>
       </aside>
 
@@ -473,6 +481,7 @@ export function DocumentSidebar({
               <SidebarContent
                 variant="peek"
                 activeIds={false}
+                isVisible={peeking}
                 {...props}
                 onOpenCommandMenu={() => {
                   setPeeking(false);
