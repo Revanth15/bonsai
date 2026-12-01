@@ -274,7 +274,11 @@ export function AccountSettingsDialog({
         }
         onOpenChange(next);
       }}
-      className="max-w-[580px]! p-0! overflow-hidden"
+      className={
+        tab === "billing"
+          ? "max-w-[680px]! p-0! overflow-hidden"
+          : "max-w-[580px]! p-0! overflow-hidden"
+      }
     >
       <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
         <div>
@@ -332,8 +336,8 @@ export function AccountSettingsDialog({
         })}
       </div>
 
-      <div className="max-h-[68vh] overflow-y-auto px-5 py-4">
-        {tab === "billing" ? <BillingTabPanel open={open} /> : null}
+      <div className="library-scroll max-h-[68vh] overflow-y-auto px-5 py-4">
+        {tab === "billing" ? <BillingTabPanel open={open} compact /> : null}
 
         {tab === "profile" ? (
           <div className="flex flex-col gap-4">

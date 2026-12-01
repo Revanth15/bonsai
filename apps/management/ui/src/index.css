@@ -985,6 +985,114 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   stroke: rgba(255, 255, 255, 0.72);
 }
 
+/* Plan & Billing dialog surfaces (dark & light) */
+.billing-dialog-surface {
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    var(--dialog-shadow);
+}
+
+:root[data-theme="light"] .billing-dialog-surface {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 24px 64px -16px rgba(15, 23, 42, 0.18),
+    0 4px 16px -4px rgba(15, 23, 42, 0.06);
+}
+
+.billing-hero-card {
+  background:
+    radial-gradient(
+      420px 180px at 85% -15%,
+      rgba(46, 160, 106, 0.18),
+      transparent 70%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(27, 36, 31, 0.96) 0%,
+      rgba(21, 22, 22, 0.98) 45%,
+      var(--surface) 100%
+    );
+  border-color: rgba(46, 160, 106, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(76, 195, 138, 0.24),
+    0 14px 32px -14px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="light"] .billing-hero-card {
+  background:
+    radial-gradient(
+      420px 180px at 85% -15%,
+      rgba(31, 138, 88, 0.12),
+      transparent 72%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(236, 250, 243, 0.92) 0%,
+      rgba(255, 255, 255, 0.99) 46%,
+      #ffffff 100%
+    );
+  border-color: rgba(31, 138, 88, 0.38);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 14px 30px -14px rgba(31, 138, 88, 0.18),
+    0 2px 8px -2px rgba(15, 23, 42, 0.05);
+}
+
+.billing-cta-btn {
+  background: linear-gradient(180deg, #33b075 0%, #26915f 100%);
+  border: 1px solid #207d51;
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 8px 20px -8px rgba(46, 160, 106, 0.55);
+  transition:
+    filter 140ms ease,
+    transform 120ms ease,
+    box-shadow 140ms ease;
+}
+
+.billing-cta-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.billing-cta-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme="light"] .billing-cta-btn {
+  background: linear-gradient(180deg, #229860 0%, #1a7c4d 100%);
+  border: 1px solid #15663f;
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 1px 2px rgba(15, 23, 42, 0.16),
+    0 8px 18px -8px rgba(31, 138, 88, 0.45);
+}
+
+.billing-segment-active {
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="light"] .billing-segment-active {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.08),
+    0 1px 1px rgba(15, 23, 42, 0.04);
+}
+
 .quiz-code-block {
   background: var(--code-bg);
 }

@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Check,
   CreditCard,
   ExternalLink,
+  Minus,
+  ShieldCheck,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -18,49 +20,143 @@ import {
 } from "@/lib/api";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
-const DEMON_CYCLE_OPTIONS: ReadonlyArray<{
+interface DemonCycleOption {
   planId: CheckoutPlanId;
   label: string;
-  price: string;
-  sublabel: string;
-  badge?: string;
-}> = [
+  pill?: string;
+  heroPrice: string;
+  heroUnit: string;
+  strikePrice?: string;
+  billingCaption: string;
+  cardBadge: string;
+  ctaLabel: string;
+}
+
+const DEMON_CYCLE_OPTIONS: ReadonlyArray<DemonCycleOption> = [
   {
     planId: "demon_annual",
     label: "Annual",
-    price: "$29/yr",
-    sublabel: "$2.42/mo · Save 39%",
-    badge: "Best value",
+    pill: "Save 39%",
+    heroPrice: "$2.42",
+    heroUnit: "/ month",
+    strikePrice: "$3.99",
+    billingCaption: "Billed $29 yearly · Save 39% vs. monthly",
+    cardBadge: "Best value",
+    ctaLabel: "Upgrade to Demon — $29/yr",
   },
   {
     planId: "demon_monthly",
     label: "Monthly",
-    price: "$3.99/mo",
-    sublabel: "Cancel anytime",
+    heroPrice: "$3.99",
+    heroUnit: "/ month",
+    billingCaption: "Billed monthly · Cancel anytime",
+    cardBadge: "Flexible",
+    ctaLabel: "Upgrade to Demon — $3.99/mo",
   },
   {
     planId: "demon_semester_pass",
     label: "Semester Pass",
-    price: "$9.99",
-    sublabel: "4 months · One-time",
-    badge: "No auto-renew",
+    pill: "4 mo",
+    heroPrice: "$9.99",
+    heroUnit: "one-time",
+    billingCaption: "4 months of full Demon access · No auto-renew",
+    cardBadge: "No auto-renew",
+    ctaLabel: "Buy 4-Month Pass — $9.99",
   },
 ];
 
-const FREE_FEATURES = [
-  "20 documents & quizzes (1 MiB HTML, 25 MiB R2)",
-  "Remote MCP + 1-Click Claude/ChatGPT Deep Links + CLI",
-  "3 cloud-synced HTML docs (128 KiB state)",
-  "Practice mode & 1 active API key",
+const FREE_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
+  {
+    title: "20 docs & quizzes",
+    detail: "1 MB HTML · 25 MB storage",
+  },
+  {
+    title: "Remote MCP & CLI",
+    detail: "Claude & ChatGPT deep links",
+  },
+  {
+    title: "3 cloud-synced docs",
+    detail: "128 KB saved state",
+  },
+  {
+    title: "Practice mode",
+    detail: "Instant hints & explanations",
+  },
+  {
+    title: "5-version history",
+    detail: "Plus 1 active API key",
+  },
 ];
 
-const DEMON_FEATURES = [
-  "Unlimited docs & quizzes (2,000 soft cap · 10 MiB HTML · 5 GiB R2)",
-  "Unlimited cloud sync (1 MiB state) & 10 API keys",
-  "Mistake Bank, Retry Missed Questions & Topic Mastery + MCP Growth",
-  "Exam Simulation Mode + Print/PDF export",
-  "30-version history & 1-click restore",
-  "Passcode-protected & expiring share links",
+const DEMON_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
+  {
+    title: "2,000 docs & quizzes",
+    detail: "10 MB HTML · 5 GB storage",
+  },
+  {
+    title: "Unlimited cloud sync",
+    detail: "1 MB state per doc",
+  },
+  {
+    title: "Mistake Bank & Mastery",
+    detail: "Retry missed + growth",
+  },
+  {
+    title: "Exam Simulation Mode",
+    detail: "Timed + Print & PDF",
+  },
+  {
+    title: "30-version history",
+    detail: "1-click snapshot restore",
+  },
+  {
+    title: "Protected share links",
+    detail: "Passcodes & 10 API keys",
+  },
+];
+
+type ComparisonValue = boolean | string;
+
+interface ComparisonSection {
+  category: string;
+  rows: ReadonlyArray<{
+    label: string;
+    free: ComparisonValue;
+    demon: ComparisonValue;
+  }>;
+}
+
+const PLAN_COMPARISON: ReadonlyArray<ComparisonSection> = [
+  {
+    category: "Library & storage",
+    rows: [
+      { label: "Documents & quizzes", free: "20", demon: "2,000" },
+      { label: "Max HTML file size", free: "1 MB", demon: "10 MB" },
+      { label: "Workspace storage", free: "25 MB", demon: "5 GB" },
+      { label: "Cloud-synced docs", free: "3", demon: "Unlimited" },
+      { label: "Saved state per doc", free: "128 KB", demon: "1 MB" },
+    ],
+  },
+  {
+    category: "Study & quizzes",
+    rows: [
+      { label: "Interactive practice mode", free: true, demon: true },
+      { label: "Exam Simulation Mode", free: false, demon: true },
+      { label: "Mistake Bank & Retry Missed", free: false, demon: true },
+      { label: "Topic Mastery & growth analytics", free: false, demon: true },
+      { label: "Print & PDF worksheet export", free: false, demon: true },
+    ],
+  },
+  {
+    category: "Sharing, history & automation",
+    rows: [
+      { label: "Version history snapshots", free: "5", demon: "30" },
+      { label: "1-click version restore", free: false, demon: true },
+      { label: "Passcode & expiring share links", free: false, demon: true },
+      { label: "Remote MCP, deep links & CLI", free: true, demon: true },
+      { label: "Active API keys", free: "1", demon: "10" },
+    ],
+  },
 ];
 
 function UsageMeter({
@@ -76,31 +172,96 @@ function UsageMeter({
 }) {
   const pct = ratio === null ? 0 : Math.min(100, Math.round(ratio * 100));
   const nearLimit = ratio !== null && ratio >= 0.85;
+  const elevated = ratio !== null && ratio >= 0.65 && !nearLimit;
   return (
-    <div className="rounded-lg border border-border bg-background px-3 py-2">
-      <div className="flex items-baseline justify-between gap-2 text-[11.5px]">
-        <span className="font-medium text-secondary">{label}</span>
-        <span className="font-mono text-[11px] text-foreground tabular-nums">
-          {currentLabel}{" "}
-          <span className="text-muted-foreground">/ {limitLabel}</span>
+    <div className="flex flex-col justify-between rounded-lg border border-border/80 bg-background/85 px-3 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-[11px] font-medium text-muted-foreground">
+          {label}
+        </span>
+        {ratio === null ? (
+          <span className="shrink-0 rounded-full bg-primary-soft px-1.5 py-0.5 text-[9.5px] leading-none font-semibold text-primary-text">
+            Unlimited
+          </span>
+        ) : null}
+      </div>
+      <div className="mt-1 flex items-baseline gap-1 font-mono text-[12px] tabular-nums">
+        <span className="font-semibold text-foreground">{currentLabel}</span>
+        <span className="text-[11px] text-muted-foreground">
+          / {limitLabel}
         </span>
       </div>
-      {ratio !== null ? (
-        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
+      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-surface-hover">
+        {ratio !== null ? (
           <div
             className={cn(
               "h-full rounded-full transition-all",
-              nearLimit ? "bg-destructive" : "bg-primary",
+              nearLimit
+                ? "bg-destructive"
+                : elevated
+                  ? "bg-amber-500"
+                  : "bg-primary",
             )}
-            style={{ width: `${pct}%` }}
+            style={{ width: `${Math.max(pct, pct > 0 ? 4 : 0)}%` }}
           />
-        </div>
-      ) : null}
+        ) : (
+          <div className="h-full w-full rounded-full bg-primary/25" />
+        )}
+      </div>
     </div>
   );
 }
 
-export function BillingTabPanel({ open }: { open: boolean }) {
+function ComparisonCell({
+  value,
+  highlight = false,
+}: {
+  value: ComparisonValue;
+  highlight?: boolean;
+}) {
+  if (typeof value === "boolean") {
+    return value ? (
+      <span
+        className={cn(
+          "inline-flex h-5 w-5 items-center justify-center rounded-full",
+          highlight
+            ? "bg-primary-soft text-primary-text"
+            : "bg-surface-hover text-secondary",
+        )}
+        aria-label="Included"
+      >
+        <Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />
+      </span>
+    ) : (
+      <span
+        className="inline-flex h-5 w-5 items-center justify-center text-muted-foreground/50"
+        aria-label="Not included"
+      >
+        <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+      </span>
+    );
+  }
+  return (
+    <span
+      className={cn(
+        "text-[12px] tabular-nums",
+        highlight
+          ? "font-semibold text-foreground"
+          : "font-medium text-secondary",
+      )}
+    >
+      {value}
+    </span>
+  );
+}
+
+export function BillingTabPanel({
+  open,
+  compact = false,
+}: {
+  open: boolean;
+  compact?: boolean;
+}) {
   const [selectedPlan, setSelectedPlan] =
     useState<CheckoutPlanId>("demon_annual");
 
@@ -145,15 +306,19 @@ export function BillingTabPanel({ open }: { open: boolean }) {
 
   if (billingQuery.isLoading) {
     return (
-      <p className="py-6 text-center text-[12.5px] text-muted-foreground">
-        Loading plan &amp; usage…
-      </p>
+      <div className="flex flex-col gap-3.5 py-2">
+        <div className="skeleton-block h-24 rounded-xl" />
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div className="skeleton-block h-72 rounded-2xl" />
+          <div className="skeleton-block h-72 rounded-2xl" />
+        </div>
+      </div>
     );
   }
 
   if (billingQuery.error || !billingQuery.data) {
     return (
-      <p className="py-6 text-center text-[12.5px] text-destructive">
+      <p className="py-8 text-center text-[12.5px] text-destructive">
         {billingQuery.error instanceof Error
           ? billingQuery.error.message
           : "Unable to load billing status."}
@@ -163,33 +328,36 @@ export function BillingTabPanel({ open }: { open: boolean }) {
 
   const data = billingQuery.data;
   const { entitlements, usage, subscription } = data;
-  const isPaid = data.planTier === "demon" || data.planTier === "centre";
+  const isPaid = data.planTier !== "free";
   const isSemesterPass = subscription?.billingCycle === "semester_pass";
   const hasStripeCustomer = Boolean(subscription);
+  const activeOption =
+    DEMON_CYCLE_OPTIONS.find((opt) => opt.planId === selectedPlan) ??
+    DEMON_CYCLE_OPTIONS[0];
 
   return (
-    <div id="billing-panel" className="flex flex-col gap-4">
-      {/* Current Plan Summary */}
-      <div className="rounded-xl border border-border bg-background p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[14px] font-semibold text-foreground">
+    <div id="billing-panel" className="flex flex-col gap-5">
+      {/* Workspace Current Plan & Live Usage Strip */}
+      <div className="rounded-xl border border-border bg-surface-sub p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="truncate text-[13.5px] font-semibold text-foreground">
                 {data.workspaceName}
               </span>
               <span
                 data-testid="billing-current-tier"
                 className={cn(
-                  "rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide",
+                  "rounded-full border px-2 py-0.5 text-[10px] leading-none font-semibold uppercase tracking-wider",
                   isPaid
                     ? "border-primary-border bg-primary-soft text-primary-text"
-                    : "border-border bg-surface text-muted-foreground",
+                    : "border-border-strong bg-surface text-secondary",
                 )}
               >
                 {data.planTier}
               </span>
               {subscription ? (
-                <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] font-medium text-secondary capitalize">
+                <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] leading-none font-medium text-muted-foreground capitalize">
                   {subscription.status.replace("_", " ")}
                 </span>
               ) : null}
@@ -199,32 +367,32 @@ export function BillingTabPanel({ open }: { open: boolean }) {
                 isSemesterPass ? (
                   <>
                     4-Month Semester Pass · Active until{" "}
-                    <strong className="text-foreground">
+                    <strong className="font-medium text-foreground">
                       {formatDate(subscription.currentPeriodEnd)}
                     </strong>
                   </>
                 ) : subscription.cancelAtPeriodEnd ? (
                   <>
                     Cancels at period end on{" "}
-                    <strong className="text-foreground">
+                    <strong className="font-medium text-foreground">
                       {formatDate(subscription.currentPeriodEnd)}
                     </strong>
                   </>
                 ) : (
                   <>
                     {subscription.billingCycle === "annual"
-                      ? "Annual plan"
-                      : "Monthly plan"}{" "}
+                      ? "Annual billing"
+                      : "Monthly billing"}{" "}
                     · Renews{" "}
-                    <strong className="text-foreground">
+                    <strong className="font-medium text-foreground">
                       {formatDate(subscription.currentPeriodEnd)}
                     </strong>
                   </>
                 )
               ) : isPaid ? (
-                "Active paid tier enabled on this workspace."
+                "Active paid plan enabled on this workspace."
               ) : (
-                "Free tier — upgrade to Demon for serious study & unlimited scale."
+                "You’re on the Free plan. Upgrade anytime for unlimited study tools."
               )}
             </p>
           </div>
@@ -234,22 +402,26 @@ export function BillingTabPanel({ open }: { open: boolean }) {
               id="manage-billing-btn"
               type="button"
               variant="default"
+              size="sm"
               disabled={portalMutation.isPending || !data.stripeConfigured}
               onClick={() => portalMutation.mutate()}
+              className="shrink-0"
             >
               <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
                 {portalMutation.isPending ? "Opening…" : "Manage billing"}
               </span>
-              <ExternalLink className="h-3 w-3 opacity-75" aria-hidden="true" />
+              <ExternalLink className="h-3 w-3 opacity-70" aria-hidden="true" />
             </Button>
           ) : null}
         </div>
 
-        {/* Live Usage Meters */}
         <div
           data-testid="billing-usage-meters"
-          className="mt-3 grid grid-cols-2 gap-2"
+          className={cn(
+            "mt-3 grid gap-2",
+            compact ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4",
+          )}
         >
           <UsageMeter
             label="Documents"
@@ -258,17 +430,17 @@ export function BillingTabPanel({ open }: { open: boolean }) {
             ratio={usage.documentCount / entitlements.maxDocuments}
           />
           <UsageMeter
-            label="R2 Storage"
+            label="Storage"
             currentLabel={formatBytes(usage.storageUsedBytes)}
             limitLabel={formatBytes(entitlements.maxStorageBytes)}
             ratio={usage.storageUsedBytes / entitlements.maxStorageBytes}
           />
           <UsageMeter
-            label="Cloud-synced docs"
+            label="Cloud sync"
             currentLabel={String(usage.cloudSyncedDocCount)}
             limitLabel={
               entitlements.maxCloudSyncedDocs === null
-                ? "Unlimited"
+                ? "∞"
                 : String(entitlements.maxCloudSyncedDocs)
             }
             ratio={
@@ -278,7 +450,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
             }
           />
           <UsageMeter
-            label="Active API keys"
+            label="API keys"
             currentLabel={String(usage.activeApiKeyCount)}
             limitLabel={String(entitlements.maxApiKeys)}
             ratio={usage.activeApiKeyCount / entitlements.maxApiKeys}
@@ -286,142 +458,315 @@ export function BillingTabPanel({ open }: { open: boolean }) {
         </div>
       </div>
 
-      {/* Pricing & Tier Options */}
-      <div
-        data-testid="demon-upgrade-card"
-        className="rounded-xl border border-primary-border bg-surface p-4"
-      >
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[14px] font-semibold text-foreground">
-            <Sparkles
-              className="h-4 w-4 text-primary-text"
-              aria-hidden="true"
-            />
-            <span>
-              {isPaid && !isSemesterPass
-                ? "Demon Plan"
-                : isSemesterPass
-                  ? "Extend or Switch to Demon"
-                  : "Upgrade to Demon"}
-            </span>
-          </div>
-          <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold text-primary-text">
-            {isPaid && !isSemesterPass ? "Active plan" : "Student-calibrated"}
-          </span>
-        </div>
-
-        {/* Billing Cycle Picker */}
-        <div className="mb-3 grid grid-cols-3 gap-1.5">
+      {/* Billing Cycle Segmented Switcher */}
+      <div className="flex flex-col items-center gap-1.5">
+        <div
+          role="radiogroup"
+          aria-label="Billing cycle"
+          className="inline-flex flex-wrap items-center justify-center gap-1 rounded-xl border border-border bg-surface-sub p-1"
+        >
           {DEMON_CYCLE_OPTIONS.map((opt) => {
             const active = selectedPlan === opt.planId;
             return (
               <button
                 key={opt.planId}
                 type="button"
+                role="radio"
+                aria-checked={active}
                 data-testid={`plan-option-${opt.planId}`}
                 onClick={() => setSelectedPlan(opt.planId)}
                 className={cn(
-                  "flex cursor-pointer flex-col rounded-lg border p-2.5 text-left transition-colors",
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-medium transition-all",
                   active
-                    ? "border-primary bg-primary-soft"
-                    : "border-border bg-background hover:bg-surface-hover",
+                    ? "billing-segment-active text-foreground"
+                    : "border-transparent bg-transparent text-muted-foreground hover:text-foreground",
                 )}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] font-semibold text-foreground">
-                    {opt.label}
+                <span>{opt.label}</span>
+                {opt.pill ? (
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold",
+                      opt.planId === "demon_annual"
+                        ? "bg-primary-soft text-primary-text"
+                        : active
+                          ? "bg-surface-hover text-secondary"
+                          : "bg-surface text-muted-foreground",
+                    )}
+                  >
+                    {opt.pill}
                   </span>
-                </div>
-                <div className="mt-1 text-[14px] font-bold text-foreground tabular-nums">
-                  {opt.price}
-                </div>
-                <div className="mt-0.5 text-[10px] leading-tight text-muted-foreground">
-                  {opt.sublabel}
-                </div>
+                ) : null}
               </button>
             );
           })}
         </div>
-
-        <ul className="m-0 mb-3.5 list-none space-y-1.5 p-0 text-[12px] text-secondary">
-          {DEMON_FEATURES.map((feat) => (
-            <li key={feat} className="flex items-start gap-2">
-              <Check
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-text"
-                aria-hidden="true"
-              />
-              <span>{feat}</span>
-            </li>
-          ))}
-        </ul>
-
-        {!isPaid || isSemesterPass ? (
-          data.canManageBilling ? (
-            <div className="flex flex-col gap-2">
-              <Button
-                id="upgrade-demon-btn"
-                type="button"
-                variant="primary"
-                disabled={checkoutMutation.isPending || !data.stripeConfigured}
-                onClick={() => checkoutMutation.mutate(selectedPlan)}
-                className="w-full justify-center"
-              >
-                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {checkoutMutation.isPending
-                    ? "Redirecting to Stripe…"
-                    : selectedPlan === "demon_semester_pass"
-                      ? "Buy 4-Month Semester Pass ($9.99)"
-                      : selectedPlan === "demon_annual"
-                        ? "Upgrade to Demon Annual ($29/yr)"
-                        : "Upgrade to Demon Monthly ($3.99/mo)"}
-                </span>
-              </Button>
-              {!data.stripeConfigured ? (
-                <p className="m-0 text-center text-[11px] text-muted-foreground">
-                  Local mode: configure{" "}
-                  <code className="font-mono text-[10.5px]">
-                    STRIPE_SECRET_KEY
-                  </code>{" "}
-                  &amp; price IDs in{" "}
-                  <code className="font-mono text-[10.5px]">.dev.vars</code> to
-                  launch live Stripe Checkout.
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <p className="m-0 text-[11.5px] text-muted-foreground">
-              Only workspace owners and admins can manage billing upgrades.
-            </p>
-          )
-        ) : null}
       </div>
 
-      {/* Free vs Centre Quick Comparison */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <div className="rounded-lg border border-border bg-background p-3">
-          <div className="mb-1.5 text-[11.5px] font-semibold text-foreground">
-            Free Tier ($0)
+      {/* Side-by-Side Plan Cards: Free vs Demon */}
+      <div
+        className={cn(
+          "grid items-stretch gap-3.5",
+          compact ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1 md:grid-cols-2",
+        )}
+      >
+        {/* Free Plan Card */}
+        <div className="flex flex-col rounded-2xl border border-border bg-background/75 p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="m-0 text-[16px] font-semibold tracking-tight text-foreground">
+              Free
+            </h3>
+            {!isPaid ? (
+              <span className="rounded-full border border-border-strong bg-surface px-2.5 py-0.5 text-[10.5px] font-medium text-secondary">
+                Current plan
+              </span>
+            ) : null}
           </div>
-          <ul className="m-0 list-none space-y-1 p-0 text-[11px] text-muted-foreground">
-            {FREE_FEATURES.map((f) => (
-              <li key={f}>· {f}</li>
-            ))}
-          </ul>
+          <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-muted-foreground">
+            Essential HTML hosting, practice quizzes, and MCP tools to get
+            started.
+          </p>
+
+          <div className="mt-4 mb-4">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[32px] leading-none font-bold tracking-tight text-foreground tabular-nums">
+                $0
+              </span>
+              <span className="text-[12.5px] font-medium text-muted-foreground">
+                / forever
+              </span>
+            </div>
+            <p className="mt-1.5 mb-0 text-[11.5px] text-muted-foreground">
+              No credit card required
+            </p>
+          </div>
+
+          <div className="mb-5">
+            <div className="flex h-9 w-full items-center justify-center rounded-lg border border-border bg-surface text-[12px] font-medium text-muted-foreground select-none">
+              {!isPaid ? "Current plan" : "Included in Demon"}
+            </div>
+          </div>
+
+          <div className="border-t border-border/80 pt-4">
+            <div className="mb-2.5 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+              Includes
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+              {FREE_HIGHLIGHTS.map((item) => (
+                <li
+                  key={item.title}
+                  className="flex items-start gap-2.5 text-[12px] leading-snug"
+                >
+                  <Check
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                    strokeWidth={2.25}
+                    aria-hidden="true"
+                  />
+                  <span className="text-secondary">
+                    <strong className="font-medium text-foreground">
+                      {item.title}
+                    </strong>{" "}
+                    <span className="text-muted-foreground">
+                      · {item.detail}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
-        <div className="rounded-lg border border-border bg-background p-3">
-          <div className="mb-1.5 flex items-center justify-between text-[11.5px] font-semibold text-foreground">
-            <span>Tuition Centre</span>
-            <span className="rounded-full border border-border bg-surface px-1.5 py-0.5 text-[9.5px] text-muted-foreground">
-              Stage 5
+
+        {/* Demon Plan Card (Recommended Hero) */}
+        <div
+          data-testid="demon-upgrade-card"
+          className="billing-hero-card relative flex flex-col rounded-2xl border p-5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Sparkles
+                className="h-4 w-4 text-primary-text"
+                aria-hidden="true"
+              />
+              <h3 className="m-0 text-[16px] font-semibold tracking-tight text-foreground">
+                Demon
+              </h3>
+            </div>
+            <span className="rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[10.5px] font-semibold text-primary-text">
+              {isPaid && !isSemesterPass
+                ? "Active plan"
+                : activeOption.cardBadge}
             </span>
           </div>
-          <p className="m-0 text-[11px] leading-[1.5] text-muted-foreground">
-            Seat-based organization workspaces with classes, join codes,
-            version-pinned assignments, timed anti-cheat exams, and a teacher
-            grading queue.
+          <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-secondary">
+            Built for serious study, exam simulation, and virtually unlimited
+            scale.
           </p>
+
+          <div className="mt-4 mb-4">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[32px] leading-none font-bold tracking-tight text-foreground tabular-nums">
+                {activeOption.heroPrice}
+              </span>
+              <span className="text-[12.5px] font-medium text-secondary">
+                {activeOption.heroUnit}
+              </span>
+              {activeOption.strikePrice ? (
+                <span className="ml-1 text-[13px] font-medium text-muted-foreground line-through tabular-nums">
+                  {activeOption.strikePrice}
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-1.5 mb-0 text-[11.5px] text-secondary">
+              {activeOption.billingCaption}
+            </p>
+          </div>
+
+          <div className="mb-5">
+            {!isPaid || isSemesterPass ? (
+              data.canManageBilling ? (
+                <button
+                  id="upgrade-demon-btn"
+                  type="button"
+                  disabled={checkoutMutation.isPending || !data.stripeConfigured}
+                  onClick={() => checkoutMutation.mutate(selectedPlan)}
+                  className="billing-cta-btn inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-65"
+                >
+                  <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {checkoutMutation.isPending
+                      ? "Redirecting to Stripe…"
+                      : activeOption.ctaLabel}
+                  </span>
+                </button>
+              ) : (
+                <div className="flex h-9 w-full items-center justify-center rounded-lg border border-border bg-surface px-3 text-center text-[11.5px] text-muted-foreground">
+                  Workspace owners &amp; admins manage upgrades
+                </div>
+              )
+            ) : hasStripeCustomer && data.canManageBilling ? (
+              <Button
+                type="button"
+                variant="default"
+                disabled={portalMutation.isPending || !data.stripeConfigured}
+                onClick={() => portalMutation.mutate()}
+                className="h-9 w-full justify-center rounded-lg text-[12.5px]"
+              >
+                <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {portalMutation.isPending
+                    ? "Opening Stripe…"
+                    : "Manage subscription"}
+                </span>
+                <ExternalLink
+                  className="h-3 w-3 opacity-70"
+                  aria-hidden="true"
+                />
+              </Button>
+            ) : (
+              <div className="flex h-9 w-full items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-[12px] font-semibold text-primary-text select-none">
+                Current active plan
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-primary-border/40 pt-4">
+            <div className="mb-2.5 text-[10.5px] font-semibold tracking-wider text-primary-text uppercase">
+              Everything in Free, plus
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+              {DEMON_HIGHLIGHTS.map((item) => (
+                <li
+                  key={item.title}
+                  className="flex items-start gap-2.5 text-[12px] leading-snug"
+                >
+                  <Check
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-text"
+                    strokeWidth={2.5}
+                    aria-hidden="true"
+                  />
+                  <span className="text-secondary">
+                    <strong className="font-medium text-foreground">
+                      {item.title}
+                    </strong>{" "}
+                    <span className="text-muted-foreground">
+                      · {item.detail}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
+      </div>
+
+      {/* Detailed Feature Comparison Matrix */}
+      <div className="overflow-hidden rounded-2xl border border-border bg-background/65">
+        <div className="flex items-center justify-between border-b border-border bg-surface-sub px-4 py-2.5">
+          <span className="text-[12px] font-semibold text-foreground">
+            Compare plans
+          </span>
+          <span className="text-[11px] text-muted-foreground">
+            Side-by-side limits &amp; study tools
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-border text-[11px] font-semibold text-muted-foreground">
+                <th className="py-2.5 pr-3 pl-4 font-medium">Feature</th>
+                <th className="w-[96px] px-3 py-2.5 text-center font-semibold text-secondary sm:w-[120px]">
+                  Free
+                </th>
+                <th className="w-[104px] bg-primary-soft/45 px-3 py-2.5 text-center font-semibold text-primary-text sm:w-[130px]">
+                  Demon
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/60 text-[12px]">
+              {PLAN_COMPARISON.map((section) => (
+                <Fragment key={section.category}>
+                  <tr className="bg-surface-sub/60">
+                    <td
+                      colSpan={3}
+                      className="px-4 py-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                    >
+                      {section.category}
+                    </td>
+                  </tr>
+                  {section.rows.map((row) => (
+                    <tr
+                      key={row.label}
+                      className="transition-colors hover:bg-surface-hover/40"
+                    >
+                      <td className="py-2 pr-3 pl-4 text-secondary">
+                        {row.label}
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <ComparisonCell value={row.free} />
+                      </td>
+                      <td className="bg-primary-soft/20 px-3 py-2 text-center">
+                        <ComparisonCell value={row.demon} highlight />
+                      </td>
+                    </tr>
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Trust Footer */}
+      <div className="flex flex-wrap items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
+        <ShieldCheck
+          className="h-3.5 w-3.5 text-primary-text"
+          aria-hidden="true"
+        />
+        <span>
+          Secured by Stripe · Switch or cancel anytime · Instant workspace
+          activation
+        </span>
       </div>
     </div>
   );
