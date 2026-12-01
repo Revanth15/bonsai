@@ -1,11 +1,25 @@
-import type {
-  DocumentList,
-  DocumentMetadata,
-  DocumentStateList,
+import {
+  D1_BOOKMARK_HEADER,
+  type DocumentList,
+  type DocumentMetadata,
+  type DocumentStateList,
+  type DocumentVersionList,
+  type FolderList,
+  type WorkspaceSummary,
 } from "../../../../../packages/contracts/src/index";
 
+let latestD1Bookmark: string | null = null;
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
+  const headers = new Headers(init?.headers);
+  if (latestD1Bookmark && !headers.has(D1_BOOKMARK_HEADER)) {
+    headers.set(D1_BOOKMARK_HEADER, latestD1Bookmark);
+  }
+  const response = await fetch(path, { ...init, headers });
+  const nextBookmark = response.headers.get(D1_BOOKMARK_HEADER);
+  if (nextBookmark) {
+    latestD1Bookmark = nextBookmark;
+  }
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     throw new Error(
@@ -17,12 +31,32 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const documentKeys = {
   all: ["documents"] as const,
+  workspace: () => ["workspace"] as const,
+  folders: () => ["folders"] as const,
   lists: () => [...documentKeys.all, "list"] as const,
   list: (search: string) => [...documentKeys.lists(), search] as const,
   details: () => [...documentKeys.all, "detail"] as const,
   detail: (id: string) => [...documentKeys.details(), id] as const,
   states: (id: string) => [...documentKeys.detail(id), "states"] as const,
+  versions: (id: string) => [...documentKeys.detail(id), "versions"] as const,
 };
+
+export function getWorkspace(signal?: AbortSignal): Promise<WorkspaceSummary> {
+  return apiFetch<WorkspaceSummary>("/v1/workspace", { signal });
+}
+
+export function listFolders(signal?: AbortSignal): Promise<FolderList> {
+  return apiFetch<FolderList>("/v1/folders", { signal });
+}
+
+export function listDocumentVersions(
+  id: string,
+  signal?: AbortSignal,
+): Promise<DocumentVersionList> {
+  return apiFetch<DocumentVersionList>(`/v1/documents/${id}/versions`, {
+    signal,
+  });
+}
 
 export function listDocuments(
   search: string,

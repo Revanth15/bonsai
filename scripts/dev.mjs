@@ -3,7 +3,9 @@ import { build } from "esbuild";
 import { parse } from "jsonc-parser";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { buildClientBundles } from "./build-client.mjs";
+
 await buildClientBundles(false);
+
 const workers = [];
 for (const app of ["management", "content"]) {
   const config = parse(await readFile(`apps/${app}/wrangler.jsonc`, "utf8"));
@@ -21,6 +23,7 @@ for (const app of ["management", "content"]) {
     compatibilityDate: config.compatibility_date,
     bindings: config.vars,
     d1Databases: { DB: "html-daemon-local" },
+    r2Buckets: { CONTENT_BUCKET: "html-daemon-content-local" },
     ...(app === "management"
       ? {
           assets: {
@@ -36,7 +39,16 @@ for (const app of ["management", "content"]) {
     ],
   });
 }
-// One runtime owns the shared local D1 database, avoiding concurrent SQLite locks.
+
+function splitSqlStatements(sql) {
+  return sql
+    .replace(/--[^\n]*/g, "")
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+// One runtime owns the shared local D1 database and R2 bucket, avoiding concurrent locks.
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     port: 0,
@@ -46,12 +58,14 @@ const mf = new Miniflare(
   }),
 );
 await mf.ready;
+
 const db = await mf.getD1Database("DB", "html-daemon");
 await db
   .prepare(
     "CREATE TABLE IF NOT EXISTS _local_migrations (name TEXT PRIMARY KEY)",
   )
   .run();
+
 for (const file of (await readdir("migrations"))
   .filter((f) => f.endsWith(".sql"))
   .sort()) {
@@ -60,26 +74,27 @@ for (const file of (await readdir("migrations"))
       .prepare("SELECT name FROM _local_migrations WHERE name=?")
       .bind(file)
       .first()
-  )
+  ) {
     continue;
+  }
   const sql = await readFile("migrations/" + file, "utf8");
+  const statements = splitSqlStatements(sql);
   await db.batch([
-    ...sql
-      .split(";")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((s) => db.prepare(s)),
+    ...statements.map((s) => db.prepare(s)),
     db.prepare("INSERT INTO _local_migrations(name) VALUES (?)").bind(file),
   ]);
 }
-if (process.argv.includes("--migrate-only")) await mf.dispose();
-else {
+
+if (process.argv.includes("--migrate-only")) {
+  await mf.dispose();
+} else {
   console.log(
     "Admin/API: http://localhost:8787\nHTML viewer: http://localhost:8788/d/{id}",
   );
-  for (const signal of ["SIGINT", "SIGTERM"])
+  for (const signal of ["SIGINT", "SIGTERM"]) {
     process.on(signal, async () => {
       await mf.dispose();
       process.exit(0);
     });
+  }
 }

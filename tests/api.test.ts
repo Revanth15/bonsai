@@ -29,6 +29,7 @@ const bindings = env as ManagementEnv & {
 };
 const contentEnv = {
   DB: bindings.DB,
+  CONTENT_BUCKET: bindings.CONTENT_BUCKET,
   CONTENT_BASE_URL: "http://localhost:8788/d/{id}",
   ADMIN_ORIGIN: "http://localhost:8787",
 } as ContentEnv;
@@ -51,7 +52,14 @@ async function create(body: Record<string, unknown> = {}) {
 }
 beforeAll(() => applyD1Migrations(bindings.DB, bindings.TEST_MIGRATIONS));
 beforeEach(async () => {
-  await bindings.DB.prepare("DELETE FROM documents").run();
+  await bindings.DB.batch([
+    bindings.DB.prepare("DELETE FROM documents_fts"),
+    bindings.DB.prepare("DELETE FROM documents"),
+    bindings.DB.prepare("DELETE FROM folders"),
+    bindings.DB.prepare(
+      "UPDATE workspaces SET storage_used_bytes = 0 WHERE id = 'ws_default'",
+    ),
+  ]);
 });
 it("round-trips exact UTF-8 bytes and returns isolated content headers", async () => {
   const response = await create();
@@ -172,18 +180,22 @@ it("paginates without duplicates and treats search as literal text", async () =>
   expect((await request("/v1/documents?cursor=bad")).status).toBe(400);
 
   const cols =
-    "id,title,filename,size_bytes,content_sha256,version,created_at,updated_at";
+    "id,workspace_id,title,filename,size_bytes,content_sha256,version,created_at,updated_at";
   const cursorPlan = (
     await bindings.DB.prepare(
-      `EXPLAIN QUERY PLAN SELECT ${cols} FROM documents WHERE (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT 26`,
+      `EXPLAIN QUERY PLAN SELECT ${cols} FROM documents WHERE workspace_id = ? AND (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT 26`,
     )
-      .bind("2026-01-01T00:00:00.000Z", "00000000-0000-4000-8000-000000000000")
+      .bind(
+        "ws_default",
+        "2026-01-01T00:00:00.000Z",
+        "00000000-0000-4000-8000-000000000000",
+      )
       .all<{ detail: string }>()
   ).results
     .map((r) => r.detail)
     .join(" ");
-  expect(cursorPlan).toContain("USING COVERING INDEX documents_list_covering");
-  expect(cursorPlan).toContain("(created_at,id)<(?,?)");
+  expect(cursorPlan).toContain("USING INDEX documents_workspace_list");
+  expect(cursorPlan).not.toContain("TEMP B-TREE");
 });
 it("rejects oversized, malformed and cross-origin input", async () => {
   expect((await create({ html: "a".repeat(1048577) })).status).toBe(413);

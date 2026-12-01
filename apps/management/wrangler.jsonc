@@ -22,6 +22,12 @@
       "migrations_dir": "../../migrations",
     },
   ],
+  "r2_buckets": [
+    {
+      "binding": "CONTENT_BUCKET",
+      "bucket_name": "html-daemon-content-local",
+    },
+  ],
   "assets": {
     "directory": "dist",
     "binding": "ASSETS",
@@ -39,6 +45,12 @@
           "database_name": "html-daemon-staging",
           "database_id": "3e3a003a-2493-493f-a4d9-4b25b80af53f",
           "migrations_dir": "../../migrations",
+        },
+      ],
+      "r2_buckets": [
+        {
+          "binding": "CONTENT_BUCKET",
+          "bucket_name": "html-daemon-content-staging",
         },
       ],
       "workers_dev": false,
@@ -61,6 +73,12 @@
           "database_name": "html-daemon",
           "database_id": "09adda9a-09ad-4444-a27f-f7ccbe470b0b",
           "migrations_dir": "../../migrations",
+        },
+      ],
+      "r2_buckets": [
+        {
+          "binding": "CONTENT_BUCKET",
+          "bucket_name": "html-daemon-content",
         },
       ],
       "workers_dev": false,

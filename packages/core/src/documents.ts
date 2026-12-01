@@ -1,0 +1,832 @@
+import {
+  ApiError,
+  htmlObjectKey,
+  viewUrl,
+  type DocumentKind,
+  type DocumentList,
+  type DocumentMetadata,
+  type DocumentVersionList,
+  type DocumentVersionSummary,
+  type DocumentVisibility,
+} from "../../contracts/src/index";
+import { checksum } from "../../contracts/src/http";
+import * as store from "../../storage/src/index";
+import { assertPermission } from "./authz";
+import { currentTimestamp, type CoreContext } from "./context";
+import {
+  assertDocumentCountWithinQuota,
+  assertHtmlWithinLimit,
+  assertStorageWithinQuota,
+} from "./entitlements";
+import {
+  encodeDocumentCursor,
+  parseDocumentCursor,
+  validateChangeSummary,
+  validateDocumentKind,
+  validateHtmlContent,
+  validatePositiveVersion,
+  validateSubject,
+  validateTags,
+  validateTextField,
+  validateUuid,
+  validateVisibility,
+} from "./validation";
+
+export type ContentReadSource = "cache" | "r2" | "d1-legacy";
+
+export function toDocumentMetadata(
+  row: store.DocumentMetadataRow,
+  contentBaseUrl: string,
+): DocumentMetadata {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    ownerId: row.owner_id,
+    kind: row.kind,
+    schemaVersion: row.schema_version,
+    title: row.title,
+    filename: row.filename,
+    sizeBytes: row.size_bytes,
+    contentSha256: row.content_sha256,
+    version: row.version,
+    visibility: row.visibility,
+    folderId: row.folder_id,
+    subject: row.subject,
+    tags: store.parseTagsJson(row.tags_json),
+    questionCount: row.question_count,
+    expiresAt: row.expires_at,
+    hasPasscode: Boolean(row.passcode_hash),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    viewUrl: viewUrl(contentBaseUrl, row.id),
+    downloadUrl: `/v1/documents/${row.id}/content`,
+  };
+}
+
+function toVersionSummary(
+  row: store.DocumentVersionRow,
+): DocumentVersionSummary {
+  return {
+    id: row.id,
+    documentId: row.document_id,
+    version: row.version,
+    kind: row.kind,
+    sizeBytes: row.size_bytes,
+    contentSha256: row.content_sha256,
+    createdBy: row.created_by,
+    changeSummary: row.change_summary,
+    createdAt: row.created_at,
+  };
+}
+
+async function missedDocumentMutation(
+  ctx: CoreContext,
+  id: string,
+): Promise<never> {
+  if (!(await store.documentExists(ctx.db, id, ctx.actor.workspaceId))) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+  throw new ApiError(
+    412,
+    "VERSION_CONFLICT",
+    "Document changed. Fetch its current version before retrying.",
+  );
+}
+
+async function verifyFolderInWorkspace(
+  ctx: CoreContext,
+  folderId: string | null,
+): Promise<void> {
+  if (folderId === null) return;
+  const exists = await store.folderExists(
+    ctx.db,
+    ctx.actor.workspaceId,
+    folderId,
+  );
+  if (!exists) {
+    throw new ApiError(404, "FOLDER_NOT_FOUND", "Folder not found.");
+  }
+}
+
+export interface CreateDocumentInput {
+  title: unknown;
+  filename: unknown;
+  html: unknown;
+  folderId?: unknown;
+  subject?: unknown;
+  tags?: unknown;
+  visibility?: unknown;
+  changeSummary?: unknown;
+}
+
+export async function createDocument(
+  ctx: CoreContext,
+  input: CreateDocumentInput,
+): Promise<DocumentMetadata> {
+  assertPermission(ctx.actor, "documents:write");
+
+  const title = validateTextField(input.title, "title");
+  const filename = validateTextField(input.filename, "filename");
+  const { bytes } = validateHtmlContent(
+    input.html,
+    ctx.entitlements.maxHtmlBytes,
+  );
+  assertHtmlWithinLimit(bytes.length, ctx.entitlements);
+
+  const folderId =
+    input.folderId !== undefined && input.folderId !== null
+      ? validateUuid(input.folderId, "INVALID_FOLDER_ID", "folder ID")
+      : null;
+  await verifyFolderInWorkspace(ctx, folderId);
+
+  const subject = validateSubject(input.subject);
+  const tags = validateTags(input.tags);
+  const visibility: DocumentVisibility =
+    input.visibility !== undefined
+      ? validateVisibility(input.visibility)
+      : "private";
+  const changeSummary = validateChangeSummary(input.changeSummary);
+
+  if (ctx.entitlements.enforceQuotas) {
+    const [workspace, docCount] = await Promise.all([
+      store.getWorkspace(ctx.db, ctx.actor.workspaceId),
+      store.countWorkspaceDocuments(ctx.db, ctx.actor.workspaceId),
+    ]);
+    assertDocumentCountWithinQuota(docCount, ctx.entitlements);
+    if (workspace) {
+      assertStorageWithinQuota(
+        workspace.storage_used_bytes,
+        bytes.length,
+        ctx.entitlements,
+      );
+    }
+  }
+
+  const now = currentTimestamp(ctx);
+  const id = crypto.randomUUID();
+  const sha256 = await checksum(bytes);
+  const r2Key = htmlObjectKey(ctx.actor.workspaceId, id, 1);
+
+  // Write immutable blob to R2 first; clean up if D1 commit fails.
+  const putResult = await store.putImmutableBlob(ctx.bucket, r2Key, bytes, {
+    contentType: "text/html; charset=utf-8",
+    sha256,
+    customMetadata: {
+      documentId: id,
+      workspaceId: ctx.actor.workspaceId,
+      version: "1",
+      kind: "html",
+      sha256,
+    },
+  });
+  if (!putResult.written) {
+    throw new ApiError(
+      409,
+      "STORAGE_CONFLICT",
+      "Object version key already exists.",
+    );
+  }
+
+  const docRow: store.DocumentRow = {
+    id,
+    workspace_id: ctx.actor.workspaceId,
+    owner_id: ctx.actor.userId,
+    kind: "html",
+    schema_version: null,
+    title,
+    filename,
+    r2_key: r2Key,
+    html: null,
+    size_bytes: bytes.length,
+    content_sha256: sha256,
+    version: 1,
+    visibility,
+    passcode_hash: null,
+    expires_at: null,
+    folder_id: folderId,
+    subject,
+    tags_json: JSON.stringify(tags),
+    question_count: null,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const versionRow: store.DocumentVersionRow = {
+    id: crypto.randomUUID(),
+    document_id: id,
+    version: 1,
+    kind: "html",
+    r2_key: r2Key,
+    size_bytes: bytes.length,
+    content_sha256: sha256,
+    created_by: ctx.actor.userId,
+    change_summary: changeSummary ?? "Initial upload",
+    created_at: now,
+  };
+
+  try {
+    await store.insertDocumentWithVersion(ctx.db, {
+      doc: docRow,
+      version: versionRow,
+      ftsTags: store.formatTagsForFts(tags),
+    });
+  } catch (err) {
+    await store.deleteBlobs(ctx.bucket, [r2Key]).catch(() => undefined);
+    throw err;
+  }
+
+  return toDocumentMetadata(docRow, ctx.contentBaseUrl);
+}
+
+export interface ListDocumentsInput {
+  limit?: number;
+  search?: string;
+  cursor?: string | null;
+  kind?: string | null;
+  folderId?: string | null;
+  subject?: string | null;
+}
+
+export async function listDocuments(
+  ctx: CoreContext,
+  input: ListDocumentsInput = {},
+): Promise<DocumentList> {
+  assertPermission(ctx.actor, "documents:read");
+
+  const limit = input.limit ?? 25;
+  const search = input.search ?? "";
+  if (
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 100 ||
+    search.length > 200
+  ) {
+    throw new ApiError(
+      400,
+      "INVALID_QUERY",
+      "limit must be 1–100; search must be at most 200 characters.",
+    );
+  }
+
+  const cursor = parseDocumentCursor(input.cursor);
+  const kind: DocumentKind | undefined = input.kind
+    ? validateDocumentKind(input.kind)
+    : undefined;
+  let folderId: string | "root" | undefined = undefined;
+  if (input.folderId === "root") {
+    folderId = "root";
+  } else if (input.folderId) {
+    folderId = validateUuid(input.folderId, "INVALID_FOLDER_ID", "folder ID");
+  }
+  const subject = input.subject
+    ? (validateSubject(input.subject) ?? undefined)
+    : undefined;
+
+  const rows = await store.listDocuments(ctx.db, {
+    workspaceId: ctx.actor.workspaceId,
+    limit,
+    search,
+    kind,
+    folderId,
+    subject,
+    cursor,
+  });
+
+  const more = rows.length > limit;
+  const documents = rows.slice(0, limit);
+  const last = documents.at(-1);
+
+  return {
+    documents: documents.map((row) =>
+      toDocumentMetadata(row, ctx.contentBaseUrl),
+    ),
+    nextCursor:
+      more && last
+        ? encodeDocumentCursor({ date: last.created_at, id: last.id })
+        : null,
+  };
+}
+
+export async function getDocument(
+  ctx: CoreContext,
+  documentIdInput: string,
+): Promise<DocumentMetadata> {
+  assertPermission(ctx.actor, "documents:read");
+  const id = validateUuid(documentIdInput);
+  const row = await store.getDocumentMetadata(
+    ctx.db,
+    ctx.actor.workspaceId,
+    id,
+  );
+  if (!row) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+  return toDocumentMetadata(row, ctx.contentBaseUrl);
+}
+
+export interface DocumentContentResult {
+  bytes: Uint8Array;
+  filename: string;
+  version: number;
+  contentSha256: string;
+  kind: DocumentKind;
+  source: ContentReadSource;
+}
+
+export async function getDocumentContent(
+  ctx: CoreContext,
+  documentIdInput: string,
+): Promise<DocumentContentResult> {
+  assertPermission(ctx.actor, "documents:read");
+  const id = validateUuid(documentIdInput);
+  const row = await store.getDocumentContentPointer(
+    ctx.db,
+    id,
+    ctx.actor.workspaceId,
+  );
+  if (!row) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+
+  if (row.r2_key) {
+    const cacheKey = store.rawBlobCacheKey(row.r2_key);
+    const cached = await ctx.cache?.match(cacheKey);
+    if (cached) {
+      return {
+        bytes: new Uint8Array(await cached.arrayBuffer()),
+        filename: row.filename,
+        version: row.version,
+        contentSha256: row.content_sha256,
+        kind: row.kind,
+        source: "cache",
+      };
+    }
+
+    const r2Bytes = await store.getBlobBytes(ctx.bucket, row.r2_key);
+    if (r2Bytes !== null) {
+      const contentType =
+        row.kind === "quiz"
+          ? "application/json; charset=utf-8"
+          : "text/html; charset=utf-8";
+      await ctx.cache?.put(
+        cacheKey,
+        store.createImmutableCachedResponse(
+          r2Bytes,
+          contentType,
+          `"${row.version}"`,
+        ),
+        ctx.waitUntil,
+      );
+      return {
+        bytes: r2Bytes,
+        filename: row.filename,
+        version: row.version,
+        contentSha256: row.content_sha256,
+        kind: row.kind,
+        source: "r2",
+      };
+    }
+  }
+
+  // Dual-read fallback for pre-backfill inline D1 documents.
+  const legacyHtml = await store.getLegacyInlineHtml(ctx.db, id);
+  if (legacyHtml === null) {
+    throw new ApiError(
+      500,
+      "CONTENT_BLOB_MISSING",
+      "Document content could not be loaded from storage.",
+    );
+  }
+  return {
+    bytes: new TextEncoder().encode(legacyHtml),
+    filename: row.filename,
+    version: row.version,
+    contentSha256: row.content_sha256,
+    kind: row.kind,
+    source: "d1-legacy",
+  };
+}
+
+export interface PublicContentResult {
+  html: string;
+  version: number;
+  contentSha256: string;
+  filename: string;
+  source: ContentReadSource;
+}
+
+/**
+ * Serves rendered HTML for `apps/content` with dual-read fallback (R2 -> legacy D1)
+ * and immutable edge caching keyed on (r2_key, sdkHash).
+ */
+export async function getPublicDocumentHtml(
+  ctx: CoreContext,
+  documentIdInput: string,
+  options: {
+    sdkHash: string;
+    injectRuntime: (html: string) => string;
+  },
+): Promise<PublicContentResult | null> {
+  const id = validateUuid(documentIdInput);
+  const row = await store.getDocumentContentPointer(ctx.db, id);
+  if (!row) return null;
+
+  if (row.r2_key) {
+    const cacheKey = store.renderedHtmlCacheKey(row.r2_key, options.sdkHash);
+    const cached = await ctx.cache?.match(cacheKey);
+    if (cached) {
+      const cachedBytes = new Uint8Array(await cached.arrayBuffer());
+      return {
+        html: new TextDecoder("utf-8", {
+          fatal: false,
+          ignoreBOM: true,
+        }).decode(cachedBytes),
+        version: row.version,
+        contentSha256: row.content_sha256,
+        filename: row.filename,
+        source: "cache",
+      };
+    }
+
+    const r2Text = await store.getBlobText(ctx.bucket, row.r2_key);
+    if (r2Text !== null) {
+      const rendered = options.injectRuntime(r2Text);
+      await ctx.cache?.put(
+        cacheKey,
+        store.createImmutableCachedResponse(
+          rendered,
+          "text/html; charset=utf-8",
+          `"${row.version}"`,
+        ),
+        ctx.waitUntil,
+      );
+      return {
+        html: rendered,
+        version: row.version,
+        contentSha256: row.content_sha256,
+        filename: row.filename,
+        source: "r2",
+      };
+    }
+  }
+
+  // Dual-read fallback for legacy documents not yet backfilled into R2.
+  const legacyHtml = await store.getLegacyInlineHtml(ctx.db, id);
+  if (legacyHtml === null) {
+    throw new ApiError(
+      500,
+      "CONTENT_BLOB_MISSING",
+      "Document content could not be loaded from storage.",
+    );
+  }
+  return {
+    html: options.injectRuntime(legacyHtml),
+    version: row.version,
+    contentSha256: row.content_sha256,
+    filename: row.filename,
+    source: "d1-legacy",
+  };
+}
+
+export interface ReplaceDocumentContentInput {
+  documentId: string;
+  expectedVersion: number;
+  html: unknown;
+  preEncodedBytes?: Uint8Array;
+  changeSummary?: unknown;
+}
+
+export async function replaceDocumentContent(
+  ctx: CoreContext,
+  input: ReplaceDocumentContentInput,
+): Promise<DocumentMetadata> {
+  assertPermission(ctx.actor, "documents:write");
+  const id = validateUuid(input.documentId);
+  const expectedVersion = validatePositiveVersion(input.expectedVersion);
+  const { bytes } = validateHtmlContent(
+    input.html,
+    ctx.entitlements.maxHtmlBytes,
+    input.preEncodedBytes,
+  );
+  assertHtmlWithinLimit(bytes.length, ctx.entitlements);
+  const changeSummary = validateChangeSummary(input.changeSummary);
+
+  const current = await store.getDocumentMetadata(
+    ctx.db,
+    ctx.actor.workspaceId,
+    id,
+  );
+  if (!current) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+  if (current.version !== expectedVersion) {
+    throw new ApiError(
+      412,
+      "VERSION_CONFLICT",
+      "Document changed. Fetch its current version before retrying.",
+    );
+  }
+
+  if (ctx.entitlements.enforceQuotas) {
+    const workspace = await store.getWorkspace(ctx.db, ctx.actor.workspaceId);
+    if (workspace) {
+      assertStorageWithinQuota(
+        workspace.storage_used_bytes,
+        bytes.length,
+        ctx.entitlements,
+      );
+    }
+  }
+
+  const nextVersion = expectedVersion + 1;
+  const sha256 = await checksum(bytes);
+  const r2Key = htmlObjectKey(ctx.actor.workspaceId, id, nextVersion);
+
+  // Conditional write-once put prevents concurrent racers from clobbering each other's R2 blob.
+  const putResult = await store.putImmutableBlob(ctx.bucket, r2Key, bytes, {
+    contentType: "text/html; charset=utf-8",
+    sha256,
+    customMetadata: {
+      documentId: id,
+      workspaceId: ctx.actor.workspaceId,
+      version: String(nextVersion),
+      kind: current.kind,
+      sha256,
+    },
+  });
+  if (!putResult.written) {
+    // Another concurrent writer already claimed `v{nextVersion}` in R2.
+    throw new ApiError(
+      412,
+      "VERSION_CONFLICT",
+      "Document changed. Fetch its current version before retrying.",
+    );
+  }
+
+  const now = currentTimestamp(ctx);
+  let updated: store.DocumentMetadataRow | null = null;
+  try {
+    updated = await store.replaceDocumentContentVersion(ctx.db, {
+      workspaceId: ctx.actor.workspaceId,
+      documentId: id,
+      expectedVersion,
+      kind: current.kind,
+      r2Key,
+      sizeBytes: bytes.length,
+      contentSha256: sha256,
+      versionId: crypto.randomUUID(),
+      createdBy: ctx.actor.userId,
+      changeSummary: changeSummary ?? `Updated to v${nextVersion}`,
+      now,
+    });
+  } catch (err) {
+    await store.deleteBlobs(ctx.bucket, [r2Key]).catch(() => undefined);
+    throw err;
+  }
+
+  if (!updated) {
+    // D1 conditional update missed (e.g., concurrent PATCH bumped version); clean up our unreferenced blob.
+    await store.deleteBlobs(ctx.bucket, [r2Key]).catch(() => undefined);
+    return missedDocumentMutation(ctx, id);
+  }
+
+  return toDocumentMetadata(updated, ctx.contentBaseUrl);
+}
+
+export interface UpdateDocumentMetadataInput {
+  documentId: string;
+  expectedVersion: number;
+  title?: unknown;
+  filename?: unknown;
+  hasFolderId?: boolean;
+  folderId?: unknown;
+  hasSubject?: boolean;
+  subject?: unknown;
+  hasTags?: boolean;
+  tags?: unknown;
+  visibility?: unknown;
+}
+
+export async function updateDocumentMetadata(
+  ctx: CoreContext,
+  input: UpdateDocumentMetadataInput,
+): Promise<DocumentMetadata> {
+  assertPermission(ctx.actor, "documents:write");
+  const id = validateUuid(input.documentId);
+  const expectedVersion = validatePositiveVersion(input.expectedVersion);
+
+  const title =
+    input.title !== undefined
+      ? validateTextField(input.title, "title")
+      : undefined;
+  const filename =
+    input.filename !== undefined
+      ? validateTextField(input.filename, "filename")
+      : undefined;
+  let folderId: string | null | undefined = undefined;
+  if (input.hasFolderId) {
+    folderId =
+      input.folderId === null
+        ? null
+        : validateUuid(input.folderId, "INVALID_FOLDER_ID", "folder ID");
+    await verifyFolderInWorkspace(ctx, folderId);
+  }
+  const subject = input.hasSubject ? validateSubject(input.subject) : undefined;
+  const tagsJson = input.hasTags
+    ? JSON.stringify(validateTags(input.tags))
+    : undefined;
+  const visibility =
+    input.visibility !== undefined
+      ? validateVisibility(input.visibility)
+      : undefined;
+
+  if (
+    title === undefined &&
+    filename === undefined &&
+    !input.hasFolderId &&
+    !input.hasSubject &&
+    !input.hasTags &&
+    visibility === undefined
+  ) {
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      "Provide at least one metadata field to update.",
+    );
+  }
+
+  const updated = await store.updateDocumentMetadataRow(ctx.db, {
+    workspaceId: ctx.actor.workspaceId,
+    documentId: id,
+    expectedVersion,
+    title,
+    filename,
+    hasFolderId: input.hasFolderId,
+    folderId,
+    hasSubject: input.hasSubject,
+    subject,
+    hasTags: input.hasTags,
+    tagsJson,
+    visibility,
+    now: currentTimestamp(ctx),
+  });
+
+  if (!updated) {
+    return missedDocumentMutation(ctx, id);
+  }
+
+  return toDocumentMetadata(updated, ctx.contentBaseUrl);
+}
+
+export async function deleteDocument(
+  ctx: CoreContext,
+  documentIdInput: string,
+  expectedVersionInput: number,
+): Promise<void> {
+  assertPermission(ctx.actor, "documents:delete");
+  const id = validateUuid(documentIdInput);
+  const expectedVersion = validatePositiveVersion(expectedVersionInput);
+
+  const result = await store.deleteDocumentRow(
+    ctx.db,
+    ctx.actor.workspaceId,
+    id,
+    expectedVersion,
+    currentTimestamp(ctx),
+  );
+  if (!result.deleted) {
+    return missedDocumentMutation(ctx, id);
+  }
+
+  if (result.r2Keys.length > 0) {
+    const cleanup = store
+      .deleteBlobs(ctx.bucket, result.r2Keys)
+      .catch(() => undefined);
+    if (ctx.waitUntil) {
+      ctx.waitUntil(cleanup);
+    } else {
+      await cleanup;
+    }
+  }
+}
+
+export async function listDocumentVersions(
+  ctx: CoreContext,
+  documentIdInput: string,
+): Promise<DocumentVersionList> {
+  assertPermission(ctx.actor, "documents:read");
+  const id = validateUuid(documentIdInput);
+  if (!(await store.documentExists(ctx.db, id, ctx.actor.workspaceId))) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+  const rows = await store.listDocumentVersions(
+    ctx.db,
+    id,
+    ctx.entitlements.maxVersionHistory,
+  );
+  return {
+    versions: rows.map(toVersionSummary),
+  };
+}
+
+export async function getDocumentVersionContent(
+  ctx: CoreContext,
+  documentIdInput: string,
+  versionInput: number,
+): Promise<DocumentContentResult> {
+  assertPermission(ctx.actor, "documents:read");
+  const id = validateUuid(documentIdInput);
+  const version = validatePositiveVersion(versionInput);
+
+  const doc = await store.getDocumentMetadata(
+    ctx.db,
+    ctx.actor.workspaceId,
+    id,
+  );
+  if (!doc) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+
+  const versionRow = await store.getDocumentVersion(ctx.db, id, version);
+  if (!versionRow) {
+    throw new ApiError(
+      404,
+      "VERSION_NOT_FOUND",
+      `Version ${version} not found for document.`,
+    );
+  }
+
+  const cacheKey = store.rawBlobCacheKey(versionRow.r2_key);
+  const cached = await ctx.cache?.match(cacheKey);
+  if (cached) {
+    return {
+      bytes: new Uint8Array(await cached.arrayBuffer()),
+      filename: doc.filename,
+      version: versionRow.version,
+      contentSha256: versionRow.content_sha256,
+      kind: versionRow.kind,
+      source: "cache",
+    };
+  }
+
+  const bytes = await store.getBlobBytes(ctx.bucket, versionRow.r2_key);
+  if (bytes === null) {
+    throw new ApiError(
+      500,
+      "CONTENT_BLOB_MISSING",
+      "Historical version blob could not be loaded from storage.",
+    );
+  }
+
+  const contentType =
+    versionRow.kind === "quiz"
+      ? "application/json; charset=utf-8"
+      : "text/html; charset=utf-8";
+  await ctx.cache?.put(
+    cacheKey,
+    store.createImmutableCachedResponse(
+      bytes,
+      contentType,
+      `"${versionRow.version}"`,
+    ),
+    ctx.waitUntil,
+  );
+
+  return {
+    bytes,
+    filename: doc.filename,
+    version: versionRow.version,
+    contentSha256: versionRow.content_sha256,
+    kind: versionRow.kind,
+    source: "r2",
+  };
+}
+
+export async function restoreDocumentVersion(
+  ctx: CoreContext,
+  input: {
+    documentId: string;
+    targetVersion: number;
+    expectedVersion: number;
+    changeSummary?: unknown;
+  },
+): Promise<DocumentMetadata> {
+  assertPermission(ctx.actor, "documents:write");
+  const id = validateUuid(input.documentId);
+  const targetVersion = validatePositiveVersion(input.targetVersion);
+  const expectedVersion = validatePositiveVersion(input.expectedVersion);
+
+  const historical = await getDocumentVersionContent(ctx, id, targetVersion);
+  const html = new TextDecoder("utf-8", {
+    fatal: true,
+    ignoreBOM: true,
+  }).decode(historical.bytes);
+
+  return replaceDocumentContent(ctx, {
+    documentId: id,
+    expectedVersion,
+    html,
+    preEncodedBytes: historical.bytes,
+    changeSummary: input.changeSummary ?? `Restored from v${targetVersion}`,
+  });
+}

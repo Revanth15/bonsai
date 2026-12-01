@@ -147,7 +147,7 @@ function hasLoneSurrogate(value: unknown): boolean {
   return false;
 }
 
-export function checkStateData(value: unknown) {
+export function checkStateData(value: unknown, maxBytes = MAX_STATE_BYTES) {
   if (hasLoneSurrogate(value))
     throw new ApiError(
       400,
@@ -167,11 +167,11 @@ export function checkStateData(value: unknown) {
       "State data must be valid Unicode JSON.",
     );
   const bytes = new TextEncoder().encode(serialized);
-  if (bytes.length > MAX_STATE_BYTES)
+  if (bytes.length > maxBytes)
     throw new ApiError(
       413,
       "STATE_TOO_LARGE",
-      "State exceeds the 512 KiB limit.",
+      `State exceeds the ${Math.round(maxBytes / 1024)} KiB limit.`,
     );
   return { serialized, sizeBytes: bytes.length };
 }

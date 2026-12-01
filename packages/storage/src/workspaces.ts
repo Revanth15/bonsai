@@ -1,0 +1,178 @@
+import type { PlanTier, WorkspaceType } from "../../contracts/src/index";
+import type { D1Queryable } from "./session";
+
+export interface WorkspaceRow {
+  id: string;
+  type: WorkspaceType;
+  name: string;
+  slug: string | null;
+  plan_tier: PlanTier;
+  storage_used_bytes: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FolderRow {
+  id: string;
+  workspace_id: string;
+  parent_id: string | null;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+const workspaceColumns =
+  "id,type,name,slug,plan_tier,storage_used_bytes,created_at,updated_at";
+const folderColumns = "id,workspace_id,parent_id,name,created_at,updated_at";
+
+export function getWorkspace(db: D1Queryable, id: string) {
+  return db
+    .prepare(`SELECT ${workspaceColumns} FROM workspaces WHERE id=?`)
+    .bind(id)
+    .first<WorkspaceRow>();
+}
+
+export async function ensureWorkspace(db: D1Queryable, row: WorkspaceRow) {
+  await db
+    .prepare(
+      "INSERT OR IGNORE INTO workspaces (id,type,name,slug,plan_tier,storage_used_bytes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
+    )
+    .bind(
+      row.id,
+      row.type,
+      row.name,
+      row.slug,
+      row.plan_tier,
+      row.storage_used_bytes,
+      row.created_at,
+      row.updated_at,
+    )
+    .run();
+}
+
+export async function adjustWorkspaceStorageBytes(
+  db: D1Queryable,
+  workspaceId: string,
+  deltaBytes: number,
+  now: string,
+) {
+  await db
+    .prepare(
+      "UPDATE workspaces SET storage_used_bytes = MAX(0, storage_used_bytes + ?), updated_at = ? WHERE id = ?",
+    )
+    .bind(deltaBytes, now, workspaceId)
+    .run();
+}
+
+export async function recalculateWorkspaceStorageBytes(
+  db: D1Queryable,
+  workspaceId: string,
+  now: string,
+) {
+  await db
+    .prepare(
+      `UPDATE workspaces
+       SET storage_used_bytes = COALESCE(
+         (SELECT SUM(v.size_bytes) FROM document_versions v JOIN documents d ON d.id = v.document_id WHERE d.workspace_id = ?),
+         0
+       ) + COALESCE(
+         (SELECT SUM(size_bytes) FROM documents WHERE workspace_id = ? AND r2_key IS NULL),
+         0
+       ),
+       updated_at = ?
+       WHERE id = ?`,
+    )
+    .bind(workspaceId, workspaceId, now, workspaceId)
+    .run();
+}
+
+export async function listFolders(db: D1Queryable, workspaceId: string) {
+  return (
+    await db
+      .prepare(
+        `SELECT ${folderColumns} FROM folders WHERE workspace_id=? ORDER BY name COLLATE NOCASE ASC, id ASC`,
+      )
+      .bind(workspaceId)
+      .all<FolderRow>()
+  ).results;
+}
+
+export function getFolder(
+  db: D1Queryable,
+  workspaceId: string,
+  folderId: string,
+) {
+  return db
+    .prepare(
+      `SELECT ${folderColumns} FROM folders WHERE id=? AND workspace_id=?`,
+    )
+    .bind(folderId, workspaceId)
+    .first<FolderRow>();
+}
+
+export async function folderExists(
+  db: D1Queryable,
+  workspaceId: string,
+  folderId: string,
+) {
+  return Boolean(
+    await db
+      .prepare("SELECT 1 AS ok FROM folders WHERE id=? AND workspace_id=?")
+      .bind(folderId, workspaceId)
+      .first<{ ok: number }>(),
+  );
+}
+
+export async function insertFolder(db: D1Queryable, row: FolderRow) {
+  await db
+    .prepare(
+      "INSERT INTO folders (id,workspace_id,parent_id,name,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+    )
+    .bind(
+      row.id,
+      row.workspace_id,
+      row.parent_id,
+      row.name,
+      row.created_at,
+      row.updated_at,
+    )
+    .run();
+}
+
+export function updateFolder(
+  db: D1Queryable,
+  workspaceId: string,
+  folderId: string,
+  updates: { name?: string; parentId?: string | null; hasParentId?: boolean },
+  now: string,
+) {
+  return db
+    .prepare(
+      `UPDATE folders
+       SET name = COALESCE(?, name),
+           parent_id = CASE WHEN ? THEN ? ELSE parent_id END,
+           updated_at = ?
+       WHERE id = ? AND workspace_id = ?
+       RETURNING ${folderColumns}`,
+    )
+    .bind(
+      updates.name ?? null,
+      updates.hasParentId ? 1 : 0,
+      updates.parentId ?? null,
+      now,
+      folderId,
+      workspaceId,
+    )
+    .first<FolderRow>();
+}
+
+export function deleteFolder(
+  db: D1Queryable,
+  workspaceId: string,
+  folderId: string,
+) {
+  return db
+    .prepare("DELETE FROM folders WHERE id=? AND workspace_id=? RETURNING id")
+    .bind(folderId, workspaceId)
+    .first<{ id: string }>();
+}

@@ -13,6 +13,7 @@
     "test:browser": "playwright test",
     "check": "npm run build && npm run typecheck && npm test && npm run test:browser",
     "db:local": "node scripts/dev.mjs --migrate-only",
+    "backfill:local": "node scripts/backfill-r2.mjs",
     "deploy": "node scripts/deploy.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

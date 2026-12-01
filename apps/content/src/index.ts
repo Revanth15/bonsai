@@ -10,24 +10,21 @@ import {
 import {
   checkFields,
   checkSameOriginMutation,
-  checkStateData,
   expectedVersion,
-  generateStateToken,
   hashText,
   parseStateToken,
   readJsonObject,
 } from "../../../packages/contracts/src/http";
 import {
-  deleteDocumentState,
-  documentExists,
-  documentStateExists,
-  getContent,
-  getDocumentState,
-  insertDocumentState,
-  updateDocumentState,
+  applyResponseBookmark,
+  createDefaultEdgeCache,
+  extractRequestBookmark,
+  openDbSession,
+  type DbSessionHandle,
   type DocumentStateRow,
   type StateAccess,
 } from "../../../packages/storage/src/index";
+import * as core from "../../../packages/core/src/index";
 import { STORAGE_SDK_HASH, STORAGE_SDK_JS } from "./generated/storage-sdk";
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
@@ -36,6 +33,8 @@ const DAEMON_STORAGE_PATH = `/__hd/storage.${STORAGE_SDK_HASH}.js`;
 const DAEMON_STORAGE_TAG = `<script src="${DAEMON_STORAGE_PATH}"></script>`;
 const DAEMON_STORAGE_ETAG = `"${STORAGE_SDK_HASH}"`;
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2ea06a"/><path d="M11.5 11L6.5 16L11.5 21M20.5 11L25.5 16L20.5 21M17.5 9.5L14.5 22.5" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+const edgeCache = createDefaultEdgeCache();
 
 function matchesIfNoneMatch(header: string | null, etag: string): boolean {
   if (!header) return false;
@@ -105,18 +104,23 @@ function stateJsonResponse(
   });
 }
 
-function apiResponse(response: Response, requestId: string): Response {
+function apiResponse(
+  response: Response,
+  requestId: string,
+  session: DbSessionHandle,
+): Response {
   const wrapped = new Response(response.body, response);
   wrapped.headers.set("X-Request-Id", requestId);
   wrapped.headers.set("X-Content-Type-Options", "nosniff");
   wrapped.headers.set("Cache-Control", "no-store, no-transform");
   wrapped.headers.set("Referrer-Policy", "no-referrer");
+  applyResponseBookmark(wrapped.headers, session);
   return wrapped;
 }
 
 async function resolveStateAccess(request: Request): Promise<StateAccess> {
-  // Future auth hook: resolve authenticated session / CLI bearer token into
-  // { kind: "owner", ownerId } here before falling back to X-State-Token / X-State-Id.
+  // Stage 2 auth hook: verify Ed25519 Viewer JWT into { kind: "owner", ownerId }
+  // before falling back to X-State-Token / X-State-Id.
   const tokenHeader = request.headers.get(STATE_TOKEN_HEADER);
   if (tokenHeader !== null) {
     const token = parseStateToken(tokenHeader);
@@ -138,28 +142,27 @@ async function resolveStateAccess(request: Request): Promise<StateAccess> {
   return { kind: "token", tokenHash: await hashText(token) };
 }
 
-async function missedStateMutation(
-  db: D1Database,
-  documentId: string,
-  access: StateAccess,
-): Promise<never> {
-  if (!(await documentStateExists(db, documentId, access)))
-    throw new ApiError(404, "NOT_FOUND", "State not found.");
-  throw new ApiError(
-    412,
-    "VERSION_CONFLICT",
-    "State changed. Reload the latest version before retrying.",
-  );
-}
-
 async function handleStateApi(
   request: Request,
   env: ContentEnv,
   url: URL,
   id: string,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const requestId = crypto.randomUUID();
   const method = request.method;
+  const session = openDbSession(env.DB, {
+    bookmark: extractRequestBookmark(request),
+    preferPrimary: !["GET", "HEAD"].includes(method),
+  });
+  const coreCtx = core.createCoreContext({
+    db: session.db,
+    bucket: env.CONTENT_BUCKET,
+    cache: edgeCache,
+    contentBaseUrl: env.CONTENT_BASE_URL,
+    waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
+  });
+
   try {
     if (!UUID.test(id))
       throw new ApiError(
@@ -180,24 +183,11 @@ async function handleStateApi(
       );
       checkFields(body, ["data"]);
       const dataValue = "data" in body ? body.data : {};
-      const { serialized, sizeBytes } = checkStateData(dataValue);
-      if (!(await documentExists(env.DB, id)))
-        throw new ApiError(404, "NOT_FOUND", "Document not found.");
-      const token = generateStateToken();
-      const tokenHash = await hashText(token);
-      const now = new Date().toISOString();
-      const row: DocumentStateRow = {
-        id: crypto.randomUUID(),
-        document_id: id,
-        owner_id: null,
-        token_hash: tokenHash,
-        data: serialized,
-        size_bytes: sizeBytes,
-        version: 1,
-        created_at: now,
-        updated_at: now,
-      };
-      await insertDocumentState(env.DB, row);
+      const { row, token } = await core.createPublicDocumentState(
+        coreCtx,
+        id,
+        dataValue,
+      );
       return apiResponse(
         stateJsonResponse(
           row,
@@ -209,16 +199,17 @@ async function handleStateApi(
           token,
         ),
         requestId,
+        session,
       );
     }
 
     if (method === "GET") {
       const access = await resolveStateAccess(request);
-      const row = await getDocumentState(env.DB, id, access);
-      if (!row) throw new ApiError(404, "NOT_FOUND", "State not found.");
+      const row = await core.getPublicDocumentState(coreCtx, id, access);
       return apiResponse(
         stateJsonResponse(row, 200, { ETag: `"${row.version}"` }),
         requestId,
+        session,
       );
     }
 
@@ -233,28 +224,29 @@ async function handleStateApi(
       checkFields(body, ["data"]);
       if (!("data" in body))
         throw new ApiError(400, "INVALID_FIELD", "Provide data.");
-      const { serialized, sizeBytes } = checkStateData(body.data);
-      const row = await updateDocumentState(
-        env.DB,
+      const row = await core.updatePublicDocumentState(
+        coreCtx,
         id,
         access,
         version,
-        serialized,
-        sizeBytes,
+        body.data,
       );
-      if (!row) return await missedStateMutation(env.DB, id, access);
       return apiResponse(
         stateJsonResponse(row, 200, { ETag: `"${row.version}"` }),
         requestId,
+        session,
       );
     }
 
     if (method === "DELETE") {
       const access = await resolveStateAccess(request);
       const version = expectedVersion(request);
-      if (!(await deleteDocumentState(env.DB, id, access, version)))
-        return await missedStateMutation(env.DB, id, access);
-      return apiResponse(new Response(null, { status: 204 }), requestId);
+      await core.deletePublicDocumentState(coreCtx, id, access, version);
+      return apiResponse(
+        new Response(null, { status: 204 }),
+        requestId,
+        session,
+      );
     }
 
     return apiResponse(
@@ -263,10 +255,11 @@ async function handleStateApi(
         headers: { Allow: "GET, POST, PUT, DELETE" },
       }),
       requestId,
+      session,
     );
   } catch (error) {
     const known = error instanceof ApiError;
-    if (!known)
+    if (!known) {
       console.error(
         JSON.stringify({
           event: "state_request_failed",
@@ -275,6 +268,7 @@ async function handleStateApi(
           message: error instanceof Error ? error.message : "Unknown error",
         }),
       );
+    }
     return apiResponse(
       Response.json(
         {
@@ -287,12 +281,17 @@ async function handleStateApi(
         { status: known ? error.status : 500 },
       ),
       requestId,
+      session,
     );
   }
 }
 
 export default {
-  async fetch(request: Request, env: ContentEnv): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: ContentEnv,
+    ctx?: ExecutionContext,
+  ): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname === "/favicon.svg" || url.pathname === "/favicon.ico") {
@@ -359,7 +358,8 @@ export default {
     const stateMatch = /^\/api\/v1\/documents\/([^/]+)\/state$/.exec(
       url.pathname,
     );
-    if (stateMatch) return handleStateApi(request, env, url, stateMatch[1]);
+    if (stateMatch)
+      return handleStateApi(request, env, url, stateMatch[1], ctx);
 
     const headers = contentHeaders(env.ADMIN_ORIGIN);
     if (!["GET", "HEAD"].includes(request.method))
@@ -375,16 +375,36 @@ export default {
     )
       return new Response("Document not found.", { status: 404, headers });
     const id = candidate;
+
+    const session = openDbSession(env.DB, {
+      bookmark: extractRequestBookmark(request),
+      preferPrimary: false,
+    });
+    const coreCtx = core.createCoreContext({
+      db: session.db,
+      bucket: env.CONTENT_BUCKET,
+      cache: edgeCache,
+      contentBaseUrl: env.CONTENT_BASE_URL,
+      waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
+    });
+
     try {
-      const row = await getContent(env.DB, id);
-      if (!row)
+      const result = await core.getPublicDocumentHtml(coreCtx, id, {
+        sdkHash: STORAGE_SDK_HASH,
+        injectRuntime: injectDaemonRuntime,
+      });
+      if (!result) {
         return new Response("Document not found.", { status: 404, headers });
-      return new Response(
-        request.method === "HEAD" ? null : injectDaemonRuntime(row.html),
-        {
-          headers: { ...headers, ETag: `"${row.version}"` },
-        },
-      );
+      }
+      const responseHeaders = new Headers({
+        ...headers,
+        ETag: `"${result.version}"`,
+        "X-Content-Source": result.source,
+      });
+      applyResponseBookmark(responseHeaders, session);
+      return new Response(request.method === "HEAD" ? null : result.html, {
+        headers: responseHeaders,
+      });
     } catch {
       console.error(JSON.stringify({ event: "content_read_failed", id }));
       return new Response("Unable to load document.", { status: 500, headers });

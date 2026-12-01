@@ -1,276 +1,320 @@
 import {
   ApiError,
   MAX_HTML_BYTES,
-  UUID,
   viewUrl,
-  type DocumentMetadata,
-  type DocumentStateSummary,
 } from "../../../packages/contracts/src/index";
-import * as store from "../../../packages/storage/src/index";
 import {
+  applyResponseBookmark,
+  createDefaultEdgeCache,
+  extractRequestBookmark,
+  openDbSession,
+} from "../../../packages/storage/src/index";
+import * as core from "../../../packages/core/src/index";
+import {
+  checkFields,
+  checkSameOriginMutation,
+  encodeAttachmentFilename,
+  expectedVersion,
   readJson,
   readTextWithBytes,
   requireType,
-  textField,
-  checkHtml,
-  checksum,
-  expectedVersion,
-  parseCursor,
-  checkFields,
-  checkSameOriginMutation,
 } from "./validation";
 
-function metadata(
-  row: store.MetadataRow,
-  env: ManagementEnv,
-): DocumentMetadata {
-  return {
-    id: row.id,
-    title: row.title,
-    filename: row.filename,
-    sizeBytes: row.size_bytes,
-    contentSha256: row.content_sha256,
-    version: row.version,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    viewUrl: viewUrl(env.CONTENT_BASE_URL, row.id),
-    downloadUrl: `/v1/documents/${row.id}/content`,
-  };
-}
-function stateSummary(
-  row: store.DocumentStateSummaryRow,
-  env: ManagementEnv,
-): DocumentStateSummary {
-  return {
-    id: row.id,
-    documentId: row.document_id,
-    mode: row.owner_id ? "account" : "link",
-    sizeBytes: row.size_bytes,
-    version: row.version,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    viewUrl: `${viewUrl(env.CONTENT_BASE_URL, row.document_id)}#sid=${row.id}`,
-  };
-}
+const edgeCache = createDefaultEdgeCache();
+
 const json = (value: unknown, status = 200, headers: HeadersInit = {}) =>
   Response.json(value, { status, headers });
-async function missedMutation(db: D1Database, id: string): Promise<never> {
-  if (!(await store.documentExists(db, id)))
-    throw new ApiError(404, "NOT_FOUND", "Document not found.");
-  throw new ApiError(
-    412,
-    "VERSION_CONFLICT",
-    "Document changed. Fetch its current version before retrying.",
-  );
+
+function contentDownloadResponse(result: core.DocumentContentResult): Response {
+  const filename = encodeAttachmentFilename(result.filename);
+  const contentType =
+    result.kind === "quiz"
+      ? "application/json; charset=utf-8"
+      : "text/html; charset=utf-8";
+  const fallbackName =
+    result.kind === "quiz" ? "document.json" : "document.html";
+  return new Response(result.bytes, {
+    headers: {
+      "Content-Type": contentType,
+      "Content-Disposition": `attachment; filename="${fallbackName}"; filename*=UTF-8''${filename}`,
+      ETag: `"${result.version}"`,
+      "X-Content-Source": result.source,
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+    },
+  });
 }
-async function missedStateMutation(
-  db: D1Database,
-  documentId: string,
-  stateId: string,
-): Promise<never> {
-  if (
-    !(await store.documentStateExists(db, documentId, {
-      kind: "id",
-      id: stateId,
-    }))
-  )
-    throw new ApiError(404, "NOT_FOUND", "Cloud state not found.");
-  throw new ApiError(
-    412,
-    "VERSION_CONFLICT",
-    "Cloud state changed. Refresh its current version before retrying.",
-  );
-}
-async function route(request: Request, env: ManagementEnv): Promise<Response> {
-  const url = new URL(request.url),
-    path = url.pathname,
-    method = request.method;
-  if (!["GET", "HEAD"].includes(method)) checkSameOriginMutation(request, url);
-  if (path === "/health" && method === "GET") return json({ status: "ok" });
+
+async function route(
+  request: Request,
+  env: ManagementEnv,
+  coreCtx: core.CoreContext,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const method = request.method;
+
+  if (!["GET", "HEAD"].includes(method)) {
+    checkSameOriginMutation(request, url);
+  }
+
+  if (path === "/health" && method === "GET") {
+    return json({ status: "ok" });
+  }
+
+  if (path === "/v1/workspace") {
+    if (method === "GET") {
+      return json(await core.getWorkspace(coreCtx));
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  }
+
+  if (path === "/v1/folders") {
+    if (method === "GET") {
+      return json(await core.listFolders(coreCtx));
+    }
+    if (method === "POST") {
+      const body = await readJson(request);
+      checkFields(body, ["name", "parentId"]);
+      const folder = await core.createFolder(coreCtx, {
+        name: body.name,
+        parentId: body.parentId,
+      });
+      return json(folder, 201, { Location: `/v1/folders/${folder.id}` });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
+  }
+
+  const folderMatch = /^\/v1\/folders\/([^/]+)$/.exec(path);
+  if (folderMatch) {
+    const [, folderId] = folderMatch;
+    if (method === "PATCH") {
+      const body = await readJson(request);
+      checkFields(body, ["name", "parentId"]);
+      const folder = await core.updateFolder(coreCtx, {
+        folderId,
+        name: body.name,
+        parentId: body.parentId,
+        hasParentId: "parentId" in body,
+      });
+      return json(folder);
+    }
+    if (method === "DELETE") {
+      await core.deleteFolder(coreCtx, folderId);
+      return new Response(null, { status: 204 });
+    }
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "PATCH, DELETE" },
+    });
+  }
+
   if (path === "/v1/documents") {
     if (method === "POST") {
-      const body = await readJson(request, true);
-      checkFields(body, ["title", "filename", "html"]);
-      const title = textField(body.title, "title"),
-        filename = textField(body.filename, "filename");
-      const { html, bytes } = checkHtml(body.html);
-      const now = new Date().toISOString();
-      const row: store.DocumentRow = {
-        id: crypto.randomUUID(),
-        title,
-        filename,
-        html,
-        size_bytes: bytes.length,
-        content_sha256: await checksum(bytes),
-        version: 1,
-        created_at: now,
-        updated_at: now,
-      };
-      await store.insertDocument(env.DB, row);
-      return json(metadata(row, env), 201, {
-        Location: `/v1/documents/${row.id}`,
-        ETag: '"1"',
+      const body = await readJson(
+        request,
+        true,
+        coreCtx.entitlements.maxHtmlBytes,
+      );
+      checkFields(body, [
+        "title",
+        "filename",
+        "html",
+        "folderId",
+        "subject",
+        "tags",
+        "visibility",
+        "changeSummary",
+      ]);
+      const created = await core.createDocument(coreCtx, {
+        title: body.title,
+        filename: body.filename,
+        html: body.html,
+        folderId: body.folderId,
+        subject: body.subject,
+        tags: body.tags,
+        visibility: body.visibility,
+        changeSummary: body.changeSummary,
+      });
+      return json(created, 201, {
+        Location: `/v1/documents/${created.id}`,
+        ETag: `"${created.version}"`,
       });
     }
     if (method === "GET") {
-      const raw = url.searchParams.get("limit") ?? "25";
-      const limit = Number(raw),
-        search = url.searchParams.get("search") ?? "";
-      if (
-        !/^\d+$/.test(raw) ||
-        !Number.isInteger(limit) ||
-        limit < 1 ||
-        limit > 100 ||
-        search.length > 200
-      )
+      const rawLimit = url.searchParams.get("limit") ?? "25";
+      if (!/^\d+$/.test(rawLimit)) {
         throw new ApiError(
           400,
           "INVALID_QUERY",
           "limit must be 1–100; search must be at most 200 characters.",
         );
-      const rows = await store.listDocuments(
-        env.DB,
-        limit,
-        search,
-        parseCursor(url.searchParams.get("cursor")),
-      );
-      const more = rows.length > limit;
-      const documents = rows.slice(0, limit);
-      const last = documents.at(-1);
-      return json({
-        documents: documents.map((row) => metadata(row, env)),
-        nextCursor:
-          more && last
-            ? btoa(JSON.stringify({ date: last.created_at, id: last.id }))
-            : null,
+      }
+      const list = await core.listDocuments(coreCtx, {
+        limit: Number(rawLimit),
+        search: url.searchParams.get("search") ?? "",
+        cursor: url.searchParams.get("cursor"),
+        kind: url.searchParams.get("kind"),
+        folderId: url.searchParams.get("folderId"),
+        subject: url.searchParams.get("subject"),
       });
+      return json(list);
     }
     return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
   }
-  const match = /^\/v1\/documents\/([^/]+)(\/content|\/states)?$/.exec(path);
-  if (match) {
-    const [, id, subpath] = match;
-    const content = subpath === "/content";
-    const states = subpath === "/states";
-    if (!UUID.test(id))
+
+  const versionActionMatch =
+    /^\/v1\/documents\/([^/]+)\/versions\/([^/]+)\/(content|restore)$/.exec(
+      path,
+    );
+  if (versionActionMatch) {
+    const [, id, rawVersion, action] = versionActionMatch;
+    if (!/^[1-9]\d*$/.test(rawVersion)) {
       throw new ApiError(
         400,
-        "INVALID_ID",
-        "Expected a lowercase UUID document ID.",
+        "INVALID_VERSION",
+        "Version must be a positive integer.",
       );
-    if (states) {
+    }
+    const targetVersion = Number(rawVersion);
+    if (action === "content") {
       if (method === "GET") {
-        if (!(await store.documentExists(env.DB, id)))
-          throw new ApiError(404, "NOT_FOUND", "Document not found.");
-        const rows = await store.listDocumentStates(env.DB, id);
-        return json({
-          states: rows.map((row) => stateSummary(row, env)),
-        });
+        const result = await core.getDocumentVersionContent(
+          coreCtx,
+          id,
+          targetVersion,
+        );
+        return contentDownloadResponse(result);
       }
       return new Response(null, { status: 405, headers: { Allow: "GET" } });
     }
-    if (content && method === "GET") {
-      const row = await store.getContent(env.DB, id);
-      if (!row) throw new ApiError(404, "NOT_FOUND", "Document not found.");
-      const filename = encodeURIComponent(row.filename).replace(
-        /['()*]/g,
-        (c) => "%" + c.charCodeAt(0).toString(16),
-      );
-      return new Response(row.html, {
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Content-Disposition": `attachment; filename="document.html"; filename*=UTF-8''${filename}`,
-          ETag: `"${row.version}"`,
-          "Content-Security-Policy": "sandbox; default-src 'none'",
-        },
+    if (action === "restore") {
+      if (method === "POST") {
+        const version = expectedVersion(request);
+        let changeSummary: unknown = undefined;
+        if (request.headers.get("content-type")) {
+          const body = await readJson(request);
+          checkFields(body, ["changeSummary"]);
+          changeSummary = body.changeSummary;
+        }
+        const restored = await core.restoreDocumentVersion(coreCtx, {
+          documentId: id,
+          targetVersion,
+          expectedVersion: version,
+          changeSummary,
+        });
+        return json(restored, 200, { ETag: `"${restored.version}"` });
+      }
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    }
+  }
+
+  const docMatch =
+    /^\/v1\/documents\/([^/]+)(\/content|\/states|\/versions)?$/.exec(path);
+  if (docMatch) {
+    const [, id, subpath] = docMatch;
+    if (subpath === "/versions") {
+      if (method === "GET") {
+        return json(await core.listDocumentVersions(coreCtx, id));
+      }
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    }
+    if (subpath === "/states") {
+      if (method === "GET") {
+        return json(await core.listDocumentStates(coreCtx, id));
+      }
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    }
+    if (subpath === "/content") {
+      if (method === "GET") {
+        const result = await core.getDocumentContent(coreCtx, id);
+        return contentDownloadResponse(result);
+      }
+      if (method === "PUT") {
+        const version = expectedVersion(request);
+        requireType(request, "text/html");
+        const raw = await readTextWithBytes(
+          request,
+          coreCtx.entitlements.maxHtmlBytes ?? MAX_HTML_BYTES,
+        );
+        const updated = await core.replaceDocumentContent(coreCtx, {
+          documentId: id,
+          expectedVersion: version,
+          html: raw.text,
+          preEncodedBytes: raw.bytes,
+          changeSummary: request.headers.get("x-change-summary") ?? undefined,
+        });
+        return json(updated, 200, { ETag: `"${updated.version}"` });
+      }
+      return new Response(null, {
+        status: 405,
+        headers: { Allow: "GET, PUT" },
       });
     }
-    if (!content && method === "GET") {
-      const row = await store.getMetadata(env.DB, id);
-      if (!row) throw new ApiError(404, "NOT_FOUND", "Document not found.");
-      return json(metadata(row, env), 200, { ETag: `"${row.version}"` });
+
+    if (method === "GET") {
+      const doc = await core.getDocument(coreCtx, id);
+      return json(doc, 200, { ETag: `"${doc.version}"` });
     }
-    if (content && method === "PUT") {
+    if (method === "PATCH") {
       const version = expectedVersion(request);
-      requireType(request, "text/html");
-      const raw = await readTextWithBytes(request, MAX_HTML_BYTES);
-      const { html, bytes } = checkHtml(raw.text, raw.bytes);
-      const row = await store.replaceContent(
-        env.DB,
-        id,
-        version,
-        html,
-        bytes.length,
-        await checksum(bytes),
-      );
-      if (!row) return missedMutation(env.DB, id);
-      return json(metadata(row, env), 200, { ETag: `"${row.version}"` });
+      const body = await readJson(request);
+      checkFields(body, [
+        "title",
+        "filename",
+        "folderId",
+        "subject",
+        "tags",
+        "visibility",
+      ]);
+      const updated = await core.updateDocumentMetadata(coreCtx, {
+        documentId: id,
+        expectedVersion: version,
+        title: body.title,
+        filename: body.filename,
+        hasFolderId: "folderId" in body,
+        folderId: body.folderId,
+        hasSubject: "subject" in body,
+        subject: body.subject,
+        hasTags: "tags" in body,
+        tags: body.tags,
+        visibility: body.visibility,
+      });
+      return json(updated, 200, { ETag: `"${updated.version}"` });
     }
-    if (!content && method === "PATCH") {
-      const version = expectedVersion(request),
-        body = await readJson(request);
-      checkFields(body, ["title", "filename"]);
-      if (!Object.keys(body).length)
-        throw new ApiError(400, "INVALID_FIELD", "Provide title or filename.");
-      const row = await store.updateMetadata(
-        env.DB,
-        id,
-        version,
-        body.title === undefined ? undefined : textField(body.title, "title"),
-        body.filename === undefined
-          ? undefined
-          : textField(body.filename, "filename"),
-      );
-      if (!row) return missedMutation(env.DB, id);
-      return json(metadata(row, env), 200, { ETag: `"${row.version}"` });
-    }
-    if (!content && method === "DELETE") {
-      if (!(await store.deleteDocument(env.DB, id, expectedVersion(request))))
-        return missedMutation(env.DB, id);
+    if (method === "DELETE") {
+      await core.deleteDocument(coreCtx, id, expectedVersion(request));
       return new Response(null, { status: 204 });
     }
     return new Response(null, {
       status: 405,
-      headers: { Allow: content ? "GET, PUT" : "GET, PATCH, DELETE" },
+      headers: { Allow: "GET, PATCH, DELETE" },
     });
   }
+
   const stateItemMatch = /^\/v1\/documents\/([^/]+)\/states\/([^/]+)$/.exec(
     path,
   );
   if (stateItemMatch) {
     const [, id, stateId] = stateItemMatch;
-    if (!UUID.test(id))
-      throw new ApiError(
-        400,
-        "INVALID_ID",
-        "Expected a lowercase UUID document ID.",
-      );
-    if (!UUID.test(stateId))
-      throw new ApiError(
-        400,
-        "INVALID_STATE_ID",
-        "Expected a lowercase UUID state ID.",
-      );
     if (method === "DELETE") {
-      const version = expectedVersion(request);
-      if (
-        !(await store.deleteDocumentState(
-          env.DB,
-          id,
-          { kind: "id", id: stateId },
-          version,
-        ))
-      ) {
-        return missedStateMutation(env.DB, id, stateId);
-      }
+      await core.deleteDocumentStateById(
+        coreCtx,
+        id,
+        stateId,
+        expectedVersion(request),
+      );
       return new Response(null, { status: 204 });
     }
     return new Response(null, { status: 405, headers: { Allow: "DELETE" } });
   }
-  if (path.startsWith("/v1/"))
+
+  if (path.startsWith("/v1/")) {
     throw new ApiError(404, "NOT_FOUND", "API route not found.");
-  if (!["GET", "HEAD"].includes(method))
+  }
+  if (!["GET", "HEAD"].includes(method)) {
     return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+  }
+
   const asset = await env.ASSETS.fetch(request);
   if (
     asset.status === 404 &&
@@ -281,16 +325,34 @@ async function route(request: Request, env: ManagementEnv): Promise<Response> {
   }
   return asset;
 }
+
 export default {
-  async fetch(request: Request, env: ManagementEnv): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: ManagementEnv,
+    ctx?: ExecutionContext,
+  ): Promise<Response> {
     const requestId = crypto.randomUUID();
     const requestPath = new URL(request.url).pathname;
+    const isMutation = !["GET", "HEAD"].includes(request.method);
+    const session = openDbSession(env.DB, {
+      bookmark: extractRequestBookmark(request),
+      preferPrimary: isMutation,
+    });
+    const coreCtx = core.createCoreContext({
+      db: session.db,
+      bucket: env.CONTENT_BUCKET,
+      cache: edgeCache,
+      contentBaseUrl: env.CONTENT_BASE_URL,
+      waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
+    });
+
     let response: Response;
     try {
-      response = await route(request, env);
+      response = await route(request, env, coreCtx);
     } catch (error) {
       const known = error instanceof ApiError;
-      if (!known)
+      if (!known) {
         console.error(
           JSON.stringify({
             event: "request_failed",
@@ -298,20 +360,24 @@ export default {
             message: error instanceof Error ? error.message : "Unknown error",
           }),
         );
+      }
       response = json(
         {
           error: {
             code: known ? error.code : "INTERNAL_ERROR",
             message: known ? error.message : "Internal server error.",
             requestId,
+            ...(known && error.details ? { details: error.details } : {}),
           },
         },
         known ? error.status : 500,
       );
     }
+
     response = new Response(response.body, response);
     response.headers.set("X-Request-Id", requestId);
     response.headers.set("X-Content-Type-Options", "nosniff");
+    applyResponseBookmark(response.headers, session);
     response.headers.set(
       "Cache-Control",
       requestPath.startsWith("/assets/") && response.status === 200
