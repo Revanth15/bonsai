@@ -6,7 +6,15 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Info, LogOut, Moon, Settings, User } from "lucide-react";
+import {
+  ChevronDown,
+  CircleDollarSign,
+  Info,
+  LogOut,
+  Moon,
+  Settings,
+  User,
+} from "lucide-react";
 import type { SessionResponse } from "../../../../../packages/contracts/src/index";
 import type { AccountDialogTab } from "@/components/account-settings-dialog";
 import { useDismissable } from "@/hooks/use-dismissable";
@@ -18,6 +26,7 @@ interface AccountMenuProps {
   session: SessionResponse;
   theme: Theme;
   onToggleTheme: () => void;
+  onOpenPlanBilling: () => void;
   onOpenAccountSettings: (tab: AccountDialogTab) => void;
   onSignOut: () => void;
   onOpenChange?: (open: boolean) => void;
@@ -51,6 +60,7 @@ export function AccountMenu({
   session,
   theme,
   onToggleTheme,
+  onOpenPlanBilling,
   onOpenAccountSettings,
   onSignOut,
   onOpenChange,
@@ -345,6 +355,25 @@ export function AccountMenu({
                     {planTier}
                   </span>
                 </span>
+              </button>
+
+              <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />
+
+              <button
+                id={activeIdPrefix ? "account-billing-btn" : undefined}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenPlanBilling();
+                }}
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+              >
+                <CircleDollarSign
+                  className="h-4 w-4 shrink-0 text-secondary"
+                  aria-hidden="true"
+                />
+                <span className="flex-1">Plan &amp; billing</span>
               </button>
 
               <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />

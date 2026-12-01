@@ -19,6 +19,7 @@ import {
   Flag,
   HelpCircle,
   LayoutGrid,
+  Lock,
   Play,
   Printer,
   RefreshCw,
@@ -41,6 +42,7 @@ import type {
   QuizDocumentV1,
   QuizMode,
   Tier1Question,
+  WorkspaceEntitlementsSummary,
 } from "../../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
 import {
@@ -1057,10 +1059,13 @@ function QuestionMiniMap({
 
 interface QuizPlayerProps {
   document: DocumentMetadata;
+  entitlements?: WorkspaceEntitlementsSummary;
   attemptId?: string | null;
   onChangeAttemptId?: (attemptId: string | null) => void;
   publicQuiz?: QuizDocumentResponse;
+  publicPasscode?: string;
   onAttemptCompleted?: () => void;
+  onOpenUpgrade?: () => void;
 }
 
 function readStoredPublicAttempt(documentId: string): QuizAttemptDetail | null {
@@ -1116,12 +1121,16 @@ function readStoredFlags(attemptId: string | null): Set<string> {
 
 export function QuizPlayer({
   document: doc,
+  entitlements,
   attemptId,
   onChangeAttemptId,
   publicQuiz,
+  publicPasscode,
   onAttemptCompleted,
+  onOpenUpgrade,
 }: QuizPlayerProps) {
   const isPublic = Boolean(publicQuiz);
+  const canUseExamMode = isPublic || (entitlements?.canUseExamMode ?? true);
   const queryClient = useQueryClient();
   const [selectedMode, setSelectedMode] = useState<QuizMode>("practice");
   const [localPublicAttempt, setLocalPublicAttempt] =
@@ -1340,6 +1349,7 @@ export function QuizPlayer({
           answers,
           mode: activeAttempt.mode,
           durationSec: elapsedSec,
+          passcode: publicPasscode,
         });
       }
       return submitQuizAttempt({
@@ -1933,20 +1943,43 @@ export function QuizPlayer({
                   <button
                     type="button"
                     data-testid="mode-exam"
-                    onClick={() => setSelectedMode("exam")}
+                    onClick={() => {
+                      if (!canUseExamMode) {
+                        if (onOpenUpgrade) {
+                          onOpenUpgrade();
+                        } else {
+                          toast.error(
+                            "Exam Simulation Mode requires a Demon plan.",
+                          );
+                        }
+                        return;
+                      }
+                      setSelectedMode("exam");
+                    }}
                     className={cn(
                       "cursor-pointer rounded-lg border p-3 text-left transition-colors",
-                      selectedMode === "exam"
+                      selectedMode === "exam" && canUseExamMode
                         ? "border-primary-border bg-primary-soft"
                         : "border-border bg-background hover:bg-surface-hover",
                     )}
                   >
-                    <div className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
-                      <ShieldCheck
-                        className="h-3.5 w-3.5 text-primary-text"
-                        aria-hidden="true"
-                      />
-                      <span>Exam Mode</span>
+                    <div className="flex items-center justify-between gap-1.5 text-[13px] font-semibold text-foreground">
+                      <span className="flex items-center gap-1.5">
+                        <ShieldCheck
+                          className="h-3.5 w-3.5 text-primary-text"
+                          aria-hidden="true"
+                        />
+                        <span>Exam Mode</span>
+                      </span>
+                      {!canUseExamMode ? (
+                        <span
+                          data-testid="exam-mode-demon-badge"
+                          className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-text"
+                        >
+                          <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                          Demon
+                        </span>
+                      ) : null}
                     </div>
                     <div className="mt-0.5 text-[11.5px] text-secondary">
                       Solutions stripped server-side, hints hidden, timed

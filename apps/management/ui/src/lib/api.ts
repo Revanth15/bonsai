@@ -1,7 +1,11 @@
 import {
   D1_BOOKMARK_HEADER,
+  PASSCODE_HEADER,
   WORKSPACE_ID_HEADER,
   type ApiKeyList,
+  type BillingStatusResponse,
+  type CheckoutPlanId,
+  type CheckoutSessionResponse,
   type ClaimStateResponse,
   type CreatedApiKey,
   type DocumentList,
@@ -14,6 +18,7 @@ import {
   type MistakeBankResponse,
   type OAuthAuthorizeInfoResponse,
   type OAuthConnectedTokenList,
+  type PortalSessionResponse,
   type QuizAttemptDetail,
   type QuizAttemptList,
   type QuizAttemptSummary,
@@ -25,6 +30,18 @@ import {
   type WorkspaceMembershipSummary,
   type WorkspaceSummary,
 } from "../../../../../packages/contracts/src/index";
+
+export class ApiClientError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+    public readonly details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+  }
+}
 
 let latestD1Bookmark: string | null = null;
 let activeWorkspaceId: string | null = null;
@@ -65,13 +82,20 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const data = (await response.json().catch(() => null)) as {
-      error?: { message?: string };
+      error?: {
+        code?: string;
+        message?: string;
+        details?: Record<string, unknown>;
+      };
       message?: string;
     } | null;
-    throw new Error(
+    throw new ApiClientError(
+      response.status,
+      data?.error?.code ?? "REQUEST_FAILED",
       data?.error?.message ??
         data?.message ??
         `Request failed (${response.status}).`,
+      data?.error?.details,
     );
   }
   return response.status === 204 ? (undefined as T) : response.json();
@@ -81,6 +105,7 @@ export const documentKeys = {
   all: ["documents"] as const,
   session: () => ["session"] as const,
   workspace: () => ["workspace"] as const,
+  billing: () => ["billing"] as const,
   apiKeys: () => ["api-keys"] as const,
   oauthTokens: () => ["oauth-tokens"] as const,
   folders: () => ["folders"] as const,
@@ -217,6 +242,27 @@ export function listDocumentVersions(
   });
 }
 
+export function restoreDocumentVersion(input: {
+  id: string;
+  targetVersion: number;
+  expectedVersion: number;
+  changeSummary?: string;
+}): Promise<DocumentMetadata> {
+  return apiFetch<DocumentMetadata>(
+    `/v1/documents/${input.id}/versions/${input.targetVersion}/restore`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": `"${input.expectedVersion}"`,
+      },
+      body: JSON.stringify(
+        input.changeSummary ? { changeSummary: input.changeSummary } : {},
+      ),
+    },
+  );
+}
+
 export function listDocuments(
   search: string,
   cursor?: string | null,
@@ -311,11 +357,15 @@ export function updateDocumentDetails(input: {
   title?: string;
   filename?: string;
   visibility?: DocumentVisibility;
+  passcode?: string | null;
+  expiresAt?: string | null;
 }): Promise<DocumentMetadata> {
   const payload: Record<string, unknown> = {};
   if (input.title !== undefined) payload.title = input.title;
   if (input.filename !== undefined) payload.filename = input.filename;
   if (input.visibility !== undefined) payload.visibility = input.visibility;
+  if ("passcode" in input) payload.passcode = input.passcode;
+  if ("expiresAt" in input) payload.expiresAt = input.expiresAt;
   return apiFetch<DocumentMetadata>(`/v1/documents/${input.id}`, {
     method: "PATCH",
     headers: {
@@ -378,9 +428,11 @@ export function getQuizDocument(
 export function getPublicQuizDocument(
   id: string,
   signal?: AbortSignal,
+  passcode?: string,
 ): Promise<QuizDocumentResponse> {
   return apiFetch<QuizDocumentResponse>(`/v1/public/quizzes/${id}`, {
     signal,
+    ...(passcode ? { headers: { [PASSCODE_HEADER]: passcode } } : {}),
   });
 }
 
@@ -389,12 +441,16 @@ export function gradePublicQuiz(input: {
   answers: Record<string, unknown>;
   mode: QuizMode;
   durationSec?: number;
+  passcode?: string;
 }): Promise<QuizAttemptDetail> {
   return apiFetch<QuizAttemptDetail>(
     `/v1/public/quizzes/${input.documentId}/grade`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(input.passcode ? { [PASSCODE_HEADER]: input.passcode } : {}),
+      },
       body: JSON.stringify({
         answers: input.answers,
         mode: input.mode,
@@ -576,5 +632,36 @@ export function listConnectedOAuthTokens(
 export function revokeConnectedOAuthToken(tokenId: string): Promise<void> {
   return apiFetch<void>(`/v1/oauth/tokens/${tokenId}`, {
     method: "DELETE",
+  });
+}
+
+// --- Stage 4: Billing & Subscriptions ---
+
+export function getBillingStatus(
+  signal?: AbortSignal,
+): Promise<BillingStatusResponse> {
+  return apiFetch<BillingStatusResponse>("/v1/billing", { signal });
+}
+
+export function createBillingCheckout(input: {
+  planId: CheckoutPlanId;
+  seats?: number;
+  successPath?: string;
+  cancelPath?: string;
+}): Promise<CheckoutSessionResponse> {
+  return apiFetch<CheckoutSessionResponse>("/v1/billing/checkout", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function createBillingPortal(input: {
+  returnPath?: string;
+} = {}): Promise<PortalSessionResponse> {
+  return apiFetch<PortalSessionResponse>("/v1/billing/portal", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
   });
 }

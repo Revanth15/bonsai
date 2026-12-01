@@ -3,13 +3,18 @@ import {
   AlertTriangle,
   BarChart3,
   BookOpen,
+  Lock,
   Play,
   RefreshCw,
+  Sparkles,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { DocumentMetadata } from "../../../../../../packages/contracts/src/index";
+import type {
+  DocumentMetadata,
+  WorkspaceEntitlementsSummary,
+} from "../../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
 import { RichMarkdown } from "@/components/quiz/rich-content";
 import {
@@ -24,28 +29,37 @@ import { cn, formatDate } from "@/lib/utils";
 interface StudyInsightsProps {
   days: StudyDaysWindow;
   selectedTopic?: string;
+  entitlements?: WorkspaceEntitlementsSummary;
   onChangeFilters: (next: { days: StudyDaysWindow; topic?: string }) => void;
   onOpenQuiz: (doc: DocumentMetadata) => void;
   onOpenAttempt: (documentId: string, attemptId: string) => void;
+  onOpenUpgrade?: () => void;
 }
 
 export function StudyInsights({
   days,
   selectedTopic,
+  entitlements,
   onChangeFilters,
   onOpenQuiz,
   onOpenAttempt,
+  onOpenUpgrade,
 }: StudyInsightsProps) {
   const queryClient = useQueryClient();
+  const analyticsUnlocked = entitlements
+    ? entitlements.canUseGrowthAnalytics && entitlements.canUseMistakeBank
+    : true;
 
   const growthQuery = useQuery({
     queryKey: documentKeys.growth(days),
     queryFn: ({ signal }) => getGrowthSummary(days, signal),
+    enabled: analyticsUnlocked,
   });
 
   const mistakesQuery = useQuery({
     queryKey: documentKeys.mistakes(selectedTopic),
     queryFn: ({ signal }) => getMistakeBank(selectedTopic, signal),
+    enabled: analyticsUnlocked,
   });
 
   const retryDrillMutation = useMutation({
@@ -74,6 +88,45 @@ export function StudyInsights({
 
   const growth = growthQuery.data;
   const mistakes = mistakesQuery.data?.mistakes ?? [];
+
+  if (!analyticsUnlocked) {
+    return (
+      <div
+        id="study-insights"
+        data-testid="study-insights-upgrade-gate"
+        className="library-scroll flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto rounded-xl border border-border bg-background p-6 text-center sm:p-10"
+      >
+        <div className="mx-auto flex max-w-[460px] flex-col items-center">
+          <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-primary-border bg-primary-soft text-primary-text">
+            <Lock className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <span className="mb-2 inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary-text">
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            Demon Feature
+          </span>
+          <h1 className="m-0 text-[20px] font-semibold tracking-[-0.3px] text-foreground">
+            Unlock Study Growth &amp; Mistake Bank
+          </h1>
+          <p className="mt-2 mb-5 text-[13px] leading-[1.6] text-secondary">
+            Track topic mastery over time, drill unresolved mistakes with
+            one-click Retry Quizzes, and unlock MCP growth summaries for Claude
+            and ChatGPT.
+          </p>
+          {onOpenUpgrade ? (
+            <Button
+              id="study-insights-upgrade-btn"
+              type="button"
+              variant="primary"
+              onClick={onOpenUpgrade}
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Upgrade to Demon</span>
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

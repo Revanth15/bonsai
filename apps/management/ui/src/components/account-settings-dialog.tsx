@@ -5,6 +5,7 @@ import {
   Check,
   ChevronRight,
   Copy,
+  CreditCard,
   KeyRound,
   Link2,
   Plug,
@@ -21,6 +22,7 @@ import {
   type SessionResponse,
   type WorkspaceMembershipSummary,
 } from "../../../../../packages/contracts/src/index";
+import { BillingTabPanel } from "@/components/billing-tab";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -37,7 +39,7 @@ import {
 import { formatBytes, formatDate } from "@/lib/utils";
 
 export type AccountDialogTab =
-  "profile" | "workspace" | "api-keys" | "integrations";
+  "profile" | "billing" | "workspace" | "api-keys" | "integrations";
 
 function getInitials(
   name: string | undefined,
@@ -272,7 +274,7 @@ export function AccountSettingsDialog({
         }
         onOpenChange(next);
       }}
-      className="max-w-[520px]! p-0! overflow-hidden"
+      className="max-w-[580px]! p-0! overflow-hidden"
     >
       <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
         <div>
@@ -297,11 +299,12 @@ export function AccountSettingsDialog({
       <div
         role="tablist"
         aria-label="Account sections"
-        className="flex gap-1 border-b border-border bg-surface px-5 py-2"
+        className="flex flex-wrap gap-1 border-b border-border bg-surface px-5 py-2"
       >
         {(
           [
             { id: "profile", label: "Profile", icon: User },
+            { id: "billing", label: "Billing", icon: CreditCard },
             { id: "workspace", label: "Workspaces", icon: Building2 },
             { id: "api-keys", label: "API keys", icon: KeyRound },
             { id: "integrations", label: "MCP & CLI", icon: Plug },
@@ -330,6 +333,8 @@ export function AccountSettingsDialog({
       </div>
 
       <div className="max-h-[68vh] overflow-y-auto px-5 py-4">
+        {tab === "billing" ? <BillingTabPanel open={open} /> : null}
+
         {tab === "profile" ? (
           <div className="flex flex-col gap-4">
             <div className="flex items-center gap-3 rounded-lg border border-border bg-background p-3.5">

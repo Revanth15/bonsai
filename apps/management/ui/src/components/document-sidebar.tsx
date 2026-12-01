@@ -36,6 +36,7 @@ interface DocumentSidebarProps {
   onUpload: () => void;
   onToggleTheme: () => void;
   onGoHome: () => void;
+  onOpenPlanBilling: () => void;
   onOpenAccountSettings: (tab: AccountDialogTab) => void;
   onSignOut: () => void;
 }
@@ -72,6 +73,7 @@ function SidebarContent({
   onUpload,
   onToggleTheme,
   onGoHome,
+  onOpenPlanBilling,
   onOpenAccountSettings,
   onSignOut,
   onAccountMenuOpenChange,
@@ -313,6 +315,7 @@ function SidebarContent({
           session={session}
           theme={theme}
           onToggleTheme={onToggleTheme}
+          onOpenPlanBilling={onOpenPlanBilling}
           onOpenAccountSettings={onOpenAccountSettings}
           onSignOut={onSignOut}
           onOpenChange={onAccountMenuOpenChange}
@@ -482,6 +485,10 @@ export function DocumentSidebar({
                 onUpload={() => {
                   setPeeking(false);
                   props.onUpload();
+                }}
+                onOpenPlanBilling={() => {
+                  setPeeking(false);
+                  props.onOpenPlanBilling();
                 }}
                 onOpenAccountSettings={(tab) => {
                   setPeeking(false);

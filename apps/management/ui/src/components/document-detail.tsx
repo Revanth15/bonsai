@@ -7,6 +7,8 @@ import {
   Download,
   ExternalLink,
   Globe,
+  History,
+  KeyRound,
   Laptop,
   Link2,
   Lock,
@@ -23,6 +25,7 @@ import {
 import type {
   DocumentMetadata,
   DocumentStateSummary,
+  WorkspaceEntitlementsSummary,
 } from "../../../../../packages/contracts/src/index";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
@@ -45,6 +48,7 @@ import { cn, formatBytes, formatDate, formatDateTime } from "@/lib/utils";
 
 interface DocumentDetailProps {
   document: DocumentMetadata;
+  entitlements?: WorkspaceEntitlementsSummary;
   attemptId?: string;
   states: DocumentStateSummary[];
   isLoadingStates: boolean;
@@ -66,6 +70,9 @@ interface DocumentDetailProps {
   onRefreshStates: () => void;
   onRequestDeleteState: (state: DocumentStateSummary) => void;
   onToggleVisibility: () => void;
+  onOpenShare: () => void;
+  onOpenVersionHistory: () => void;
+  onOpenUpgrade: () => void;
   onToggleSidebar: () => void;
   onGoHome: () => void;
   onUpload: () => void;
@@ -84,6 +91,7 @@ interface DocumentDetailProps {
 
 export function DocumentDetail({
   document: doc,
+  entitlements,
   attemptId,
   states,
   isLoadingStates,
@@ -105,6 +113,9 @@ export function DocumentDetail({
   onRefreshStates,
   onRequestDeleteState,
   onToggleVisibility,
+  onOpenShare,
+  onOpenVersionHistory,
+  onOpenUpgrade,
   onToggleSidebar,
   onGoHome,
   onUpload,
@@ -326,6 +337,19 @@ export function DocumentDetail({
                     {doc.id}
                   </dd>
                 </dl>
+                <div className="mt-2.5 border-t border-border pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMetaOpen(false);
+                      onOpenVersionHistory();
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1.5 text-[11.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+                  >
+                    <History className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
+                    <span>Version history</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -787,6 +811,34 @@ export function DocumentDetail({
                 {isUnlisted ? "Make private" : "Enable unlisted link"}
               </span>
             </DropdownMenuItem>
+            <DropdownMenuItem
+              id="share-access"
+              onClick={() => {
+                setMenuOpen(false);
+                onOpenShare();
+              }}
+            >
+              <KeyRound
+                className="h-3.5 w-3.5 text-secondary"
+                aria-hidden="true"
+              />
+              <span>
+                Share &amp; passcode{doc.hasPasscode ? " (On)" : "…"}
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              id="version-history"
+              onClick={() => {
+                setMenuOpen(false);
+                onOpenVersionHistory();
+              }}
+            >
+              <History
+                className="h-3.5 w-3.5 text-secondary"
+                aria-hidden="true"
+              />
+              <span>Version history</span>
+            </DropdownMenuItem>
             {!isQuiz ? (
               <DropdownMenuItem
                 id="replace"
@@ -892,8 +944,10 @@ export function DocumentDetail({
         {isQuiz ? (
           <QuizPlayer
             document={doc}
+            entitlements={entitlements}
             attemptId={attemptId ?? null}
             onChangeAttemptId={onChangeAttemptId}
+            onOpenUpgrade={onOpenUpgrade}
           />
         ) : (
           <PreviewStage

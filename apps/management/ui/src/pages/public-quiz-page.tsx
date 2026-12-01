@@ -1,11 +1,16 @@
-import { useEffect } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Moon, Sun } from "lucide-react";
+import { KeyRound, Moon, Sun } from "lucide-react";
 import { Toaster } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { QuizPlayer } from "@/components/quiz/quiz-player";
 import { useTheme } from "@/hooks/use-theme";
-import { documentKeys, getPublicQuizDocument } from "@/lib/api";
+import {
+  ApiClientError,
+  documentKeys,
+  getPublicQuizDocument,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface PublicQuizPageProps {
@@ -18,18 +23,42 @@ export function PublicQuizPage({
   authenticated,
 }: PublicQuizPageProps) {
   const { theme, toggleTheme } = useTheme();
+  const [passcodeDraft, setPasscodeDraft] = useState("");
+  const [submittedPasscode, setSubmittedPasscode] = useState<string | undefined>(
+    undefined,
+  );
+
   const publicQuizQuery = useQuery({
-    queryKey: documentKeys.publicQuiz(documentId),
-    queryFn: ({ signal }) => getPublicQuizDocument(documentId, signal),
+    queryKey: [...documentKeys.publicQuiz(documentId), submittedPasscode ?? ""],
+    queryFn: ({ signal }) =>
+      getPublicQuizDocument(documentId, signal, submittedPasscode),
   });
 
   const data = publicQuizQuery.data;
+  const err = publicQuizQuery.error;
+  const needsPasscode =
+    err instanceof ApiClientError &&
+    (err.code === "PASSCODE_REQUIRED" || err.code === "INVALID_PASSCODE");
+  const isWrongPasscode =
+    err instanceof ApiClientError && err.code === "INVALID_PASSCODE";
+  const gatedTitle =
+    err instanceof ApiClientError &&
+    typeof err.details?.documentTitle === "string"
+      ? err.details.documentTitle
+      : "Protected Quiz";
 
   useEffect(() => {
     document.title = data?.document.title
       ? `${data.document.title} · HTML Daemon`
       : "Shared Quiz · HTML Daemon";
   }, [data?.document.title]);
+
+  const handleUnlockSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = passcodeDraft.trim();
+    if (!trimmed) return;
+    setSubmittedPasscode(trimmed);
+  };
 
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
@@ -120,6 +149,55 @@ export function PublicQuizPage({
           <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background p-8 text-[13px] text-muted-foreground">
             Loading quiz…
           </div>
+        ) : needsPasscode ? (
+          <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background p-6">
+            <form
+              id="public-quiz-passcode-form"
+              onSubmit={handleUnlockSubmit}
+              className="w-full max-w-[380px] rounded-xl border border-border bg-surface p-6"
+            >
+              <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary-text">
+                <KeyRound className="h-3 w-3" aria-hidden="true" />
+                <span>Passcode protected</span>
+              </div>
+              <h1 className="m-0 text-[18px] font-semibold text-foreground">
+                {gatedTitle}
+              </h1>
+              <p className="mt-1.5 mb-4 text-[12.5px] leading-[1.5] text-secondary">
+                Enter the passcode shared with you to unlock and take this quiz.
+              </p>
+              {isWrongPasscode ? (
+                <div
+                  role="alert"
+                  className="mb-3 rounded-lg border border-destructive-border bg-destructive-bg px-3 py-2 text-[12px] text-destructive"
+                >
+                  Incorrect passcode. Please try again.
+                </div>
+              ) : null}
+              <label className="mb-3 block text-[12px] font-medium text-secondary">
+                Passcode
+                <Input
+                  id="public-quiz-passcode-input"
+                  type="password"
+                  value={passcodeDraft}
+                  onChange={(e) => setPasscodeDraft(e.target.value)}
+                  placeholder="Enter passcode"
+                  autoFocus
+                  required
+                  className="mt-1.5"
+                />
+              </label>
+              <Button
+                id="public-quiz-unlock-submit"
+                type="submit"
+                variant="primary"
+                disabled={!passcodeDraft.trim() || publicQuizQuery.isFetching}
+                className="w-full justify-center"
+              >
+                Unlock quiz
+              </Button>
+            </form>
+          </div>
         ) : publicQuizQuery.error || !data ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-background p-8 text-center">
             <h1 className="m-0 text-[17px] font-semibold text-foreground">
@@ -141,7 +219,11 @@ export function PublicQuizPage({
             </a>
           </div>
         ) : (
-          <QuizPlayer document={data.document} publicQuiz={data} />
+          <QuizPlayer
+            document={data.document}
+            publicQuiz={data}
+            publicPasscode={submittedPasscode}
+          />
         )}
       </main>
     </div>

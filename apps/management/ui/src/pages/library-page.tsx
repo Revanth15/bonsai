@@ -22,6 +22,9 @@ import {
 import { CommandMenu } from "@/components/command-menu";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { DocumentDetail } from "@/components/document-detail";
+import { PlanBillingDialog } from "@/components/plan-billing-dialog";
+import { ShareDialog } from "@/components/share-dialog";
+import { VersionHistoryDialog } from "@/components/version-history-dialog";
 import { StudyInsights } from "@/components/quiz/study-insights";
 import {
   DeleteDialog,
@@ -84,14 +87,39 @@ export function LibraryPage({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [deleteStateTarget, setDeleteStateTarget] =
     useState<DocumentStateSummary | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [planBillingOpen, setPlanBillingOpen] = useState(false);
   const [accountDialogOpen, setAccountDialogOpen] = useState(false);
   const [accountDialogTab, setAccountDialogTab] =
     useState<AccountDialogTab>("workspace");
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
+
+  // Handle return query parameters from Stripe Checkout / Billing Portal.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const billingStatus = params.get("billing");
+    if (!billingStatus) return;
+    params.delete("billing");
+    const nextSearch = params.toString();
+    const cleanedUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState(null, "", cleanedUrl);
+
+    if (billingStatus === "success") {
+      toast.success("Welcome to Demon! Refreshing your workspace entitlements…");
+      void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
+    } else if (billingStatus === "canceled") {
+      toast.info("Checkout canceled — your plan was not changed.");
+    } else if (billingStatus === "portal" || billingStatus === "portal_return") {
+      void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
+    }
+  }, [queryClient]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchInput), 200);
@@ -603,6 +631,10 @@ export function LibraryPage({
     setAccountDialogOpen(true);
   }, []);
 
+  const handleOpenUpgrade = useCallback(() => {
+    setPlanBillingOpen(true);
+  }, []);
+
   const handleSwitchWorkspace = useCallback(
     (workspace: WorkspaceMembershipSummary) => {
       setActiveWorkspaceId(workspace.id);
@@ -610,6 +642,7 @@ export function LibraryPage({
         onNavigate({ kind: "home" }, { replace: true });
       }
       void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
       void queryClient.invalidateQueries({ queryKey: documentKeys.all });
       void queryClient.invalidateQueries({ queryKey: documentKeys.apiKeys() });
       toast.success(`Switched to ${workspace.name}.`);
@@ -671,6 +704,7 @@ export function LibraryPage({
           onUpload={handleTriggerUpload}
           onToggleTheme={toggleTheme}
           onGoHome={handleGoHome}
+          onOpenPlanBilling={handleOpenUpgrade}
           onOpenAccountSettings={handleOpenAccountSettings}
           onSignOut={() => void onSignOut()}
         />
@@ -679,6 +713,7 @@ export function LibraryPage({
           {selected ? (
             <DocumentDetail
               document={selected}
+              entitlements={session.entitlements}
               attemptId={activeAttemptId}
               states={documentStates}
               isLoadingStates={statesQuery.isFetching}
@@ -700,6 +735,9 @@ export function LibraryPage({
               onRefreshStates={handleRefreshStates}
               onRequestDeleteState={setDeleteStateTarget}
               onToggleVisibility={() => visibilityMutation.mutate(selected)}
+              onOpenShare={() => setShareOpen(true)}
+              onOpenVersionHistory={() => setVersionHistoryOpen(true)}
+              onOpenUpgrade={handleOpenUpgrade}
               onToggleSidebar={toggleSidebar}
               onGoHome={handleGoHome}
               onUpload={handleTriggerUpload}
@@ -840,9 +878,11 @@ export function LibraryPage({
                   <StudyInsights
                     days={studyDays}
                     selectedTopic={studyTopic}
+                    entitlements={session.entitlements}
                     onChangeFilters={handleChangeStudyFilters}
                     onOpenQuiz={handleSelect}
                     onOpenAttempt={handleOpenAttempt}
+                    onOpenUpgrade={handleOpenUpgrade}
                   />
                 ) : (
                   <div
@@ -955,6 +995,40 @@ export function LibraryPage({
         onConfirm={() => {
           if (deleteStateTarget) deleteStateMutation.mutate(deleteStateTarget);
         }}
+      />
+
+      <VersionHistoryDialog
+        open={versionHistoryOpen}
+        document={selected}
+        entitlements={session.entitlements}
+        onOpenChange={setVersionHistoryOpen}
+        onRestored={() => {
+          setReloadNonce((n) => n + 1);
+          setVersionHistoryOpen(false);
+        }}
+        onOpenUpgrade={handleOpenUpgrade}
+      />
+
+      <ShareDialog
+        open={shareOpen}
+        document={selected}
+        entitlements={session.entitlements}
+        shareUrl={
+          selected
+            ? selected.kind === "quiz"
+              ? `${window.location.origin}/q/${encodeURIComponent(selected.id)}`
+              : selected.viewUrl
+            : ""
+        }
+        onOpenChange={setShareOpen}
+        onUpdated={() => undefined}
+        onOpenUpgrade={handleOpenUpgrade}
+      />
+
+      <PlanBillingDialog
+        open={planBillingOpen}
+        session={session}
+        onOpenChange={setPlanBillingOpen}
       />
 
       <AccountSettingsDialog
