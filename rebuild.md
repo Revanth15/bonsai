@@ -1,18 +1,18 @@
-# HTML Daemon — Rebuild & Scaling Blueprint (`rebuild.md`)
+# Bonsai — Rebuild & Scaling Blueprint (`rebuild.md`)
 
 > **Interactive visual version (ER diagram, flows, SQL DDL, stage roadmap):** open [docs/rebuild-plan.html](docs/rebuild-plan.html) in a browser.
 
-This document is the single source of truth for evolving **HTML Daemon** from an unauthenticated, single-bucket D1 HTML library into a fast, scalable, multi-tenant **study, quiz, and interactive document platform**—executed in **5 incremental stages**, supporting **Free vs. Demon** paid tiers first and **Teachers / Tuition Centres** in Stage 5.
+This document is the single source of truth for evolving **Bonsai** from an unauthenticated, single-bucket D1 HTML library into a fast, scalable, multi-tenant **study, quiz, and interactive document platform**—executed in **5 incremental stages**, supporting **Free vs. Demon** paid tiers first and **Teachers / Tuition Centres** in Stage 5.
 
 ---
 
 ## 1. Product Vision & Core Positioning
 
-HTML Daemon serves two complementary document formats inside one unified library:
+Bonsai serves two complementary document formats inside one unified library:
 
 1. **Structured Quiz JSON (`kind: "quiz"`, `quiz-v1`)** — Rendered by our first-party React Quiz Player (responsive, dark-mode, KaTeX math, timers, print-to-PDF).
    - **~85% fewer LLM output tokens** than generating raw HTML/CSS/JS quizzes (faster generation, far less Claude/ChatGPT usage burn, surgical question edits).
-   - **Closed-loop AI Tutor via Remote MCP + 1-Click Prefill Deep Links:** Unlike stateless Claude Artifacts or ChatGPT Canvas, HTML Daemon stores structured attempt history, topic mastery, and missed questions—and lets users click **"Review & Grade in Claude / ChatGPT"** straight from the results screen using their own existing subscription ($0 LLM cost to us).
+   - **Closed-loop AI Tutor via Remote MCP + 1-Click Prefill Deep Links:** Unlike stateless Claude Artifacts or ChatGPT Canvas, Bonsai stores structured attempt history, topic mastery, and missed questions—and lets users click **"Review & Grade in Claude / ChatGPT"** straight from the results screen using their own existing subscription ($0 LLM cost to us).
    - **Zero sandbox friction & anti-cheat ready:** Runs on the trusted app origin (sanitized Markdown + KaTeX + sanitized SVG, no untrusted `<script>`) and strips `solution` server-side before serving formal exams.
 2. **Standalone Interactive HTML (`kind: "html"`)** — Arbitrary self-contained HTML/CSS/JS documents stored in R2 and served in a sandboxed viewer with automatic cloud sync (`/__hd/storage.js`). Remains the power-user escape hatch for custom simulations, visualizers, dashboards, and mini-apps.
 
@@ -413,7 +413,7 @@ Every question keeps its grading truth inside a single `solution` object. Servin
      - **Claude:** `https://claude.ai/new?q=Use+HTML+Daemon+MCP+to+fetch+attempt+att_8f92a1,+grade+my+open-ended+answers+against+the+rubric,+save+feedback,+and+coach+me+on+my+mistakes.`
      - **ChatGPT:** `https://chatgpt.com/?q=Use+HTML+Daemon+MCP+to+fetch+attempt+att_8f92a1,+grade+my+open-ended+answers+against+the+rubric,+save+feedback,+and+coach+me+on+my+mistakes.`
      - **Fallback:** "Copy prompt" button for Gemini or any other LLM.
-   - User presses **Enter** → their LLM calls our Remote MCP `get_attempt_detail(attemptId)` → grades `free_response` against the rubric → calls `save_attempt_feedback` → HTML Daemon results view updates automatically on focus/poll!
+   - User presses **Enter** → their LLM calls our Remote MCP `get_attempt_detail(attemptId)` → grades `free_response` against the rubric → calls `save_attempt_feedback` → Bonsai results view updates automatically on focus/poll!
 3. **Optional In-App Native AI Grading (Future Demon / Tuition Centre perk):**
    - For teachers/students wanting zero-tab grading of `free_response`, a fast API model (Gemini Flash / Haiku / mini) costs ~$0.001/submission (~10¢ per 100 quizzes), easily fitting inside paid margins.
 
@@ -471,3 +471,11 @@ Distributable public skill (downloadable from **Account → Integrations**):
 | **Stage 3** | **Quiz JSON v1, Player, MCP & 1-Click Grading** | Zod `quiz-v1`, `0006_quiz_attempts_analytics.sql`, React Quiz Player (9 Tier-1 types + `stimulus_group`), deterministic grader, 1-click Claude/ChatGPT prefill links, Remote `/mcp`, Public CLI skill | E2E create quiz via MCP/CLI → take in browser → auto-grade + MCP `save_attempt_feedback` + Mistake Bank + `get_growth_summary` |
 | **Stage 4** | **Monetization (`Free` vs. `Demon`)** | `0007_billing_subscriptions.sql`, Stripe Checkout/Portal/Webhooks, KV entitlements, quota middleware, Version Restore & Pricing UI | Stripe webhook idempotency tests (sub, annual, semester pass, cancel) + quota enforcement tests pass |
 | **Stage 5** | **Teachers & Tuition Centres (LMS)** | `0008_tuition_centres_lms.sql`, org workspaces, Classes & join codes, version-pinned Assignments, Durable Objects timed exams, Queues, Teacher grading queue & MCP tools, revisit wildcard sandbox domain | End-to-end teacher assign → timed student exam → locked submit → `ai_draft` review → grade release & audit log |
+
+---
+
+## 10. Future Backlog (Post-MCP Launch)
+
+- **Official Agent Connector Directory Submissions (ChatGPT, Claude, Gemini):**
+  - Once Stage 3 Remote MCP (`/mcp` + OAuth 2.1) is live and battle-tested, submit Bonsai to the official connector/app directories for **OpenAI (ChatGPT)**, **Anthropic (Claude)**, and **Google (Gemini)** so users can connect in 1 click without enabling Developer Mode or seeing "unverified custom connector" warnings.
+  - Prepare required verification assets: privacy policy, terms of service, tool descriptions & safety review notes, OAuth review test account, and logo/branding.

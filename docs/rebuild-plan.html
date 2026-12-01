@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>HTML Daemon — Rebuild & Scaling Architecture Plan</title>
+    <title>Bonsai — Rebuild & Scaling Architecture Plan</title>
     <style>
       *,
       *::before,
@@ -547,7 +547,7 @@
           </div>
 
           <div class="svg-wrap">
-            <svg viewBox="0 0 700 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="HTML Daemon D1 Entity Relationship Diagram">
+            <svg viewBox="0 0 700 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bonsai D1 Entity Relationship Diagram">
               <defs>
                 <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                   <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--muted-foreground, #64748b)" />
@@ -1579,7 +1579,7 @@ CREATE INDEX grade_audit_attempt ON grade_audit_log(attempt_id, created_at DESC)
 
       // Deep-link previewer
       const RAW_PROMPT =
-        "Use the HTML Daemon MCP to fetch attempt att_8f92a1, grade my open-ended answers against the rubric, save feedback via save_attempt_feedback, and coach me on my weak spots.";
+        "Use the Bonsai MCP to fetch attempt att_8f92a1, grade my open-ended answers against the rubric, save feedback via save_attempt_feedback, and coach me on my weak spots.";
       const DEEPLINKS = {
         claude: "https://claude.ai/new?q=" + encodeURIComponent(RAW_PROMPT).replace(/%20/g, "+"),
         chatgpt: "https://chatgpt.com/?q=" + encodeURIComponent(RAW_PROMPT).replace(/%20/g, "+"),
