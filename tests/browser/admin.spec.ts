@@ -1,12 +1,32 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+
+let userCounter = 0;
+
+async function signUpInBrowser(page: Page) {
+  const email = `e2e-${Date.now()}-${++userCounter}@example.com`;
+  const res = await page.request.post("/api/auth/sign-up/email", {
+    data: {
+      name: `E2E User ${userCounter}`,
+      email,
+      password: "e2e-password-12345",
+    },
+  });
+  expect(res.status()).toBe(200);
+  return { email };
+}
+
+test.beforeEach(async ({ page }) => {
+  await signUpInBrowser(page);
+});
+
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{background:rgb(242,250,240)}</style></head><body><h1>Browser fixture</h1><button id="increment">Increment</button><output id="count"></output><output id="isolation"></output><script>
 const key='html-daemon-browser-fixture';let n=Number(localStorage.getItem(key)||0);document.querySelector('#count').textContent=n;document.querySelector('#increment').onclick=()=>{localStorage.setItem(key,String(++n));document.querySelector('#count').textContent=n;};try{parent.document.body;document.querySelector('#isolation').textContent='unsafe';}catch{document.querySelector('#isolation').textContent='isolated';}
 </script></body></html>`;
 test("admin upload, preview, storage, rename, replace, download and delete", async ({
   page,
-  request,
   context,
 }) => {
+  const request = page.request;
   await page.goto("/");
   await expect(
     page.getByRole("link", { name: "HTML Daemon home" }),
@@ -28,9 +48,13 @@ test("admin upload, preview, storage, rename, replace, download and delete", asy
     "data-x-position",
     "center",
   );
+  await expect(page.locator("#open")).toHaveAttribute(
+    "href",
+    /localhost:8788\/d\/.*\?vt=/,
+  );
   const viewUrl = await page.locator("#open").getAttribute("href");
   expect(viewUrl).toContain("localhost:8788/d/");
-  const id = viewUrl!.split("/").at(-1)!;
+  const id = new URL(viewUrl!).pathname.split("/").at(-1)!;
   const frame = page.frameLocator("#preview");
   await expect(
     frame.getByRole("heading", { name: "Browser fixture" }),
@@ -89,8 +113,8 @@ test("admin upload, preview, storage, rename, replace, download and delete", asy
 });
 test("content sandbox blocks parent navigation and outside network requests", async ({
   page,
-  request,
 }) => {
+  const request = page.request;
   const body = html.replace(
     "</body>",
     `<script>fetch('https://example.com/escape').catch(()=>document.body.dataset.network='blocked');try{top.location='https://example.com/escape'}catch{document.body.dataset.navigation='blocked'}</script></body>`,
@@ -122,9 +146,9 @@ test("content sandbox blocks parent navigation and outside network requests", as
 });
 test("documents can trigger client-side blob downloads in preview and standalone views", async ({
   page,
-  request,
   context,
 }) => {
+  const request = page.request;
   const downloadHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Report</h1><button id="export">Download report</button><script>
 document.querySelector('#export').onclick=()=>{const blob=new Blob([JSON.stringify({ok:true})],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='report.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 </script></body></html>`;
@@ -169,9 +193,9 @@ document.querySelector('#export').onclick=()=>{const blob=new Blob([JSON.stringi
 });
 test("documents can open window.confirm dialogs in preview and standalone views", async ({
   page,
-  request,
   context,
 }) => {
+  const request = page.request;
   const modalHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Modal test</h1><button id="ask">Confirm action</button><output id="result">idle</output><script>
 document.querySelector('#ask').onclick=()=>{document.querySelector('#result').textContent=window.confirm('Proceed?')?'confirmed':'cancelled';};
 </script></body></html>`;
@@ -234,8 +258,8 @@ document.querySelector('#ask').onclick=()=>{document.querySelector('#result').te
 });
 test("sidebar can be collapsed, expanded, and persists across reloads", async ({
   page,
-  request,
 }) => {
+  const request = page.request;
   const doc = await (
     await request.post("/v1/documents", {
       data: {
@@ -338,8 +362,8 @@ test("sidebar can be collapsed, expanded, and persists across reloads", async ({
 
 test("content document custom Cmd/Ctrl+S handler takes precedence over sidebar toggle", async ({
   page,
-  request,
 }) => {
+  const request = page.request;
   const customSaveHtml = `<!doctype html><html><body><button id="focus-target">Focus</button><output id="saved">no</output><script>
 document.addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
@@ -364,6 +388,10 @@ document.addEventListener("keydown", (event) => {
     await page
       .getByRole("button", { name: "Custom save fixture", exact: false })
       .click();
+    await expect(page.locator("#preview-stage")).toHaveAttribute(
+      "data-state",
+      "ready",
+    );
     const frame = page.frameLocator("#preview");
     await frame.locator("#focus-target").click();
     await page.keyboard.press("Meta+s");
@@ -417,8 +445,8 @@ test("theme can be toggled between dark and light mode from the account menu and
 
 test("preview transitions from loading state to ready without reloading on rename", async ({
   page,
-  request,
 }) => {
+  const request = page.request;
   const docA = await (
     await request.post("/v1/documents", {
       data: {
@@ -511,8 +539,8 @@ test("preview transitions from loading state to ready without reloading on renam
 
 test("SPA deep link loads document cleanly with zero console or CSP errors", async ({
   page,
-  request,
 }) => {
+  const request = page.request;
   const doc = await (
     await request.post("/v1/documents", {
       data: {
@@ -559,9 +587,9 @@ test("SPA deep link loads document cleanly with zero console or CSP errors", asy
 
 test("command menu opens with Cmd/Ctrl+K and runs document and site actions", async ({
   page,
-  request,
   context,
 }) => {
+  const request = page.request;
   const doc = await (
     await request.post("/v1/documents", {
       data: {
@@ -626,7 +654,7 @@ test("command menu opens with Cmd/Ctrl+K and runs document and site actions", as
     await expect(
       openedTab.getByRole("heading", { name: "Palette Target" }),
     ).toBeVisible();
-    expect(openedTab.url()).toBe(doc.viewUrl);
+    expect(openedTab.url()).toContain(doc.viewUrl);
     await openedTab.close();
 
     // Current document actions appear once a document is selected.
@@ -662,7 +690,7 @@ test("command menu opens with Cmd/Ctrl+K and runs document and site actions", as
     await expect(
       iframeOpenedTab.getByRole("heading", { name: "Palette Target" }),
     ).toBeVisible();
-    expect(iframeOpenedTab.url()).toBe(doc.viewUrl);
+    expect(iframeOpenedTab.url()).toContain(doc.viewUrl);
     await iframeOpenedTab.close();
 
     expect(consoleErrors).toEqual([]);
@@ -675,8 +703,9 @@ test("command menu opens with Cmd/Ctrl+K and runs document and site actions", as
 
 test("plain localStorage documents get automatic D1 cloud sync via the expandable logo badge", async ({
   browser,
-  request,
+  page,
 }) => {
+  const request = page.request;
   // Zero HTML Daemon sync code inside this HTML file — just plain localStorage!
   const plainHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body>
 <h1>Plain quiz</h1>
@@ -693,6 +722,7 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
       title: "Plain sync fixture",
       filename: "plain-sync.html",
       html: plainHtml,
+      visibility: "unlisted",
     },
   });
   expect(response.status()).toBe(201);
@@ -798,8 +828,8 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
 test("cloud synced versions dropdown lists synced states and navigates between them", async ({
   browser,
   page,
-  request,
 }) => {
+  const request = page.request;
   const plainHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body>
 <h1>Sync Versions Fixture</h1>
 <input id="note" type="text" />
@@ -815,6 +845,7 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
       title: "Synced versions dropdown fixture",
       filename: "synced-versions.html",
       html: plainHtml,
+      visibility: "unlisted",
     },
   });
   expect(response.status()).toBe(201);
@@ -898,7 +929,10 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
     // Switching back to local restores the default document URL.
     await syncTrigger.click();
     await syncMenu.locator("#sync-version-local").click();
-    await expect(page.locator("#open")).toHaveAttribute("href", doc.viewUrl);
+    await expect(page.locator("#open")).toHaveAttribute(
+      "href",
+      new RegExp(`^${doc.viewUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    );
 
     // Deleting an individual synced version removes only that state and falls back to local if active.
     const toDelete = states[0];
@@ -927,7 +961,10 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
         hasText: "Cloud synced version deleted.",
       }),
     ).toBeVisible();
-    await expect(page.locator("#open")).toHaveAttribute("href", doc.viewUrl);
+    await expect(page.locator("#open")).toHaveAttribute(
+      "href",
+      new RegExp(`^${doc.viewUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    );
     await expect(page.locator("#title")).toHaveText(
       "Synced versions dropdown fixture",
     );
@@ -955,8 +992,8 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
 
 test("preview zoom scales only the preview HTML from document options, custom input, and Cmd/Ctrl+Shift shortcuts", async ({
   page,
-  request,
 }) => {
+  const request = page.request;
   const zoomHtml = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:16px}#box{width:200px;height:60px;background:#2ea06a}</style></head><body><h1>Zoom Target</h1><div id="box"></div><button id="bump">Bump</button><output id="clicks">0</output><script>
 let count=0;document.querySelector('#bump').onclick=()=>{document.querySelector('#clicks').textContent=String(++count);};
 </script></body></html>`;
@@ -1109,8 +1146,8 @@ let count=0;document.querySelector('#bump').onclick=()=>{document.querySelector(
 
 test("mobile framing fills viewport cleanly and sidebar, header, and dropdowns animate open and close on mobile and desktop", async ({
   page,
-  request,
 }) => {
+  const request = page.request;
   const docA = await (
     await request.post("/v1/documents", {
       data: {

@@ -8,16 +8,20 @@ import {
   type DocumentVersionList,
   type DocumentVersionSummary,
   type DocumentVisibility,
+  type ViewerMode,
+  type ViewerTokenClaims,
+  type ViewerTokenResponse,
 } from "../../contracts/src/index";
 import { checksum } from "../../contracts/src/http";
 import * as store from "../../storage/src/index";
-import { assertPermission } from "./authz";
+import { assertPermission, hasPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
 import {
   assertDocumentCountWithinQuota,
   assertHtmlWithinLimit,
   assertStorageWithinQuota,
 } from "./entitlements";
+import { buildViewerUrl, signViewerJwt } from "./viewer-jwt";
 import {
   encodeDocumentCursor,
   parseDocumentCursor,
@@ -412,12 +416,16 @@ export interface PublicContentResult {
   version: number;
   contentSha256: string;
   filename: string;
+  visibility: DocumentVisibility;
+  workspaceId: string;
   source: ContentReadSource;
+  accountState: store.DocumentStateRow | null;
 }
 
 /**
- * Serves rendered HTML for `apps/content` with dual-read fallback (R2 -> legacy D1)
- * and immutable edge caching keyed on (r2_key, sdkHash).
+ * Serves rendered HTML for `apps/content` with visibility enforcement,
+ * dual-read fallback (R2 -> legacy D1), immutable edge caching keyed on
+ * (r2_key, sdkHash), and optional parallel account-state fetch for edge injection.
  */
 export async function getPublicDocumentHtml(
   ctx: CoreContext,
@@ -425,11 +433,42 @@ export async function getPublicDocumentHtml(
   options: {
     sdkHash: string;
     injectRuntime: (html: string) => string;
+    viewerClaims?: ViewerTokenClaims | null;
+    enforceVisibility?: boolean;
   },
 ): Promise<PublicContentResult | null> {
   const id = validateUuid(documentIdInput);
-  const row = await store.getDocumentContentPointer(ctx.db, id);
+  const viewerClaims = options.viewerClaims ?? null;
+  const enforceVisibility = options.enforceVisibility ?? true;
+
+  const [row, accountState] = await Promise.all([
+    store.getDocumentContentPointer(ctx.db, id),
+    viewerClaims
+      ? store.getDocumentState(ctx.db, id, {
+          kind: "owner",
+          ownerId: viewerClaims.sub,
+        })
+      : Promise.resolve(null),
+  ]);
   if (!row) return null;
+
+  if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+    throw new ApiError(
+      410,
+      "DOCUMENT_EXPIRED",
+      "This document link has expired.",
+    );
+  }
+
+  if (enforceVisibility && row.visibility !== "unlisted") {
+    if (
+      !viewerClaims ||
+      viewerClaims.docId !== row.id ||
+      viewerClaims.workspaceId !== row.workspace_id
+    ) {
+      return null;
+    }
+  }
 
   if (row.r2_key) {
     const cacheKey = store.renderedHtmlCacheKey(row.r2_key, options.sdkHash);
@@ -444,7 +483,10 @@ export async function getPublicDocumentHtml(
         version: row.version,
         contentSha256: row.content_sha256,
         filename: row.filename,
+        visibility: row.visibility,
+        workspaceId: row.workspace_id,
         source: "cache",
+        accountState,
       };
     }
 
@@ -465,7 +507,10 @@ export async function getPublicDocumentHtml(
         version: row.version,
         contentSha256: row.content_sha256,
         filename: row.filename,
+        visibility: row.visibility,
+        workspaceId: row.workspace_id,
         source: "r2",
+        accountState,
       };
     }
   }
@@ -484,7 +529,89 @@ export async function getPublicDocumentHtml(
     version: row.version,
     contentSha256: row.content_sha256,
     filename: row.filename,
+    visibility: row.visibility,
+    workspaceId: row.workspace_id,
     source: "d1-legacy",
+    accountState,
+  };
+}
+
+export interface MintViewerTokenInput {
+  documentId: string;
+  mode?: unknown;
+  canWriteState?: unknown;
+  ttlSeconds?: number;
+}
+
+export async function mintDocumentViewerToken(
+  ctx: CoreContext,
+  input: MintViewerTokenInput,
+  privateJwk: JsonWebKey & { kid?: string },
+): Promise<ViewerTokenResponse> {
+  assertPermission(ctx.actor, "documents:read");
+  if (!ctx.actor.userId) {
+    throw new ApiError(
+      401,
+      "UNAUTHORIZED",
+      "Sign in to mint a document viewer token.",
+    );
+  }
+  const id = validateUuid(input.documentId);
+  const doc = await store.getDocumentMetadata(
+    ctx.db,
+    ctx.actor.workspaceId,
+    id,
+  );
+  if (!doc) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+
+  let mode: ViewerMode = "view";
+  if (input.mode !== undefined) {
+    if (
+      input.mode !== "view" &&
+      input.mode !== "preview" &&
+      input.mode !== "exam"
+    ) {
+      throw new ApiError(
+        400,
+        "INVALID_FIELD",
+        "mode must be 'view', 'preview', or 'exam'.",
+      );
+    }
+    mode = input.mode;
+  }
+
+  const actorCanWrite = hasPermission(ctx.actor, "states:write");
+  let canWriteState = actorCanWrite;
+  if (input.canWriteState !== undefined) {
+    if (typeof input.canWriteState !== "boolean") {
+      throw new ApiError(
+        400,
+        "INVALID_FIELD",
+        "canWriteState must be a boolean.",
+      );
+    }
+    canWriteState = input.canWriteState && actorCanWrite;
+  }
+
+  const signed = await signViewerJwt(
+    {
+      sub: ctx.actor.userId,
+      workspaceId: doc.workspace_id,
+      docId: doc.id,
+      version: doc.version,
+      mode,
+      canWriteState,
+      ttlSeconds: input.ttlSeconds,
+    },
+    privateJwk,
+  );
+
+  return {
+    token: signed.token,
+    expiresAt: signed.expiresAt,
+    viewerUrl: buildViewerUrl(ctx.contentBaseUrl, doc.id, signed.token),
   };
 }
 

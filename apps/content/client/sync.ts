@@ -3,8 +3,10 @@ import {
   STATE_TOKEN,
   STATE_TOKEN_HEADER,
   UUID,
+  VIEWER_TOKEN_PARAM,
   type CreatedDocumentStateRecord,
   type DocumentStateRecord,
+  type EdgeInitialStatePayload,
 } from "../../../packages/contracts/src/index";
 import {
   createStorageBackend,
@@ -17,6 +19,7 @@ import {
   HASH_STATE_ID_PARAM,
   KEEPALIVE_LIMIT,
   MIN_SYNC_INTERVAL_MS,
+  type CloudAuthMode,
   type CloudCacheEntry,
   type CloudStorageEnvelope,
   type HtmlDaemonStorageApi,
@@ -30,7 +33,24 @@ import {
 } from "./types";
 
 type CloudAuth =
-  { kind: "token"; value: string } | { kind: "id"; value: string };
+  | { kind: "token"; value: string }
+  | { kind: "id"; value: string }
+  | { kind: "viewer"; value: string };
+
+const HYDRATE_RELOAD_KEY_PREFIX = "html-daemon:__hydrated_reload__:";
+const VIEWER_JWT_REGEX = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+/**
+ * Adds ±20% jitter to the sync interval to prevent synchronized classroom write storms.
+ */
+export function computeJitteredIntervalMs(
+  baseMs: number,
+  random = Math.random,
+): number {
+  const safeBase = Math.max(MIN_SYNC_INTERVAL_MS, Math.round(baseMs));
+  const jitterFactor = 0.8 + random() * 0.4; // [0.8, 1.2)
+  return Math.max(MIN_SYNC_INTERVAL_MS, Math.round(safeBase * jitterFactor));
+}
 
 function resolveDocumentId(): string | null {
   const pathId = location.pathname.match(/^\/d\/([^/]+)$/)?.[1];
@@ -40,7 +60,48 @@ function resolveDocumentId(): string | null {
   return null;
 }
 
-function readCloudAuthFromHash(): CloudAuth | null {
+function readViewerTokenFromLocation(): string | null {
+  const searchParams = new URLSearchParams(location.search);
+  const queryToken = searchParams.get(VIEWER_TOKEN_PARAM);
+  if (queryToken && VIEWER_JWT_REGEX.test(queryToken)) {
+    return queryToken;
+  }
+  const rawHash = location.hash.startsWith("#")
+    ? location.hash.slice(1)
+    : location.hash;
+  if (rawHash) {
+    const hashParams = new URLSearchParams(rawHash);
+    const hashToken = hashParams.get(VIEWER_TOKEN_PARAM);
+    if (hashToken && VIEWER_JWT_REGEX.test(hashToken)) {
+      return hashToken;
+    }
+  }
+  return null;
+}
+
+function readEdgeInitialState(): EdgeInitialStatePayload | null {
+  try {
+    const el = document.getElementById("__hd_initial_state__");
+    if (!el || !el.textContent) return null;
+    const parsed = JSON.parse(el.textContent) as Partial<EdgeInitialStatePayload>;
+    if (parsed.mode !== "account" || typeof parsed.documentId !== "string") {
+      return null;
+    }
+    return {
+      mode: "account",
+      documentId: parsed.documentId,
+      canWriteState: Boolean(parsed.canWriteState),
+      state: parsed.state ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function readHashLinkAuth():
+  | { kind: "token"; value: string }
+  | { kind: "id"; value: string }
+  | null {
   const raw = location.hash.startsWith("#")
     ? location.hash.slice(1)
     : location.hash;
@@ -61,10 +122,25 @@ function sameCloudAuth(a: CloudAuth | null, b: CloudAuth | null): boolean {
   return a?.kind === b?.kind && a?.value === b?.value;
 }
 
-function authHeader(auth: CloudAuth): [string, string] {
-  return auth.kind === "token"
-    ? [STATE_TOKEN_HEADER, auth.value]
-    : [STATE_ID_HEADER, auth.value];
+function buildAuthHeaders(
+  auth: CloudAuth,
+  viewerToken: string | null,
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (auth.kind === "viewer") {
+    headers.Authorization = `Bearer ${auth.value}`;
+    return headers;
+  }
+  if (viewerToken) {
+    // Include Viewer JWT so workspace owners can inspect link states on private documents.
+    headers.Authorization = `Bearer ${viewerToken}`;
+  }
+  if (auth.kind === "token") {
+    headers[STATE_TOKEN_HEADER] = auth.value;
+  } else {
+    headers[STATE_ID_HEADER] = auth.value;
+  }
+  return headers;
 }
 
 function buildUrlWithAuth(auth: CloudAuth | null): string {
@@ -74,39 +150,50 @@ function buildUrlWithAuth(auth: CloudAuth | null): string {
   const params = new URLSearchParams(raw);
   params.delete(HASH_PARAM);
   params.delete(HASH_STATE_ID_PARAM);
-  if (auth) {
+  params.delete(VIEWER_TOKEN_PARAM);
+  if (auth && auth.kind !== "viewer") {
+    params.set(
+      auth.kind === "token" ? HASH_PARAM : HASH_STATE_ID_PARAM,
+      auth.value,
+    );
+  }
+  const searchParams = new URLSearchParams(location.search);
+  // Never leak short-lived Viewer JWT into shareable link URLs.
+  if (auth && auth.kind !== "viewer") {
+    searchParams.delete(VIEWER_TOKEN_PARAM);
+  }
+  const search = searchParams.toString();
+  const hash = params.toString();
+  return (
+    location.origin +
+    location.pathname +
+    (search ? `?${search}` : "") +
+    (hash ? `#${hash}` : "")
+  );
+}
+
+function updateBrowserHash(auth: CloudAuth | null) {
+  const raw = location.hash.startsWith("#")
+    ? location.hash.slice(1)
+    : location.hash;
+  const params = new URLSearchParams(raw);
+  params.delete(HASH_PARAM);
+  params.delete(HASH_STATE_ID_PARAM);
+  if (auth && auth.kind !== "viewer") {
     params.set(
       auth.kind === "token" ? HASH_PARAM : HASH_STATE_ID_PARAM,
       auth.value,
     );
   }
   const hash = params.toString();
-  return (
+  const nextUrl =
     location.origin +
     location.pathname +
     location.search +
-    (hash ? `#${hash}` : "")
-  );
-}
-
-function updateBrowserHash(auth: CloudAuth | null) {
-  const nextUrl = buildUrlWithAuth(auth);
+    (hash ? `#${hash}` : "");
   try {
     history.replaceState(null, "", nextUrl);
   } catch {
-    const raw = location.hash.startsWith("#")
-      ? location.hash.slice(1)
-      : location.hash;
-    const params = new URLSearchParams(raw);
-    params.delete(HASH_PARAM);
-    params.delete(HASH_STATE_ID_PARAM);
-    if (auth) {
-      params.set(
-        auth.kind === "token" ? HASH_PARAM : HASH_STATE_ID_PARAM,
-        auth.value,
-      );
-    }
-    const hash = params.toString();
     location.hash = hash ? `#${hash}` : "";
   }
 }
@@ -158,9 +245,26 @@ export function createStorageRuntime(
     realStorage = null;
   }
 
+  let tabSessionStorage: Storage | null = null;
+  try {
+    tabSessionStorage = window.sessionStorage;
+  } catch {
+    tabSessionStorage = null;
+  }
+
   const documentId = resolveDocumentId();
   const defaultStateKey = `html-daemon:${documentId ?? location.pathname}:state`;
-  let cloudAuth = readCloudAuthFromHash();
+  const viewerToken = readViewerTokenFromLocation();
+  const edgeInitial = readEdgeInitialState();
+  const hashLinkAuth = readHashLinkAuth();
+
+  // Explicit #s= or #sid= link takes precedence; otherwise signed-in Viewer JWT activates account mode.
+  let cloudAuth: CloudAuth | null = hashLinkAuth
+    ? hashLinkAuth
+    : viewerToken
+      ? { kind: "viewer", value: viewerToken }
+      : null;
+
   let mode: StorageBackendMode = cloudAuth ? "cloud" : "local";
   let version: number | null = null;
   let updatedAt: string | null = null;
@@ -170,12 +274,20 @@ export function createStorageRuntime(
 
   const touchedKeys = new Set<string>();
   const cloudMap = new Map<string, string>();
+  const readsBeforeHydration = new Map<string, string | null>();
+  let initialHydrationPending = false;
+  let initialHydrationPromise: Promise<void> | null = null;
 
   let syncTimer: ReturnType<typeof setTimeout> | null = null;
   let hasPending = false;
   let inFlight: Promise<void> | null = null;
 
   const listeners = new Set<(status: StorageStatus) => void>();
+
+  function getAuthMode(): CloudAuthMode {
+    if (mode !== "cloud" || !cloudAuth) return "none";
+    return cloudAuth.kind === "viewer" ? "account" : "link";
+  }
 
   function notifyParentStateChanged() {
     if (!documentId) return;
@@ -203,7 +315,10 @@ export function createStorageRuntime(
     if (activeAuth.kind === "token") {
       return `${CLOUD_CACHE_PREFIX}${documentId ?? location.pathname}:${activeAuth.value.slice(0, 16)}`;
     }
-    return `${CLOUD_CACHE_PREFIX}${documentId ?? location.pathname}:id:${activeAuth.value.slice(0, 16)}`;
+    if (activeAuth.kind === "id") {
+      return `${CLOUD_CACHE_PREFIX}${documentId ?? location.pathname}:id:${activeAuth.value.slice(0, 16)}`;
+    }
+    return `${CLOUD_CACHE_PREFIX}${documentId ?? location.pathname}:account`;
   }
 
   function mapToItems(): Record<string, string> {
@@ -218,12 +333,16 @@ export function createStorageRuntime(
   }
 
   function getShareUrl() {
-    return mode === "cloud" && cloudAuth ? buildUrlWithAuth(cloudAuth) : null;
+    if (mode !== "cloud" || !cloudAuth || cloudAuth.kind === "viewer") {
+      return null;
+    }
+    return buildUrlWithAuth(cloudAuth);
   }
 
   function getStatus(): StorageStatus {
     return {
       mode,
+      authMode: getAuthMode(),
       documentId,
       version,
       updatedAt,
@@ -329,6 +448,7 @@ export function createStorageRuntime(
   function scheduleIntervalSync() {
     if (syncTimer !== null || mode !== "cloud" || !cloudAuth || !hasPending)
       return;
+    const delayMs = computeJitteredIntervalMs(syncIntervalMs);
     syncTimer = setTimeout(() => {
       syncTimer = null;
       if (mode === "cloud" && cloudAuth && hasPending) {
@@ -336,7 +456,7 @@ export function createStorageRuntime(
           // Status and error state are already emitted to subscribers.
         });
       }
-    }, syncIntervalMs);
+    }, delayMs);
   }
 
   function markCloudDirty() {
@@ -355,24 +475,154 @@ export function createStorageRuntime(
     scheduleIntervalSync();
   }
 
-  function hydrateCloudSynchronously() {
-    if (mode !== "cloud" || !cloudAuth || !documentId) return;
-    const cached = readCloudCache(cloudAuth);
-    const [headerName, headerValue] = authHeader(cloudAuth);
+  function emitHydratedEvents(items: Record<string, string>) {
     try {
-      const xhr = new XMLHttpRequest();
-      xhr.open("GET", stateEndpoint(), false);
-      xhr.setRequestHeader(headerName, headerValue);
-      xhr.send();
-      if (xhr.status === 200) {
-        const record = JSON.parse(xhr.responseText) as DocumentStateRecord;
+      window.dispatchEvent(
+        new CustomEvent("html-daemon:hydrated", {
+          detail: { documentId, version, items },
+        }),
+      );
+      for (const [k, v] of Object.entries(items)) {
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: k,
+            newValue: v,
+            url: location.href,
+          }),
+        );
+      }
+    } catch {
+      // Ignore event dispatch failures in restricted sandboxes.
+    }
+  }
+
+  function maybeReloadAfterColdHydration(
+    activeAuth: CloudAuth,
+    remoteVersion: number,
+    remoteItems: Record<string, string>,
+  ) {
+    if (hasPending || readsBeforeHydration.size === 0) return;
+    let mismatched = false;
+    for (const [key, seenVal] of readsBeforeHydration.entries()) {
+      const remoteVal = Object.hasOwn(remoteItems, key)
+        ? remoteItems[key]
+        : null;
+      if (seenVal !== remoteVal) {
+        mismatched = true;
+        break;
+      }
+    }
+    if (!mismatched) return;
+
+    const reloadKey = `${HYDRATE_RELOAD_KEY_PREFIX}${cloudCacheKey(activeAuth) ?? documentId ?? ""}`;
+    try {
+      const prevMarker = tabSessionStorage?.getItem(reloadKey);
+      const nextMarker = String(remoteVersion);
+      if (prevMarker === nextMarker) return;
+      tabSessionStorage?.setItem(reloadKey, nextMarker);
+      location.reload();
+    } catch {
+      // If sessionStorage is blocked, skip reload; events were already dispatched.
+    }
+  }
+
+  async function hydrateCloudAsync(activeAuth: CloudAuth): Promise<void> {
+    if (!documentId) return;
+    const cached = readCloudCache(activeAuth);
+    initialHydrationPending = true;
+    setSyncState("loading");
+
+    try {
+      const response = await fetch(stateEndpoint(), {
+        method: "GET",
+        headers: buildAuthHeaders(activeAuth, viewerToken),
+      });
+      if (response.status === 404 && activeAuth.kind === "viewer") {
+        // Account user has no cloud state yet; stay ready for first write.
+        version = null;
+        initialHydrationPending = false;
+        setSyncState(hasPending ? "pending" : "saved");
+        return;
+      }
+      if (response.ok) {
+        const record = (await response.json()) as DocumentStateRecord;
+        if (!sameCloudAuth(cloudAuth, activeAuth) || mode !== "cloud") {
+          initialHydrationPending = false;
+          return;
+        }
         version = record.version;
         updatedAt = record.updatedAt;
         const remoteItems = extractItemsFromRemote(
           record.data,
           defaultStateKey,
         );
-        if (cached && cached.dirty && cached.baseVersion === record.version) {
+        initialHydrationPending = false;
+        if (hasPending) {
+          // User already wrote locally before async fetch finished; keep local edits.
+          writeCloudCache(activeAuth, mapToItems(), record.version, true);
+          setSyncState("pending");
+          scheduleIntervalSync();
+        } else if (
+          cached &&
+          cached.dirty &&
+          cached.baseVersion === record.version
+        ) {
+          hydrateCloudMap(cached.items);
+          hasPending = true;
+          setSyncState("pending");
+          scheduleIntervalSync();
+        } else {
+          hydrateCloudMap(remoteItems);
+          hasPending = false;
+          writeCloudCache(activeAuth, remoteItems, record.version, false);
+          setSyncState("saved");
+          emitHydratedEvents(remoteItems);
+          maybeReloadAfterColdHydration(activeAuth, record.version, remoteItems);
+        }
+        return;
+      }
+      initialHydrationPending = false;
+      const payload = (await response.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      setSyncState(
+        "error",
+        payload?.error?.message ??
+          `Unable to load cloud state (${response.status}).`,
+      );
+    } catch {
+      initialHydrationPending = false;
+      if (cached && cached.dirty) {
+        hasPending = true;
+        scheduleIntervalSync();
+      }
+      setSyncState("error", "Offline or unable to reach cloud state.");
+    }
+  }
+
+  // Zero-XHR Hydration Boot:
+  // 1) For signed-in account mode, use edge-injected <script id="__hd_initial_state__"> synchronously!
+  // 2) For link-token (#s= / #sid=) mode, seed immediately from local write-through cache
+  //    and hydrate asynchronously via fetch() without ever calling synchronous XMLHttpRequest.
+  if (mode === "cloud" && cloudAuth && documentId) {
+    const cached = readCloudCache(cloudAuth);
+    if (
+      cloudAuth.kind === "viewer" &&
+      edgeInitial &&
+      edgeInitial.documentId === documentId
+    ) {
+      if (edgeInitial.state) {
+        version = edgeInitial.state.version;
+        updatedAt = edgeInitial.state.updatedAt;
+        const remoteItems = extractItemsFromRemote(
+          edgeInitial.state.data,
+          defaultStateKey,
+        );
+        if (
+          cached &&
+          cached.dirty &&
+          cached.baseVersion === edgeInitial.state.version
+        ) {
           hydrateCloudMap(cached.items);
           hasPending = true;
           syncState = "pending";
@@ -380,38 +630,35 @@ export function createStorageRuntime(
         } else {
           hydrateCloudMap(remoteItems);
           hasPending = false;
-          writeCloudCache(cloudAuth, remoteItems, record.version, false);
+          writeCloudCache(
+            cloudAuth,
+            remoteItems,
+            edgeInitial.state.version,
+            false,
+          );
           syncState = "saved";
         }
-        return;
-      }
-      if (cached) hydrateCloudMap(cached.items);
-      syncState = "error";
-      try {
-        const payload = JSON.parse(xhr.responseText) as {
-          error?: { message?: string };
-        };
-        error =
-          payload.error?.message ??
-          `Unable to load cloud state (${xhr.status}).`;
-      } catch {
-        error = `Unable to load cloud state (${xhr.status}).`;
-      }
-    } catch {
-      if (cached) {
-        hydrateCloudMap(cached.items);
-        if (cached.dirty) {
+      } else {
+        // Signed-in user has no cloud state row yet; keep dirty cache if any or start clean.
+        if (cached && cached.dirty && cached.baseVersion === null) {
+          hydrateCloudMap(cached.items);
           hasPending = true;
+          syncState = "pending";
           scheduleIntervalSync();
+        } else {
+          syncState = "saved";
         }
       }
-      syncState = "error";
-      error = "Offline or unable to reach cloud state.";
+    } else {
+      if (cached) {
+        hydrateCloudMap(cached.items);
+        if (cached.baseVersion !== null) {
+          version = cached.baseVersion;
+        }
+      }
+      initialHydrationPromise = hydrateCloudAsync(cloudAuth);
     }
   }
-
-  // Hydrate before any page script executes so synchronous localStorage.getItem() sees D1 state.
-  hydrateCloudSynchronously();
 
   const storageBackend = createStorageBackend({
     getMode: () => mode,
@@ -419,6 +666,11 @@ export function createStorageRuntime(
     cloudMap,
     touchedKeys,
     markCloudDirty,
+    onCloudRead: (key, val) => {
+      if (initialHydrationPending && !readsBeforeHydration.has(key)) {
+        readsBeforeHydration.set(key, val);
+      }
+    },
   });
   installLocalStorageProxy(storageBackend);
 
@@ -450,13 +702,13 @@ export function createStorageRuntime(
     );
   }
 
-  async function fetchCloudState(): Promise<DocumentStateRecord> {
-    if (!cloudAuth) throw new Error("No cloud sync token is active.");
-    const [headerName, headerValue] = authHeader(cloudAuth);
+  async function fetchCloudState(): Promise<DocumentStateRecord | null> {
+    if (!cloudAuth) throw new Error("No cloud sync credentials are active.");
     const response = await fetch(stateEndpoint(), {
       method: "GET",
-      headers: { [headerName]: headerValue },
+      headers: buildAuthHeaders(cloudAuth, viewerToken),
     });
+    if (response.status === 404 && cloudAuth.kind === "viewer") return null;
     if (!response.ok) throw await apiError(response);
     return (await response.json()) as DocumentStateRecord;
   }
@@ -486,24 +738,71 @@ export function createStorageRuntime(
     inFlight = (async () => {
       while (hasPending && mode === "cloud" && cloudAuth) {
         const activeAuth = cloudAuth;
-        const [headerName, headerValue] = authHeader(activeAuth);
+        const headers = buildAuthHeaders(activeAuth, viewerToken);
         const snapshot = mapToItems();
         hasPending = false;
         try {
-          if (version === null) {
-            const current = await fetchCloudState();
-            version = current.version;
-          }
-          setSyncState("saving");
           const envelope: CloudStorageEnvelope = {
             format: "localStorage-v1",
             items: snapshot,
           };
+
+          // Account mode first write: create the owner-scoped state row via POST.
+          if (version === null && activeAuth.kind === "viewer") {
+            setSyncState("saving");
+            const createRes = await fetch(stateEndpoint(), {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...headers,
+              },
+              body: JSON.stringify({ data: envelope }),
+            });
+            if (createRes.status === 409) {
+              setSyncState(
+                "conflict",
+                "Updated on another device. Reload to get the latest state.",
+              );
+              throw await apiError(createRes);
+            }
+            if (!createRes.ok) {
+              const err = await apiError(createRes);
+              hasPending = true;
+              setSyncState("error", err.message);
+              throw err;
+            }
+            const created = (await createRes.json()) as DocumentStateRecord;
+            version = created.version;
+            updatedAt = created.updatedAt;
+            writeCloudCache(
+              activeAuth,
+              hasPending ? mapToItems() : snapshot,
+              created.version,
+              hasPending,
+            );
+            notifyParentStateChanged();
+            if (hasPending) {
+              setSyncState("pending");
+              scheduleIntervalSync();
+              return;
+            }
+            setSyncState("saved");
+            continue;
+          }
+
+          if (version === null) {
+            const current = await fetchCloudState();
+            if (!current) {
+              throw new Error("Cloud state not found.");
+            }
+            version = current.version;
+          }
+          setSyncState("saving");
           const response = await fetch(stateEndpoint(), {
             method: "PUT",
             headers: {
               "Content-Type": "application/json",
-              [headerName]: headerValue,
+              ...headers,
               "If-Match": `"${version}"`,
             },
             body: JSON.stringify({ data: envelope }),
@@ -562,18 +861,23 @@ export function createStorageRuntime(
   }
 
   async function load<T = unknown>(fallback?: T): Promise<T | undefined> {
+    if (initialHydrationPromise) {
+      await initialHydrationPromise;
+    }
     if (mode === "cloud" && version === null && cloudAuth) {
       setSyncState("loading");
       try {
         const record = await fetchCloudState();
-        version = record.version;
-        updatedAt = record.updatedAt;
-        const remoteItems = extractItemsFromRemote(
-          record.data,
-          defaultStateKey,
-        );
-        hydrateCloudMap(remoteItems);
-        writeCloudCache(cloudAuth, remoteItems, record.version, false);
+        if (record) {
+          version = record.version;
+          updatedAt = record.updatedAt;
+          const remoteItems = extractItemsFromRemote(
+            record.data,
+            defaultStateKey,
+          );
+          hydrateCloudMap(remoteItems);
+          writeCloudCache(cloudAuth, remoteItems, record.version, false);
+        }
         setSyncState("saved");
       } catch (e) {
         const msg =
@@ -609,8 +913,8 @@ export function createStorageRuntime(
     if (mode === "cloud" && cloudAuth) {
       await flush();
       return {
-        shareUrl: buildUrlWithAuth(cloudAuth),
-        token: cloudAuth.value,
+        shareUrl: getShareUrl() ?? "",
+        token: cloudAuth.kind === "viewer" ? "" : cloudAuth.value,
         version: version ?? 1,
       };
     }
@@ -618,6 +922,21 @@ export function createStorageRuntime(
     if (initialData !== undefined) {
       items[defaultStateKey] = JSON.stringify(initialData);
     }
+
+    // If signed in with a Viewer JWT, re-enable account cloud sync directly.
+    if (viewerToken) {
+      cloudAuth = { kind: "viewer", value: viewerToken };
+      mode = "cloud";
+      hydrateCloudMap(items);
+      hasPending = true;
+      await drainCloudQueue();
+      return {
+        shareUrl: "",
+        token: "",
+        version: version ?? 1,
+      };
+    }
+
     setSyncState("saving");
     try {
       const envelope: CloudStorageEnvelope = {
@@ -665,25 +984,26 @@ export function createStorageRuntime(
     const activeAuth = cloudAuth;
     const activeVersion = version;
     if (deleteRemote && mode === "cloud" && activeAuth) {
-      const [headerName, headerValue] = authHeader(activeAuth);
       let targetVersion = activeVersion;
       if (targetVersion === null) {
         const current = await fetchCloudState();
-        targetVersion = current.version;
+        targetVersion = current?.version ?? null;
       }
-      const response = await fetch(stateEndpoint(), {
-        method: "DELETE",
-        headers: {
-          [headerName]: headerValue,
-          "If-Match": `"${targetVersion}"`,
-        },
-      });
-      if (!response.ok && response.status !== 404) {
-        const err = await apiError(response);
-        setSyncState("error", err.message);
-        throw err;
+      if (targetVersion !== null) {
+        const response = await fetch(stateEndpoint(), {
+          method: "DELETE",
+          headers: {
+            ...buildAuthHeaders(activeAuth, viewerToken),
+            "If-Match": `"${targetVersion}"`,
+          },
+        });
+        if (!response.ok && response.status !== 404) {
+          const err = await apiError(response);
+          setSyncState("error", err.message);
+          throw err;
+        }
+        notifyParentStateChanged();
       }
-      notifyParentStateChanged();
     }
     if (copyToLocal && realStorage) {
       for (const [k, v] of cloudMap.entries()) {
@@ -716,18 +1036,12 @@ export function createStorageRuntime(
   }
 
   function flushBestEffortOnExit() {
-    if (
-      mode !== "cloud" ||
-      !cloudAuth ||
-      !hasPending ||
-      version === null ||
-      inFlight
-    ) {
+    if (mode !== "cloud" || !cloudAuth || !hasPending || inFlight) {
       return;
     }
     clearSyncTimer();
     const activeAuth = cloudAuth;
-    const [headerName, headerValue] = authHeader(activeAuth);
+    const headers = buildAuthHeaders(activeAuth, viewerToken);
     const snapshot = mapToItems();
     const envelope: CloudStorageEnvelope = {
       format: "localStorage-v1",
@@ -735,12 +1049,39 @@ export function createStorageRuntime(
     };
     const body = JSON.stringify({ data: envelope });
     const byteLength = new Blob([body]).size;
+
+    if (version === null && activeAuth.kind === "viewer") {
+      hasPending = false;
+      void fetch(stateEndpoint(), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...headers,
+        },
+        body,
+        keepalive: byteLength < KEEPALIVE_LIMIT,
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const created = (await res
+            .json()
+            .catch(() => null)) as DocumentStateRecord | null;
+          if (created) {
+            version = created.version;
+            writeCloudCache(activeAuth, snapshot, created.version, false);
+          }
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    if (version === null) return;
     hasPending = false;
     void fetch(stateEndpoint(), {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
-        [headerName]: headerValue,
+        ...headers,
         "If-Match": `"${version}"`,
       },
       body,
@@ -766,7 +1107,12 @@ export function createStorageRuntime(
     if (document.visibilityState === "hidden") flushBestEffortOnExit();
   });
   window.addEventListener("hashchange", () => {
-    const nextAuth = readCloudAuthFromHash();
+    const nextHashAuth = readHashLinkAuth();
+    const nextAuth: CloudAuth | null = nextHashAuth
+      ? nextHashAuth
+      : viewerToken
+        ? { kind: "viewer", value: viewerToken }
+        : null;
     if (!sameCloudAuth(nextAuth, cloudAuth)) location.reload();
   });
 
@@ -805,7 +1151,6 @@ export function createStorageRuntime(
     useLocalStorage: runtime.useLocalStorage,
     deleteCloudState: runtime.deleteCloudState,
     subscribe: runtime.subscribe,
-    mountSwitcher: (options?: MountSwitcherOptions) =>
-      mountSwitcherFactory(runtime, options),
+    mountSwitcher: (options) => mountSwitcherFactory(runtime, options),
   };
 }

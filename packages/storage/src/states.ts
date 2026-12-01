@@ -58,8 +58,22 @@ export async function insertDocumentState(
 export async function listDocumentStates(
   db: D1Queryable,
   documentId: string,
-  limit = 100,
+  options: { ownerId?: string | null; limit?: number } = {},
 ) {
+  const limit = options.limit ?? 100;
+  if (options.ownerId) {
+    return (
+      await db
+        .prepare(
+          `SELECT ${stateSummaryColumns} FROM document_states
+           WHERE document_id = ? AND (owner_id = ? OR owner_id IS NULL)
+           ORDER BY CASE WHEN owner_id IS NOT NULL THEN 0 ELSE 1 END ASC, updated_at DESC, id DESC
+           LIMIT ?`,
+        )
+        .bind(documentId, options.ownerId, limit)
+        .all<DocumentStateSummaryRow>()
+    ).results;
+  }
   return (
     await db
       .prepare(
@@ -68,6 +82,85 @@ export async function listDocumentStates(
       .bind(documentId, limit)
       .all<DocumentStateSummaryRow>()
   ).results;
+}
+
+export async function documentStateExistsForActor(
+  db: D1Queryable,
+  documentId: string,
+  stateId: string,
+  ownerId: string | null,
+) {
+  if (ownerId) {
+    return Boolean(
+      await db
+        .prepare(
+          "SELECT 1 AS ok FROM document_states WHERE document_id = ? AND id = ? AND (owner_id IS NULL OR owner_id = ?)",
+        )
+        .bind(documentId, stateId, ownerId)
+        .first<{ ok: number }>(),
+    );
+  }
+  return Boolean(
+    await db
+      .prepare(
+        "SELECT 1 AS ok FROM document_states WHERE document_id = ? AND id = ? AND owner_id IS NULL",
+      )
+      .bind(documentId, stateId)
+      .first<{ ok: number }>(),
+  );
+}
+
+export function deleteDocumentStateByIdForActor(
+  db: D1Queryable,
+  documentId: string,
+  stateId: string,
+  version: number,
+  ownerId: string | null,
+) {
+  if (ownerId) {
+    return db
+      .prepare(
+        "DELETE FROM document_states WHERE document_id = ? AND id = ? AND (owner_id IS NULL OR owner_id = ?) AND version = ? RETURNING id",
+      )
+      .bind(documentId, stateId, ownerId, version)
+      .first<{ id: string }>();
+  }
+  return db
+    .prepare(
+      "DELETE FROM document_states WHERE document_id = ? AND id = ? AND owner_id IS NULL AND version = ? RETURNING id",
+    )
+    .bind(documentId, stateId, version)
+    .first<{ id: string }>();
+}
+
+export async function overwriteOwnerStateFromLink(
+  db: D1Queryable,
+  documentId: string,
+  ownerId: string,
+  data: string,
+  sizeBytes: number,
+  legacyStateId: string,
+  revokeLinkToken: boolean,
+  now: string,
+): Promise<DocumentStateRow | null> {
+  const updated = await db
+    .prepare(
+      `UPDATE document_states
+       SET data = ?, size_bytes = ?, updated_at = ?, version = version + 1
+       WHERE document_id = ? AND owner_id = ?
+       RETURNING ${stateColumns}`,
+    )
+    .bind(data, sizeBytes, now, documentId, ownerId)
+    .first<DocumentStateRow>();
+  if (updated && revokeLinkToken) {
+    await db
+      .prepare(
+        "DELETE FROM document_states WHERE id = ? AND document_id = ? AND owner_id IS NULL",
+      )
+      .bind(legacyStateId, documentId)
+      .run();
+  }
+  return updated;
 }
 
 export function getDocumentState(

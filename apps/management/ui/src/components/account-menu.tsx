@@ -7,25 +7,30 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  BadgeCheck,
+  Building2,
   ChevronsUpDown,
   Command,
-  LogIn,
+  KeyRound,
+  Link2,
+  LogOut,
   Moon,
-  Sparkles,
   Sun,
   User,
 } from "lucide-react";
+import type { SessionResponse } from "../../../../../packages/contracts/src/index";
+import type { AccountDialogTab } from "@/components/account-settings-dialog";
 import { useDismissable } from "@/hooks/use-dismissable";
 import type { Theme } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
 
 interface AccountMenuProps {
   activeIdPrefix?: boolean;
+  session: SessionResponse;
   theme: Theme;
   onToggleTheme: () => void;
   onOpenCommandMenu: () => void;
-  onNotify: (message: string) => void;
+  onOpenAccountSettings: (tab: AccountDialogTab) => void;
+  onSignOut: () => void;
   onOpenChange?: (open: boolean) => void;
 }
 
@@ -39,12 +44,24 @@ interface MenuPosition {
 
 const ACCOUNT_MENU_EXIT_MS = 150;
 
+function getInitials(name: string | undefined, email: string | undefined): string {
+  const source = (name || email || "").trim();
+  if (!source) return "";
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
+
 export function AccountMenu({
   activeIdPrefix = false,
+  session,
   theme,
   onToggleTheme,
   onOpenCommandMenu,
-  onNotify,
+  onOpenAccountSettings,
+  onSignOut,
   onOpenChange,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
@@ -88,25 +105,25 @@ export function AccountMenu({
 
       if (isDesktop) {
         setPos({
-          left: Math.min(rect.right + 10, window.innerWidth - 252),
+          left: Math.min(rect.right + 10, window.innerWidth - 264),
           bottom: Math.max(8, window.innerHeight - rect.bottom),
-          minWidth: 240,
+          minWidth: 248,
           origin: "bottom-left",
         });
       } else {
         const spaceAbove = rect.top;
-        if (spaceAbove > 250) {
+        if (spaceAbove > 260) {
           setPos({
             left: Math.max(8, rect.left),
             bottom: window.innerHeight - rect.top + 8,
-            minWidth: Math.min(260, window.innerWidth - 16),
+            minWidth: Math.min(264, window.innerWidth - 16),
             origin: "bottom-left",
           });
         } else {
           setPos({
             left: Math.max(8, rect.left),
             top: rect.bottom + 8,
-            minWidth: Math.min(260, window.innerWidth - 16),
+            minWidth: Math.min(264, window.innerWidth - 16),
             origin: "top-left",
           });
         }
@@ -135,6 +152,23 @@ export function AccountMenu({
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
   const themeText = theme === "light" ? "Dark mode" : "Light mode";
+  const displayName = session.user?.name || session.user?.email || "Account";
+  const workspaceLabel = session.activeWorkspace?.name ?? "Personal Library";
+  const initials = getInitials(session.user?.name, session.user?.email);
+
+  const renderAvatar = () =>
+    session.user?.image ? (
+      <img
+        src={session.user.image}
+        alt=""
+        referrerPolicy="no-referrer"
+        className="h-8 w-8 shrink-0 rounded-lg border border-border object-cover"
+      />
+    ) : (
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-[11px] font-semibold text-primary-text">
+        {initials || <User className="h-4 w-4" aria-hidden="true" />}
+      </span>
+    );
 
   return (
     <div className="shrink-0 border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
@@ -152,15 +186,13 @@ export function AccountMenu({
           open ? "border-border bg-surface-hover" : "border-transparent",
         )}
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-primary-text">
-          <User className="h-4 w-4" aria-hidden="true" />
-        </span>
+        {renderAvatar()}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[12.5px] leading-tight font-medium text-foreground">
-            Guest
+            {displayName}
           </span>
           <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground">
-            Local workspace
+            {workspaceLabel}
           </span>
         </span>
         <ChevronsUpDown
@@ -190,15 +222,13 @@ export function AccountMenu({
               className="hd-popover actions-menu-surface fixed z-60 flex flex-col rounded-xl border border-border-strong bg-surface-elevated p-1.5 text-foreground"
             >
               <div className="flex items-center gap-2.5 px-2 py-1.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-primary-text">
-                  <User className="h-4 w-4" aria-hidden="true" />
-                </span>
+                {renderAvatar()}
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] leading-tight font-semibold text-foreground">
-                    Guest
+                    {displayName}
                   </div>
-                  <div className="mt-0.5 truncate text-[11.5px] leading-tight text-muted-foreground">
-                    Local workspace
+                  <div className="mt-0.5 truncate text-[11px] leading-tight text-muted-foreground">
+                    {session.user?.email}
                   </div>
                 </div>
               </div>
@@ -210,42 +240,53 @@ export function AccountMenu({
                 role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
-                  onNotify(
-                    "Cloud accounts and cross-device sync are coming soon.",
-                  );
+                  onOpenAccountSettings("workspace");
                 }}
                 className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
               >
-                <Sparkles
-                  className="h-4 w-4 shrink-0 text-primary-text"
+                <Building2
+                  className="h-4 w-4 shrink-0 text-secondary"
                   aria-hidden="true"
                 />
-                <span className="flex-1">Cloud Sync</span>
-                <span className="rounded-full border border-border bg-surface px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground">
-                  Soon
+                <span className="flex-1 truncate">{workspaceLabel}</span>
+                <span className="rounded-full border border-border bg-surface px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground capitalize">
+                  {session.activeWorkspace?.planTier ?? "free"}
                 </span>
               </button>
-
-              <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />
 
               <button
                 type="button"
                 role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
-                  onNotify("Account settings are coming soon.");
+                  onOpenAccountSettings("api-keys");
                 }}
                 className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
               >
-                <BadgeCheck
+                <KeyRound
                   className="h-4 w-4 shrink-0 text-secondary"
                   aria-hidden="true"
                 />
-                <span className="flex-1">Account</span>
-                <span className="rounded-full border border-border bg-surface px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground">
-                  Soon
-                </span>
+                <span className="flex-1">API keys</span>
               </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenAccountSettings("claim");
+                }}
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+              >
+                <Link2
+                  className="h-4 w-4 shrink-0 text-secondary"
+                  aria-hidden="true"
+                />
+                <span className="flex-1">Claim #s= link</span>
+              </button>
+
+              <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />
 
               <button
                 id={activeIdPrefix ? "toggle-theme" : undefined}
@@ -292,22 +333,20 @@ export function AccountMenu({
               <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />
 
               <button
+                id={activeIdPrefix ? "sign-out" : undefined}
                 type="button"
                 role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
-                  onNotify("Account sign-in is coming soon.");
+                  onSignOut();
                 }}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-destructive transition-colors hover:bg-destructive-bg"
               >
-                <LogIn
-                  className="h-4 w-4 shrink-0 text-secondary"
+                <LogOut
+                  className="h-4 w-4 shrink-0"
                   aria-hidden="true"
                 />
-                <span className="flex-1">Sign in</span>
-                <span className="rounded-full border border-border bg-surface px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground">
-                  Soon
-                </span>
+                <span className="flex-1">Sign out</span>
               </button>
             </div>,
             document.body,

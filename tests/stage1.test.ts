@@ -27,8 +27,16 @@ const contentEnv: ContentEnv = {
 };
 
 const origin = "http://localhost:8787";
-const api = (path: string, init?: RequestInit) =>
-  management.fetch(new Request(origin + path, init), bindings);
+let authCookie = "";
+let userWorkspaceId = DEFAULT_WORKSPACE_ID;
+
+const api = (path: string, init?: RequestInit) => {
+  const headers = new Headers(init?.headers);
+  if (authCookie && !headers.has("cookie") && !headers.has("authorization")) {
+    headers.set("cookie", authCookie);
+  }
+  return management.fetch(new Request(origin + path, { ...init, headers }), bindings);
+};
 
 async function createDoc(body: Record<string, unknown> = {}) {
   const res = await api("/v1/documents", {
@@ -46,19 +54,45 @@ async function createDoc(body: Record<string, unknown> = {}) {
 
 beforeAll(async () => {
   await applyD1Migrations(bindings.DB, bindings.TEST_MIGRATIONS);
+  const signUp = await management.fetch(
+    new Request(origin + "/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Stage 1 Tester",
+        email: "stage1-tester@example.com",
+        password: "stage1-password-123",
+      }),
+    }),
+    bindings,
+  );
+  const setCookies =
+    (
+      signUp.headers as Headers & { getSetCookie?: () => string[] }
+    ).getSetCookie?.() ?? [];
+  authCookie = setCookies
+    .map((c) => c.split(";")[0].trim())
+    .filter(Boolean)
+    .join("; ");
+  const session = (await (await api("/v1/session")).json()) as {
+    activeWorkspace: { id: string };
+  };
+  userWorkspaceId = session.activeWorkspace.id;
 });
 
 beforeEach(async () => {
   await bindings.DB.batch([
     bindings.DB.prepare("DELETE FROM documents_fts"),
+    bindings.DB.prepare("DELETE FROM document_states"),
+    bindings.DB.prepare("DELETE FROM document_versions"),
     bindings.DB.prepare("DELETE FROM documents"),
     bindings.DB.prepare("DELETE FROM folders"),
-    bindings.DB.prepare("DELETE FROM workspaces WHERE id != ?").bind(
-      DEFAULT_WORKSPACE_ID,
-    ),
     bindings.DB.prepare(
-      "UPDATE workspaces SET storage_used_bytes = 0 WHERE id = ?",
-    ).bind(DEFAULT_WORKSPACE_ID),
+      "DELETE FROM workspaces WHERE id NOT IN (?, ?)",
+    ).bind(DEFAULT_WORKSPACE_ID, userWorkspaceId),
+    bindings.DB.prepare(
+      "UPDATE workspaces SET storage_used_bytes = 0 WHERE id IN (?, ?)",
+    ).bind(DEFAULT_WORKSPACE_ID, userWorkspaceId),
   ]);
   const listed = await bindings.CONTENT_BUCKET.list();
   if (listed.objects.length > 0) {
@@ -85,7 +119,7 @@ describe("Stage 1: R2 storage, immutable versions & storage accounting", () => {
     });
     expect(createRes.status).toBe(201);
     const created = (await createRes.json()) as DocumentMetadata;
-    expect(created.workspaceId).toBe(DEFAULT_WORKSPACE_ID);
+    expect(created.workspaceId).toBe(userWorkspaceId);
     expect(created.kind).toBe("html");
     expect(created.visibility).toBe("private");
     expect(created.subject).toBe("Physics");
@@ -97,7 +131,7 @@ describe("Stage 1: R2 storage, immutable versions & storage accounting", () => {
     )
       .bind(created.id)
       .first<{ r2_key: string | null; html: string | null }>();
-    const v1Key = htmlObjectKey(DEFAULT_WORKSPACE_ID, created.id, 1);
+    const v1Key = htmlObjectKey(userWorkspaceId, created.id, 1);
     expect(d1Row?.r2_key).toBe(v1Key);
     expect(d1Row?.html).toBeNull();
 
@@ -127,7 +161,7 @@ describe("Stage 1: R2 storage, immutable versions & storage accounting", () => {
     const v2Doc = (await replaceRes.json()) as DocumentMetadata;
     expect(v2Doc.version).toBe(2);
 
-    const v2Key = htmlObjectKey(DEFAULT_WORKSPACE_ID, created.id, 2);
+    const v2Key = htmlObjectKey(userWorkspaceId, created.id, 2);
     expect(await bindings.CONTENT_BUCKET.head(v1Key)).not.toBeNull();
     expect(await bindings.CONTENT_BUCKET.head(v2Key)).not.toBeNull();
 
@@ -153,7 +187,7 @@ describe("Stage 1: R2 storage, immutable versions & storage accounting", () => {
       body: v4Html,
     });
     expect(replaceV4Res.status).toBe(200);
-    const v4Key = htmlObjectKey(DEFAULT_WORKSPACE_ID, created.id, 4);
+    const v4Key = htmlObjectKey(userWorkspaceId, created.id, 4);
 
     // Version history lists v4, v2, v1 in descending order.
     const versionsRes = await api(`/v1/documents/${created.id}/versions`);
@@ -195,7 +229,7 @@ describe("Stage 1: R2 storage, immutable versions & storage accounting", () => {
     const currentDownload = await api(`/v1/documents/${created.id}/content`);
     expect(await currentDownload.text()).toBe(v1Html);
 
-    const v5Key = htmlObjectKey(DEFAULT_WORKSPACE_ID, created.id, 5);
+    const v5Key = htmlObjectKey(userWorkspaceId, created.id, 5);
     const wsBeforeDelete = (await (
       await api("/v1/workspace")
     ).json()) as WorkspaceSummary;
@@ -275,7 +309,7 @@ describe("Stage 1: Dual-read fallback & R2 backfill", () => {
     )
       .bind(
         legacyId,
-        DEFAULT_WORKSPACE_ID,
+        userWorkspaceId,
         null,
         "html",
         null,
@@ -286,7 +320,7 @@ describe("Stage 1: Dual-read fallback & R2 backfill", () => {
         legacyBytes.length,
         legacySha,
         1,
-        "private",
+        "unlisted",
         null,
         null,
         null,
@@ -338,7 +372,7 @@ describe("Stage 1: Dual-read fallback & R2 backfill", () => {
       .bind(legacyId)
       .first<{ r2_key: string | null; html: string | null }>();
     expect(rowAfter?.r2_key).toBe(
-      htmlObjectKey(DEFAULT_WORKSPACE_ID, legacyId, 1),
+      htmlObjectKey(userWorkspaceId, legacyId, 1),
     );
     expect(rowAfter?.html).toBeNull();
 
@@ -399,6 +433,7 @@ describe("Stage 1: Edge Cache API & D1 Read Replication Sessions", () => {
       title: "Cached Quiz",
       filename: "cached.html",
       html: "<!doctype html><html><body><h1>V1</h1></body></html>",
+      visibility: "unlisted",
     });
 
     const first = await core.getPublicDocumentHtml(ctx, doc.id, {

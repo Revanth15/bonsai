@@ -6,7 +6,7 @@ const PREVIEW_LOAD_TIMEOUT_MS = 12000;
 
 interface PreviewStageProps {
   document: DocumentMetadata;
-  previewUrl?: string;
+  previewUrl?: string | null;
   stateKey?: string;
   reloadNonce: number;
   zoom?: number;
@@ -19,7 +19,8 @@ export function PreviewStage({
   reloadNonce,
   zoom = 100,
 }: PreviewStageProps) {
-  const loadKey = `${doc.id}:${doc.contentSha256}:${stateKey}:${reloadNonce}`;
+  const effectiveSrc = previewUrl === undefined ? doc.viewUrl : previewUrl;
+  const loadKey = `${doc.id}:${doc.contentSha256}:${stateKey}:${reloadNonce}:${effectiveSrc ? "1" : "0"}`;
   const [readyKey, setReadyKey] = useState<string | null>(null);
   const startedAtRef = useRef<number>(performance.now());
   const activeKeyRef = useRef<string>(loadKey);
@@ -127,16 +128,18 @@ export function PreviewStage({
       data-state={state}
       data-zoom={String(zoom)}
     >
-      <iframe
-        key={loadKey}
-        id="preview"
-        title="HTML document preview"
-        src={previewUrl ?? doc.viewUrl}
-        sandbox="allow-scripts allow-same-origin allow-downloads allow-modals"
-        referrerPolicy="no-referrer"
-        style={iframeStyle}
-        onLoad={handleIframeLoad}
-      />
+      {effectiveSrc ? (
+        <iframe
+          key={loadKey}
+          id="preview"
+          title="HTML document preview"
+          src={effectiveSrc}
+          sandbox="allow-scripts allow-same-origin allow-downloads allow-modals"
+          referrerPolicy="no-referrer"
+          style={iframeStyle}
+          onLoad={handleIframeLoad}
+        />
+      ) : null}
       <div
         id="preview-loader"
         className="preview-loader"

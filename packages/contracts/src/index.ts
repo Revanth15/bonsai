@@ -17,6 +17,11 @@ export const STATE_TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 export const STATE_TOKEN_HEADER = "X-State-Token";
 export const STATE_ID_HEADER = "X-State-Id";
 export const D1_BOOKMARK_HEADER = "X-D1-Bookmark";
+export const WORKSPACE_ID_HEADER = "X-Workspace-Id";
+export const VIEWER_TOKEN_PARAM = "vt";
+export const API_KEY_PREFIX = "hd_live_";
+export const MAX_API_KEY_NAME_LENGTH = 80;
+export const VIEWER_JWT_TTL_SECONDS = 30 * 60; // 30 minutes (15-60 min guardrail)
 
 export type StateMode = "link" | "account";
 export type WorkspaceType = "personal" | "organization";
@@ -25,6 +30,103 @@ export type WorkspaceRole = "owner" | "admin" | "teacher" | "student";
 export type DocumentKind = "html" | "quiz";
 export type DocumentVisibility =
   "private" | "unlisted" | "workspace" | "assigned";
+export type ViewerMode = "view" | "preview" | "exam";
+
+export const ALL_SCOPES = [
+  "workspace:read",
+  "workspace:manage",
+  "documents:read",
+  "documents:write",
+  "documents:delete",
+  "folders:write",
+  "states:read",
+  "states:write",
+  "states:delete",
+  "attempts:read",
+  "attempts:write",
+  "grades:write",
+  "classes:manage",
+] as const;
+
+export type Scope = (typeof ALL_SCOPES)[number];
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  name: string;
+  image: string | null;
+  emailVerified: boolean;
+}
+
+export interface WorkspaceMembershipSummary extends WorkspaceSummary {
+  role: WorkspaceRole;
+}
+
+export interface AuthProvidersInfo {
+  emailPassword: boolean;
+  google: boolean;
+}
+
+export interface SessionResponse {
+  authenticated: boolean;
+  user: UserProfile | null;
+  activeWorkspace: WorkspaceMembershipSummary | null;
+  workspaces: WorkspaceMembershipSummary[];
+  providers: AuthProvidersInfo;
+}
+
+export interface ViewerTokenClaims {
+  iss: "html-daemon-management";
+  aud: "html-daemon-content";
+  sub: string;
+  workspaceId: string;
+  docId: string;
+  version: number;
+  mode: ViewerMode;
+  canWriteState: boolean;
+  iat: number;
+  exp: number;
+  jti: string;
+}
+
+export interface ViewerTokenResponse {
+  token: string;
+  expiresAt: string;
+  viewerUrl: string;
+}
+
+export interface ApiKeySummary {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  name: string;
+  keyPrefix: string;
+  scopes: string[];
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface CreatedApiKey extends ApiKeySummary {
+  key: string;
+}
+
+export interface ApiKeyList {
+  apiKeys: ApiKeySummary[];
+}
+
+export interface ClaimStateResponse {
+  claimed: boolean;
+  state: DocumentStateRecord;
+}
+
+export interface EdgeInitialStatePayload {
+  mode: "account";
+  documentId: string;
+  canWriteState: boolean;
+  state: DocumentStateRecord | null;
+}
 
 export interface WorkspaceSummary {
   id: string;

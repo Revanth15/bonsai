@@ -1,10 +1,12 @@
 export type StorageBackendMode = "local" | "cloud";
+export type CloudAuthMode = "none" | "link" | "account";
 
 export type SyncState =
   "idle" | "loading" | "pending" | "saving" | "saved" | "conflict" | "error";
 
 export interface StorageStatus {
   mode: StorageBackendMode;
+  authMode: CloudAuthMode;
   documentId: string | null;
   version: number | null;
   updatedAt: string | null;

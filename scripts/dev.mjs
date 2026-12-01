@@ -1,4 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { build } from "esbuild";
 import { parse } from "jsonc-parser";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -6,26 +7,79 @@ import { buildClientBundles } from "./build-client.mjs";
 
 await buildClientBundles(false);
 
+async function loadDevVars(paths) {
+  const vars = {};
+  for (const filePath of paths) {
+    if (!existsSync(filePath)) continue;
+    const raw = await readFile(filePath, "utf8");
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eq = trimmed.indexOf("=");
+      if (eq === -1) continue;
+      const key = trimmed.slice(0, eq).trim();
+      let value = trimmed.slice(eq + 1).trim();
+      if (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      ) {
+        value = value.slice(1, -1);
+      }
+      if (key) vars[key] = value;
+    }
+  }
+  return vars;
+}
+
+const sharedDevVars = await loadDevVars([".dev.vars"]);
+const forwardedEnvKeys = [
+  "BETTER_AUTH_SECRET",
+  "BETTER_AUTH_URL",
+  "VIEWER_JWT_PRIVATE_KEY",
+  "VIEWER_JWT_PUBLIC_KEY",
+  "GOOGLE_CLIENT_ID",
+  "GOOGLE_CLIENT_SECRET",
+];
+
 const workers = [];
 for (const app of ["management", "content"]) {
   const config = parse(await readFile(`apps/${app}/wrangler.jsonc`, "utf8"));
+  const appDevVars = await loadDevVars([`apps/${app}/.dev.vars`]);
+  const extraBindings = {};
+  for (const key of forwardedEnvKeys) {
+    if (
+      app === "content" &&
+      key !== "VIEWER_JWT_PUBLIC_KEY"
+    ) {
+      continue;
+    }
+    const val = process.env[key] ?? appDevVars[key] ?? sharedDevVars[key];
+    if (val !== undefined && val !== "") {
+      extraBindings[key] = val;
+    }
+  }
+
   const result = await build({
     entryPoints: [`apps/${app}/src/index.ts`],
     bundle: true,
     write: false,
     format: "esm",
     target: "es2024",
+    conditions: ["workerd", "worker", "browser"],
+    external: ["node:*", "cloudflare:*"],
   });
   workers.push({
     name: config.name,
     modules: true,
     script: result.outputFiles[0].text,
     compatibilityDate: config.compatibility_date,
-    bindings: config.vars,
+    compatibilityFlags: config.compatibility_flags ?? [],
+    bindings: { ...config.vars, ...extraBindings },
     d1Databases: { DB: "html-daemon-local" },
     r2Buckets: { CONTENT_BUCKET: "html-daemon-content-local" },
     ...(app === "management"
       ? {
+          kvNamespaces: { AUTH_KV: "html-daemon-auth-kv-local" },
           assets: {
             directory: "apps/management/dist",
             binding: "ASSETS",
@@ -48,7 +102,7 @@ function splitSqlStatements(sql) {
     .filter(Boolean);
 }
 
-// One runtime owns the shared local D1 database and R2 bucket, avoiding concurrent locks.
+// One runtime owns the shared local D1 database, R2 bucket, and KV namespace.
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     port: 0,

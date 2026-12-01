@@ -6,6 +6,7 @@ interface __BaseEnv_ContentEnv {
 	DB: D1Database;
 	CONTENT_BASE_URL: string;
 	ADMIN_ORIGIN: string;
+	VIEWER_JWT_PUBLIC_KEY?: string;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
@@ -16,12 +17,14 @@ declare namespace Cloudflare {
 		DB: D1Database;
 		CONTENT_BASE_URL: string;
 		ADMIN_ORIGIN: string;
+		VIEWER_JWT_PUBLIC_KEY?: string;
 	}
 	interface ProductionEnv {
 		CONTENT_BUCKET: R2Bucket;
 		DB: D1Database;
 		CONTENT_BASE_URL: string;
 		ADMIN_ORIGIN: string;
+		VIEWER_JWT_PUBLIC_KEY?: string;
 	}
 	interface Env extends __BaseEnv_ContentEnv {}
 }

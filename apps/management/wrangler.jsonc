@@ -3,6 +3,7 @@
   "name": "html-daemon",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-16",
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
   "observability": {
@@ -13,7 +14,14 @@
   },
   "vars": {
     "CONTENT_BASE_URL": "http://localhost:8788/d/{id}",
+    "BETTER_AUTH_URL": "http://localhost:8787",
   },
+  "kv_namespaces": [
+    {
+      "binding": "AUTH_KV",
+      "id": "00000000000000000000000000000001",
+    },
+  ],
   "d1_databases": [
     {
       "binding": "DB",
@@ -38,7 +46,14 @@
       "name": "html-daemon-staging",
       "vars": {
         "CONTENT_BASE_URL": "https://staging-content.111416.xyz/d/{id}",
+        "BETTER_AUTH_URL": "https://staging.111416.xyz",
       },
+      "kv_namespaces": [
+        {
+          "binding": "AUTH_KV",
+          "id": "00000000000000000000000000000002",
+        },
+      ],
       "d1_databases": [
         {
           "binding": "DB",
@@ -66,7 +81,14 @@
       "name": "html-daemon",
       "vars": {
         "CONTENT_BASE_URL": "https://111416.xyz/d/{id}",
+        "BETTER_AUTH_URL": "https://admin.111416.xyz",
       },
+      "kv_namespaces": [
+        {
+          "binding": "AUTH_KV",
+          "id": "00000000000000000000000000000003",
+        },
+      ],
       "d1_databases": [
         {
           "binding": "DB",

@@ -4,8 +4,11 @@ import {
   STATE_ID_HEADER,
   STATE_TOKEN_HEADER,
   UUID,
+  VIEWER_TOKEN_PARAM,
   contentOriginFor,
   viewUrl,
+  type EdgeInitialStatePayload,
+  type ViewerTokenClaims,
 } from "../../../packages/contracts/src/index";
 import {
   checkFields,
@@ -64,6 +67,42 @@ export function injectDaemonRuntime(html: string): string {
   return bom + DAEMON_STORAGE_TAG + body;
 }
 
+function serializeSafeJsonScript(payload: EdgeInitialStatePayload): string {
+  const escaped = JSON.stringify(payload)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+  return `<script type="application/json" id="__hd_initial_state__">${escaped}</script>`;
+}
+
+/**
+ * Splices per-user edge-hydrated account state immediately before the runtime SDK script
+ * without polluting the shared immutable HTML edge cache.
+ */
+export function injectInitialAccountState(
+  renderedHtml: string,
+  payload: EdgeInitialStatePayload,
+): string {
+  const tag = serializeSafeJsonScript(payload);
+  const sdkIdx = renderedHtml.indexOf(DAEMON_STORAGE_TAG);
+  if (sdkIdx !== -1) {
+    return (
+      renderedHtml.slice(0, sdkIdx) + tag + renderedHtml.slice(sdkIdx)
+    );
+  }
+  const legacySdkIdx = renderedHtml.indexOf('<script src="/__hd/storage');
+  if (legacySdkIdx !== -1) {
+    return (
+      renderedHtml.slice(0, legacySdkIdx) +
+      tag +
+      renderedHtml.slice(legacySdkIdx)
+    );
+  }
+  return tag + renderedHtml;
+}
+
 export function contentHeaders(adminOrigin: string) {
   return {
     "Content-Type": "text/html; charset=utf-8",
@@ -118,9 +157,54 @@ function apiResponse(
   return wrapped;
 }
 
-async function resolveStateAccess(request: Request): Promise<StateAccess> {
-  // Stage 2 auth hook: verify Ed25519 Viewer JWT into { kind: "owner", ownerId }
-  // before falling back to X-State-Token / X-State-Id.
+function extractRawViewerToken(
+  request: Request,
+  url: URL,
+  allowQueryParam: boolean,
+): string | null {
+  const authHeader = request.headers.get("authorization");
+  if (authHeader !== null) {
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+    if (!match) {
+      throw new ApiError(
+        401,
+        "INVALID_VIEWER_TOKEN",
+        "Use Authorization: Bearer <viewer_token>.",
+      );
+    }
+    return match[1].trim();
+  }
+  if (allowQueryParam) {
+    const queryToken = url.searchParams.get(VIEWER_TOKEN_PARAM);
+    if (queryToken !== null && queryToken.trim().length > 0) {
+      return queryToken.trim();
+    }
+  }
+  return null;
+}
+
+async function verifyOptionalViewerToken(
+  request: Request,
+  env: ContentEnv,
+  url: URL,
+  docId: string,
+  allowQueryParam: boolean,
+): Promise<ViewerTokenClaims | null> {
+  const rawToken = extractRawViewerToken(request, url, allowQueryParam);
+  if (!rawToken) return null;
+  const publicJwk = core.resolveViewerPublicKeyJwk(
+    env.VIEWER_JWT_PUBLIC_KEY,
+    url.origin,
+  );
+  return core.verifyViewerJwt(rawToken, publicJwk, { expectedDocId: docId });
+}
+
+async function resolveStateAccess(
+  request: Request,
+  viewerClaims: ViewerTokenClaims | null,
+): Promise<StateAccess> {
+  // Explicit link-token / state-id headers allow viewing/editing a specific link state
+  // (including when a workspace owner inspects a link state on a private document using a Viewer JWT).
   const tokenHeader = request.headers.get(STATE_TOKEN_HEADER);
   if (tokenHeader !== null) {
     const token = parseStateToken(tokenHeader);
@@ -137,6 +221,9 @@ async function resolveStateAccess(request: Request): Promise<StateAccess> {
       );
     }
     return { kind: "id", id: stateId };
+  }
+  if (viewerClaims) {
+    return { kind: "owner", ownerId: viewerClaims.sub };
   }
   const token = parseStateToken(null);
   return { kind: "token", tokenHash: await hashText(token) };
@@ -175,6 +262,14 @@ async function handleStateApi(
     if (!["GET", "HEAD"].includes(method))
       checkSameOriginMutation(request, url);
 
+    const viewerClaims = await verifyOptionalViewerToken(
+      request,
+      env,
+      url,
+      id,
+      false,
+    );
+
     if (method === "POST") {
       const body = await readJsonObject(
         request,
@@ -187,6 +282,7 @@ async function handleStateApi(
         coreCtx,
         id,
         dataValue,
+        { viewerClaims },
       );
       return apiResponse(
         stateJsonResponse(
@@ -204,8 +300,10 @@ async function handleStateApi(
     }
 
     if (method === "GET") {
-      const access = await resolveStateAccess(request);
-      const row = await core.getPublicDocumentState(coreCtx, id, access);
+      const access = await resolveStateAccess(request, viewerClaims);
+      const row = await core.getPublicDocumentState(coreCtx, id, access, {
+        viewerClaims,
+      });
       return apiResponse(
         stateJsonResponse(row, 200, { ETag: `"${row.version}"` }),
         requestId,
@@ -214,7 +312,7 @@ async function handleStateApi(
     }
 
     if (method === "PUT") {
-      const access = await resolveStateAccess(request);
+      const access = await resolveStateAccess(request, viewerClaims);
       const version = expectedVersion(request);
       const body = await readJsonObject(
         request,
@@ -230,6 +328,7 @@ async function handleStateApi(
         access,
         version,
         body.data,
+        { viewerClaims },
       );
       return apiResponse(
         stateJsonResponse(row, 200, { ETag: `"${row.version}"` }),
@@ -239,9 +338,11 @@ async function handleStateApi(
     }
 
     if (method === "DELETE") {
-      const access = await resolveStateAccess(request);
+      const access = await resolveStateAccess(request, viewerClaims);
       const version = expectedVersion(request);
-      await core.deletePublicDocumentState(coreCtx, id, access, version);
+      await core.deletePublicDocumentState(coreCtx, id, access, version, {
+        viewerClaims,
+      });
       return apiResponse(
         new Response(null, { status: 204 }),
         requestId,
@@ -369,12 +470,30 @@ export default {
       });
     const candidate =
       url.pathname.match(/^\/d\/([^/]+)$/)?.[1] ?? url.hostname.split(".")[0];
+    const baseHref = `${url.origin}${url.pathname}`;
     if (
       !UUID.test(candidate) ||
-      url.href !== viewUrl(env.CONTENT_BASE_URL, candidate)
+      baseHref !== viewUrl(env.CONTENT_BASE_URL, candidate)
     )
       return new Response("Document not found.", { status: 404, headers });
     const id = candidate;
+
+    // Verify optional Viewer JWT locally with Ed25519 public key (zero DB round-trip).
+    let viewerClaims: ViewerTokenClaims | null = null;
+    try {
+      viewerClaims = await verifyOptionalViewerToken(
+        request,
+        env,
+        url,
+        id,
+        true,
+      );
+    } catch (error) {
+      if (error instanceof ApiError) {
+        return new Response(error.message, { status: error.status, headers });
+      }
+      return new Response("Invalid viewer token.", { status: 401, headers });
+    }
 
     const session = openDbSession(env.DB, {
       bookmark: extractRequestBookmark(request),
@@ -392,9 +511,22 @@ export default {
       const result = await core.getPublicDocumentHtml(coreCtx, id, {
         sdkHash: STORAGE_SDK_HASH,
         injectRuntime: injectDaemonRuntime,
+        viewerClaims,
       });
       if (!result) {
         return new Response("Document not found.", { status: 404, headers });
+      }
+      let html = result.html;
+      if (viewerClaims && request.method !== "HEAD") {
+        const edgePayload: EdgeInitialStatePayload = {
+          mode: "account",
+          documentId: id,
+          canWriteState: viewerClaims.canWriteState,
+          state: result.accountState
+            ? core.toDocumentStateRecord(result.accountState)
+            : null,
+        };
+        html = injectInitialAccountState(html, edgePayload);
       }
       const responseHeaders = new Headers({
         ...headers,
@@ -402,10 +534,13 @@ export default {
         "X-Content-Source": result.source,
       });
       applyResponseBookmark(responseHeaders, session);
-      return new Response(request.method === "HEAD" ? null : result.html, {
+      return new Response(request.method === "HEAD" ? null : html, {
         headers: responseHeaders,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiError) {
+        return new Response(error.message, { status: error.status, headers });
+      }
       console.error(JSON.stringify({ event: "content_read_failed", id }));
       return new Response("Unable to load document.", { status: 500, headers });
     }

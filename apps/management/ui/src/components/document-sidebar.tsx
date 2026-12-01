@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, RefreshCw, Search } from "lucide-react";
-import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
+import type {
+  DocumentMetadata,
+  SessionResponse,
+} from "../../../../../packages/contracts/src/index";
 import { AccountMenu } from "@/components/account-menu";
+import type { AccountDialogTab } from "@/components/account-settings-dialog";
 import { Button } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import { useDismissable } from "@/hooks/use-dismissable";
@@ -20,6 +24,7 @@ interface DocumentSidebarProps {
   isFetchingNextPage: boolean;
   isRefreshing: boolean;
   isUploading: boolean;
+  session: SessionResponse;
   theme: Theme;
   onRefresh: () => void;
   onSelect: (doc: DocumentMetadata) => void;
@@ -29,7 +34,8 @@ interface DocumentSidebarProps {
   onUpload: () => void;
   onToggleTheme: () => void;
   onGoHome: () => void;
-  onNotify: (message: string) => void;
+  onOpenAccountSettings: (tab: AccountDialogTab) => void;
+  onSignOut: () => void;
 }
 
 interface SidebarContentProps extends Omit<
@@ -52,6 +58,7 @@ function SidebarContent({
   isFetchingNextPage,
   isRefreshing,
   isUploading,
+  session,
   theme,
   onRefresh,
   onSelect,
@@ -61,7 +68,8 @@ function SidebarContent({
   onUpload,
   onToggleTheme,
   onGoHome,
-  onNotify,
+  onOpenAccountSettings,
+  onSignOut,
   onAccountMenuOpenChange,
 }: SidebarContentProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -275,10 +283,12 @@ function SidebarContent({
 
       <AccountMenu
         activeIdPrefix={activeIds}
+        session={session}
         theme={theme}
         onToggleTheme={onToggleTheme}
         onOpenCommandMenu={onOpenCommandMenu}
-        onNotify={onNotify}
+        onOpenAccountSettings={onOpenAccountSettings}
+        onSignOut={onSignOut}
         onOpenChange={onAccountMenuOpenChange}
       />
     </>
@@ -446,9 +456,13 @@ export function DocumentSidebar({
                   setPeeking(false);
                   props.onUpload();
                 }}
-                onNotify={(msg) => {
+                onOpenAccountSettings={(tab) => {
                   setPeeking(false);
-                  props.onNotify(msg);
+                  props.onOpenAccountSettings(tab);
+                }}
+                onSignOut={() => {
+                  setPeeking(false);
+                  props.onSignOut();
                 }}
                 onAccountMenuOpenChange={(isOpen) => {
                   peekAccountMenuOpenRef.current = isOpen;

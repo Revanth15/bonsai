@@ -34,8 +34,17 @@ const contentEnv = {
   ADMIN_ORIGIN: "http://localhost:8787",
 } as ContentEnv;
 const origin = "http://localhost:8787";
-const request = (path: string, init?: RequestInit) =>
-  management.fetch(new Request(origin + path, init), bindings);
+let authCookie = "";
+let authWorkspaceId = "";
+let authApiKey = "";
+
+const request = (path: string, init?: RequestInit) => {
+  const headers = new Headers(init?.headers);
+  if (authCookie && !headers.has("cookie") && !headers.has("authorization")) {
+    headers.set("cookie", authCookie);
+  }
+  return management.fetch(new Request(origin + path, { ...init, headers }), bindings);
+};
 const html =
   '\uFEFF<!doctype html>\r\n<meta charset="utf-8"><h1>你好 🌱</h1><style>h1{color:green}</style><script>localStorage.setItem("hello","world")</script>\n';
 async function create(body: Record<string, unknown> = {}) {
@@ -46,19 +55,56 @@ async function create(body: Record<string, unknown> = {}) {
       title: "Demo",
       filename: "demo.html",
       html,
+      visibility: "unlisted",
       ...body,
     }),
   });
 }
-beforeAll(() => applyD1Migrations(bindings.DB, bindings.TEST_MIGRATIONS));
+beforeAll(async () => {
+  await applyD1Migrations(bindings.DB, bindings.TEST_MIGRATIONS);
+  const signUp = await management.fetch(
+    new Request(origin + "/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "API Test User",
+        email: "api-test@example.com",
+        password: "api-test-password-123",
+      }),
+    }),
+    bindings,
+  );
+  const setCookies =
+    (
+      signUp.headers as Headers & { getSetCookie?: () => string[] }
+    ).getSetCookie?.() ?? [];
+  authCookie = setCookies
+    .map((c) => c.split(";")[0].trim())
+    .filter(Boolean)
+    .join("; ");
+  const session = (await (
+    await request("/v1/session")
+  ).json()) as { activeWorkspace: { id: string } };
+  authWorkspaceId = session.activeWorkspace.id;
+  const createdKey = (await (
+    await request("/v1/api-keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "API Test Key" }),
+    })
+  ).json()) as { key: string };
+  authApiKey = createdKey.key;
+});
 beforeEach(async () => {
   await bindings.DB.batch([
     bindings.DB.prepare("DELETE FROM documents_fts"),
+    bindings.DB.prepare("DELETE FROM document_states"),
+    bindings.DB.prepare("DELETE FROM document_versions"),
     bindings.DB.prepare("DELETE FROM documents"),
     bindings.DB.prepare("DELETE FROM folders"),
     bindings.DB.prepare(
-      "UPDATE workspaces SET storage_used_bytes = 0 WHERE id = 'ws_default'",
-    ),
+      "UPDATE workspaces SET storage_used_bytes = 0 WHERE id IN ('ws_default', ?)",
+    ).bind(authWorkspaceId),
   ]);
 });
 it("round-trips exact UTF-8 bytes and returns isolated content headers", async () => {
@@ -293,14 +339,22 @@ it("uses the custom-domain configuration for viewer URLs and frame isolation", a
   const response = await management.fetch(
     new Request(`${adminOrigin}/v1/documents`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authApiKey}`,
+      },
       body: JSON.stringify({
         title: "Domain test",
         filename: "domain.html",
         html,
+        visibility: "unlisted",
       }),
     }),
-    { ...bindings, ...managementConfig.vars },
+    {
+      ...bindings,
+      ...managementConfig.vars,
+      BETTER_AUTH_SECRET: "production-test-secret-0123456789abcdef0123456789",
+    },
   );
   expect(response.status).toBe(201);
   expect(response.headers.get("content-security-policy")).toContain(

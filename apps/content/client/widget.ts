@@ -176,9 +176,12 @@ export function mountStorageSwitcher(
       localBtn.hidden = true;
       panelOpen = false;
     } else {
+      const isAccount = status.authMode === "account";
       const text =
         status.syncState === "saving"
-          ? "Saving to cloud…"
+          ? isAccount
+            ? "Saving to account…"
+            : "Saving to cloud…"
           : status.syncState === "loading"
             ? "Loading cloud…"
             : status.syncState === "pending"
@@ -187,7 +190,9 @@ export function mountStorageSwitcher(
                 ? "Cloud conflict"
                 : status.syncState === "error"
                   ? "Cloud error"
-                  : "Cloud synced";
+                  : isAccount
+                    ? "Account synced"
+                    : "Cloud synced";
       label.textContent = text;
       logoBtn.title = `HTML Daemon · ${text}`;
       syncBtn.hidden = true;
@@ -197,7 +202,7 @@ export function mountStorageSwitcher(
         status.syncState !== "conflict"
       );
       flushBtn.disabled = busy;
-      linkBtn.hidden = false;
+      linkBtn.hidden = isAccount || !status.shareUrl;
       reloadBtn.hidden =
         status.syncState !== "conflict" && status.syncState !== "error";
       localBtn.hidden = false;
@@ -286,10 +291,12 @@ export function mountStorageSwitcher(
     pinned = true;
     render(runtime.getStatus());
     try {
-      await runtime.enableCloudSync();
-      panelOpen = true;
-      render(runtime.getStatus());
-      await copyLink();
+      const res = await runtime.enableCloudSync();
+      if (res.shareUrl) {
+        panelOpen = true;
+        render(runtime.getStatus());
+        await copyLink();
+      }
     } catch {
       panelOpen = true;
     } finally {

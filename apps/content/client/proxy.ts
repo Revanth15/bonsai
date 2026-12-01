@@ -10,6 +10,7 @@ interface ProxyBackendDeps {
   cloudMap: Map<string, string>;
   touchedKeys: Set<string>;
   markCloudDirty: () => void;
+  onCloudRead?: (key: string, value: string | null) => void;
 }
 
 export function visibleLocalKeys(realStorage: Storage | null): string[] {
@@ -23,13 +24,22 @@ export function visibleLocalKeys(realStorage: Storage | null): string[] {
 }
 
 export function createStorageBackend(deps: ProxyBackendDeps): StorageBackend {
-  const { getMode, realStorage, cloudMap, touchedKeys, markCloudDirty } = deps;
+  const {
+    getMode,
+    realStorage,
+    cloudMap,
+    touchedKeys,
+    markCloudDirty,
+    onCloudRead,
+  } = deps;
 
   return {
     getItem(key: string): string | null {
       if (key.startsWith(CLOUD_CACHE_PREFIX)) return null;
       if (getMode() === "cloud") {
-        return cloudMap.has(key) ? cloudMap.get(key)! : null;
+        const val = cloudMap.has(key) ? cloudMap.get(key)! : null;
+        onCloudRead?.(key, val);
+        return val;
       }
       touchedKeys.add(key);
       try {

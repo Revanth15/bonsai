@@ -10,9 +10,15 @@ import { Toaster, toast } from "sonner";
 import type {
   DocumentMetadata,
   DocumentStateSummary,
+  SessionResponse,
+  WorkspaceMembershipSummary,
 } from "../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
+import {
+  AccountSettingsDialog,
+  type AccountDialogTab,
+} from "@/components/account-settings-dialog";
 import { CommandMenu } from "@/components/command-menu";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { DocumentDetail } from "@/components/document-detail";
@@ -32,16 +38,24 @@ import {
   getDocument,
   listDocumentStates,
   listDocuments,
+  mintDocumentViewerToken,
   replaceDocumentContent,
+  setActiveWorkspaceId,
   updateDocumentDetails,
 } from "@/lib/api";
 import { cn, readHtmlFile } from "@/lib/utils";
 
 interface LibraryPageProps {
+  session: SessionResponse;
   initialDocumentId?: string;
+  onSignOut: () => Promise<void>;
 }
 
-export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
+export function LibraryPage({
+  session,
+  initialDocumentId,
+  onSignOut,
+}: LibraryPageProps) {
   const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
   const { collapsed, setCollapsed, toggleSidebar, isMobile } = useSidebar();
@@ -64,6 +78,9 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
   const [deleteStateTarget, setDeleteStateTarget] =
     useState<DocumentStateSummary | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [accountDialogOpen, setAccountDialogOpen] = useState(false);
+  const [accountDialogTab, setAccountDialogTab] =
+    useState<AccountDialogTab>("workspace");
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
 
@@ -108,6 +125,15 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     queryKey: documentKeys.states(selectedId ?? ""),
     queryFn: ({ signal }) => listDocumentStates(selectedId!, signal),
     enabled: Boolean(selectedId),
+  });
+
+  const viewerTokenQuery = useQuery({
+    queryKey: documentKeys.viewerToken(selectedId ?? ""),
+    queryFn: ({ signal }) =>
+      mintDocumentViewerToken(selectedId!, { mode: "view" }, signal),
+    enabled: Boolean(selectedId),
+    staleTime: 15 * 60 * 1000,
+    refetchInterval: 20 * 60 * 1000,
   });
 
   const documentStates = useMemo(
@@ -194,7 +220,28 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
         : undefined,
     [selectedStateId, documentStates],
   );
-  const activeViewUrl = selectedState?.viewUrl ?? selected?.viewUrl;
+  const viewerUrl = viewerTokenQuery.data?.viewerUrl ?? null;
+  const activePreviewUrl = useMemo<string | null>(() => {
+    if (!selected) return null;
+    if (selectedState && selectedState.mode === "link") {
+      if (viewerUrl) return `${viewerUrl}#sid=${selectedState.id}`;
+      return selected.visibility === "unlisted" ? selectedState.viewUrl : null;
+    }
+    return viewerUrl;
+  }, [selected, selectedState, viewerUrl]);
+
+  const activeOpenUrl = useMemo<string>(() => {
+    if (!selected) return "";
+    if (selectedState && selectedState.mode === "link") {
+      if (selected.visibility === "unlisted") return selectedState.viewUrl;
+      return viewerUrl
+        ? `${viewerUrl}#sid=${selectedState.id}`
+        : selectedState.viewUrl;
+    }
+    return viewerUrl ?? selected.viewUrl;
+  }, [selected, selectedState, viewerUrl]);
+
+  const activeViewUrl = activeOpenUrl || undefined;
 
   useEffect(() => {
     const openActivePage = () => {
@@ -323,6 +370,27 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     },
   });
 
+  const visibilityMutation = useMutation({
+    mutationFn: (target: DocumentMetadata) =>
+      updateDocumentDetails({
+        id: target.id,
+        version: target.version,
+        visibility: target.visibility === "unlisted" ? "private" : "unlisted",
+      }),
+    onSuccess: async (item) => {
+      queryClient.setQueryData(documentKeys.detail(item.id), item);
+      await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      toast.success(
+        item.visibility === "unlisted"
+          ? "Unlisted share link enabled."
+          : "Document set to private.",
+      );
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
+    },
+  });
+
   const deleteMutation = useMutation({
     onMutate: async (target) => {
       await queryClient.cancelQueries({
@@ -401,21 +469,46 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
     async (field: "viewUrl" | "id") => {
       if (!selected) return;
       try {
-        const value =
-          field === "viewUrl"
-            ? (activeViewUrl ?? selected.viewUrl)
-            : selected.id;
+        const shareableUrl =
+          selectedState?.mode === "link"
+            ? selectedState.viewUrl
+            : selected.viewUrl;
+        const value = field === "viewUrl" ? shareableUrl : selected.id;
         await navigator.clipboard.writeText(value);
-        toast.success(
-          field === "id" ? "Document ID copied." : "Viewing link copied.",
-        );
+        if (field === "id") {
+          toast.success("Document ID copied.");
+        } else if (selected.visibility === "unlisted") {
+          toast.success("Viewing link copied.");
+        } else {
+          toast.success(
+            "Link copied (document is private — enable Unlisted link to share).",
+          );
+        }
       } catch (err) {
         toast.error(
           err instanceof Error ? err.message : "Failed to copy to clipboard.",
         );
       }
     },
-    [selected, activeViewUrl],
+    [selected, selectedState],
+  );
+
+  const handleOpenAccountSettings = useCallback((tab: AccountDialogTab) => {
+    setAccountDialogTab(tab);
+    setAccountDialogOpen(true);
+  }, []);
+
+  const handleSwitchWorkspace = useCallback(
+    (workspace: WorkspaceMembershipSummary) => {
+      setActiveWorkspaceId(workspace.id);
+      setSelectedId(null);
+      setSelectedStateId(null);
+      void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.all });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.apiKeys() });
+      toast.success(`Switched to ${workspace.name}.`);
+    },
+    [queryClient],
   );
 
   const themeLabel =
@@ -460,6 +553,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
           isFetchingNextPage={listQuery.isFetchingNextPage}
           isRefreshing={listQuery.isRefetching}
           isUploading={uploadMutation.isPending}
+          session={session}
           theme={theme}
           onRefresh={handleRefresh}
           onSelect={handleSelect}
@@ -469,7 +563,8 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
           onUpload={handleTriggerUpload}
           onToggleTheme={toggleTheme}
           onGoHome={handleGoHome}
-          onNotify={(text) => toast(text)}
+          onOpenAccountSettings={handleOpenAccountSettings}
+          onSignOut={() => void onSignOut()}
         />
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-frame">
@@ -479,12 +574,15 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
               states={documentStates}
               isLoadingStates={statesQuery.isFetching}
               selectedStateId={selectedStateId}
+              previewUrl={activePreviewUrl}
+              openUrl={activeOpenUrl}
               reloadNonce={reloadNonce}
               previewZoom={previewZoom}
               canZoomIn={canZoomIn}
               canZoomOut={canZoomOut}
               isReplacing={replaceMutation.isPending}
               isUploading={uploadMutation.isPending}
+              isUpdatingVisibility={visibilityMutation.isPending}
               sidebarCollapsed={collapsed}
               isMobile={isMobile}
               animateHeader={animateLayout}
@@ -492,6 +590,7 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
               onSelectState={setSelectedStateId}
               onRefreshStates={handleRefreshStates}
               onRequestDeleteState={setDeleteStateTarget}
+              onToggleVisibility={() => visibilityMutation.mutate(selected)}
               onToggleSidebar={toggleSidebar}
               onGoHome={handleGoHome}
               onUpload={handleTriggerUpload}
@@ -711,6 +810,15 @@ export function LibraryPage({ initialDocumentId }: LibraryPageProps) {
         onConfirm={() => {
           if (deleteStateTarget) deleteStateMutation.mutate(deleteStateTarget);
         }}
+      />
+
+      <AccountSettingsDialog
+        open={accountDialogOpen}
+        initialTab={accountDialogTab}
+        session={session}
+        selectedDocumentId={selected?.id}
+        onOpenChange={setAccountDialogOpen}
+        onSwitchWorkspace={handleSwitchWorkspace}
       />
     </div>
   );

@@ -6,8 +6,10 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Globe,
   Laptop,
   Link2,
+  Lock,
   Minus,
   Moon,
   MoreVertical,
@@ -45,12 +47,15 @@ interface DocumentDetailProps {
   states: DocumentStateSummary[];
   isLoadingStates: boolean;
   selectedStateId: string | null;
+  previewUrl: string | null;
+  openUrl: string;
   reloadNonce: number;
   previewZoom: number;
   canZoomIn: boolean;
   canZoomOut: boolean;
   isReplacing: boolean;
   isUploading: boolean;
+  isUpdatingVisibility: boolean;
   sidebarCollapsed: boolean;
   isMobile: boolean;
   animateHeader: boolean;
@@ -58,6 +63,7 @@ interface DocumentDetailProps {
   onSelectState: (stateId: string | null) => void;
   onRefreshStates: () => void;
   onRequestDeleteState: (state: DocumentStateSummary) => void;
+  onToggleVisibility: () => void;
   onToggleSidebar: () => void;
   onGoHome: () => void;
   onUpload: () => void;
@@ -78,12 +84,15 @@ export function DocumentDetail({
   states,
   isLoadingStates,
   selectedStateId,
+  previewUrl,
+  openUrl,
   reloadNonce,
   previewZoom,
   canZoomIn,
   canZoomOut,
   isReplacing,
   isUploading,
+  isUpdatingVisibility,
   sidebarCollapsed,
   isMobile,
   animateHeader,
@@ -91,6 +100,7 @@ export function DocumentDetail({
   onSelectState,
   onRefreshStates,
   onRequestDeleteState,
+  onToggleVisibility,
   onToggleSidebar,
   onGoHome,
   onUpload,
@@ -152,7 +162,7 @@ export function DocumentDetail({
   const selectedState = selectedStateId
     ? states.find((item) => item.id === selectedStateId)
     : undefined;
-  const activeViewUrl = selectedState?.viewUrl ?? doc.viewUrl;
+  const isUnlisted = doc.visibility === "unlisted";
   const showLeftControls = isMobile || sidebarCollapsed;
   const showRightControls = !isMobile && sidebarCollapsed;
 
@@ -299,6 +309,10 @@ export function DocumentDetail({
                   <dd className="m-0 text-foreground">{formattedSize}</dd>
                   <dt className="text-muted-foreground">Version</dt>
                   <dd className="m-0 text-foreground">v{doc.version}</dd>
+                  <dt className="text-muted-foreground">Access</dt>
+                  <dd className="m-0 text-foreground capitalize">
+                    {doc.visibility}
+                  </dd>
                   <dt className="text-muted-foreground">Updated</dt>
                   <dd className="m-0 text-foreground">{formattedUpdated}</dd>
                   <dt className="text-muted-foreground">Doc ID</dt>
@@ -513,7 +527,9 @@ export function DocumentDetail({
                           <span className="min-w-0">
                             <span className="flex items-center gap-1.5">
                               <span className="truncate font-mono text-[11.5px] font-medium text-foreground">
-                                {shortId}
+                                {item.mode === "account"
+                                  ? "Account sync"
+                                  : shortId}
                               </span>
                               <span className="shrink-0 rounded border border-border bg-surface px-1 py-[1px] font-mono text-[10px] leading-none text-muted-foreground">
                                 v{item.version}
@@ -570,7 +586,7 @@ export function DocumentDetail({
 
           <a
             id="open"
-            href={activeViewUrl}
+            href={openUrl}
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Open page"
@@ -718,6 +734,29 @@ export function DocumentDetail({
             </div>
             <DropdownMenuSeparator />
             <DropdownMenuItem
+              id="toggle-visibility"
+              disabled={isUpdatingVisibility}
+              onClick={() => {
+                setMenuOpen(false);
+                onToggleVisibility();
+              }}
+            >
+              {isUnlisted ? (
+                <Lock
+                  className="h-3.5 w-3.5 text-secondary"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Globe
+                  className="h-3.5 w-3.5 text-secondary"
+                  aria-hidden="true"
+                />
+              )}
+              <span>
+                {isUnlisted ? "Make private" : "Enable unlisted link"}
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
               id="replace"
               disabled={isReplacing}
               onClick={() => {
@@ -819,8 +858,8 @@ export function DocumentDetail({
       <div className="flex min-h-0 flex-1 p-0 md:px-2.5 md:pb-2.5">
         <PreviewStage
           document={doc}
-          previewUrl={activeViewUrl}
-          stateKey={selectedState?.id ?? "local"}
+          previewUrl={previewUrl}
+          stateKey={selectedState?.id ?? "account"}
           reloadNonce={reloadNonce}
           zoom={previewZoom}
         />

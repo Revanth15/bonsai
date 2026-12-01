@@ -2,6 +2,7 @@ import {
   ApiError,
   type FolderList,
   type FolderRecord,
+  type WorkspaceMembershipSummary,
   type WorkspaceSummary,
 } from "../../contracts/src/index";
 import * as store from "../../storage/src/index";
@@ -9,7 +10,7 @@ import { assertPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
 import { validateFolderName, validateUuid } from "./validation";
 
-function toWorkspaceSummary(row: store.WorkspaceRow): WorkspaceSummary {
+export function toWorkspaceSummary(row: store.WorkspaceRow): WorkspaceSummary {
   return {
     id: row.id,
     type: row.type,
@@ -20,6 +21,169 @@ function toWorkspaceSummary(row: store.WorkspaceRow): WorkspaceSummary {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+export function toWorkspaceMembershipSummary(
+  row: store.UserWorkspaceRow,
+): WorkspaceMembershipSummary {
+  return {
+    ...toWorkspaceSummary(row),
+    role: row.role,
+  };
+}
+
+function normalizeWorkspaceName(name: string | null | undefined): string {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed) return "Personal Library";
+  const label = `${trimmed}'s Library`;
+  return label.length <= 120 ? label : `${trimmed.slice(0, 108)}…'s Library`;
+}
+
+/**
+ * Idempotently provisions a personal workspace + owner membership for a user.
+ * Safe to invoke from Better Auth's user.create.after hook and lazily on login.
+ */
+export async function ensurePersonalWorkspaceForUser(
+  db: store.D1Queryable,
+  user: { id: string; name?: string | null; email?: string | null },
+  now = new Date().toISOString(),
+): Promise<store.UserWorkspaceRow> {
+  const existing = await store.getPersonalWorkspaceForUser(db, user.id);
+  if (existing) return existing;
+
+  const workspaceId = `ws_${crypto.randomUUID()}`;
+  const displayName = normalizeWorkspaceName(user.name || user.email?.split("@")[0]);
+  const workspaceRow: store.WorkspaceRow = {
+    id: workspaceId,
+    type: "personal",
+    name: displayName,
+    slug: null,
+    plan_tier: "free",
+    storage_used_bytes: 0,
+    created_at: now,
+    updated_at: now,
+  };
+  await store.ensureWorkspace(db, workspaceRow);
+  await store.insertWorkspaceMember(db, {
+    workspace_id: workspaceId,
+    user_id: user.id,
+    role: "owner",
+    joined_at: now,
+  });
+
+  // Re-read in case of concurrent creation so we always return one canonical personal workspace.
+  return (
+    (await store.getPersonalWorkspaceForUser(db, user.id)) ?? {
+      ...workspaceRow,
+      role: "owner",
+      joined_at: now,
+    }
+  );
+}
+
+export async function listMyWorkspaces(
+  ctx: CoreContext,
+): Promise<{ workspaces: WorkspaceMembershipSummary[] }> {
+  if (!ctx.actor.userId) {
+    throw new ApiError(401, "UNAUTHORIZED", "Sign in to list workspaces.");
+  }
+  const rows = await store.listUserWorkspaces(ctx.db, ctx.actor.userId);
+  return {
+    workspaces: rows.map(toWorkspaceMembershipSummary),
+  };
+}
+
+export async function createOrganizationWorkspace(
+  ctx: CoreContext,
+  input: { name: unknown; slug?: unknown },
+): Promise<WorkspaceMembershipSummary> {
+  if (!ctx.actor.userId || ctx.actor.authMethod !== "session") {
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "Organization workspaces can only be created from a signed-in session.",
+    );
+  }
+  if (typeof input.name !== "string") {
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      "Workspace name must be a string.",
+    );
+  }
+  const name = input.name.trim();
+  if (
+    name.length < 1 ||
+    name.length > 120 ||
+    !name.isWellFormed() ||
+    /[\u0000-\u001f\u007f]/.test(name)
+  ) {
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      "Workspace name must be 1–120 valid characters.",
+    );
+  }
+  let slug: string | null = null;
+  if (input.slug !== undefined && input.slug !== null && input.slug !== "") {
+    if (typeof input.slug !== "string") {
+      throw new ApiError(400, "INVALID_FIELD", "slug must be a string.");
+    }
+    const cleaned = input.slug.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(cleaned)) {
+      throw new ApiError(
+        400,
+        "INVALID_FIELD",
+        "slug must be 3–64 lowercase letters, digits, or hyphens.",
+      );
+    }
+    slug = cleaned;
+  }
+
+  const now = currentTimestamp(ctx);
+  const workspaceId = `ws_${crypto.randomUUID()}`;
+  const row: store.WorkspaceRow = {
+    id: workspaceId,
+    type: "organization",
+    name,
+    slug,
+    plan_tier: "free",
+    storage_used_bytes: 0,
+    created_at: now,
+    updated_at: now,
+  };
+  try {
+    await store.ensureWorkspace(dbOrThrow(ctx), row);
+    const created = await store.getWorkspace(ctx.db, workspaceId);
+    if (!created) {
+      throw new ApiError(
+        409,
+        "SLUG_CONFLICT",
+        "A workspace with that slug already exists.",
+      );
+    }
+    await store.insertWorkspaceMember(ctx.db, {
+      workspace_id: workspaceId,
+      user_id: ctx.actor.userId,
+      role: "owner",
+      joined_at: now,
+    });
+    return {
+      ...toWorkspaceSummary(created),
+      role: "owner",
+    };
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(
+      409,
+      "SLUG_CONFLICT",
+      "A workspace with that slug already exists.",
+    );
+  }
+}
+
+function dbOrThrow(ctx: CoreContext): store.D1Queryable {
+  return ctx.db;
 }
 
 function toFolderRecord(row: store.FolderRow): FolderRecord {
