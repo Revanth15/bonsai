@@ -1,22 +1,47 @@
-# API details
+# API & Remote MCP Reference
 
-Base URL: `https://admin.111416.xyz`. No authentication in this single-owner release. API responses are JSON; downloads are HTML attachments. No CORS support. Command-line clients may omit Origin. Browser mutations must originate on the admin origin.
+Base URL: `https://admin.111416.xyz` (local: `http://localhost:8787`).
+Authentication:
+- REST API (`/v1/*`): Host-only Better Auth session cookie OR `Authorization: Bearer hd_live_...` API key.
+- Remote MCP (`POST /mcp`): OAuth 2.1 access token (`Authorization: Bearer hd_mcp_...`, strictly audience-bound to `{origin}/mcp`) OR scoped `hd_live_...` API key.
 
-| Method | Path                      | Body / behavior                                                  |
-| ------ | ------------------------- | ---------------------------------------------------------------- |
-| POST   | /v1/documents             | JSON `{title, filename, html}`, returns 201 and metadata         |
-| GET    | /v1/documents             | Optional `search`, `limit` 1–100, opaque `cursor`                |
-| GET    | /v1/documents/:id         | Metadata and quoted version ETag                                 |
-| GET    | /v1/documents/:id/content | Exact HTML bytes, attachment                                     |
-| PUT    | /v1/documents/:id/content | Raw UTF-8 HTML, `Content-Type: text/html`, `If-Match: "VERSION"` |
-| PATCH  | /v1/documents/:id         | JSON title and/or filename, `If-Match: "VERSION"`                |
-| DELETE | /v1/documents/:id         | `If-Match: "VERSION"`, returns 204                               |
-| GET    | /health                   | Basic service status                                             |
+## Documents & Quizzes
 
-Metadata fields: `id`, `title`, `filename`, `sizeBytes`, `contentSha256`, `version`, `createdAt`, `updatedAt`, `viewUrl`, `downloadUrl`. Download URL is relative to the management origin. List response is `{documents, nextCursor}`. Follow `nextCursor` with the same search and limit until null.
+| Method | Path | Behavior |
+| ------ | ---- | -------- |
+| POST | `/v1/documents` | Upload HTML document (`{title, filename, html, ...}`) |
+| GET | `/v1/documents` | List/search (`limit`, `search`, `kind`, `folderId`, `subject`, `cursor`) |
+| GET | `/v1/documents/:id` | Metadata + `ETag` |
+| GET | `/v1/documents/:id/content` | Exact stored bytes (attachment) |
+| PUT | `/v1/documents/:id/content` | Replace HTML content (`If-Match`) |
+| PATCH | `/v1/documents/:id` | Update metadata (`If-Match`) |
+| DELETE | `/v1/documents/:id` | Delete document & versions (`If-Match`) |
+| POST | `/v1/quizzes` | Create structured `quiz-v1` quiz |
+| GET | `/v1/quizzes/:id` | Fetch quiz (`?mode=practice\|exam&version=N`; `exam` strips solutions) |
+| PUT | `/v1/quizzes/:id` | Replace full quiz JSON (`If-Match`) |
+| PATCH | `/v1/quizzes/:id` | Surgical quiz patch (`operations[]`, `If-Match`) |
 
-Titles and filenames are 1–200 characters, with no control characters. Filenames must be plain `.html` filenames without slashes. IDs are lowercase UUIDv4. HTML is limited to 1,048,576 UTF-8 bytes. Whitespace and a UTF-8 BOM are preserved. Invalid UTF-8 and unpaired Unicode surrogates are rejected.
+## Quiz Attempts & Study Analytics
 
-Errors use `{error:{code,message,requestId}}`. 400 means invalid input; 403 means a cross-origin browser mutation; 404 means absent document; 412 means a stale version; 413 means oversized input; 415 means wrong content type; 428 means missing If-Match. No automatic write retries or idempotency keys. Metadata changes also increment the version.
+| Method | Path | Behavior |
+| ------ | ---- | -------- |
+| POST | `/v1/quizzes/:id/attempts` | Start pinned-version attempt (`{mode: "practice" \| "exam"}`) |
+| GET | `/v1/attempts` | List caller's attempts (`documentId`, `status`, `limit`) |
+| GET | `/v1/attempts/:id` | Attempt detail, items, pinned quiz & 1-click AI tutor deep links |
+| PATCH | `/v1/attempts/:id` | Autosave in-progress answers (`If-Match`) |
+| POST | `/v1/attempts/:id/submit` | Submit & run deterministic edge grader (`If-Match`) |
+| POST | `/v1/attempts/:id/self-grade` | Self-grade open-ended item in practice mode (`If-Match`) |
+| POST | `/v1/attempts/:id/feedback` | Save self-study AI grading & coaching feedback (`If-Match`) |
+| GET | `/v1/analytics/mistakes` | Unresolved Mistake Bank (`topic`, `subject`, `documentId`, `limit`) |
+| POST | `/v1/analytics/mistakes/retry-quiz` | Build targeted practice drill quiz from Mistake Bank |
+| GET | `/v1/analytics/growth` | Compact SQL growth summary (`days`, `subject`) |
 
-On the content origin (`https://111416.xyz`), served `/d/:id` pages automatically load `/__hd/storage.js` to sync plain `localStorage` to Cloudflare D1 via `/api/v1/documents/:id/state` (`POST`, `GET`, `PUT`, `DELETE` with `X-State-Token` and `If-Match`, capped at 512 KiB JSON). Downloads at `/v1/documents/:id/content` still return the exact original bytes untouched.
+## OAuth 2.1 & Remote MCP (`/mcp`)
+
+- `GET /.well-known/oauth-protected-resource` (RFC 9728)
+- `GET /.well-known/oauth-authorization-server` (RFC 8414)
+- `POST /oauth/register` (RFC 7591 Dynamic Client Registration; HTTPS or loopback redirect URIs only)
+- `GET /oauth/authorize` (PKCE `S256` mandatory, interactive consent UI)
+- `POST /oauth/token` (`authorization_code` + rotated `refresh_token` with family reuse detection)
+- `POST /oauth/revoke` (RFC 7009)
+- `POST /mcp` (Streamable HTTP JSON-RPC 2.0; 14 Stage 3 tools + resource `hd://schemas/quiz-v1`)

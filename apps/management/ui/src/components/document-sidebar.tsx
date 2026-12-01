@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Plus, RefreshCw, Search } from "lucide-react";
+import { BarChart3, Plus, RefreshCw, Search } from "lucide-react";
 import type {
   DocumentMetadata,
   SessionResponse,
@@ -18,6 +18,7 @@ interface DocumentSidebarProps {
   animate: boolean;
   documents: DocumentMetadata[];
   selectedId?: string;
+  insightsOpen?: boolean;
   search: string;
   onSearchChange: (value: string) => void;
   hasNextPage: boolean;
@@ -28,6 +29,7 @@ interface DocumentSidebarProps {
   theme: Theme;
   onRefresh: () => void;
   onSelect: (doc: DocumentMetadata) => void;
+  onOpenInsights: () => void;
   onLoadMore: () => void;
   onOpenCommandMenu: () => void;
   onToggleSidebar: () => void;
@@ -52,6 +54,7 @@ function SidebarContent({
   activeIds,
   documents,
   selectedId,
+  insightsOpen,
   search,
   onSearchChange,
   hasNextPage,
@@ -62,6 +65,7 @@ function SidebarContent({
   theme,
   onRefresh,
   onSelect,
+  onOpenInsights,
   onLoadMore,
   onOpenCommandMenu,
   onToggleSidebar,
@@ -204,6 +208,24 @@ function SidebarContent({
         ref={scrollRef}
         className="library-scroll min-h-0 flex-1 overflow-y-auto p-2"
       >
+        <div className="mb-2">
+          <button
+            id={activeIds ? "nav-study-insights" : undefined}
+            type="button"
+            aria-pressed={Boolean(insightsOpen)}
+            onClick={onOpenInsights}
+            className={cn(
+              "flex w-full cursor-pointer items-center gap-2 rounded-[7px] border px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors",
+              insightsOpen
+                ? "border-primary-border bg-primary-soft text-primary-text"
+                : "border-transparent bg-transparent text-secondary hover:bg-surface-elevated hover:text-foreground",
+            )}
+          >
+            <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Study &amp; Growth</span>
+          </button>
+        </div>
+
         <div className="flex items-center justify-between px-2 pt-0.5 pb-1.5">
           <span className="text-[10.5px] font-semibold tracking-[0.7px] text-muted-foreground uppercase">
             Documents
@@ -224,11 +246,12 @@ function SidebarContent({
             <p className="m-0 px-3 py-8 text-center text-[12.5px] leading-[1.6] text-muted-foreground">
               {search
                 ? "No matching documents."
-                : "Your library is ready. Upload an HTML file to get started."}
+                : "Your library is ready. Upload an HTML or quiz JSON file to get started."}
             </p>
           ) : (
             documents.map((item) => {
-              const active = item.id === selectedId;
+              const active = item.id === selectedId && !insightsOpen;
+              const isQuiz = item.kind === "quiz";
               return (
                 <button
                   key={item.id}
@@ -246,17 +269,20 @@ function SidebarContent({
                     <span
                       className={cn(
                         "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[10px] leading-none",
-                        active
+                        active || isQuiz
                           ? "border-primary-border bg-primary-soft text-primary-text"
                           : "border-border bg-surface-elevated text-secondary",
                       )}
                     >
-                      &lt;/&gt;
+                      {isQuiz ? "Q" : "</>"}
                     </span>
                     <span>{item.title}</span>
                   </span>
                   <div className="mt-1 ml-[34px] text-[10.5px] text-muted-foreground">
-                    {formatBytes(item.sizeBytes)} · {formatDate(item.updatedAt)}
+                    {isQuiz && item.questionCount !== null
+                      ? `${item.questionCount} Qs`
+                      : formatBytes(item.sizeBytes)}{" "}
+                    · {formatDate(item.updatedAt)}
                   </div>
                 </button>
               );
@@ -459,6 +485,10 @@ export function DocumentSidebar({
                 onOpenAccountSettings={(tab) => {
                   setPeeking(false);
                   props.onOpenAccountSettings(tab);
+                }}
+                onOpenInsights={() => {
+                  setPeeking(false);
+                  props.onOpenInsights();
                 }}
                 onSignOut={() => {
                   setPeeking(false);

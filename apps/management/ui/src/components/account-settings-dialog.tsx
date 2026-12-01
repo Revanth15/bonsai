@@ -6,6 +6,7 @@ import {
   Copy,
   KeyRound,
   Link2,
+  Plug,
   Plus,
   Trash2,
   X,
@@ -27,11 +28,17 @@ import {
   createOrganizationWorkspace,
   documentKeys,
   listApiKeys,
+  listConnectedOAuthTokens,
   revokeApiKey,
+  revokeConnectedOAuthToken,
 } from "@/lib/api";
 import { formatBytes, formatDate } from "@/lib/utils";
 
-export type AccountDialogTab = "workspace" | "api-keys" | "claim";
+export type AccountDialogTab =
+  | "workspace"
+  | "api-keys"
+  | "integrations"
+  | "claim";
 
 interface AccountSettingsDialogProps {
   open: boolean;
@@ -106,6 +113,27 @@ export function AccountSettingsDialog({
     queryKey: documentKeys.apiKeys(),
     queryFn: ({ signal }) => listApiKeys(signal),
     enabled: open && tab === "api-keys",
+  });
+
+  const oauthTokensQuery = useQuery({
+    queryKey: documentKeys.oauthTokens(),
+    queryFn: ({ signal }) => listConnectedOAuthTokens(signal),
+    enabled: open && tab === "integrations",
+  });
+
+  const revokeOAuthMutation = useMutation({
+    mutationFn: (tokenId: string) => revokeConnectedOAuthToken(tokenId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: documentKeys.oauthTokens(),
+      });
+      toast.success("Connected MCP app revoked.");
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Unable to revoke MCP app.",
+      );
+    },
   });
 
   const createKeyMutation = useMutation({
@@ -258,6 +286,7 @@ export function AccountSettingsDialog({
           [
             { id: "workspace", label: "Workspaces", icon: Building2 },
             { id: "api-keys", label: "API keys", icon: KeyRound },
+            { id: "integrations", label: "MCP & CLI", icon: Plug },
             { id: "claim", label: "Claim #s= link", icon: Link2 },
           ] as const
         ).map((item) => {
@@ -488,6 +517,102 @@ export function AccountSettingsDialog({
                   );
                 })
               )}
+            </div>
+          </div>
+        ) : null}
+
+        {tab === "integrations" ? (
+          <div className="flex flex-col gap-4">
+            <div className="rounded-lg border border-border bg-background p-3.5">
+              <div className="mb-1 text-[12px] font-semibold text-foreground">
+                Remote MCP Server (OAuth 2.1)
+              </div>
+              <p className="mt-0 mb-2.5 text-[11.5px] leading-[1.5] text-secondary">
+                Connect Claude.ai, ChatGPT, or Claude Desktop using this
+                Streamable HTTP MCP URL. Clients automatically discover OAuth
+                2.1 PKCE endpoints.
+              </p>
+              <div className="flex items-center gap-2">
+                <code className="min-w-0 flex-1 overflow-x-auto rounded border border-border bg-surface px-2.5 py-1.5 font-mono text-[11.5px] text-foreground">
+                  {window.location.origin}/mcp
+                </code>
+                <Button
+                  type="button"
+                  variant="default"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(
+                        `${window.location.origin}/mcp`,
+                      );
+                      toast.success("MCP server URL copied.");
+                    } catch {
+                      toast.error("Unable to copy MCP URL.");
+                    }
+                  }}
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Copy</span>
+                </Button>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                Connected OAuth 2.1 Clients
+              </div>
+              {oauthTokensQuery.isLoading ? (
+                <p className="py-3 text-center text-[12px] text-muted-foreground">
+                  Loading connected apps…
+                </p>
+              ) : (oauthTokensQuery.data?.tokens.length ?? 0) === 0 ? (
+                <p className="rounded-lg border border-border bg-background py-4 text-center text-[12px] text-muted-foreground">
+                  No active OAuth 2.1 MCP connections yet.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {oauthTokensQuery.data!.tokens.map((tok) => (
+                    <div
+                      key={tok.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-[12.5px] font-medium text-foreground">
+                          {tok.clientName}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-muted-foreground">
+                          Scopes: {tok.scopes.join(", ")} · Connected{" "}
+                          {formatDate(tok.createdAt)}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Revoke ${tok.clientName}`}
+                        title="Revoke OAuth connection"
+                        disabled={revokeOAuthMutation.isPending}
+                        onClick={() => revokeOAuthMutation.mutate(tok.id)}
+                        className="shrink-0 text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-border bg-background p-3.5">
+              <div className="mb-1 text-[12px] font-semibold text-foreground">
+                Public CLI &amp; Agent Skill
+              </div>
+              <p className="mt-0 mb-2 text-[11.5px] leading-[1.5] text-secondary">
+                Create an API key in the <strong>API keys</strong> tab, then run:
+              </p>
+              <pre className="m-0 overflow-x-auto rounded border border-border bg-surface p-2.5 font-mono text-[11px] text-foreground">
+                {`python3 skills/html-daemon/scripts/html_daemon.py login --api-key hd_live_...
+python3 skills/html-daemon/scripts/html_daemon.py upload-quiz ./quiz.json`}
+              </pre>
             </div>
           </div>
         ) : null}

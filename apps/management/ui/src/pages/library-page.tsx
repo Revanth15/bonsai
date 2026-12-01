@@ -22,6 +22,7 @@ import {
 import { CommandMenu } from "@/components/command-menu";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { DocumentDetail } from "@/components/document-detail";
+import { StudyInsights } from "@/components/quiz/study-insights";
 import {
   DeleteDialog,
   DeleteStateDialog,
@@ -32,6 +33,7 @@ import { useSidebar } from "@/hooks/use-sidebar";
 import { useTheme } from "@/hooks/use-theme";
 import {
   createDocument,
+  createQuiz,
   deleteDocument,
   deleteDocumentState,
   documentKeys,
@@ -71,6 +73,7 @@ export function LibraryPage({
   const [selectedId, setSelectedId] = useState<string | null>(
     initialDocumentId ?? null,
   );
+  const [insightsOpen, setInsightsOpen] = useState(false);
   const [selectedStateId, setSelectedStateId] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -121,17 +124,25 @@ export function LibraryPage({
     initialDataUpdatedAt: () => listQuery.dataUpdatedAt,
   });
 
+  const selectedKind = useMemo(
+    () =>
+      documents.find((doc) => doc.id === selectedId)?.kind ??
+      detailQuery.data?.kind,
+    [documents, selectedId, detailQuery.data?.kind],
+  );
+  const isHtmlSelected = Boolean(selectedId) && selectedKind !== "quiz";
+
   const statesQuery = useQuery({
     queryKey: documentKeys.states(selectedId ?? ""),
     queryFn: ({ signal }) => listDocumentStates(selectedId!, signal),
-    enabled: Boolean(selectedId),
+    enabled: isHtmlSelected,
   });
 
   const viewerTokenQuery = useQuery({
     queryKey: documentKeys.viewerToken(selectedId ?? ""),
     queryFn: ({ signal }) =>
       mintDocumentViewerToken(selectedId!, { mode: "view" }, signal),
-    enabled: Boolean(selectedId),
+    enabled: isHtmlSelected,
     staleTime: 15 * 60 * 1000,
     refetchInterval: 20 * 60 * 1000,
   });
@@ -286,7 +297,21 @@ export function LibraryPage({
   }, [activeViewUrl]);
 
   const uploadMutation = useMutation({
-    mutationFn: async (file: File) => {
+    mutationFn: async (file: File): Promise<DocumentMetadata> => {
+      if (file.name.toLowerCase().endsWith(".json")) {
+        const text = await file.text();
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          throw new Error("Quiz file must be valid JSON.");
+        }
+        const created = await createQuiz({
+          quiz: parsed,
+          filename: file.name,
+        });
+        return created.document;
+      }
       const html = await readHtmlFile(file);
       return createDocument({
         title: file.name.replace(/\.html$/i, ""),
@@ -296,10 +321,11 @@ export function LibraryPage({
     },
     onSuccess: async (item) => {
       queryClient.setQueryData(documentKeys.detail(item.id), item);
+      setInsightsOpen(false);
       setSelectedId(item.id);
       if (isMobile) setCollapsed(true);
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
-      toast.success("Document saved.");
+      toast.success(item.kind === "quiz" ? "Quiz saved." : "Document saved.");
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
@@ -443,11 +469,18 @@ export function LibraryPage({
   const handleSelect = useCallback(
     (doc: DocumentMetadata) => {
       queryClient.setQueryData(documentKeys.detail(doc.id), doc);
+      setInsightsOpen(false);
       setSelectedId(doc.id);
       if (isMobile) setCollapsed(true);
     },
     [queryClient, isMobile, setCollapsed],
   );
+
+  const handleOpenInsights = useCallback(() => {
+    setInsightsOpen(true);
+    setSelectedId(null);
+    if (isMobile) setCollapsed(true);
+  }, [isMobile, setCollapsed]);
 
   const handleRefresh = useCallback(() => {
     void refetchList();
@@ -514,6 +547,7 @@ export function LibraryPage({
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
   const handleGoHome = useCallback(() => {
+    setInsightsOpen(false);
     setSelectedId(null);
     if (isMobile) setCollapsed(true);
   }, [isMobile, setCollapsed]);
@@ -547,6 +581,7 @@ export function LibraryPage({
           animate={animateLayout}
           documents={documents}
           selectedId={selected?.id}
+          insightsOpen={insightsOpen}
           search={searchInput}
           onSearchChange={setSearchInput}
           hasNextPage={Boolean(listQuery.hasNextPage)}
@@ -557,6 +592,7 @@ export function LibraryPage({
           theme={theme}
           onRefresh={handleRefresh}
           onSelect={handleSelect}
+          onOpenInsights={handleOpenInsights}
           onLoadMore={handleLoadMore}
           onOpenCommandMenu={() => setCommandOpen(true)}
           onToggleSidebar={toggleSidebar}
@@ -701,22 +737,26 @@ export function LibraryPage({
                   showWelcomeHeader ? "pt-0" : "pt-2.5",
                 )}
               >
-                <div
-                  id="welcome"
-                  className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border bg-background p-6 text-center sm:p-10"
-                >
-                  <div className="mb-5 rounded-[14px] border border-border bg-surface-elevated px-5 py-6 font-mono text-[22px] text-secondary">
-                    &lt;html&gt;
+                {insightsOpen ? (
+                  <StudyInsights onOpenQuiz={handleSelect} />
+                ) : (
+                  <div
+                    id="welcome"
+                    className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border bg-background p-6 text-center sm:p-10"
+                  >
+                    <div className="mb-5 rounded-[14px] border border-border bg-surface-elevated px-5 py-6 font-mono text-[22px] text-secondary">
+                      &lt;html&gt;
+                    </div>
+                    <h2 className="mt-0 mb-2 text-xl font-medium tracking-[-0.3px]">
+                      Your study buddy
+                    </h2>
+                    <p className="m-0 text-[13px] leading-[1.7] text-secondary">
+                      Select a document or quiz from the sidebar,
+                      <br />
+                      or upload an HTML or quiz JSON file to get started.
+                    </p>
                   </div>
-                  <h2 className="mt-0 mb-2 text-xl font-medium tracking-[-0.3px]">
-                    Your study buddy
-                  </h2>
-                  <p className="m-0 text-[13px] leading-[1.7] text-secondary">
-                    Select a document from the sidebar to preview it here,
-                    <br />
-                    or upload an HTML file to get started.
-                  </p>
-                </div>
+                )}
               </div>
             </div>
           )}
@@ -727,7 +767,7 @@ export function LibraryPage({
         ref={uploadInputRef}
         id="upload-file"
         type="file"
-        accept=".html,text/html"
+        accept=".html,.json,text/html,application/json"
         hidden
         onChange={(event) => {
           const file = event.target.files?.[0];

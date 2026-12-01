@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import "sonner/dist/styles.css";
 import { AuthScreen } from "@/components/auth-screen";
+import { OAuthConsentScreen } from "@/components/oauth-consent-screen";
 import { LibraryPage } from "@/pages/library-page";
 import { documentKeys, getSession, signOut } from "@/lib/api";
 import "./index.css";
@@ -96,6 +97,10 @@ function App() {
         onAuthenticated={handleAuthenticated}
       />
     );
+  }
+
+  if (window.location.pathname === "/oauth/authorize") {
+    return <OAuthConsentScreen session={session} />;
   }
 
   return (

@@ -944,3 +944,40 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
 :root[data-theme="light"] .auth-arc-stroke {
   stroke: rgba(255, 255, 255, 0.72);
 }
+
+@media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  #library,
+  #sidebar-peek,
+  #sidebar-peek-zone,
+  #sidebar-backdrop,
+  #selected > header,
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+
+  #workspace,
+  #selected,
+  .quiz-printable {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    border: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .quiz-question-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border-color: #d4d4d4 !important;
+    background: #ffffff !important;
+  }
+}

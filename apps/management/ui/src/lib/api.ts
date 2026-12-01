@@ -10,6 +10,15 @@ import {
   type DocumentVersionList,
   type DocumentVisibility,
   type FolderList,
+  type GrowthSummaryResponse,
+  type MistakeBankResponse,
+  type OAuthAuthorizeInfoResponse,
+  type OAuthConnectedTokenList,
+  type QuizAttemptDetail,
+  type QuizAttemptList,
+  type QuizAttemptSummary,
+  type QuizDocumentResponse,
+  type QuizMode,
   type SessionResponse,
   type ViewerMode,
   type ViewerTokenResponse,
@@ -73,11 +82,20 @@ export const documentKeys = {
   session: () => ["session"] as const,
   workspace: () => ["workspace"] as const,
   apiKeys: () => ["api-keys"] as const,
+  oauthTokens: () => ["oauth-tokens"] as const,
   folders: () => ["folders"] as const,
   lists: () => [...documentKeys.all, "list"] as const,
   list: (search: string) => [...documentKeys.lists(), search] as const,
   details: () => [...documentKeys.all, "detail"] as const,
   detail: (id: string) => [...documentKeys.details(), id] as const,
+  quiz: (id: string) => [...documentKeys.detail(id), "quiz"] as const,
+  attempts: (documentId?: string) =>
+    documentId
+      ? (["attempts", "doc", documentId] as const)
+      : (["attempts"] as const),
+  attemptDetail: (attemptId: string) => ["attempts", "detail", attemptId] as const,
+  growth: (days = 30) => ["analytics", "growth", days] as const,
+  mistakes: (topic?: string) => ["analytics", "mistakes", topic ?? "all"] as const,
   viewerToken: (id: string) =>
     [...documentKeys.detail(id), "viewer-token"] as const,
   states: (id: string) => [...documentKeys.detail(id), "states"] as const,
@@ -329,4 +347,200 @@ export function deleteDocumentState(input: {
       headers: { "If-Match": `"${input.version}"` },
     },
   );
+}
+
+// --- Stage 3: Quizzes, Attempts, Analytics & OAuth ---
+
+export function createQuiz(input: {
+  quiz: unknown;
+  title?: string;
+  filename?: string;
+}): Promise<QuizDocumentResponse> {
+  return apiFetch<QuizDocumentResponse>("/v1/quizzes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function getQuizDocument(
+  id: string,
+  mode?: QuizMode,
+  signal?: AbortSignal,
+): Promise<QuizDocumentResponse> {
+  const query = mode ? `?mode=${encodeURIComponent(mode)}` : "";
+  return apiFetch<QuizDocumentResponse>(`/v1/quizzes/${id}${query}`, {
+    signal,
+  });
+}
+
+export function startQuizAttempt(input: {
+  documentId: string;
+  mode: QuizMode;
+}): Promise<QuizAttemptDetail> {
+  return apiFetch<QuizAttemptDetail>(
+    `/v1/quizzes/${input.documentId}/attempts`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: input.mode }),
+    },
+  );
+}
+
+export function listAttempts(
+  documentId?: string,
+  signal?: AbortSignal,
+): Promise<QuizAttemptList> {
+  const params = new URLSearchParams({ limit: "30" });
+  if (documentId) params.set("documentId", documentId);
+  return apiFetch<QuizAttemptList>(`/v1/attempts?${params}`, { signal });
+}
+
+export function getAttemptDetail(
+  attemptId: string,
+  signal?: AbortSignal,
+): Promise<QuizAttemptDetail> {
+  return apiFetch<QuizAttemptDetail>(`/v1/attempts/${attemptId}`, { signal });
+}
+
+export function saveAttemptProgress(input: {
+  attemptId: string;
+  version: number;
+  answers: Record<string, unknown>;
+  durationSec?: number;
+}): Promise<QuizAttemptSummary> {
+  return apiFetch<QuizAttemptSummary>(`/v1/attempts/${input.attemptId}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      "If-Match": `"${input.version}"`,
+    },
+    body: JSON.stringify({
+      answers: input.answers,
+      ...(input.durationSec !== undefined
+        ? { durationSec: input.durationSec }
+        : {}),
+    }),
+  });
+}
+
+export function submitQuizAttempt(input: {
+  attemptId: string;
+  version: number;
+  answers: Record<string, unknown>;
+  durationSec?: number;
+}): Promise<QuizAttemptDetail> {
+  return apiFetch<QuizAttemptDetail>(
+    `/v1/attempts/${input.attemptId}/submit`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": `"${input.version}"`,
+      },
+      body: JSON.stringify({
+        answers: input.answers,
+        ...(input.durationSec !== undefined
+          ? { durationSec: input.durationSec }
+          : {}),
+      }),
+    },
+  );
+}
+
+export function selfGradeAttemptItem(input: {
+  attemptId: string;
+  version: number;
+  questionId: string;
+  pointsAwarded: number;
+  feedback?: string;
+}): Promise<QuizAttemptDetail> {
+  return apiFetch<QuizAttemptDetail>(
+    `/v1/attempts/${input.attemptId}/self-grade`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": `"${input.version}"`,
+      },
+      body: JSON.stringify({
+        questionId: input.questionId,
+        pointsAwarded: input.pointsAwarded,
+        ...(input.feedback !== undefined ? { feedback: input.feedback } : {}),
+      }),
+    },
+  );
+}
+
+export function getGrowthSummary(
+  days = 30,
+  signal?: AbortSignal,
+): Promise<GrowthSummaryResponse> {
+  return apiFetch<GrowthSummaryResponse>(`/v1/analytics/growth?days=${days}`, {
+    signal,
+  });
+}
+
+export function getMistakeBank(
+  topic?: string,
+  signal?: AbortSignal,
+): Promise<MistakeBankResponse> {
+  const params = new URLSearchParams({ limit: "50" });
+  if (topic) params.set("topic", topic);
+  return apiFetch<MistakeBankResponse>(`/v1/analytics/mistakes?${params}`, {
+    signal,
+  });
+}
+
+export function createRetryMissedQuiz(input: {
+  topic?: string;
+  limit?: number;
+}): Promise<QuizDocumentResponse> {
+  return apiFetch<QuizDocumentResponse>("/v1/analytics/mistakes/retry-quiz", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function getOAuthAuthorizeInfo(
+  search: string,
+  signal?: AbortSignal,
+): Promise<OAuthAuthorizeInfoResponse> {
+  return apiFetch<OAuthAuthorizeInfoResponse>(
+    `/v1/oauth/authorize/info${search}`,
+    { signal },
+  );
+}
+
+export function submitOAuthAuthorizeDecision(input: {
+  decision: "approve" | "deny";
+  workspaceId?: string;
+  response_type: string | null;
+  client_id: string | null;
+  redirect_uri: string | null;
+  scope: string | null;
+  state: string | null;
+  code_challenge: string | null;
+  code_challenge_method: string | null;
+  resource: string | null;
+}): Promise<{ redirectTo: string }> {
+  return apiFetch<{ redirectTo: string }>("/v1/oauth/authorize/decision", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function listConnectedOAuthTokens(
+  signal?: AbortSignal,
+): Promise<OAuthConnectedTokenList> {
+  return apiFetch<OAuthConnectedTokenList>("/v1/oauth/tokens", { signal });
+}
+
+export function revokeConnectedOAuthToken(tokenId: string): Promise<void> {
+  return apiFetch<void>(`/v1/oauth/tokens/${tokenId}`, {
+    method: "DELETE",
+  });
 }

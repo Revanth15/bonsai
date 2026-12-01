@@ -33,6 +33,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { PreviewStage } from "@/components/preview-stage";
+import { QuizPlayer } from "@/components/quiz/quiz-player";
 import { useDismissable } from "@/hooks/use-dismissable";
 import {
   clampPreviewZoom,
@@ -163,6 +164,7 @@ export function DocumentDetail({
     ? states.find((item) => item.id === selectedStateId)
     : undefined;
   const isUnlisted = doc.visibility === "unlisted";
+  const isQuiz = doc.kind === "quiz";
   const showLeftControls = isMobile || sidebarCollapsed;
   const showRightControls = !isMobile && sidebarCollapsed;
 
@@ -369,8 +371,10 @@ export function DocumentDetail({
             </div>
           </div>
 
-          <DropdownMenu
-            id="sync-versions-menu-wrap"
+          {!isQuiz ? (
+            <>
+              <DropdownMenu
+                id="sync-versions-menu-wrap"
             menuId="sync-versions-menu"
             open={syncMenuOpen}
             onOpenChange={setSyncMenuOpen}
@@ -599,6 +603,8 @@ export function DocumentDetail({
             <span className="hidden sm:inline">Open page</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
+            </>
+          ) : null}
 
           <DropdownMenu
             id="actions-menu-wrap"
@@ -856,13 +862,17 @@ export function DocumentDetail({
       </header>
 
       <div className="flex min-h-0 flex-1 p-0 md:px-2.5 md:pb-2.5">
-        <PreviewStage
-          document={doc}
-          previewUrl={previewUrl}
-          stateKey={selectedState?.id ?? "account"}
-          reloadNonce={reloadNonce}
-          zoom={previewZoom}
-        />
+        {isQuiz ? (
+          <QuizPlayer document={doc} />
+        ) : (
+          <PreviewStage
+            document={doc}
+            previewUrl={previewUrl}
+            stateKey={selectedState?.id ?? "account"}
+            reloadNonce={reloadNonce}
+            zoom={previewZoom}
+          />
+        )}
       </div>
     </div>
   );

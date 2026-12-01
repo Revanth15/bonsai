@@ -1,0 +1,1516 @@
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  ExternalLink,
+  HelpCircle,
+  Play,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
+import { toast } from "sonner";
+import type {
+  DocumentMetadata,
+  PublicQuizDocumentV1,
+  PublicQuizItem,
+  PublicTier1Question,
+  QuizAttemptDetail,
+  QuizAttemptItemRecord,
+  QuizDocumentV1,
+  QuizMode,
+  Tier1Question,
+} from "../../../../../../packages/contracts/src/index";
+import { Button } from "@/components/ui/button";
+import {
+  CodeBlock,
+  RichMarkdown,
+  SafeSvg,
+} from "@/components/quiz/rich-content";
+import {
+  documentKeys,
+  getAttemptDetail,
+  getQuizDocument,
+  listAttempts,
+  saveAttemptProgress,
+  selfGradeAttemptItem,
+  startQuizAttempt,
+  submitQuizAttempt,
+} from "@/lib/api";
+import { cn, formatDateTime } from "@/lib/utils";
+
+type AnyQuestion = Tier1Question | PublicTier1Question;
+type AnyQuiz = QuizDocumentV1 | PublicQuizDocumentV1;
+
+function hasSolution(q: AnyQuestion): q is Tier1Question {
+  return "solution" in q && q.solution !== undefined;
+}
+
+function formatDuration(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}:${String(rem).padStart(2, "0")}`;
+}
+
+function isAnswered(q: AnyQuestion, answer: unknown): boolean {
+  if (answer === undefined || answer === null) return false;
+  switch (q.type) {
+    case "mcq_single":
+    case "true_false":
+      return typeof answer === "string" && answer.length > 0;
+    case "mcq_multi":
+      return Array.isArray(answer) && answer.length > 0;
+    case "fill_blank": {
+      if (!answer || typeof answer !== "object" || Array.isArray(answer)) {
+        return false;
+      }
+      const map = answer as Record<string, unknown>;
+      return q.blanks.every(
+        (b) => typeof map[b.id] === "string" && (map[b.id] as string).trim().length > 0,
+      );
+    }
+    case "short_answer":
+    case "free_response":
+      return typeof answer === "string" && answer.trim().length > 0;
+    case "numeric":
+      return (
+        (typeof answer === "number" && Number.isFinite(answer)) ||
+        (typeof answer === "string" && answer.trim().length > 0)
+      );
+    case "matching": {
+      if (!answer || typeof answer !== "object" || Array.isArray(answer)) {
+        return false;
+      }
+      const map = answer as Record<string, unknown>;
+      return q.left.every(
+        (l) => typeof map[l.id] === "string" && (map[l.id] as string).length > 0,
+      );
+    }
+    case "ordering":
+      return Array.isArray(answer) && answer.length === q.items.length;
+  }
+}
+
+function flattenAnyQuiz(quiz: AnyQuiz): Array<{
+  question: AnyQuestion;
+  displayNumber: string;
+}> {
+  const out: Array<{ question: AnyQuestion; displayNumber: string }> = [];
+  let top = 0;
+  for (const item of quiz.items) {
+    top += 1;
+    if (item.type === "stimulus_group") {
+      item.questions.forEach((q, idx) => {
+        out.push({
+          question: q,
+          displayNumber: `${top}(${String.fromCharCode(97 + (idx % 26))})`,
+        });
+      });
+    } else {
+      out.push({ question: item, displayNumber: String(top) });
+    }
+  }
+  return out;
+}
+
+function formatSolutionReadable(q: Tier1Question): string {
+  switch (q.type) {
+    case "mcq_single": {
+      const opt = q.options.find((o) => o.id === q.solution.optionId);
+      return opt ? opt.text : q.solution.optionId;
+    }
+    case "mcq_multi":
+      return q.solution.optionIds
+        .map((id) => q.options.find((o) => o.id === id)?.text ?? id)
+        .join(", ");
+    case "true_false":
+      return q.solution.answer === "not_given"
+        ? "Not Given"
+        : q.solution.answer === "true"
+          ? "True"
+          : "False";
+    case "fill_blank":
+      return q.blanks
+        .map((b) => {
+          const ans = q.solution.answers[b.id];
+          const text = Array.isArray(ans) ? ans.join(" / ") : ans;
+          return `${b.id}: ${text}`;
+        })
+        .join(" · ");
+    case "short_answer":
+      if (q.solution.acceptedAnswers?.length) {
+        return q.solution.acceptedAnswers.join(" / ");
+      }
+      if (q.solution.modelAnswer) return q.solution.modelAnswer;
+      return q.solution.regex ? `Matches /${q.solution.regex}/` : "Manual grading";
+    case "numeric": {
+      const tol = q.solution.tolerance
+        ? ` (±${q.solution.tolerance}${q.solution.toleranceType === "percent" ? "%" : ""})`
+        : "";
+      return `${q.solution.value}${q.unit ? ` ${q.unit}` : ""}${tol}`;
+    }
+    case "matching":
+      return q.left
+        .map((l) => {
+          const rightId = q.solution.pairs[l.id];
+          const rightText =
+            q.right.find((r) => r.id === rightId)?.text ?? rightId;
+          return `${l.text} → ${rightText}`;
+        })
+        .join(" · ");
+    case "ordering":
+      return q.solution.correctOrder
+        .map((id, idx) => {
+          const item = q.items.find((x) => x.id === id);
+          return `${idx + 1}. ${item?.text ?? id}`;
+        })
+        .join(" → ");
+    case "free_response":
+      return q.solution.modelAnswer;
+  }
+}
+
+interface QuestionCardProps {
+  question: AnyQuestion;
+  displayNumber: string;
+  mode: QuizMode;
+  submitted: boolean;
+  answer: unknown;
+  itemResult?: QuizAttemptItemRecord;
+  showHintsInPractice: boolean;
+  allowSelfGradeInPractice: boolean;
+  isSelfGrading: boolean;
+  onChangeAnswer: (questionId: string, value: unknown) => void;
+  onSelfGrade: (questionId: string, pointsAwarded: number, feedback?: string) => void;
+}
+
+function QuestionCard({
+  question: q,
+  displayNumber,
+  mode,
+  submitted,
+  answer,
+  itemResult,
+  showHintsInPractice,
+  allowSelfGradeInPractice,
+  isSelfGrading,
+  onChangeAnswer,
+  onSelfGrade,
+}: QuestionCardProps) {
+  const [hintOpen, setHintOpen] = useState(false);
+  const [selfPoints, setSelfPoints] = useState<string>(
+    itemResult ? String(itemResult.pointsAwarded) : String(q.points),
+  );
+  const [selfNote, setSelfNote] = useState<string>(itemResult?.feedback ?? "");
+
+  useEffect(() => {
+    if (itemResult) {
+      setSelfPoints(String(itemResult.pointsAwarded));
+      setSelfNote(itemResult.feedback ?? "");
+    }
+  }, [itemResult?.pointsAwarded, itemResult?.feedback]);
+
+  const orderingValue = useMemo<string[]>(() => {
+    if (q.type !== "ordering") return [];
+    if (Array.isArray(answer) && answer.length === q.items.length) {
+      return answer.filter((v): v is string => typeof v === "string");
+    }
+    return q.items.map((item) => item.id);
+  }, [q, answer]);
+
+  const moveOrderItem = (fromIdx: number, delta: number) => {
+    if (submitted || q.type !== "ordering") return;
+    const toIdx = fromIdx + delta;
+    if (toIdx < 0 || toIdx >= orderingValue.length) return;
+    const next = [...orderingValue];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    onChangeAnswer(q.id, next);
+  };
+
+  const canSelfGrade =
+    submitted &&
+    allowSelfGradeInPractice &&
+    itemResult &&
+    itemResult.gradedBy !== "auto";
+
+  const statusBadge = submitted && itemResult ? (
+    itemResult.gradedBy === "pending" ? (
+      <span className="inline-flex items-center gap-1 rounded-full border border-border-strong bg-surface-elevated px-2 py-0.5 text-[11px] font-medium text-secondary">
+        <Clock className="h-3 w-3" aria-hidden="true" />
+        Pending grading · 0 / {itemResult.maxPoints} pts
+      </span>
+    ) : itemResult.isCorrect ? (
+      <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-text">
+        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+        Correct · {itemResult.pointsAwarded} / {itemResult.maxPoints} pts
+      </span>
+    ) : (
+      <span className="inline-flex items-center gap-1 rounded-full border border-destructive-border bg-destructive-bg px-2 py-0.5 text-[11px] font-medium text-destructive">
+        <XCircle className="h-3 w-3" aria-hidden="true" />
+        {itemResult.pointsAwarded > 0 ? "Partial" : "Incorrect"} ·{" "}
+        {itemResult.pointsAwarded} / {itemResult.maxPoints} pts
+      </span>
+    )
+  ) : (
+    <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+      {q.points} {q.points === 1 ? "pt" : "pts"}
+    </span>
+  );
+
+  return (
+    <article
+      data-testid={`question-${q.id}`}
+      className="quiz-question-card rounded-xl border border-border bg-surface p-4 sm:p-5"
+    >
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-md bg-surface-elevated px-2 py-0.5 font-mono text-[11.5px] font-semibold text-foreground">
+            Q{displayNumber}
+          </span>
+          {q.topic ? (
+            <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-secondary">
+              {q.topic}
+            </span>
+          ) : null}
+          {q.difficulty ? (
+            <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-muted-foreground capitalize">
+              {q.difficulty}
+            </span>
+          ) : null}
+        </div>
+        {statusBadge}
+      </div>
+
+      <div className="mb-3">
+        <RichMarkdown text={q.prompt} />
+        {q.svg ? <SafeSvg svg={q.svg} /> : null}
+        {q.code ? (
+          <CodeBlock language={q.code.language} content={q.code.content} />
+        ) : null}
+      </div>
+
+      {!submitted &&
+      mode === "practice" &&
+      showHintsInPractice &&
+      "hint" in q &&
+      q.hint ? (
+        <div className="mb-3">
+          <button
+            type="button"
+            onClick={() => setHintOpen((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[12px] font-medium text-primary-text hover:underline"
+          >
+            <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{hintOpen ? "Hide hint" : "Show hint"}</span>
+          </button>
+          {hintOpen ? (
+            <div className="mt-1.5 rounded-lg border border-primary-border bg-primary-soft px-3 py-2 text-[12.5px] text-foreground">
+              <RichMarkdown text={q.hint} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Question Input Controls by Type */}
+      {q.type === "mcq_single" ? (
+        <div className="flex flex-col gap-2" role="radiogroup" aria-label={`Question ${displayNumber}`}>
+          {q.options.map((opt, idx) => {
+            const checked = answer === opt.id;
+            const letter = String.fromCharCode(65 + idx);
+            const isCorrectOpt =
+              submitted && hasSolution(q) && q.solution.optionId === opt.id;
+            const isWrongChosen = submitted && checked && !isCorrectOpt;
+            return (
+              <label
+                key={opt.id}
+                data-testid={`q-${q.id}-opt-${opt.id}`}
+                className={cn(
+                  "flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-2.5 transition-colors",
+                  submitted && "cursor-default",
+                  isCorrectOpt
+                    ? "border-primary-border bg-primary-soft"
+                    : isWrongChosen
+                      ? "border-destructive-border bg-destructive-bg"
+                      : checked
+                        ? "border-primary-border bg-primary-soft"
+                        : "border-border bg-background hover:bg-surface-hover",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`q-${q.id}`}
+                  value={opt.id}
+                  checked={checked}
+                  disabled={submitted}
+                  onChange={() => onChangeAnswer(q.id, opt.id)}
+                  className="mt-0.5 accent-primary"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2 text-[13.5px] text-foreground">
+                    <span className="font-mono text-[11.5px] font-semibold text-muted-foreground">
+                      {letter}.
+                    </span>
+                    <RichMarkdown text={opt.text} inline />
+                  </span>
+                  {submitted && hasSolution(q) && "explanation" in opt && opt.explanation ? (
+                    <span className="mt-1 block text-[12px] text-secondary">
+                      <RichMarkdown text={opt.explanation} inline />
+                    </span>
+                  ) : null}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {q.type === "mcq_multi" ? (
+        <div className="flex flex-col gap-2">
+          <div className="text-[11.5px] text-muted-foreground">
+            Select all that apply
+            {q.scoring === "partial" ? " (partial credit enabled)" : ""}.
+          </div>
+          {q.options.map((opt, idx) => {
+            const selectedArr = Array.isArray(answer) ? (answer as string[]) : [];
+            const checked = selectedArr.includes(opt.id);
+            const letter = String.fromCharCode(65 + idx);
+            const isCorrectOpt =
+              submitted &&
+              hasSolution(q) &&
+              q.solution.optionIds.includes(opt.id);
+            const isWrongChosen = submitted && checked && !isCorrectOpt;
+            return (
+              <label
+                key={opt.id}
+                data-testid={`q-${q.id}-opt-${opt.id}`}
+                className={cn(
+                  "flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-2.5 transition-colors",
+                  submitted && "cursor-default",
+                  isCorrectOpt
+                    ? "border-primary-border bg-primary-soft"
+                    : isWrongChosen
+                      ? "border-destructive-border bg-destructive-bg"
+                      : checked
+                        ? "border-primary-border bg-primary-soft"
+                        : "border-border bg-background hover:bg-surface-hover",
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={submitted}
+                  onChange={() => {
+                    const next = checked
+                      ? selectedArr.filter((id) => id !== opt.id)
+                      : [...selectedArr, opt.id];
+                    onChangeAnswer(q.id, next);
+                  }}
+                  className="mt-0.5 accent-primary"
+                />
+                <span className="flex min-w-0 flex-1 items-baseline gap-2 text-[13.5px] text-foreground">
+                  <span className="font-mono text-[11.5px] font-semibold text-muted-foreground">
+                    {letter}.
+                  </span>
+                  <RichMarkdown text={opt.text} inline />
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {q.type === "true_false" ? (
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { value: "true", label: "True" },
+              { value: "false", label: "False" },
+              ...(q.allowNotGiven
+                ? [{ value: "not_given", label: "Not Given" }]
+                : []),
+            ] as const
+          ).map((choice) => {
+            const checked = answer === choice.value;
+            return (
+              <button
+                key={choice.value}
+                type="button"
+                data-testid={`q-${q.id}-tf-${choice.value}`}
+                disabled={submitted}
+                aria-pressed={checked}
+                onClick={() => onChangeAnswer(q.id, choice.value)}
+                className={cn(
+                  "cursor-pointer rounded-lg border px-4 py-2 text-[13px] font-medium transition-colors disabled:cursor-default",
+                  checked
+                    ? "border-primary-border bg-primary-soft text-primary-text"
+                    : "border-border bg-background text-foreground hover:bg-surface-hover",
+                )}
+              >
+                {choice.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {q.type === "fill_blank" ? (
+        <div className="rounded-lg border border-border bg-background p-3.5 text-[14px] leading-[2.1] text-foreground">
+          {q.template.split(/(\{\{[A-Za-z0-9_-]+\}\})/g).map((part, idx) => {
+            const match = /^\{\{([A-Za-z0-9_-]+)\}\}$/.exec(part);
+            if (!match) {
+              return (
+                <Fragment key={idx}>
+                  <RichMarkdown text={part} inline />
+                </Fragment>
+              );
+            }
+            const blankId = match[1];
+            const blank = q.blanks.find((b) => b.id === blankId);
+            const map =
+              answer && typeof answer === "object" && !Array.isArray(answer)
+                ? (answer as Record<string, string>)
+                : {};
+            const val = map[blankId] ?? "";
+            const choices = blank?.options ?? blank?.wordBank;
+
+            if (blank?.mode === "select" && choices?.length) {
+              return (
+                <select
+                  key={idx}
+                  data-testid={`q-${q.id}-blank-${blankId}`}
+                  aria-label={`Blank ${blankId}`}
+                  disabled={submitted}
+                  value={val}
+                  onChange={(e) =>
+                    onChangeAnswer(q.id, { ...map, [blankId]: e.target.value })
+                  }
+                  className="mx-1 inline-block rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[13px] text-foreground focus:border-primary focus:outline-none"
+                >
+                  <option value="">Select…</option>
+                  {choices.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              );
+            }
+
+            return (
+              <input
+                key={idx}
+                type="text"
+                data-testid={`q-${q.id}-blank-${blankId}`}
+                aria-label={`Blank ${blankId}`}
+                disabled={submitted}
+                placeholder={blank?.placeholder ?? blankId}
+                value={val}
+                onChange={(e) =>
+                  onChangeAnswer(q.id, { ...map, [blankId]: e.target.value })
+                }
+                className="mx-1 inline-block w-36 rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[13px] text-foreground focus:border-primary focus:outline-none"
+              />
+            );
+          })}
+        </div>
+      ) : null}
+
+      {q.type === "short_answer" ? (
+        <input
+          type="text"
+          data-testid={`q-${q.id}-input`}
+          disabled={submitted}
+          maxLength={q.maxLength}
+          placeholder={q.placeholder ?? "Type your answer…"}
+          value={typeof answer === "string" ? answer : ""}
+          onChange={(e) => onChangeAnswer(q.id, e.target.value)}
+          className="w-full rounded-lg border border-border-strong bg-background px-3 py-2 text-[13.5px] text-foreground focus:border-primary focus:outline-none disabled:opacity-75"
+        />
+      ) : null}
+
+      {q.type === "numeric" ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            inputMode="decimal"
+            data-testid={`q-${q.id}-input`}
+            disabled={submitted}
+            placeholder={
+              q.placeholder ??
+              (q.allowFractions ? "e.g. 3/4 or 0.75" : "Enter a number")
+            }
+            value={
+              typeof answer === "string" || typeof answer === "number"
+                ? String(answer)
+                : ""
+            }
+            onChange={(e) => onChangeAnswer(q.id, e.target.value)}
+            className="w-56 rounded-lg border border-border-strong bg-background px-3 py-2 font-mono text-[13.5px] text-foreground focus:border-primary focus:outline-none disabled:opacity-75"
+          />
+          {q.unit ? (
+            <span className="rounded-md border border-border bg-surface-elevated px-2.5 py-1.5 font-mono text-[12px] text-secondary">
+              {q.unit}
+            </span>
+          ) : null}
+          {q.allowFractions ? (
+            <span className="text-[11.5px] text-muted-foreground">
+              Decimals or fractions accepted
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {q.type === "matching" ? (
+        <div className="flex flex-col gap-2">
+          {q.left.map((leftItem) => {
+            const map =
+              answer && typeof answer === "object" && !Array.isArray(answer)
+                ? (answer as Record<string, string>)
+                : {};
+            const selectedRight = map[leftItem.id] ?? "";
+            return (
+              <div
+                key={leftItem.id}
+                className="flex flex-col gap-2 rounded-lg border border-border bg-background p-2.5 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="text-[13px] font-medium text-foreground">
+                  <RichMarkdown text={leftItem.text} inline />
+                </div>
+                <select
+                  data-testid={`q-${q.id}-match-${leftItem.id}`}
+                  aria-label={`Match for ${leftItem.text}`}
+                  disabled={submitted}
+                  value={selectedRight}
+                  onChange={(e) =>
+                    onChangeAnswer(q.id, {
+                      ...map,
+                      [leftItem.id]: e.target.value,
+                    })
+                  }
+                  className="rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-[12.5px] text-foreground focus:border-primary focus:outline-none sm:min-w-[200px]"
+                >
+                  <option value="">Select match…</option>
+                  {q.right.map((rightItem) => (
+                    <option key={rightItem.id} value={rightItem.id}>
+                      {rightItem.text}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {q.type === "ordering" ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="text-[11.5px] text-muted-foreground">
+            Arrange from first (top) to last (bottom).
+          </div>
+          {orderingValue.map((itemId, idx) => {
+            const item = q.items.find((x) => x.id === itemId);
+            return (
+              <div
+                key={itemId}
+                data-testid={`q-${q.id}-order-${itemId}`}
+                className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2"
+              >
+                <div className="flex min-w-0 items-center gap-2.5 text-[13px] text-foreground">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-elevated font-mono text-[11px] font-semibold text-secondary">
+                    {idx + 1}
+                  </span>
+                  <RichMarkdown text={item?.text ?? itemId} inline />
+                </div>
+                {!submitted ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Move ${item?.text ?? itemId} up`}
+                      disabled={idx === 0}
+                      onClick={() => moveOrderItem(idx, -1)}
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Move ${item?.text ?? itemId} down`}
+                      disabled={idx === orderingValue.length - 1}
+                      onClick={() => moveOrderItem(idx, 1)}
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {q.type === "free_response" ? (
+        <div>
+          <textarea
+            data-testid={`q-${q.id}-textarea`}
+            rows={4}
+            disabled={submitted}
+            maxLength={q.maxLength}
+            placeholder={
+              q.placeholder ??
+              "Write your complete response here. Open-ended answers can be self-graded or graded via Claude / ChatGPT MCP."
+            }
+            value={typeof answer === "string" ? answer : ""}
+            onChange={(e) => onChangeAnswer(q.id, e.target.value)}
+            className="w-full resize-y rounded-lg border border-border-strong bg-background p-3 text-[13.5px] leading-[1.6] text-foreground focus:border-primary focus:outline-none disabled:opacity-80"
+          />
+          <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
+            <span>Open-ended response</span>
+            <span>
+              {typeof answer === "string" ? answer.length : 0} / {q.maxLength}
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Post-Submission Review, Solution, Rubric & Feedback */}
+      {submitted && hasSolution(q) ? (
+        <div className="mt-4 space-y-2.5 rounded-lg border border-border bg-background p-3.5 text-[12.5px]">
+          <div>
+            <span className="font-semibold text-foreground">
+              {q.type === "free_response" ? "Model Answer: " : "Correct Answer: "}
+            </span>
+            <span className="text-secondary">
+              <RichMarkdown text={formatSolutionReadable(q)} inline />
+            </span>
+          </div>
+
+          {q.type === "free_response" && q.solution.rubric.length > 0 ? (
+            <div>
+              <div className="mb-1 font-semibold text-foreground">Rubric:</div>
+              <ul className="m-0 list-disc space-y-0.5 pl-5 text-secondary">
+                {q.solution.rubric.map((r, idx) => (
+                  <li key={idx}>
+                    {r.criterion}{" "}
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      ({r.points} {r.points === 1 ? "pt" : "pts"})
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {q.solution.explanation || q.explanation ? (
+            <div className="border-t border-border pt-2 text-secondary">
+              <span className="font-semibold text-foreground">Explanation: </span>
+              <RichMarkdown
+                text={q.solution.explanation ?? q.explanation ?? ""}
+                inline
+              />
+            </div>
+          ) : null}
+
+          {itemResult?.feedback ? (
+            <div
+              data-testid={`feedback-${q.id}`}
+              className="rounded-md border border-primary-border bg-primary-soft px-3 py-2 text-foreground"
+            >
+              <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold text-primary-text uppercase">
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                <span>
+                  {itemResult.gradedBy === "mcp_ai_draft"
+                    ? "AI Tutor Feedback"
+                    : itemResult.gradedBy === "self"
+                      ? "Self-Assessment Note"
+                      : "Feedback"}
+                </span>
+              </div>
+              <RichMarkdown text={itemResult.feedback} />
+            </div>
+          ) : null}
+
+          {canSelfGrade ? (
+            <div className="mt-2 border-t border-border pt-2.5 print:hidden">
+              <div className="mb-1.5 text-[11.5px] font-semibold text-foreground">
+                Self-grade this open-ended response (0–{q.points} pts)
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={q.points}
+                  step="0.5"
+                  aria-label={`Self-grade points for ${q.id}`}
+                  value={selfPoints}
+                  onChange={(e) => setSelfPoints(e.target.value)}
+                  className="w-24 rounded-md border border-border-strong bg-surface px-2.5 py-1 font-mono text-[12.5px] text-foreground"
+                />
+                <input
+                  type="text"
+                  placeholder="Optional reflection note…"
+                  value={selfNote}
+                  onChange={(e) => setSelfNote(e.target.value)}
+                  className="min-w-[180px] flex-1 rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[12.5px] text-foreground"
+                />
+                <Button
+                  type="button"
+                  variant="default"
+                  disabled={isSelfGrading}
+                  onClick={() => {
+                    const parsed = Number(selfPoints);
+                    if (
+                      !Number.isFinite(parsed) ||
+                      parsed < 0 ||
+                      parsed > q.points
+                    ) {
+                      toast.error(`Enter a score between 0 and ${q.points}.`);
+                      return;
+                    }
+                    onSelfGrade(q.id, parsed, selfNote.trim() || undefined);
+                  }}
+                >
+                  Save self-grade
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+interface QuizPlayerProps {
+  document: DocumentMetadata;
+  onAttemptCompleted?: () => void;
+}
+
+export function QuizPlayer({
+  document: doc,
+  onAttemptCompleted,
+}: QuizPlayerProps) {
+  const queryClient = useQueryClient();
+  const [selectedMode, setSelectedMode] = useState<QuizMode>("practice");
+  const [activeAttemptId, setActiveAttemptId] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<Record<string, unknown>>({});
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const attemptVersionRef = useRef<number>(1);
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+
+  // Reset player state when switching to a different quiz document.
+  useEffect(() => {
+    setActiveAttemptId(null);
+    setAnswers({});
+    setElapsedSec(0);
+    setCopiedPrompt(false);
+  }, [doc.id]);
+
+  const quizQuery = useQuery({
+    queryKey: documentKeys.quiz(doc.id),
+    queryFn: ({ signal }) => getQuizDocument(doc.id, undefined, signal),
+  });
+
+  const attemptsQuery = useQuery({
+    queryKey: documentKeys.attempts(doc.id),
+    queryFn: ({ signal }) => listAttempts(doc.id, signal),
+  });
+
+  const attemptDetailQuery = useQuery({
+    queryKey: documentKeys.attemptDetail(activeAttemptId ?? ""),
+    queryFn: ({ signal }) => getAttemptDetail(activeAttemptId!, signal),
+    enabled: Boolean(activeAttemptId),
+  });
+
+  // Sync local answers & version when loading an attempt detail.
+  const activeAttempt = attemptDetailQuery.data ?? null;
+  useEffect(() => {
+    if (!activeAttempt) return;
+    attemptVersionRef.current = activeAttempt.version;
+    setAnswers(activeAttempt.answers ?? {});
+    if (activeAttempt.status === "in_progress") {
+      const startMs = Date.parse(activeAttempt.startedAt);
+      if (Number.isFinite(startMs)) {
+        setElapsedSec(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+      }
+    } else if (activeAttempt.durationSec !== null) {
+      setElapsedSec(activeAttempt.durationSec);
+    }
+  }, [activeAttempt?.id, activeAttempt?.status]);
+
+  // Refetch submitted attempt automatically when returning to tab (e.g. after Claude/ChatGPT MCP grading!).
+  useEffect(() => {
+    if (!activeAttemptId || activeAttempt?.status === "in_progress") return;
+    const onFocus = () => {
+      void queryClient.invalidateQueries({
+        queryKey: documentKeys.attemptDetail(activeAttemptId),
+      });
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [activeAttemptId, activeAttempt?.status, queryClient]);
+
+  // Live timer while attempt is in progress.
+  useEffect(() => {
+    if (!activeAttempt || activeAttempt.status !== "in_progress") return;
+    const interval = setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [activeAttempt?.id, activeAttempt?.status]);
+
+  const startMutation = useMutation({
+    mutationFn: (mode: QuizMode) =>
+      startQuizAttempt({ documentId: doc.id, mode }),
+    onSuccess: async (started) => {
+      attemptVersionRef.current = started.version;
+      setAnswers(started.answers ?? {});
+      setElapsedSec(0);
+      setActiveAttemptId(started.id);
+      queryClient.setQueryData(documentKeys.attemptDetail(started.id), started);
+      await queryClient.invalidateQueries({
+        queryKey: documentKeys.attempts(doc.id),
+      });
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not start quiz attempt.",
+      );
+    },
+  });
+
+  const autosaveMutation = useMutation({
+    mutationFn: (payload: {
+      attemptId: string;
+      version: number;
+      answers: Record<string, unknown>;
+      durationSec: number;
+    }) => saveAttemptProgress(payload),
+    onSuccess: (saved) => {
+      attemptVersionRef.current = saved.version;
+    },
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: () => {
+      if (!activeAttempt) throw new Error("No active attempt.");
+      return submitQuizAttempt({
+        attemptId: activeAttempt.id,
+        version: attemptVersionRef.current,
+        answers,
+        durationSec: elapsedSec,
+      });
+    },
+    onSuccess: async (graded) => {
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      attemptVersionRef.current = graded.version;
+      queryClient.setQueryData(documentKeys.attemptDetail(graded.id), graded);
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: documentKeys.attempts(doc.id),
+        }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.growth() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.mistakes() }),
+      ]);
+      onAttemptCompleted?.();
+      toast.success(
+        graded.pendingManualCount > 0
+          ? `Submitted! Auto-graded ${graded.autoScore}/${graded.maxScore}. ${graded.pendingManualCount} open-ended question(s) ready for review.`
+          : `Graded! Score: ${graded.finalScore}/${graded.maxScore} (${graded.scorePercent}%).`,
+      );
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to submit quiz.",
+      );
+    },
+  });
+
+  const selfGradeMutation = useMutation({
+    mutationFn: (input: {
+      questionId: string;
+      pointsAwarded: number;
+      feedback?: string;
+    }) => {
+      if (!activeAttempt) throw new Error("No active attempt.");
+      return selfGradeAttemptItem({
+        attemptId: activeAttempt.id,
+        version: attemptVersionRef.current,
+        ...input,
+      });
+    },
+    onSuccess: async (updated) => {
+      attemptVersionRef.current = updated.version;
+      queryClient.setQueryData(documentKeys.attemptDetail(updated.id), updated);
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: documentKeys.attempts(doc.id),
+        }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.growth() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.mistakes() }),
+      ]);
+      toast.success("Self-grade saved.");
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save self-grade.",
+      );
+    },
+  });
+
+  const handleChangeAnswer = useCallback(
+    (questionId: string, value: unknown) => {
+      setAnswers((prev) => {
+        const next = { ...prev, [questionId]: value };
+        if (activeAttempt && activeAttempt.status === "in_progress") {
+          if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+          autosaveTimerRef.current = setTimeout(() => {
+            autosaveMutation.mutate({
+              attemptId: activeAttempt.id,
+              version: attemptVersionRef.current,
+              answers: next,
+              durationSec: elapsedSec,
+            });
+          }, 1200);
+        }
+        return next;
+      });
+    },
+    [activeAttempt, autosaveMutation, elapsedSec],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    };
+  }, []);
+
+  const quizData: AnyQuiz | null =
+    activeAttempt?.quiz ?? quizQuery.data?.quiz ?? null;
+  const flatQuestions = useMemo(
+    () => (quizData ? flattenAnyQuiz(quizData) : []),
+    [quizData],
+  );
+  const answeredCount = useMemo(
+    () =>
+      flatQuestions.filter((entry) =>
+        isAnswered(entry.question, answers[entry.question.id]),
+      ).length,
+    [flatQuestions, answers],
+  );
+
+  const itemsByQuestionId = useMemo(() => {
+    const map = new Map<string, QuizAttemptItemRecord>();
+    for (const item of activeAttempt?.items ?? []) {
+      map.set(item.questionId, item);
+    }
+    return map;
+  }, [activeAttempt?.items]);
+
+  const handleCopyPrompt = async (promptText: string) => {
+    try {
+      await navigator.clipboard.writeText(promptText);
+      setCopiedPrompt(true);
+      toast.success("Grading prompt copied for any LLM.");
+      setTimeout(() => setCopiedPrompt(false), 2500);
+    } catch {
+      toast.error("Unable to copy prompt.");
+    }
+  };
+
+  if (quizQuery.isLoading) {
+    return (
+      <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background p-8 text-[13px] text-muted-foreground">
+        Loading quiz…
+      </div>
+    );
+  }
+
+  if (quizQuery.error || !quizData) {
+    return (
+      <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background p-8 text-[13px] text-destructive">
+        {quizQuery.error instanceof Error
+          ? quizQuery.error.message
+          : "Unable to load quiz."}
+      </div>
+    );
+  }
+
+  const submitted = Boolean(
+    activeAttempt && activeAttempt.status !== "in_progress",
+  );
+  const timeLimitSec = quizData.settings?.timeLimitSec ?? null;
+  const remainingSec =
+    timeLimitSec !== null && activeAttempt?.mode === "exam"
+      ? Math.max(0, timeLimitSec - elapsedSec)
+      : null;
+
+  const renderItems = (items: PublicQuizItem[]) => {
+    let top = 0;
+    return items.map((item) => {
+      top += 1;
+      if (item.type === "stimulus_group") {
+        const groupNum = top;
+        return (
+          <section
+            key={item.id}
+            data-testid={`stimulus-group-${item.id}`}
+            className="space-y-3 rounded-xl border border-border-strong bg-surface-sub p-4"
+          >
+            <div className="border-b border-border pb-3">
+              <div className="mb-1.5 flex items-center gap-2">
+                <span className="rounded bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-text">
+                  Passage / Stimulus {groupNum}
+                </span>
+                {item.title ? (
+                  <h3 className="m-0 text-[14px] font-semibold text-foreground">
+                    {item.title}
+                  </h3>
+                ) : null}
+              </div>
+              {item.stimulus.markdown ? (
+                <RichMarkdown text={item.stimulus.markdown} />
+              ) : null}
+              {item.stimulus.svg ? <SafeSvg svg={item.stimulus.svg} /> : null}
+              {item.stimulus.code ? (
+                <CodeBlock
+                  language={item.stimulus.code.language}
+                  content={item.stimulus.code.content}
+                />
+              ) : null}
+            </div>
+            <div className="space-y-3">
+              {item.questions.map((subQ, subIdx) => (
+                <QuestionCard
+                  key={subQ.id}
+                  question={subQ}
+                  displayNumber={`${groupNum}(${String.fromCharCode(97 + (subIdx % 26))})`}
+                  mode={activeAttempt?.mode ?? selectedMode}
+                  submitted={submitted}
+                  answer={answers[subQ.id]}
+                  itemResult={itemsByQuestionId.get(subQ.id)}
+                  showHintsInPractice={
+                    quizData.settings?.showHintsInPractice ?? true
+                  }
+                  allowSelfGradeInPractice={
+                    quizData.settings?.allowSelfGradeInPractice ?? true
+                  }
+                  isSelfGrading={selfGradeMutation.isPending}
+                  onChangeAnswer={handleChangeAnswer}
+                  onSelfGrade={(questionId, pointsAwarded, feedback) =>
+                    selfGradeMutation.mutate({
+                      questionId,
+                      pointsAwarded,
+                      feedback,
+                    })
+                  }
+                />
+              ))}
+            </div>
+          </section>
+        );
+      }
+
+      return (
+        <QuestionCard
+          key={item.id}
+          question={item}
+          displayNumber={String(top)}
+          mode={activeAttempt?.mode ?? selectedMode}
+          submitted={submitted}
+          answer={answers[item.id]}
+          itemResult={itemsByQuestionId.get(item.id)}
+          showHintsInPractice={quizData.settings?.showHintsInPractice ?? true}
+          allowSelfGradeInPractice={
+            quizData.settings?.allowSelfGradeInPractice ?? true
+          }
+          isSelfGrading={selfGradeMutation.isPending}
+          onChangeAnswer={handleChangeAnswer}
+          onSelfGrade={(questionId, pointsAwarded, feedback) =>
+            selfGradeMutation.mutate({ questionId, pointsAwarded, feedback })
+          }
+        />
+      );
+    });
+  };
+
+  return (
+    <div
+      id="quiz-player"
+      className="quiz-printable library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-border bg-background"
+    >
+      <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 p-4 sm:p-6">
+        {/* Quiz Header Card */}
+        <div className="rounded-xl border border-border bg-surface p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-text">
+                  <BookOpen className="h-3 w-3" aria-hidden="true" />
+                  Quiz · {flatQuestions.length}{" "}
+                  {flatQuestions.length === 1 ? "question" : "questions"}
+                </span>
+                {doc.subject ? (
+                  <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-secondary">
+                    {doc.subject}
+                  </span>
+                ) : null}
+                {doc.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-muted-foreground"
+                  >
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+              <h1 className="m-0 text-[18px] font-semibold tracking-[-0.3px] text-foreground">
+                {quizData.title}
+              </h1>
+              {quizData.description ? (
+                <div className="mt-1.5 text-[13px] text-secondary">
+                  <RichMarkdown text={quizData.description} />
+                </div>
+              ) : null}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5 print:hidden">
+              <Button
+                type="button"
+                variant="default"
+                title="Print or save as PDF"
+                onClick={() => window.print()}
+              >
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Print / PDF</span>
+              </Button>
+            </div>
+          </div>
+
+          {/* Pre-Start Mode Selector & Attempt Launcher */}
+          {!activeAttempt ? (
+            <div className="mt-4 flex flex-col gap-4 border-t border-border pt-4 print:hidden">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  data-testid="mode-practice"
+                  onClick={() => setSelectedMode("practice")}
+                  className={cn(
+                    "cursor-pointer rounded-lg border p-3 text-left transition-colors",
+                    selectedMode === "practice"
+                      ? "border-primary-border bg-primary-soft"
+                      : "border-border bg-background hover:bg-surface-hover",
+                  )}
+                >
+                  <div className="text-[13px] font-semibold text-foreground">
+                    Practice Mode
+                  </div>
+                  <div className="mt-0.5 text-[11.5px] text-secondary">
+                    Hints available, self-grade open-ended questions, instant
+                    rubric &amp; AI tutor review.
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  data-testid="mode-exam"
+                  onClick={() => setSelectedMode("exam")}
+                  className={cn(
+                    "cursor-pointer rounded-lg border p-3 text-left transition-colors",
+                    selectedMode === "exam"
+                      ? "border-primary-border bg-primary-soft"
+                      : "border-border bg-background hover:bg-surface-hover",
+                  )}
+                >
+                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+                    <ShieldCheck className="h-3.5 w-3.5 text-primary-text" aria-hidden="true" />
+                    <span>Exam Mode</span>
+                  </div>
+                  <div className="mt-0.5 text-[11.5px] text-secondary">
+                    Solutions stripped server-side, hints hidden, timed attempt
+                    locked on submit.
+                  </div>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button
+                  id="start-quiz-btn"
+                  type="button"
+                  variant="primary"
+                  disabled={startMutation.isPending}
+                  onClick={() => startMutation.mutate(selectedMode)}
+                >
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {startMutation.isPending
+                      ? "Starting…"
+                      : selectedMode === "exam"
+                        ? "Start Exam"
+                        : "Start Practice"}
+                  </span>
+                </Button>
+                {timeLimitSec ? (
+                  <span className="text-[12px] text-muted-foreground">
+                    Suggested time limit: {Math.round(timeLimitSec / 60)} min
+                  </span>
+                ) : null}
+              </div>
+
+              {(attemptsQuery.data?.attempts.length ?? 0) > 0 ? (
+                <div className="border-t border-border pt-3">
+                  <div className="mb-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Previous Attempts
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    {attemptsQuery.data!.attempts.slice(0, 6).map((att) => (
+                      <button
+                        key={att.id}
+                        type="button"
+                        onClick={() => setActiveAttemptId(att.id)}
+                        className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-left transition-colors hover:bg-surface-hover"
+                      >
+                        <div className="flex items-center gap-2 text-[12.5px]">
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {att.id.slice(0, 12)}
+                          </span>
+                          <span className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10.5px] capitalize">
+                            {att.mode}
+                          </span>
+                          <span className="text-secondary">
+                            {formatDateTime(att.startedAt)}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[12px] font-medium text-foreground">
+                          {att.status === "in_progress"
+                            ? "Resume →"
+                            : `${att.finalScore}/${att.maxScore} (${att.scorePercent}%)`}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Active Attempt Sticky Status Bar */}
+        {activeAttempt && !submitted ? (
+          <div className="sticky top-2 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-strong bg-surface-elevated px-4 py-2.5 shadow-sm print:hidden">
+            <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
+              <span className="rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-text capitalize">
+                {activeAttempt.mode} mode
+              </span>
+              <span className="font-medium text-foreground tabular-nums">
+                {answeredCount} / {flatQuestions.length} answered
+              </span>
+              <span className="inline-flex items-center gap-1 font-mono text-[12px] text-secondary tabular-nums">
+                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                {remainingSec !== null
+                  ? `${formatDuration(remainingSec)} left`
+                  : formatDuration(elapsedSec)}
+              </span>
+              {autosaveMutation.isPending ? (
+                <span className="text-[11px] text-muted-foreground">
+                  Saving…
+                </span>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                id="submit-quiz-btn"
+                type="button"
+                variant="primary"
+                disabled={submitMutation.isPending}
+                onClick={() => submitMutation.mutate()}
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {submitMutation.isPending ? "Grading…" : "Submit Quiz"}
+                </span>
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Submitted Results Summary & 1-Click AI Tutor Deep Links */}
+        {activeAttempt && submitted ? (
+          <div
+            data-testid="quiz-results-summary"
+            className="space-y-4 rounded-xl border border-primary-border bg-surface p-4 sm:p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold tracking-wider text-primary-text uppercase">
+                    Attempt Results
+                  </span>
+                  <span className="rounded-full border border-border bg-background px-2 py-0.5 font-mono text-[10.5px] text-muted-foreground">
+                    {activeAttempt.id}
+                  </span>
+                  <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-secondary capitalize">
+                    {activeAttempt.status.replace("_", " ")}
+                  </span>
+                </div>
+                <div
+                  data-testid="quiz-final-score"
+                  className="mt-1 text-[24px] font-bold tracking-[-0.5px] text-foreground tabular-nums"
+                >
+                  {activeAttempt.finalScore} / {activeAttempt.maxScore}{" "}
+                  <span className="text-[16px] font-semibold text-primary-text">
+                    ({activeAttempt.scorePercent}%)
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[12px] text-secondary">
+                  Auto-graded: {activeAttempt.autoScore} pts · Open-ended:{" "}
+                  {activeAttempt.manualScore} pts
+                  {activeAttempt.durationSec !== null
+                    ? ` · Time: ${formatDuration(activeAttempt.durationSec)}`
+                    : ""}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <Button
+                  id="refresh-attempt-feedback"
+                  type="button"
+                  variant="default"
+                  disabled={attemptDetailQuery.isFetching}
+                  onClick={() => void attemptDetailQuery.refetch()}
+                >
+                  <RefreshCw
+                    className={cn(
+                      "h-3.5 w-3.5",
+                      attemptDetailQuery.isFetching && "animate-spin",
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span>Refresh feedback</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="default"
+                  onClick={() => {
+                    setActiveAttemptId(null);
+                    setAnswers({});
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Retake</span>
+                </Button>
+              </div>
+            </div>
+
+            {activeAttempt.overallFeedback ? (
+              <div
+                data-testid="attempt-overall-feedback"
+                className="rounded-lg border border-primary-border bg-primary-soft p-3.5"
+              >
+                <div className="mb-1 flex items-center gap-1.5 text-[11.5px] font-semibold text-primary-text">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>AI Tutor Summary &amp; Coaching</span>
+                </div>
+                <RichMarkdown text={activeAttempt.overallFeedback} />
+              </div>
+            ) : null}
+
+            {/* 1-Click Claude / ChatGPT Prefill Deep Links */}
+            {activeAttempt.deepLinks ? (
+              <div
+                data-testid="ai-tutor-deeplinks"
+                className="rounded-lg border border-border bg-background p-3.5 print:hidden"
+              >
+                <div className="mb-1 text-[12.5px] font-semibold text-foreground">
+                  Review &amp; Grade with your AI Tutor (via Remote MCP)
+                </div>
+                <p className="mt-0 mb-2.5 text-[11.5px] leading-[1.5] text-secondary">
+                  Open Claude or ChatGPT with your attempt ID prefilled. Your AI
+                  fetches the rubric via MCP, grades open-ended answers, saves
+                  feedback back here, and coaches you on weak topics.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    data-testid="deeplink-claude"
+                    href={activeAttempt.deepLinks.claudeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-primary-border bg-primary px-3 py-1.5 text-[12px] font-medium text-white no-underline transition-colors hover:bg-primary-hover"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Review &amp; Grade in Claude</span>
+                    <ExternalLink className="h-3 w-3 opacity-80" aria-hidden="true" />
+                  </a>
+                  <a
+                    data-testid="deeplink-chatgpt"
+                    href={activeAttempt.deepLinks.chatgptUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface-elevated px-3 py-1.5 text-[12px] font-medium text-foreground no-underline transition-colors hover:bg-surface-hover"
+                  >
+                    <span>Review &amp; Grade in ChatGPT</span>
+                    <ExternalLink className="h-3 w-3 opacity-75" aria-hidden="true" />
+                  </a>
+                  <Button
+                    type="button"
+                    variant="default"
+                    onClick={() =>
+                      void handleCopyPrompt(activeAttempt.deepLinks!.prompt)
+                    }
+                  >
+                    {copiedPrompt ? (
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>{copiedPrompt ? "Copied" : "Copy prompt"}</span>
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Questions List (shown during active attempt, post-submit review, or print preview) */}
+        {activeAttempt ? (
+          <div className="space-y-4">
+            {renderItems(quizData.items)}
+            {!submitted ? (
+              <div className="flex justify-end pt-2 print:hidden">
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={submitMutation.isPending}
+                  onClick={() => submitMutation.mutate()}
+                >
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {submitMutation.isPending
+                      ? "Grading…"
+                      : "Submit & Grade Quiz"}
+                  </span>
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
