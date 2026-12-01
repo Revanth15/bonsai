@@ -78,6 +78,16 @@ beforeAll(async () => {
     activeWorkspace: { id: string };
   };
   userWorkspaceId = session.activeWorkspace.id;
+  // Version restore is a Demon-tier feature in Stage 4; grant Demon to Stage 1's test workspace.
+  await bindings.DB.prepare(
+    "UPDATE workspaces SET plan_tier = 'demon' WHERE id = ?",
+  )
+    .bind(userWorkspaceId)
+    .run();
+  await core.invalidateWorkspaceEntitlementsCache(
+    bindings.AUTH_KV,
+    userWorkspaceId,
+  );
 });
 
 beforeEach(async () => {

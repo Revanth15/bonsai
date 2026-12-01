@@ -796,6 +796,13 @@ describe("Stage 2: API Keys, Scopes, KV Rate Limiting, Production Fail-Closed & 
     });
     expect(keyCreatingKey.status).toBe(403);
 
+    // Free tier allows 1 active API key at a time — revoke the read-only key before minting the CLI key.
+    const revokeRoRes = await mgmtFetch(`/v1/api-keys/${roKey.id}`, {
+      method: "DELETE",
+      headers: { Cookie: alice.cookie },
+    });
+    expect(revokeRoRes.status).toBe(200);
+
     // Full-scope key can upload documents cleanly (CLI flow).
     const rwKey = (await (
       await mgmtFetch("/v1/api-keys", {

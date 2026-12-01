@@ -1,9 +1,18 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect } from "@playwright/test";
+import { DEV_ONLY_STRIPE_WEBHOOK_SECRET } from "../../packages/core/src/billing-provider";
+
+function signDevStripeWebhook(rawBody: string): string {
+  const ts = Math.floor(Date.now() / 1000);
+  const sig = createHmac("sha256", DEV_ONLY_STRIPE_WEBHOOK_SECRET)
+    .update(`${ts}.${rawBody}`)
+    .digest("hex");
+  return `t=${ts},v1=${sig}`;
+}
 
 function sha256Base64Url(input: string): string {
   return createHash("sha256")
@@ -184,6 +193,44 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   await page.locator("#auth-email").fill(email);
   await page.locator("#auth-password").fill("stage3-secret-pass-123");
   await page.locator("#auth-submit").click();
+  await expect(page.locator("#account-menu-trigger")).toContainText(
+    "Stage3 Student",
+  );
+
+  // Stage 3 E2E exercises Demon-tier Study Growth, Mistake Bank & Retry Drill:
+  // upgrade this test workspace via a signed Stripe checkout.session.completed webhook.
+  const sessionData = (await page.evaluate(async () => {
+    const r = await fetch("/v1/session");
+    return r.json();
+  })) as { activeWorkspace: { id: string } };
+  const upgradePayload = JSON.stringify({
+    id: `evt_stage3_e2e_${ts}`,
+    type: "checkout.session.completed",
+    created: Math.floor(Date.now() / 1000),
+    data: {
+      object: {
+        mode: "subscription",
+        payment_status: "paid",
+        customer: `cus_stage3_${ts}`,
+        subscription: `sub_stage3_${ts}`,
+        client_reference_id: sessionData.activeWorkspace.id,
+        metadata: {
+          workspace_id: sessionData.activeWorkspace.id,
+          plan_tier: "demon",
+          billing_cycle: "annual",
+        },
+      },
+    },
+  });
+  const webhookRes = await request.post("/v1/billing/webhooks/stripe", {
+    headers: {
+      "Content-Type": "application/json",
+      "Stripe-Signature": signDevStripeWebhook(upgradePayload),
+    },
+    data: upgradePayload,
+  });
+  expect(webhookRes.status()).toBe(200);
+  await page.reload();
   await expect(page.locator("#account-menu-trigger")).toContainText(
     "Stage3 Student",
   );

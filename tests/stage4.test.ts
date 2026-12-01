@@ -1,0 +1,1361 @@
+import { env, applyD1Migrations } from "cloudflare:test";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import management from "../apps/management/src/index";
+import content from "../apps/content/src/index";
+import {
+  DEFAULT_WORKSPACE_ID,
+  MAX_DEMON_STATE_BYTES,
+  MAX_FREE_STATE_BYTES,
+  MAX_HTML_BYTES,
+  PASSCODE_HEADER,
+  type BillingStatusResponse,
+  type CreatedApiKey,
+  type DocumentMetadata,
+  type DocumentVersionList,
+  type QuizDocumentV1,
+  type SessionResponse,
+} from "../packages/contracts/src/index";
+import * as core from "../packages/core/src/index";
+
+const bindings = env as ManagementEnv & {
+  TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
+};
+
+const contentEnv: ContentEnv = {
+  DB: bindings.DB,
+  CONTENT_BUCKET: bindings.CONTENT_BUCKET,
+  CONTENT_BASE_URL: "http://localhost:8788/d/{id}",
+  ADMIN_ORIGIN: "http://localhost:8787",
+};
+
+const origin = "http://localhost:8787";
+
+function getSetCookies(headers: Headers): string[] {
+  const fn = (headers as Headers & { getSetCookie?: () => string[] })
+    .getSetCookie;
+  if (typeof fn === "function") return fn.call(headers);
+  const single = headers.get("set-cookie");
+  return single ? [single] : [];
+}
+
+function extractCookieHeader(response: Response): string {
+  return getSetCookies(response.headers)
+    .map((c) => c.split(";")[0].trim())
+    .filter(Boolean)
+    .join("; ");
+}
+
+function mgmtFetch(
+  path: string,
+  init: RequestInit = {},
+  customEnv: ManagementEnv = bindings,
+) {
+  return management.fetch(new Request(origin + path, init), customEnv);
+}
+
+async function signUpUser(input: {
+  name: string;
+  email: string;
+  password: string;
+}) {
+  const res = await mgmtFetch("/api/auth/sign-up/email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  expect(res.status).toBe(200);
+  const cookie = extractCookieHeader(res);
+  const session = (await (
+    await mgmtFetch("/v1/session", { headers: { Cookie: cookie } })
+  ).json()) as SessionResponse;
+  return {
+    cookie,
+    user: session.user!,
+    workspaceId: session.activeWorkspace!.id,
+    session,
+  };
+}
+
+async function sendSignedStripeWebhook(
+  payload: Record<string, unknown>,
+  options: {
+    secret?: string;
+    timestampSeconds?: number;
+    customEnv?: ManagementEnv;
+    extraV1?: string;
+  } = {},
+) {
+  const rawBody = JSON.stringify(payload);
+  const secret = options.secret ?? core.DEV_ONLY_STRIPE_WEBHOOK_SECRET;
+  const ts = options.timestampSeconds ?? Math.floor(Date.now() / 1000);
+  let sigHeader = await core.signStripeWebhookHeader(rawBody, secret, ts);
+  if (options.extraV1) {
+    sigHeader = `${sigHeader},v1=${options.extraV1}`;
+  }
+  return mgmtFetch(
+    "/v1/billing/webhooks/stripe",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Stripe-Signature": sigHeader,
+      },
+      body: rawBody,
+    },
+    options.customEnv ?? bindings,
+  );
+}
+
+function sampleQuiz(title = "Stage 4 Quiz"): QuizDocumentV1 {
+  return {
+    schemaVersion: 1,
+    kind: "quiz",
+    title,
+    subject: "Math",
+    tags: ["stage4"],
+    settings: {
+      defaultMode: "practice",
+      shuffleQuestions: false,
+      showHintsInPractice: true,
+      allowSelfGradeInPractice: true,
+    },
+    items: [
+      {
+        id: "q1",
+        type: "mcq_single",
+        prompt: "What is $2 + 2$?",
+        points: 1,
+        topic: "Arithmetic",
+        options: [
+          { id: "a", text: "4" },
+          { id: "b", text: "5" },
+        ],
+        solution: { optionId: "a", explanation: "2 + 2 = 4" },
+      },
+    ],
+  };
+}
+
+beforeAll(async () => {
+  await applyD1Migrations(bindings.DB, bindings.TEST_MIGRATIONS);
+});
+
+beforeEach(async () => {
+  await bindings.DB.batch([
+    bindings.DB.prepare("DELETE FROM billing_webhook_events"),
+    bindings.DB.prepare("DELETE FROM subscriptions"),
+    bindings.DB.prepare("DELETE FROM oauth_tokens"),
+    bindings.DB.prepare("DELETE FROM oauth_authorization_codes"),
+    bindings.DB.prepare("DELETE FROM oauth_clients"),
+    bindings.DB.prepare("DELETE FROM quiz_attempt_items"),
+    bindings.DB.prepare("DELETE FROM quiz_attempts"),
+    bindings.DB.prepare("DELETE FROM documents_fts"),
+    bindings.DB.prepare("DELETE FROM document_states"),
+    bindings.DB.prepare("DELETE FROM document_versions"),
+    bindings.DB.prepare("DELETE FROM documents"),
+    bindings.DB.prepare("DELETE FROM folders"),
+    bindings.DB.prepare("DELETE FROM api_keys"),
+    bindings.DB.prepare("DELETE FROM workspace_members"),
+    bindings.DB.prepare("DELETE FROM workspaces WHERE id != ?").bind(
+      DEFAULT_WORKSPACE_ID,
+    ),
+    bindings.DB.prepare("DELETE FROM session"),
+    bindings.DB.prepare("DELETE FROM account"),
+    bindings.DB.prepare("DELETE FROM verification"),
+    bindings.DB.prepare("DELETE FROM user"),
+  ]);
+  const listed = await bindings.CONTENT_BUCKET.list();
+  if (listed.objects.length > 0) {
+    await bindings.CONTENT_BUCKET.delete(listed.objects.map((o) => o.key));
+  }
+  if (bindings.AUTH_KV) {
+    const kvKeys = await bindings.AUTH_KV.list();
+    for (const k of kvKeys.keys) {
+      await bindings.AUTH_KV.delete(k.name);
+    }
+  }
+});
+
+describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifecycles", () => {
+  it("enforces HMAC-SHA256 signature verification, multi-v1 key rotation, replay window, and production fail-closed", async () => {
+    const alice = await signUpUser({
+      name: "Alice Billing",
+      email: "alice-sig@example.com",
+      password: "Password123!",
+    });
+
+    const payload = {
+      id: "evt_sig_test_1",
+      type: "checkout.session.completed",
+      created: Math.floor(Date.now() / 1000),
+      data: {
+        object: {
+          mode: "subscription",
+          payment_status: "paid",
+          customer: "cus_sig_1",
+          subscription: "sub_sig_1",
+          client_reference_id: alice.workspaceId,
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "monthly",
+          },
+        },
+      },
+    };
+    const rawBody = JSON.stringify(payload);
+
+    // 1. Missing Stripe-Signature header -> 400
+    const missingSig = await mgmtFetch("/v1/billing/webhooks/stripe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: rawBody,
+    });
+    expect(missingSig.status).toBe(400);
+
+    // 2. Wrong secret -> 400
+    const wrongSig = await sendSignedStripeWebhook(payload, {
+      secret: "whsec_wrong_secret_1234567890",
+    });
+    expect(wrongSig.status).toBe(400);
+
+    // 3. Tampered body after signing -> 400
+    const validHeader = await core.signStripeWebhookHeader(
+      rawBody,
+      core.DEV_ONLY_STRIPE_WEBHOOK_SECRET,
+    );
+    const tampered = await mgmtFetch("/v1/billing/webhooks/stripe", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Stripe-Signature": validHeader,
+      },
+      body: rawBody.replace("monthly", "annual"),
+    });
+    expect(tampered.status).toBe(400);
+
+    // 4. Stale timestamp (> 300s replay attack) -> 400
+    const staleTs = Math.floor(Date.now() / 1000) - 600;
+    const staleRes = await sendSignedStripeWebhook(payload, {
+      timestampSeconds: staleTs,
+    });
+    expect(staleRes.status).toBe(400);
+
+    // 5. Production fail-closed: non-localhost without STRIPE_WEBHOOK_SECRET MUST throw 500
+    expect(() =>
+      core.resolveStripeWebhookSecret({}, "https://admin.111416.xyz"),
+    ).toThrow(/STRIPE_WEBHOOK_SECRET/);
+
+    // 6. Multi-v1 signature header (Stripe key rotation: old invalid v1 + valid current v1) -> 200
+    const rotatedRes = await sendSignedStripeWebhook(payload, {
+      extraV1: "00".repeat(32),
+    });
+    expect(rotatedRes.status).toBe(200);
+    const rotatedBody = (await rotatedRes.json()) as {
+      handled: boolean;
+      duplicate: boolean;
+      planTier: string;
+    };
+    expect(rotatedBody.handled).toBe(true);
+    expect(rotatedBody.duplicate).toBe(false);
+    expect(rotatedBody.planTier).toBe("demon");
+  });
+
+  it("handles monthly, annual, cancel-at-period-end, payment failure grace period, recovery, deletion, duplicate replays, and out-of-order events", async () => {
+    const alice = await signUpUser({
+      name: "Alice Lifecycle",
+      email: "alice-life@example.com",
+      password: "Password123!",
+    });
+
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    // Prime KV cache with initial Free state
+    const initialSession = (await (
+      await mgmtFetch("/v1/session", { headers: { Cookie: alice.cookie } })
+    ).json()) as SessionResponse;
+    expect(initialSession.activeWorkspace?.planTier).toBe("free");
+    expect(initialSession.entitlements?.tier).toBe("free");
+
+    // 1. Monthly subscription checkout completed -> upgrades workspace immediately & busts KV cache
+    const monthlyEvt = {
+      id: "evt_monthly_1",
+      type: "checkout.session.completed",
+      created: nowSec,
+      data: {
+        object: {
+          mode: "subscription",
+          payment_status: "paid",
+          customer: "cus_life_1",
+          subscription: "sub_life_1",
+          client_reference_id: alice.workspaceId,
+          current_period_start: nowSec,
+          current_period_end: nowSec + 30 * 86400,
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "monthly",
+          },
+        },
+      },
+    };
+    const r1 = await sendSignedStripeWebhook(monthlyEvt);
+    expect(r1.status).toBe(200);
+
+    // Replay the exact same webhook -> idempotent duplicate=true, handled=false!
+    const r1Dup = await sendSignedStripeWebhook(monthlyEvt);
+    expect(r1Dup.status).toBe(200);
+    expect((await r1Dup.json()) as Record<string, unknown>).toMatchObject({
+      duplicate: true,
+      handled: false,
+    });
+
+    const afterMonthly = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(afterMonthly.planTier).toBe("demon");
+    expect(afterMonthly.subscription?.billingCycle).toBe("monthly");
+    expect(afterMonthly.subscription?.status).toBe("active");
+
+    // 2. Upgrade to Annual via customer.subscription.updated
+    const annualEvt = {
+      id: "evt_annual_2",
+      type: "customer.subscription.updated",
+      created: nowSec + 10,
+      data: {
+        object: {
+          id: "sub_life_1",
+          customer: "cus_life_1",
+          status: "active",
+          cancel_at_period_end: false,
+          current_period_start: nowSec + 10,
+          current_period_end: nowSec + 365 * 86400,
+          items: {
+            data: [
+              {
+                quantity: 1,
+                price: { id: "price_annual_test", recurring: { interval: "year" } },
+              },
+            ],
+          },
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "annual",
+          },
+        },
+      },
+    };
+    const r2 = await sendSignedStripeWebhook(annualEvt);
+    expect(r2.status).toBe(200);
+
+    // 3. Out-of-order STALE event (created < nowSec + 10) must NOT clobber Annual back to Monthly!
+    const staleEvt = {
+      id: "evt_stale_monthly",
+      type: "customer.subscription.updated",
+      created: nowSec + 2,
+      data: {
+        object: {
+          id: "sub_life_1",
+          customer: "cus_life_1",
+          status: "canceled",
+          cancel_at_period_end: true,
+          current_period_start: nowSec,
+          current_period_end: nowSec + 30 * 86400,
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "monthly",
+          },
+        },
+      },
+    };
+    const rStale = await sendSignedStripeWebhook(staleEvt);
+    expect(rStale.status).toBe(200);
+    expect((await rStale.json()) as Record<string, unknown>).toMatchObject({
+      stale: true,
+      handled: false,
+    });
+
+    const afterStale = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(afterStale.planTier).toBe("demon");
+    expect(afterStale.subscription?.billingCycle).toBe("annual");
+    expect(afterStale.subscription?.status).toBe("active");
+
+    // 4. invoice.payment_failed -> marks past_due, retains Demon during 3-day dunning grace!
+    const failEvt = {
+      id: "evt_fail_3",
+      type: "invoice.payment_failed",
+      created: nowSec + 20,
+      data: {
+        object: {
+          customer: "cus_life_1",
+          subscription: "sub_life_1",
+        },
+      },
+    };
+    expect((await sendSignedStripeWebhook(failEvt)).status).toBe(200);
+    const afterFail = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(afterFail.subscription?.status).toBe("past_due");
+    expect(afterFail.planTier).toBe("demon");
+
+    // 5. invoice.paid -> recovers subscription back to active!
+    const paidEvt = {
+      id: "evt_paid_4",
+      type: "invoice.paid",
+      created: nowSec + 30,
+      data: {
+        object: {
+          customer: "cus_life_1",
+          subscription: "sub_life_1",
+          period_start: nowSec + 30,
+          period_end: nowSec + 365 * 86400,
+        },
+      },
+    };
+    expect((await sendSignedStripeWebhook(paidEvt)).status).toBe(200);
+    const afterPaid = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(afterPaid.subscription?.status).toBe("active");
+    expect(afterPaid.planTier).toBe("demon");
+
+    // 6. Cancel at period end keeps Demon access until period ends
+    const cancelAtEndEvt = {
+      id: "evt_cancel_end_5",
+      type: "customer.subscription.updated",
+      created: nowSec + 40,
+      data: {
+        object: {
+          id: "sub_life_1",
+          customer: "cus_life_1",
+          status: "active",
+          cancel_at_period_end: true,
+          current_period_start: nowSec + 30,
+          current_period_end: nowSec + 365 * 86400,
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "annual",
+          },
+        },
+      },
+    };
+    expect((await sendSignedStripeWebhook(cancelAtEndEvt)).status).toBe(200);
+    const afterCancelScheduled = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(afterCancelScheduled.planTier).toBe("demon");
+    expect(afterCancelScheduled.subscription?.cancelAtPeriodEnd).toBe(true);
+
+    // 7. customer.subscription.deleted -> immediately downgrades to Free & invalidates KV cache
+    const deleteEvt = {
+      id: "evt_deleted_6",
+      type: "customer.subscription.deleted",
+      created: nowSec + 50,
+      data: {
+        object: {
+          id: "sub_life_1",
+          customer: "cus_life_1",
+          current_period_start: nowSec + 30,
+          current_period_end: nowSec + 50,
+          metadata: { workspace_id: alice.workspaceId },
+        },
+      },
+    };
+    expect((await sendSignedStripeWebhook(deleteEvt)).status).toBe(200);
+
+    const afterDelete = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(afterDelete.planTier).toBe("free");
+    expect(afterDelete.entitlements.tier).toBe("free");
+    expect(afterDelete.subscription?.status).toBe("expired");
+  });
+
+  it("handles 4-month Semester Pass stacking, automatic lazy expiration (zero cron), charge.refunded revocation, and Stage 5 Centre seat limits", async () => {
+    const alice = await signUpUser({
+      name: "Alice Semester",
+      email: "alice-sem@example.com",
+      password: "Password123!",
+    });
+
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    // 1. Purchase 1st Semester Pass (4 months)
+    const pass1 = await sendSignedStripeWebhook({
+      id: "evt_sem_1",
+      type: "checkout.session.completed",
+      created: nowSec,
+      data: {
+        object: {
+          mode: "payment",
+          payment_status: "paid",
+          customer: "cus_sem_1",
+          client_reference_id: alice.workspaceId,
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "semester_pass",
+          },
+        },
+      },
+    });
+    expect(pass1.status).toBe(200);
+
+    const afterPass1 = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(afterPass1.planTier).toBe("demon");
+    expect(afterPass1.subscription?.billingCycle).toBe("semester_pass");
+    const firstEndMs = Date.parse(afterPass1.subscription!.currentPeriodEnd);
+
+    // 2. Purchasing a 2nd Semester Pass while active stacks +120 days!
+    const pass2 = await sendSignedStripeWebhook({
+      id: "evt_sem_2",
+      type: "checkout.session.completed",
+      created: nowSec + 5,
+      data: {
+        object: {
+          mode: "payment",
+          payment_status: "paid",
+          customer: "cus_sem_1",
+          client_reference_id: alice.workspaceId,
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "semester_pass",
+          },
+        },
+      },
+    });
+    expect(pass2.status).toBe(200);
+    const afterPass2 = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    const stackedEndMs = Date.parse(afterPass2.subscription!.currentPeriodEnd);
+    expect(stackedEndMs - firstEndMs).toBe(core.SEMESTER_PASS_DURATION_MS);
+
+    // 3. Lazy expiration: simulate time advancing past current_period_end (even with warm KV cache!)
+    const expiredCheck = await core.resolveWorkspaceEntitlements({
+      db: bindings.DB,
+      kv: bindings.AUTH_KV,
+      workspaceId: alice.workspaceId,
+      nowMs: stackedEndMs + 1000,
+    });
+    expect(expiredCheck.entitlements.tier).toBe("free");
+
+    // Verify D1 was lazily reconciled to expired + free!
+    const subAfterExpire = await bindings.DB.prepare(
+      "SELECT status FROM subscriptions WHERE workspace_id = ?",
+    )
+      .bind(alice.workspaceId)
+      .first<{ status: string }>();
+    expect(subAfterExpire?.status).toBe("expired");
+
+    // 4. Re-purchase a Semester Pass, then revoke via charge.refunded
+    await sendSignedStripeWebhook({
+      id: "evt_sem_3",
+      type: "checkout.session.completed",
+      created: nowSec + 10,
+      data: {
+        object: {
+          mode: "payment",
+          payment_status: "paid",
+          customer: "cus_sem_1",
+          client_reference_id: alice.workspaceId,
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "semester_pass",
+          },
+        },
+      },
+    });
+    expect(
+      (
+        (await (
+          await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+        ).json()) as BillingStatusResponse
+      ).planTier,
+    ).toBe("demon");
+
+    const refundRes = await sendSignedStripeWebhook({
+      id: "evt_sem_refund",
+      type: "charge.refunded",
+      created: nowSec + 20,
+      data: {
+        object: {
+          customer: "cus_sem_1",
+          refunded: true,
+          metadata: { workspace_id: alice.workspaceId },
+        },
+      },
+    });
+    expect(refundRes.status).toBe(200);
+    expect(
+      (
+        (await (
+          await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+        ).json()) as BillingStatusResponse
+      ).planTier,
+    ).toBe("free");
+
+    // 5. Stage 5 readiness: Centre tier seat_limit propagation via subscription webhook
+    const centreRes = await sendSignedStripeWebhook({
+      id: "evt_centre_seats",
+      type: "customer.subscription.created",
+      created: nowSec + 30,
+      data: {
+        object: {
+          id: "sub_centre_1",
+          customer: "cus_sem_1",
+          status: "active",
+          cancel_at_period_end: false,
+          current_period_start: nowSec + 30,
+          current_period_end: nowSec + 365 * 86400,
+          items: {
+            data: [{ quantity: 40, price: { id: "price_centre_yr", recurring: { interval: "year" } } }],
+          },
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "centre",
+            billing_cycle: "annual",
+            seat_limit: "40",
+          },
+        },
+      },
+    });
+    expect(centreRes.status).toBe(200);
+    const afterCentre = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(afterCentre.planTier).toBe("centre");
+    expect(afterCentre.entitlements.seatLimit).toBe(40);
+    expect(afterCentre.entitlements.maxVersionHistory).toBe(100);
+  });
+
+  it("enforces checkout/portal RBAC, session-only auth, open-redirect defense, and Stripe API adapter contract", async () => {
+    const alice = await signUpUser({
+      name: "Alice Checkout",
+      email: "alice-chk@example.com",
+      password: "Password123!",
+    });
+
+    // API key cannot initiate checkout or portal (session-only!)
+    const keyRes = await mgmtFetch("/v1/api-keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ name: "CLI Key" }),
+    });
+    const apiKey = (await keyRes.json()) as CreatedApiKey;
+
+    const apiKeyCheckout = await mgmtFetch("/v1/billing/checkout", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey.key}`,
+      },
+      body: JSON.stringify({ planId: "demon_annual" }),
+    });
+    expect(apiKeyCheckout.status).toBe(403);
+
+    // Open-redirect URLs must be rejected (400 INVALID_RETURN_URL)
+    for (const badPath of [
+      "https://evil.example/steal",
+      "//evil.example/steal",
+      "/\\evil.example",
+    ]) {
+      const badRes = await mgmtFetch("/v1/billing/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+        body: JSON.stringify({
+          planId: "demon_annual",
+          successPath: badPath,
+        }),
+      });
+      expect(badRes.status).toBe(400);
+    }
+
+    // Mocked Stripe fetch proves exact Stripe Checkout + Customer Portal adapter params & Idempotency-Key
+    const calls: Array<{ url: string; body: string; headers: HeadersInit }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const body = String(init?.body ?? "");
+      calls.push({ url, body, headers: init?.headers ?? {} });
+      if (url.endsWith("/checkout/sessions")) {
+        return Response.json({
+          id: "cs_test_123",
+          url: "https://checkout.stripe.com/c/pay/cs_test_123",
+        });
+      }
+      if (url.endsWith("/billing_portal/sessions")) {
+        return Response.json({
+          url: "https://billing.stripe.com/p/session/bps_test_123",
+        });
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    const stripeEnv: core.BillingEnvConfig = {
+      STRIPE_SECRET_KEY: "sk_test_mock_1234567890",
+      STRIPE_PRICE_DEMON_ANNUAL: "price_demon_yr",
+      STRIPE_PRICE_DEMON_SEMESTER_PASS: "price_demon_sem",
+    };
+    const provider = new core.StripeBillingProvider(
+      stripeEnv,
+      origin,
+      mockFetch,
+    );
+    const coreCtx = core.createCoreContext({
+      db: bindings.DB,
+      bucket: bindings.CONTENT_BUCKET,
+      actor: {
+        userId: alice.user.id,
+        workspaceId: alice.workspaceId,
+        role: "owner",
+        authMethod: "session",
+        scopes: ["*"],
+      },
+      contentBaseUrl: "http://localhost:8788/d/{id}",
+    });
+
+    const chk = await core.createWorkspaceCheckoutSession(
+      coreCtx,
+      { planId: "demon_semester_pass" },
+      stripeEnv,
+      origin,
+      { userEmail: alice.user.email, provider },
+    );
+    expect(chk.sessionId).toBe("cs_test_123");
+    expect(chk.url).toContain("checkout.stripe.com");
+    expect(calls[0].body).toContain("mode=payment");
+    expect(calls[0].body).toContain("customer_creation=always");
+    expect(calls[0].body).toContain(`client_reference_id=${alice.workspaceId}`);
+    expect(
+      (calls[0].headers as Record<string, string>)["Idempotency-Key"],
+    ).toContain(alice.workspaceId);
+
+    // Seed subscription customer so portal opens cleanly
+    await sendSignedStripeWebhook({
+      id: "evt_portal_seed",
+      type: "checkout.session.completed",
+      created: Math.floor(Date.now() / 1000),
+      data: {
+        object: {
+          mode: "subscription",
+          payment_status: "paid",
+          customer: "cus_portal_99",
+          subscription: "sub_portal_99",
+          client_reference_id: alice.workspaceId,
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "annual",
+          },
+        },
+      },
+    });
+    const portal = await core.createWorkspacePortalSession(
+      coreCtx,
+      { returnPath: "/" },
+      stripeEnv,
+      origin,
+      { provider },
+    );
+    expect(portal.url).toContain("billing.stripe.com");
+    expect(calls[1].body).toContain("customer=cus_portal_99");
+  });
+});
+
+describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & Content Worker)", () => {
+  it("enforces Free quotas (20 docs, 1 MiB HTML, 25 MiB storage, 1 API key, 3 cloud-synced docs, 128 KiB state, 5 versions, Exam/Mistakes/Growth/Restore/Passcode gates) and unlocks everything on Demon", async () => {
+    const alice = await signUpUser({
+      name: "Alice Free",
+      email: "alice-quotas@example.com",
+      password: "Password123!",
+    });
+
+    // 1. Free HTML size limit: 1 MiB + 1 byte -> 413
+    const over1Mib = await mgmtFetch("/v1/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({
+        title: "Huge HTML",
+        filename: "huge.html",
+        html: "a".repeat(MAX_HTML_BYTES + 1),
+      }),
+    });
+    expect(over1Mib.status).toBe(413);
+
+    // 2. Free API key limit: 1st succeeds, 2nd fails with 403 API_KEY_QUOTA_EXCEEDED
+    const key1Res = await mgmtFetch("/v1/api-keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ name: "Key 1" }),
+    });
+    expect(key1Res.status).toBe(201);
+    const key1 = (await key1Res.json()) as CreatedApiKey;
+
+    const key2Res = await mgmtFetch("/v1/api-keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ name: "Key 2" }),
+    });
+    expect(key2Res.status).toBe(403);
+    expect(((await key2Res.json()) as { error: { code: string } }).error.code).toBe(
+      "API_KEY_QUOTA_EXCEEDED",
+    );
+
+    // 3. Create a quiz on Free: Practice mode works, Exam Mode -> 403 PLAN_UPGRADE_REQUIRED
+    const quizRes = await mgmtFetch("/v1/quizzes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ quiz: sampleQuiz("Free Quiz") }),
+    });
+    expect(quizRes.status).toBe(201);
+    const quizDoc = ((await quizRes.json()) as { document: DocumentMetadata })
+      .document;
+
+    const practiceStart = await mgmtFetch(
+      `/v1/quizzes/${quizDoc.id}/attempts`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+        body: JSON.stringify({ mode: "practice" }),
+      },
+    );
+    expect(practiceStart.status).toBe(201);
+
+    const examStartFree = await mgmtFetch(
+      `/v1/quizzes/${quizDoc.id}/attempts`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+        body: JSON.stringify({ mode: "exam" }),
+      },
+    );
+    expect(examStartFree.status).toBe(403);
+    expect(
+      ((await examStartFree.json()) as { error: { code: string } }).error.code,
+    ).toBe("PLAN_UPGRADE_REQUIRED");
+
+    // 4. Mistake Bank, Retry Quiz & Growth Analytics -> 403 on Free (both REST and MCP!)
+    // Core MCP tools (list_documents) remain 100% INCLUDED on Free!
+    expect(
+      (
+        await mgmtFetch("/v1/analytics/mistakes", {
+          headers: { Cookie: alice.cookie },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await mgmtFetch("/v1/analytics/growth?days=30", {
+          headers: { Cookie: alice.cookie },
+        })
+      ).status,
+    ).toBe(403);
+
+    const mcpListFree = (await (
+      await mgmtFetch("/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key1.key}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "list_documents", arguments: {} },
+        }),
+      })
+    ).json()) as { result: { isError: boolean } };
+    expect(mcpListFree.result.isError).toBe(false);
+
+    const mcpGrowthFree = (await (
+      await mgmtFetch("/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key1.key}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "get_growth_summary", arguments: { days: 30 } },
+        }),
+      })
+    ).json()) as {
+      result: {
+        isError: boolean;
+        content: Array<{ type: string; text: string }>;
+      };
+    };
+    expect(mcpGrowthFree.result.isError).toBe(true);
+    expect(
+      (JSON.parse(mcpGrowthFree.result.content[0].text) as { error: { code: string } })
+        .error.code,
+    ).toBe("PLAN_UPGRADE_REQUIRED");
+
+    // 5. Create 4 unlisted HTML documents to test cloud-sync limit (3 docs Free) & 128 KiB state cap
+    const htmlDocs: DocumentMetadata[] = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await mgmtFetch("/v1/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+        body: JSON.stringify({
+          title: `Doc ${i + 1}`,
+          filename: `doc-${i + 1}.html`,
+          html: `<!doctype html><html><body>Doc ${i + 1}</body></html>`,
+          visibility: "unlisted",
+        }),
+      });
+      expect(r.status).toBe(201);
+      htmlDocs.push((await r.json()) as DocumentMetadata);
+    }
+
+    // State > 128 KiB on Free -> 413 STATE_TOO_LARGE
+    const over128kState = await content.fetch(
+      new Request(`http://localhost:8788/api/v1/documents/${htmlDocs[0].id}/state`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data: "x".repeat(MAX_FREE_STATE_BYTES + 100) }),
+      }),
+      contentEnv,
+    );
+    expect(over128kState.status).toBe(413);
+
+    // First 3 documents can cloud-sync; 4th hits 403 CLOUD_SYNC_QUOTA_EXCEEDED!
+    for (let i = 0; i < 3; i++) {
+      const st = await content.fetch(
+        new Request(
+          `http://localhost:8788/api/v1/documents/${htmlDocs[i].id}/state`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ data: { idx: i } }),
+          },
+        ),
+        contentEnv,
+      );
+      expect(st.status).toBe(201);
+    }
+    const fourthSync = await content.fetch(
+      new Request(
+        `http://localhost:8788/api/v1/documents/${htmlDocs[3].id}/state`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: { idx: 3 } }),
+        },
+      ),
+      contentEnv,
+    );
+    expect(fourthSync.status).toBe(403);
+    expect(
+      ((await fourthSync.json()) as { error: { code: string } }).error.code,
+    ).toBe("CLOUD_SYNC_QUOTA_EXCEEDED");
+
+    // 6. Version history capped at 5 on Free + Restore blocked (403)
+    let curDoc = htmlDocs[0];
+    for (let v = 2; v <= 6; v++) {
+      const rep = await mgmtFetch(`/v1/documents/${curDoc.id}/content`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          Cookie: alice.cookie,
+          "If-Match": `"${curDoc.version}"`,
+        },
+        body: `<!doctype html><html><body>Version ${v}</body></html>`,
+      });
+      expect(rep.status).toBe(200);
+      curDoc = (await rep.json()) as DocumentMetadata;
+    }
+    const freeVersions = (await (
+      await mgmtFetch(`/v1/documents/${curDoc.id}/versions`, {
+        headers: { Cookie: alice.cookie },
+      })
+    ).json()) as DocumentVersionList;
+    expect(freeVersions.versions).toHaveLength(5);
+
+    const freeRestore = await mgmtFetch(
+      `/v1/documents/${curDoc.id}/versions/1/restore`,
+      {
+        method: "POST",
+        headers: { Cookie: alice.cookie, "If-Match": `"${curDoc.version}"` },
+      },
+    );
+    expect(freeRestore.status).toBe(403);
+
+    // 7. Passcode & Expiry blocked on Free (403)
+    const freePasscode = await mgmtFetch(`/v1/documents/${curDoc.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: alice.cookie,
+        "If-Match": `"${curDoc.version}"`,
+      },
+      body: JSON.stringify({ passcode: "secret123" }),
+    });
+    expect(freePasscode.status).toBe(403);
+
+    // 8. Document count quota: create up to 20 total docs (we already have 1 quiz + 4 html = 5)
+    for (let i = 5; i < 20; i++) {
+      const r = await mgmtFetch("/v1/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+        body: JSON.stringify({
+          title: `Fill ${i}`,
+          filename: `fill-${i}.html`,
+          html: `<p>${i}</p>`,
+        }),
+      });
+      expect(r.status).toBe(201);
+    }
+    const doc21 = await mgmtFetch("/v1/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({
+        title: "Doc 21",
+        filename: "doc-21.html",
+        html: "<p>21</p>",
+      }),
+    });
+    expect(doc21.status).toBe(403);
+    expect(((await doc21.json()) as { error: { code: string } }).error.code).toBe(
+      "DOCUMENT_QUOTA_EXCEEDED",
+    );
+
+    // 9. UPGRADE TO DEMON via signed Stripe webhook -> EVERY single cap & feature unlocks!
+    const upgradeRes = await sendSignedStripeWebhook({
+      id: "evt_unlock_demon",
+      type: "checkout.session.completed",
+      created: Math.floor(Date.now() / 1000),
+      data: {
+        object: {
+          mode: "subscription",
+          payment_status: "paid",
+          customer: "cus_unlock_1",
+          subscription: "sub_unlock_1",
+          client_reference_id: alice.workspaceId,
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "annual",
+          },
+        },
+      },
+    });
+    expect(upgradeRes.status).toBe(200);
+
+    // 21st doc succeeds!
+    const doc21Demon = await mgmtFetch("/v1/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({
+        title: "Doc 21 Demon",
+        filename: "doc-21.html",
+        html: "a".repeat(MAX_HTML_BYTES + 1024), // > 1 MiB HTML now allowed!
+      }),
+    });
+    expect(doc21Demon.status).toBe(201);
+
+    // 2nd API key succeeds!
+    const key2Demon = await mgmtFetch("/v1/api-keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ name: "Key 2 Demon" }),
+    });
+    expect(key2Demon.status).toBe(201);
+
+    // 4th cloud-synced doc with > 128 KiB (up to 1 MiB) state succeeds!
+    const fourthSyncDemon = await content.fetch(
+      new Request(
+        `http://localhost:8788/api/v1/documents/${htmlDocs[3].id}/state`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            data: "z".repeat(MAX_FREE_STATE_BYTES + 1024),
+          }),
+        },
+      ),
+      contentEnv,
+    );
+    expect(fourthSyncDemon.status).toBe(201);
+
+    // State > 1 MiB even on Demon -> 413
+    const over1MibState = await content.fetch(
+      new Request(
+        `http://localhost:8788/api/v1/documents/${htmlDocs[3].id}/state`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: "z".repeat(MAX_DEMON_STATE_BYTES + 100) }),
+        },
+      ),
+      contentEnv,
+    );
+    expect(over1MibState.status).toBe(413);
+
+    // All 6 versions visible & Restore v1 succeeds!
+    const demonVersions = (await (
+      await mgmtFetch(`/v1/documents/${curDoc.id}/versions`, {
+        headers: { Cookie: alice.cookie },
+      })
+    ).json()) as DocumentVersionList;
+    expect(demonVersions.versions).toHaveLength(6);
+
+    const demonRestore = await mgmtFetch(
+      `/v1/documents/${curDoc.id}/versions/1/restore`,
+      {
+        method: "POST",
+        headers: { Cookie: alice.cookie, "If-Match": `"${curDoc.version}"` },
+      },
+    );
+    expect(demonRestore.status).toBe(200);
+
+    // Exam Mode, Mistake Bank, Growth Analytics (REST & MCP) all succeed!
+    expect(
+      (
+        await mgmtFetch(`/v1/quizzes/${quizDoc.id}/attempts`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+          body: JSON.stringify({ mode: "exam" }),
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await mgmtFetch("/v1/analytics/mistakes", {
+          headers: { Cookie: alice.cookie },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await mgmtFetch("/v1/analytics/growth?days=30", {
+          headers: { Cookie: alice.cookie },
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("enforces passcode-protected and expiring share links across HTML (/d/:id + /unlock) and Quiz (/v1/public/quizzes/:id), rotating cookies on passcode change", async () => {
+    const alice = await signUpUser({
+      name: "Alice Share",
+      email: "alice-share@example.com",
+      password: "Password123!",
+    });
+
+    // Upgrade to Demon
+    await sendSignedStripeWebhook({
+      id: "evt_share_demon",
+      type: "checkout.session.completed",
+      created: Math.floor(Date.now() / 1000),
+      data: {
+        object: {
+          mode: "subscription",
+          payment_status: "paid",
+          customer: "cus_share_1",
+          subscription: "sub_share_1",
+          client_reference_id: alice.workspaceId,
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "monthly",
+          },
+        },
+      },
+    });
+
+    // 1. HTML document with passcode
+    const htmlDoc = (await (
+      await mgmtFetch("/v1/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+        body: JSON.stringify({
+          title: "Secret Notes",
+          filename: "secret.html",
+          html: "<!doctype html><html><body><h1>TOP SECRET FORMULA</h1></body></html>",
+          visibility: "unlisted",
+        }),
+      })
+    ).json()) as DocumentMetadata;
+
+    const futureIso = new Date(Date.now() + 3600_000).toISOString();
+    const patchedHtml = (await (
+      await mgmtFetch(`/v1/documents/${htmlDoc.id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: alice.cookie,
+          "If-Match": `"${htmlDoc.version}"`,
+        },
+        body: JSON.stringify({
+          passcode: "bonsai-42",
+          expiresAt: futureIso,
+        }),
+      })
+    ).json()) as DocumentMetadata;
+    expect(patchedHtml.hasPasscode).toBe(true);
+    expect(patchedHtml.expiresAt).toBe(futureIso);
+
+    // Anonymous GET /d/:id -> 401 passcode gate HTML (never leaks body!)
+    const gatedRes = await content.fetch(
+      new Request(`http://localhost:8788/d/${htmlDoc.id}`),
+      contentEnv,
+    );
+    expect(gatedRes.status).toBe(401);
+    const gatedHtml = await gatedRes.text();
+    expect(gatedHtml).toContain("Passcode protected");
+    expect(gatedHtml).not.toContain("TOP SECRET FORMULA");
+
+    // Wrong passcode via POST /d/:id/unlock -> 401 error page
+    const wrongUnlock = await content.fetch(
+      new Request(`http://localhost:8788/d/${htmlDoc.id}/unlock`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Origin: "http://localhost:8788",
+        },
+        body: "passcode=wrong-guess",
+      }),
+      contentEnv,
+    );
+    expect(wrongUnlock.status).toBe(401);
+
+    // Correct passcode -> 303 redirect with HttpOnly unlock cookie!
+    const okUnlock = await content.fetch(
+      new Request(`http://localhost:8788/d/${htmlDoc.id}/unlock`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Origin: "http://localhost:8788",
+        },
+        body: "passcode=bonsai-42",
+      }),
+      contentEnv,
+    );
+    expect(okUnlock.status).toBe(303);
+    const unlockCookie = extractCookieHeader(okUnlock);
+    expect(unlockCookie).toContain("hd_pass_");
+
+    // GET /d/:id with unlock cookie -> 200 full HTML!
+    const unlockedRes = await content.fetch(
+      new Request(`http://localhost:8788/d/${htmlDoc.id}`, {
+        headers: { Cookie: unlockCookie },
+      }),
+      contentEnv,
+    );
+    expect(unlockedRes.status).toBe(200);
+    expect(await unlockedRes.text()).toContain("TOP SECRET FORMULA");
+
+    // Rotating the passcode immediately invalidates the old unlock cookie!
+    const rotated = (await (
+      await mgmtFetch(`/v1/documents/${htmlDoc.id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: alice.cookie,
+          "If-Match": `"${patchedHtml.version}"`,
+        },
+        body: JSON.stringify({ passcode: "new-secret-99" }),
+      })
+    ).json()) as DocumentMetadata;
+    expect(rotated.hasPasscode).toBe(true);
+
+    const staleCookieRes = await content.fetch(
+      new Request(`http://localhost:8788/d/${htmlDoc.id}`, {
+        headers: { Cookie: unlockCookie },
+      }),
+      contentEnv,
+    );
+    expect(staleCookieRes.status).toBe(401);
+
+    // Authenticated owner with Viewer JWT bypasses passcode gate cleanly
+    const vtRes = (await (
+      await mgmtFetch(`/v1/documents/${htmlDoc.id}/viewer-token`, {
+        method: "POST",
+        headers: { Cookie: alice.cookie },
+      })
+    ).json()) as { token: string };
+    const ownerView = await content.fetch(
+      new Request(`http://localhost:8788/d/${htmlDoc.id}?vt=${vtRes.token}`),
+      contentEnv,
+    );
+    expect(ownerView.status).toBe(200);
+    expect(await ownerView.text()).toContain("TOP SECRET FORMULA");
+
+    // 2. Quiz with passcode + expiration
+    const quizDoc = (
+      (await (
+        await mgmtFetch("/v1/quizzes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+          body: JSON.stringify({
+            quiz: sampleQuiz("Locked Quiz"),
+            visibility: "unlisted",
+          }),
+        })
+      ).json()) as { document: DocumentMetadata }
+    ).document;
+
+    await mgmtFetch(`/v1/documents/${quizDoc.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: alice.cookie,
+        "If-Match": `"${quizDoc.version}"`,
+      },
+      body: JSON.stringify({ passcode: "quiz-key-7" }),
+    });
+
+    // Missing passcode -> 401 PASSCODE_REQUIRED
+    const noPassQuiz = await mgmtFetch(`/v1/public/quizzes/${quizDoc.id}`);
+    expect(noPassQuiz.status).toBe(401);
+    expect(
+      ((await noPassQuiz.json()) as { error: { code: string } }).error.code,
+    ).toBe("PASSCODE_REQUIRED");
+
+    // Wrong passcode -> 403 INVALID_PASSCODE
+    const badPassQuiz = await mgmtFetch(`/v1/public/quizzes/${quizDoc.id}`, {
+      headers: { [PASSCODE_HEADER]: "nope" },
+    });
+    expect(badPassQuiz.status).toBe(403);
+
+    // Right passcode -> 200 quiz + 200 public grade!
+    const okQuiz = await mgmtFetch(`/v1/public/quizzes/${quizDoc.id}`, {
+      headers: { [PASSCODE_HEADER]: "quiz-key-7" },
+    });
+    expect(okQuiz.status).toBe(200);
+
+    const okGrade = await mgmtFetch(`/v1/public/quizzes/${quizDoc.id}/grade`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        [PASSCODE_HEADER]: "quiz-key-7",
+      },
+      body: JSON.stringify({ answers: { q1: "a" }, mode: "practice" }),
+    });
+    expect(okGrade.status).toBe(200);
+
+    // Expired link -> 410 DOCUMENT_EXPIRED
+    await bindings.DB.prepare(
+      "UPDATE documents SET expires_at = ? WHERE id = ?",
+    )
+      .bind(new Date(Date.now() - 60_000).toISOString(), quizDoc.id)
+      .run();
+    const expiredQuiz = await mgmtFetch(`/v1/public/quizzes/${quizDoc.id}`, {
+      headers: { [PASSCODE_HEADER]: "quiz-key-7" },
+    });
+    expect(expiredQuiz.status).toBe(410);
+  });
+});

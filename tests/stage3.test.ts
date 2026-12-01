@@ -15,6 +15,7 @@ import {
   type QuizDocumentV1,
 } from "../packages/contracts/src/index";
 import { gradeQuizAttempt } from "../packages/core/src/quiz-grader";
+import { invalidateWorkspaceEntitlementsCache } from "../packages/core/src/entitlements";
 
 const bindings = env as ManagementEnv & {
   TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
@@ -64,6 +65,21 @@ async function signUpUser(input: {
     user: { id: string; email: string; name: string };
   };
   return { user: body.user, cookie };
+}
+
+async function upgradeUserWorkspaceToDemon(cookie: string) {
+  const session = (await (
+    await mgmtFetch("/v1/session", { headers: { Cookie: cookie } })
+  ).json()) as { activeWorkspace: { id: string } };
+  await bindings.DB.prepare(
+    "UPDATE workspaces SET plan_tier = 'demon' WHERE id = ?",
+  )
+    .bind(session.activeWorkspace.id)
+    .run();
+  await invalidateWorkspaceEntitlementsCache(
+    bindings.AUTH_KV,
+    session.activeWorkspace.id,
+  );
 }
 
 async function sha256Base64Url(input: string): Promise<string> {
@@ -465,6 +481,8 @@ describe("Stage 3: Quiz Lifecycle, Anti-Cheat Exam API, Pinned Versions, Mistake
       email: "alice-s3@example.com",
       password: "Password123!",
     });
+    // Exam Mode, Mistake Bank & Growth Summary are Demon-tier features in Stage 4.
+    await upgradeUserWorkspaceToDemon(alice.cookie);
 
     // 1. Create quiz v1
     const createRes = await mgmtFetch("/v1/quizzes", {
@@ -879,6 +897,8 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
       email: "alice-mcp@example.com",
       password: "Password123!",
     });
+    // MCP get_growth_summary & get_missed_questions are Demon-tier features in Stage 4.
+    await upgradeUserWorkspaceToDemon(alice.cookie);
     const bob = await signUpUser({
       name: "Bob Intruder",
       email: "bob-mcp@example.com",
