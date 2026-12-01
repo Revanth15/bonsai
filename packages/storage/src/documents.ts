@@ -366,6 +366,12 @@ export async function replaceDocumentContentVersion(
     versionId: string;
     createdBy: string | null;
     changeSummary: string | null;
+    questionCount?: number | null;
+    title?: string;
+    hasSubject?: boolean;
+    subject?: string | null;
+    hasTags?: boolean;
+    tagsJson?: string;
     now: string;
   },
 ): Promise<DocumentMetadataRow | null> {
@@ -378,6 +384,10 @@ export async function replaceDocumentContentVersion(
              html = NULL,
              size_bytes = ?,
              content_sha256 = ?,
+             question_count = CASE WHEN ? THEN ? ELSE question_count END,
+             title = COALESCE(?, title),
+             subject = CASE WHEN ? THEN ? ELSE subject END,
+             tags_json = CASE WHEN ? THEN ? ELSE tags_json END,
              updated_at = ?,
              version = version + 1
          WHERE id = ? AND workspace_id = ? AND version = ?
@@ -387,6 +397,13 @@ export async function replaceDocumentContentVersion(
         params.r2Key,
         params.sizeBytes,
         params.contentSha256,
+        params.questionCount !== undefined ? 1 : 0,
+        params.questionCount ?? null,
+        params.title ?? null,
+        params.hasSubject ? 1 : 0,
+        params.subject ?? null,
+        params.hasTags ? 1 : 0,
+        params.tagsJson ?? "[]",
         params.now,
         params.documentId,
         params.workspaceId,
@@ -441,6 +458,12 @@ export async function replaceDocumentContentVersion(
 
   const updated =
     (results[0]?.results?.[0] as DocumentMetadataRow | undefined) ?? null;
+  if (
+    updated &&
+    (params.title !== undefined || params.hasSubject || params.hasTags)
+  ) {
+    await syncDocumentFts(db, updated);
+  }
   return updated;
 }
 
@@ -567,10 +590,16 @@ export async function deleteDocumentRow(
 
   const versions = await listDocumentVersions(db, documentId, 1000);
   const r2Keys = new Set<string>();
-  if (existing.r2_key) r2Keys.add(existing.r2_key);
+  const addKeyWithCompanion = (key: string) => {
+    r2Keys.add(key);
+    if (key.endsWith(".quiz.json")) {
+      r2Keys.add(key.slice(0, -".quiz.json".length) + ".quiz.public.json");
+    }
+  };
+  if (existing.r2_key) addKeyWithCompanion(existing.r2_key);
   let versionBytes = 0;
   for (const v of versions) {
-    r2Keys.add(v.r2_key);
+    addKeyWithCompanion(v.r2_key);
     versionBytes += v.size_bytes;
   }
   const freedBytes = versionBytes > 0 ? versionBytes : existing.size_bytes;

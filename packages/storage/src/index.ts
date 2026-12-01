@@ -6,3 +6,5 @@ export * from "./members";
 export * from "./api-keys";
 export * from "./documents";
 export * from "./states";
+export * from "./attempts";
+export * from "./oauth";
