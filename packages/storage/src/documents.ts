@@ -34,12 +34,14 @@ export interface DocumentContentPointerRow {
   id: string;
   workspace_id: string;
   kind: DocumentKind;
+  title: string;
   filename: string;
   r2_key: string | null;
   size_bytes: number;
   version: number;
   content_sha256: string;
   visibility: DocumentVisibility;
+  passcode_hash: string | null;
   expires_at: string | null;
 }
 
@@ -174,7 +176,7 @@ export function getDocumentContentPointer(
   workspaceId?: string,
 ) {
   const cols =
-    "id,workspace_id,kind,filename,r2_key,size_bytes,version,content_sha256,visibility,expires_at";
+    "id,workspace_id,kind,title,filename,r2_key,size_bytes,version,content_sha256,visibility,passcode_hash,expires_at";
   const query = workspaceId
     ? db
         .prepare(`SELECT ${cols} FROM documents WHERE id=? AND workspace_id=?`)
@@ -482,6 +484,10 @@ export async function updateDocumentMetadataRow(
     hasTags?: boolean;
     tagsJson?: string;
     visibility?: DocumentVisibility;
+    hasPasscodeHash?: boolean;
+    passcodeHash?: string | null;
+    hasExpiresAt?: boolean;
+    expiresAt?: string | null;
     now: string;
   },
 ): Promise<DocumentMetadataRow | null> {
@@ -494,6 +500,8 @@ export async function updateDocumentMetadataRow(
            subject = CASE WHEN ? THEN ? ELSE subject END,
            tags_json = CASE WHEN ? THEN ? ELSE tags_json END,
            visibility = COALESCE(?, visibility),
+           passcode_hash = CASE WHEN ? THEN ? ELSE passcode_hash END,
+           expires_at = CASE WHEN ? THEN ? ELSE expires_at END,
            updated_at = ?,
            version = version + 1
        WHERE id = ? AND workspace_id = ? AND version = ?
@@ -509,6 +517,10 @@ export async function updateDocumentMetadataRow(
       params.hasTags ? 1 : 0,
       params.tagsJson ?? "[]",
       params.visibility ?? null,
+      params.hasPasscodeHash ? 1 : 0,
+      params.passcodeHash ?? null,
+      params.hasExpiresAt ? 1 : 0,
+      params.expiresAt ?? null,
       params.now,
       params.documentId,
       params.workspaceId,

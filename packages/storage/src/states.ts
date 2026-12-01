@@ -245,3 +245,30 @@ export function claimDocumentState(
     )
     .first<DocumentStateRow>();
 }
+
+export async function countWorkspaceCloudSyncedDocuments(
+  db: D1Queryable,
+  workspaceId: string,
+): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(DISTINCT ds.document_id) AS count
+       FROM document_states ds
+       JOIN documents d ON d.id = ds.document_id
+       WHERE d.workspace_id = ?`,
+    )
+    .bind(workspaceId)
+    .first<{ count: number }>();
+  return row?.count ?? 0;
+}
+
+export async function documentHasAnyCloudState(
+  db: D1Queryable,
+  documentId: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 AS ok FROM document_states WHERE document_id = ? LIMIT 1")
+    .bind(documentId)
+    .first<{ ok: number }>();
+  return Boolean(row);
+}

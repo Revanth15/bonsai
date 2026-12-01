@@ -3,6 +3,7 @@ export const DEFAULT_WORKSPACE_SLUG = "default";
 
 export const MAX_HTML_BYTES = 1024 * 1024;
 export const MAX_DEMON_HTML_BYTES = 10 * 1024 * 1024;
+export const MAX_FREE_STATE_BYTES = 128 * 1024;
 export const MAX_STATE_BYTES = 512 * 1024;
 export const MAX_DEMON_STATE_BYTES = 1024 * 1024;
 export const MAX_TAGS_PER_DOCUMENT = 20;
@@ -10,6 +11,9 @@ export const MAX_TAG_LENGTH = 40;
 export const MAX_SUBJECT_LENGTH = 80;
 export const MAX_FOLDER_NAME_LENGTH = 100;
 export const MAX_CHANGE_SUMMARY_LENGTH = 200;
+export const PASSCODE_MIN_LENGTH = 4;
+export const PASSCODE_MAX_LENGTH = 64;
+export const PASSCODE_HEADER = "X-Document-Passcode";
 
 export const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -86,6 +90,7 @@ export interface SessionResponse {
   user: UserProfile | null;
   activeWorkspace: WorkspaceMembershipSummary | null;
   workspaces: WorkspaceMembershipSummary[];
+  entitlements?: WorkspaceEntitlementsSummary;
   providers: AuthProvidersInfo;
 }
 
@@ -467,6 +472,96 @@ export function buildAiTutorDeepLinks(attemptId: string): AiTutorDeepLinks {
     claudeUrl: `https://claude.ai/new?q=${encoded}`,
     chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
   };
+}
+
+// --- Stage 4: Monetization, Billing & Entitlements ---
+
+export type BillingProviderName = "stripe" | "paddle" | "polar";
+export type BillingCycle = "monthly" | "annual" | "semester_pass";
+export type SubscriptionStatus =
+  | "active"
+  | "trialing"
+  | "past_due"
+  | "canceled"
+  | "expired";
+export type CheckoutPlanId =
+  | "demon_monthly"
+  | "demon_annual"
+  | "demon_semester_pass"
+  | "centre_monthly"
+  | "centre_annual";
+
+export interface WorkspaceEntitlementsSummary {
+  tier: PlanTier;
+  maxDocuments: number;
+  maxHtmlBytes: number;
+  maxStorageBytes: number;
+  maxStateBytes: number;
+  maxCloudSyncedDocs: number | null;
+  maxVersionHistory: number;
+  canRestoreVersions: boolean;
+  canUsePasscodeLinks: boolean;
+  canUseExamMode: boolean;
+  canUseMistakeBank: boolean;
+  canUseGrowthAnalytics: boolean;
+  canExportPdf: boolean;
+  maxApiKeys: number;
+  seatLimit: number;
+}
+
+export interface SubscriptionSummary {
+  id: string;
+  workspaceId: string;
+  provider: BillingProviderName;
+  planTier: PlanTier;
+  billingCycle: BillingCycle;
+  status: SubscriptionStatus;
+  seatLimit: number;
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+  cancelAtPeriodEnd: boolean;
+  updatedAt: string;
+}
+
+export interface WorkspaceUsageSummary {
+  documentCount: number;
+  storageUsedBytes: number;
+  cloudSyncedDocCount: number;
+  activeApiKeyCount: number;
+}
+
+export interface BillingPlanOffer {
+  id: CheckoutPlanId;
+  tier: PlanTier;
+  billingCycle: BillingCycle;
+  name: string;
+  priceCents: number;
+  currency: "usd";
+  intervalLabel: string;
+  badge?: string;
+  available: boolean;
+}
+
+export interface BillingStatusResponse {
+  workspaceId: string;
+  workspaceName: string;
+  workspaceType: WorkspaceType;
+  planTier: PlanTier;
+  entitlements: WorkspaceEntitlementsSummary;
+  usage: WorkspaceUsageSummary;
+  subscription: SubscriptionSummary | null;
+  stripeConfigured: boolean;
+  canManageBilling: boolean;
+  offers: BillingPlanOffer[];
+}
+
+export interface CheckoutSessionResponse {
+  url: string;
+  sessionId: string;
+}
+
+export interface PortalSessionResponse {
+  url: string;
 }
 
 export * from "./quiz";
