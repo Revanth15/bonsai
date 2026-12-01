@@ -1062,10 +1062,52 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
 }
 
 @media print {
+  :root,
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --frame-bg: #ffffff;
+    --surface: #ffffff;
+    --surface-sub: #fafafa;
+    --surface-elevated: #f5f5f5;
+    --surface-hover: #f5f5f5;
+    --surface-active: #efefef;
+    --border: #d4d4d4;
+    --border-strong: #bdbdbd;
+    --border-hover: #a3a3a3;
+    --border-focus: #737373;
+    --text: #111111;
+    --text-secondary: #404040;
+    --muted: #666666;
+    --accent: #1f8a58;
+    --accent-hover: #197349;
+    --accent-soft: rgba(31, 138, 88, 0.08);
+    --accent-border: rgba(31, 138, 88, 0.35);
+    --accent-text: #197349;
+    --danger: #c6362e;
+    --danger-bg: rgba(198, 54, 46, 0.08);
+    --danger-border: rgba(198, 54, 46, 0.32);
+    --code-bg: #f8f9fb;
+    --code-header-bg: #f0f2f5;
+    --code-gutter: #6b7280;
+    --hl-comment: #6b7280;
+    --hl-keyword: #7c3aed;
+    --hl-string: #166534;
+    --hl-number: #b45309;
+    --hl-function: #1d4ed8;
+    --hl-type: #92400e;
+    --hl-attr: #0e7490;
+    --hl-variable: #b91c1c;
+    --hl-operator: #0e7490;
+    --hl-meta: #475569;
+  }
+
   html,
   body,
-  #root {
+  #root,
+  #root > div {
     height: auto !important;
+    min-height: 0 !important;
     overflow: visible !important;
     background: #ffffff !important;
     color: #111111 !important;
@@ -1081,11 +1123,15 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   }
 
   #workspace,
+  #workspace > section,
   #selected,
+  #selected > div,
   .quiz-printable {
     display: block !important;
     overflow: visible !important;
     height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
     border: 0 !important;
     background: #ffffff !important;
   }
@@ -1095,5 +1141,10 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
     page-break-inside: avoid;
     border-color: #d4d4d4 !important;
     background: #ffffff !important;
+  }
+
+  .quiz-printable input::placeholder,
+  .quiz-printable textarea::placeholder {
+    color: transparent !important;
   }
 }

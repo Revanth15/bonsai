@@ -115,7 +115,7 @@ export function PublicQuizPage({
         </div>
       </header>
 
-      <main className="flex min-h-0 flex-1 px-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:pb-2.5">
+      <main className="flex min-h-0 flex-1 px-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:pb-2.5 print:block print:h-auto print:overflow-visible print:p-0">
         {publicQuizQuery.isPending ? (
           <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background p-8 text-[13px] text-muted-foreground">
             Loading quiz…

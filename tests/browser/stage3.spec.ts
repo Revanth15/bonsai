@@ -282,6 +282,16 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   await expect(page.locator("#quiz-player")).toBeVisible();
   await expect(page.locator("#start-quiz-btn")).toBeVisible();
 
+  // Verify Print / PDF from the quiz landing page renders all quiz questions while hiding the launcher UI.
+  await expect(page.locator(".quiz-question-card").first()).toBeHidden();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("#start-quiz-btn")).toBeHidden();
+  await expect(page.locator(".quiz-question-card")).toHaveCount(9);
+  await expect(page.locator(".quiz-question-card").first()).toBeVisible();
+  await page.emulateMedia({ media: "screen" });
+  await expect(page.locator("#start-quiz-btn")).toBeVisible();
+  await expect(page.locator(".quiz-question-card").first()).toBeHidden();
+
   // Verify enabling unlisted link allows an unauthenticated (incognito) visitor to open /d/:id -> /q/:id and submit!
   await page.locator("#more-actions").click();
   await page.locator("#toggle-visibility").click();
