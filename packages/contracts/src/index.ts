@@ -20,8 +20,22 @@ export const D1_BOOKMARK_HEADER = "X-D1-Bookmark";
 export const WORKSPACE_ID_HEADER = "X-Workspace-Id";
 export const VIEWER_TOKEN_PARAM = "vt";
 export const API_KEY_PREFIX = "hd_live_";
+export const OAUTH_ACCESS_TOKEN_PREFIX = "hd_mcp_";
+export const OAUTH_REFRESH_TOKEN_PREFIX = "hd_rt_";
+export const OAUTH_CLIENT_ID_PREFIX = "mcp_cli_";
+export const ATTEMPT_ID_REGEX = /^att_[0-9a-f]{16,32}$/;
 export const MAX_API_KEY_NAME_LENGTH = 80;
 export const VIEWER_JWT_TTL_SECONDS = 30 * 60; // 30 minutes (15-60 min guardrail)
+
+export const MCP_SUPPORTED_SCOPES = [
+  "documents:read",
+  "documents:write",
+  "documents:delete",
+  "attempts:read",
+  "attempts:write",
+] as const;
+
+export type McpScope = (typeof MCP_SUPPORTED_SCOPES)[number];
 
 export type StateMode = "link" | "account";
 export type WorkspaceType = "personal" | "organization";
@@ -278,3 +292,181 @@ export function attemptAttachmentKey(
 ): string {
   return `w/${workspaceId}/a/${attemptId}/${itemId}`;
 }
+
+// --- Stage 3: Quizzes, Attempts, Analytics & OAuth 2.1 ---
+
+export type AttemptStatus =
+  | "in_progress"
+  | "submitted"
+  | "ai_draft"
+  | "graded"
+  | "returned";
+
+export type GradedBy =
+  | "pending"
+  | "auto"
+  | "self"
+  | "mcp_ai_draft"
+  | "teacher";
+
+export interface QuizDocumentResponse {
+  document: DocumentMetadata;
+  quiz: import("./quiz").QuizDocumentV1 | import("./quiz").PublicQuizDocumentV1;
+  solutionsStripped: boolean;
+}
+
+export interface QuizAttemptSummary {
+  id: string;
+  workspaceId: string;
+  documentId: string;
+  documentTitle?: string;
+  documentVersion: number;
+  userId: string;
+  assignmentId: string | null;
+  mode: import("./quiz").QuizMode;
+  status: AttemptStatus;
+  startedAt: string;
+  submittedAt: string | null;
+  durationSec: number | null;
+  autoScore: number;
+  manualScore: number;
+  finalScore: number;
+  maxScore: number;
+  scorePercent: number;
+  overallFeedback: string | null;
+  version: number;
+  updatedAt: string;
+}
+
+export interface QuizAttemptItemRecord {
+  attemptId: string;
+  questionId: string;
+  questionType: import("./quiz").Tier1QuestionType;
+  topic: string | null;
+  difficulty: import("./quiz").QuizDifficulty | null;
+  response: unknown;
+  isCorrect: boolean | null;
+  pointsAwarded: number;
+  maxPoints: number;
+  gradedBy: GradedBy;
+  feedback: string | null;
+  answeredAt: string;
+}
+
+export interface AiTutorDeepLinks {
+  prompt: string;
+  claudeUrl: string;
+  chatgptUrl: string;
+}
+
+export interface QuizAttemptDetail extends QuizAttemptSummary {
+  answers: Record<string, unknown>;
+  items: QuizAttemptItemRecord[];
+  quiz: import("./quiz").QuizDocumentV1 | import("./quiz").PublicQuizDocumentV1;
+  solutionsStripped: boolean;
+  pendingManualCount: number;
+  deepLinks: AiTutorDeepLinks | null;
+}
+
+export interface QuizAttemptList {
+  attempts: QuizAttemptSummary[];
+}
+
+export interface MissedQuestionItem {
+  attemptId: string;
+  documentId: string;
+  documentTitle: string;
+  subject: string | null;
+  questionId: string;
+  questionType: string;
+  topic: string | null;
+  difficulty: string | null;
+  prompt: string | null;
+  lastResponse: unknown;
+  solutionSummary: unknown;
+  pointsAwarded: number;
+  maxPoints: number;
+  feedback: string | null;
+  answeredAt: string;
+}
+
+export interface MistakeBankResponse {
+  mistakes: MissedQuestionItem[];
+  totalCount: number;
+}
+
+export interface TopicMasterySummary {
+  topic: string;
+  answered: number;
+  correct: number;
+  accuracyPercent: number;
+  recentAccuracyPercent: number | null;
+  deltaPercent: number | null;
+  status: "weak" | "developing" | "strong";
+}
+
+export interface AttemptTrajectoryPoint {
+  attemptId: string;
+  documentId: string;
+  documentTitle: string;
+  scorePercent: number;
+  finalScore: number;
+  maxScore: number;
+  submittedAt: string;
+}
+
+export interface GrowthSummaryResponse {
+  windowDays: number;
+  totals: {
+    attemptCount: number;
+    gradedAttemptCount: number;
+    avgScorePercent: number;
+    recentScorePercent: number | null;
+    scoreDeltaPercent: number | null;
+    totalQuestionsAnswered: number;
+    accuracyPercent: number;
+  };
+  pendingReviewCount: number;
+  trajectory: AttemptTrajectoryPoint[];
+  topicMastery: TopicMasterySummary[];
+  weakTopics: string[];
+}
+
+export interface OAuthAuthorizeInfoResponse {
+  clientId: string;
+  clientName: string;
+  clientUri: string | null;
+  redirectUri: string;
+  scopes: string[];
+  resource: string;
+  state: string | null;
+  workspaces: WorkspaceMembershipSummary[];
+}
+
+export interface OAuthConnectedTokenSummary {
+  id: string;
+  clientId: string;
+  clientName: string;
+  workspaceId: string;
+  scopes: string[];
+  resource: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export interface OAuthConnectedTokenList {
+  tokens: OAuthConnectedTokenSummary[];
+}
+
+export function buildAiTutorDeepLinks(attemptId: string): AiTutorDeepLinks {
+  const prompt = `Use the HTML Daemon MCP to fetch attempt ${attemptId}, grade my open-ended answers against the rubric, save feedback via save_attempt_feedback, and coach me on my weak spots.`;
+  const encoded = encodeURIComponent(prompt);
+  return {
+    prompt,
+    claudeUrl: `https://claude.ai/new?q=${encoded}`,
+    chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
+  };
+}
+
+export * from "./quiz";

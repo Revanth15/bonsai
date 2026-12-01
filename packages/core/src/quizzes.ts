@@ -1,0 +1,781 @@
+import {
+  ApiError,
+  MAX_QUIZ_BYTES,
+  QUIZ_SCHEMA_VERSION,
+  QuizDocumentV1Schema,
+  QuizPatchRequestSchema,
+  countQuizQuestions,
+  quizObjectKey,
+  quizPublicObjectKey,
+  stripQuizSolutions,
+  type DocumentMetadata,
+  type DocumentVisibility,
+  type PublicQuizDocumentV1,
+  type QuizDocumentResponse,
+  type QuizDocumentV1,
+  type QuizItem,
+  type QuizPatchOperation,
+} from "../../contracts/src/index";
+import { checksum } from "../../contracts/src/http";
+import * as store from "../../storage/src/index";
+import { assertPermission, hasPermission } from "./authz";
+import { currentTimestamp, type CoreContext } from "./context";
+import { toDocumentMetadata } from "./documents";
+import {
+  assertDocumentCountWithinQuota,
+  assertStorageWithinQuota,
+} from "./entitlements";
+import {
+  validateChangeSummary,
+  validatePositiveVersion,
+  validateSubject,
+  validateTags,
+  validateTextField,
+  validateUuid,
+  validateVisibility,
+} from "./validation";
+
+function formatZodIssues(
+  issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>,
+): string {
+  return issues
+    .slice(0, 8)
+    .map((issue) => {
+      const path = issue.path.map(String).join(".");
+      return path ? `${path}: ${issue.message}` : issue.message;
+    })
+    .join("; ");
+}
+
+export function parseQuizDocumentV1(input: unknown): QuizDocumentV1 {
+  const parsed = QuizDocumentV1Schema.safeParse(input);
+  if (!parsed.success) {
+    throw new ApiError(
+      400,
+      "INVALID_QUIZ_SCHEMA",
+      `Invalid quiz-v1 payload: ${formatZodIssues(parsed.error.issues)}`,
+      {
+        issues: parsed.error.issues.slice(0, 12).map((i) => ({
+          path: i.path.map(String).join("."),
+          message: i.message,
+        })),
+      },
+    );
+  }
+  return parsed.data;
+}
+
+function slugifyQuizFilename(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 120);
+  return `${slug || "quiz"}.quiz.json`;
+}
+
+function encodeQuizPayload(quiz: QuizDocumentV1): {
+  fullBytes: Uint8Array;
+  publicBytes: Uint8Array;
+} {
+  const encoder = new TextEncoder();
+  const fullJson = JSON.stringify(quiz, null, 2);
+  const fullBytes = encoder.encode(fullJson);
+  if (fullBytes.length > MAX_QUIZ_BYTES) {
+    throw new ApiError(
+      413,
+      "DOCUMENT_TOO_LARGE",
+      "Quiz JSON exceeds the 2 MiB size limit.",
+    );
+  }
+  const publicQuiz = stripQuizSolutions(quiz, { stripHints: true });
+  const publicBytes = encoder.encode(JSON.stringify(publicQuiz));
+  return { fullBytes, publicBytes };
+}
+
+async function verifyFolderInWorkspace(
+  ctx: CoreContext,
+  folderId: string | null,
+): Promise<void> {
+  if (folderId === null) return;
+  const exists = await store.folderExists(
+    ctx.db,
+    ctx.actor.workspaceId,
+    folderId,
+  );
+  if (!exists) {
+    throw new ApiError(404, "FOLDER_NOT_FOUND", "Folder not found.");
+  }
+}
+
+export interface CreateQuizInput {
+  quiz: unknown;
+  title?: unknown;
+  filename?: unknown;
+  folderId?: unknown;
+  subject?: unknown;
+  tags?: unknown;
+  visibility?: unknown;
+  changeSummary?: unknown;
+}
+
+export async function createQuiz(
+  ctx: CoreContext,
+  input: CreateQuizInput,
+): Promise<QuizDocumentResponse> {
+  assertPermission(ctx.actor, "documents:write");
+
+  const parsedQuiz = parseQuizDocumentV1(input.quiz);
+  const title =
+    input.title !== undefined
+      ? validateTextField(input.title, "title")
+      : validateTextField(parsedQuiz.title, "title");
+  const filename =
+    input.filename !== undefined
+      ? validateTextField(input.filename, "filename", "quiz")
+      : slugifyQuizFilename(title);
+
+  const folderId =
+    input.folderId !== undefined && input.folderId !== null
+      ? validateUuid(input.folderId, "INVALID_FOLDER_ID", "folder ID")
+      : null;
+  await verifyFolderInWorkspace(ctx, folderId);
+
+  const subject =
+    input.subject !== undefined
+      ? validateSubject(input.subject)
+      : parsedQuiz.subject !== undefined
+        ? validateSubject(parsedQuiz.subject)
+        : null;
+  const tags =
+    input.tags !== undefined
+      ? validateTags(input.tags)
+      : parsedQuiz.tags !== undefined
+        ? validateTags(parsedQuiz.tags)
+        : [];
+  const visibility: DocumentVisibility =
+    input.visibility !== undefined
+      ? validateVisibility(input.visibility)
+      : "private";
+  const changeSummary = validateChangeSummary(input.changeSummary);
+
+  const normalizedQuiz: QuizDocumentV1 = {
+    ...parsedQuiz,
+    title,
+    ...(subject ? { subject } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
+  };
+
+  const { fullBytes, publicBytes } = encodeQuizPayload(normalizedQuiz);
+  const questionCount = countQuizQuestions(normalizedQuiz);
+
+  if (ctx.entitlements.enforceQuotas) {
+    const [workspace, docCount] = await Promise.all([
+      store.getWorkspace(ctx.db, ctx.actor.workspaceId),
+      store.countWorkspaceDocuments(ctx.db, ctx.actor.workspaceId),
+    ]);
+    assertDocumentCountWithinQuota(docCount, ctx.entitlements);
+    if (workspace) {
+      assertStorageWithinQuota(
+        workspace.storage_used_bytes,
+        fullBytes.length,
+        ctx.entitlements,
+      );
+    }
+  }
+
+  const now = currentTimestamp(ctx);
+  const id = crypto.randomUUID();
+  const sha256 = await checksum(fullBytes);
+  const publicSha = await checksum(publicBytes);
+  const r2Key = quizObjectKey(ctx.actor.workspaceId, id, 1);
+  const publicR2Key = quizPublicObjectKey(ctx.actor.workspaceId, id, 1);
+
+  const [fullPut, publicPut] = await Promise.all([
+    store.putImmutableBlob(ctx.bucket, r2Key, fullBytes, {
+      contentType: "application/json; charset=utf-8",
+      sha256,
+      customMetadata: {
+        documentId: id,
+        workspaceId: ctx.actor.workspaceId,
+        version: "1",
+        kind: "quiz",
+        sha256,
+      },
+    }),
+    store.putImmutableBlob(ctx.bucket, publicR2Key, publicBytes, {
+      contentType: "application/json; charset=utf-8",
+      sha256: publicSha,
+      customMetadata: {
+        documentId: id,
+        workspaceId: ctx.actor.workspaceId,
+        version: "1",
+        kind: "quiz-public",
+        sha256: publicSha,
+      },
+    }),
+  ]);
+
+  if (!fullPut.written || !publicPut.written) {
+    await store
+      .deleteBlobs(ctx.bucket, [r2Key, publicR2Key])
+      .catch(() => undefined);
+    throw new ApiError(
+      409,
+      "STORAGE_CONFLICT",
+      "Object version key already exists.",
+    );
+  }
+
+  const docRow: store.DocumentRow = {
+    id,
+    workspace_id: ctx.actor.workspaceId,
+    owner_id: ctx.actor.userId,
+    kind: "quiz",
+    schema_version: QUIZ_SCHEMA_VERSION,
+    title,
+    filename,
+    r2_key: r2Key,
+    html: null,
+    size_bytes: fullBytes.length,
+    content_sha256: sha256,
+    version: 1,
+    visibility,
+    passcode_hash: null,
+    expires_at: null,
+    folder_id: folderId,
+    subject,
+    tags_json: JSON.stringify(tags),
+    question_count: questionCount,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const versionRow: store.DocumentVersionRow = {
+    id: crypto.randomUUID(),
+    document_id: id,
+    version: 1,
+    kind: "quiz",
+    r2_key: r2Key,
+    size_bytes: fullBytes.length,
+    content_sha256: sha256,
+    created_by: ctx.actor.userId,
+    change_summary: changeSummary ?? "Initial quiz creation",
+    created_at: now,
+  };
+
+  try {
+    await store.insertDocumentWithVersion(ctx.db, {
+      doc: docRow,
+      version: versionRow,
+      ftsTags: store.formatTagsForFts(tags),
+    });
+  } catch (err) {
+    await store
+      .deleteBlobs(ctx.bucket, [r2Key, publicR2Key])
+      .catch(() => undefined);
+    throw err;
+  }
+
+  return {
+    document: toDocumentMetadata(docRow, ctx.contentBaseUrl),
+    quiz: normalizedQuiz,
+    solutionsStripped: false,
+  };
+}
+
+export async function loadQuizByR2Key(
+  ctx: CoreContext,
+  r2Key: string,
+  version: number,
+): Promise<QuizDocumentV1> {
+  const cacheKey = store.rawBlobCacheKey(r2Key);
+  const cached = await ctx.cache?.match(cacheKey);
+  let rawText: string | null = null;
+  if (cached) {
+    rawText = await cached.text();
+  } else {
+    rawText = await store.getBlobText(ctx.bucket, r2Key);
+    if (rawText !== null) {
+      await ctx.cache?.put(
+        cacheKey,
+        store.createImmutableCachedResponse(
+          rawText,
+          "application/json; charset=utf-8",
+          `"${version}"`,
+        ),
+        ctx.waitUntil,
+      );
+    }
+  }
+
+  if (rawText === null) {
+    throw new ApiError(
+      500,
+      "CONTENT_BLOB_MISSING",
+      "Quiz content could not be loaded from storage.",
+    );
+  }
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawText);
+  } catch {
+    throw new ApiError(500, "INVALID_STORED_QUIZ", "Stored quiz JSON is corrupt.");
+  }
+  return parseQuizDocumentV1(parsedJson);
+}
+
+/**
+ * Resolves the exact pinned quiz version payload (important when a quiz is
+ * edited while a student has an in-progress or previously submitted attempt).
+ */
+export async function loadPinnedQuizVersion(
+  ctx: CoreContext,
+  doc: Pick<store.DocumentMetadataRow, "id" | "version" | "r2_key" | "kind">,
+  targetVersion: number,
+): Promise<QuizDocumentV1> {
+  if (doc.kind !== "quiz") {
+    throw new ApiError(
+      400,
+      "NOT_A_QUIZ",
+      "The requested document is not a structured quiz.",
+    );
+  }
+  if (targetVersion === doc.version && doc.r2_key) {
+    return loadQuizByR2Key(ctx, doc.r2_key, doc.version);
+  }
+  const versionRow = await store.getDocumentVersion(
+    ctx.db,
+    doc.id,
+    targetVersion,
+  );
+  if (!versionRow) {
+    // Metadata-only PATCH bumps document.version without creating a new content version row;
+    // fall back to the latest version row <= targetVersion.
+    const versions = await store.listDocumentVersions(ctx.db, doc.id, 100);
+    const matching = versions.find((v) => v.version <= targetVersion);
+    if (matching) {
+      return loadQuizByR2Key(ctx, matching.r2_key, matching.version);
+    }
+    if (doc.r2_key) {
+      return loadQuizByR2Key(ctx, doc.r2_key, doc.version);
+    }
+    throw new ApiError(404, "VERSION_NOT_FOUND", "Quiz version not found.");
+  }
+  return loadQuizByR2Key(ctx, versionRow.r2_key, versionRow.version);
+}
+
+export async function getQuizDocument(
+  ctx: CoreContext,
+  documentIdInput: string,
+  options: {
+    mode?: "practice" | "exam" | "author";
+    version?: number;
+  } = {},
+): Promise<QuizDocumentResponse> {
+  assertPermission(ctx.actor, "documents:read");
+  const id = validateUuid(documentIdInput);
+  const doc = await store.getDocumentMetadata(
+    ctx.db,
+    ctx.actor.workspaceId,
+    id,
+  );
+  if (!doc) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+  if (doc.kind !== "quiz") {
+    throw new ApiError(
+      400,
+      "NOT_A_QUIZ",
+      "The requested document is not a structured quiz.",
+    );
+  }
+
+  const targetVersion =
+    options.version !== undefined
+      ? validatePositiveVersion(options.version)
+      : doc.version;
+  const fullQuiz = await loadPinnedQuizVersion(ctx, doc, targetVersion);
+
+  const canAuthor = hasPermission(ctx.actor, "documents:write");
+  const shouldStrip = options.mode === "exam" || !canAuthor;
+  const payload: QuizDocumentV1 | PublicQuizDocumentV1 = shouldStrip
+    ? stripQuizSolutions(fullQuiz, { stripHints: options.mode === "exam" })
+    : fullQuiz;
+
+  return {
+    document: toDocumentMetadata(doc, ctx.contentBaseUrl),
+    quiz: payload,
+    solutionsStripped: shouldStrip,
+  };
+}
+
+async function saveNewQuizVersion(
+  ctx: CoreContext,
+  current: store.DocumentMetadataRow,
+  expectedVersion: number,
+  nextQuiz: QuizDocumentV1,
+  changeSummary: string | null,
+): Promise<QuizDocumentResponse> {
+  const { fullBytes, publicBytes } = encodeQuizPayload(nextQuiz);
+  const questionCount = countQuizQuestions(nextQuiz);
+
+  if (ctx.entitlements.enforceQuotas) {
+    const workspace = await store.getWorkspace(ctx.db, ctx.actor.workspaceId);
+    if (workspace) {
+      assertStorageWithinQuota(
+        workspace.storage_used_bytes,
+        fullBytes.length,
+        ctx.entitlements,
+      );
+    }
+  }
+
+  const nextVersion = expectedVersion + 1;
+  const sha256 = await checksum(fullBytes);
+  const publicSha = await checksum(publicBytes);
+  const r2Key = quizObjectKey(ctx.actor.workspaceId, current.id, nextVersion);
+  const publicR2Key = quizPublicObjectKey(
+    ctx.actor.workspaceId,
+    current.id,
+    nextVersion,
+  );
+
+  const [fullPut, publicPut] = await Promise.all([
+    store.putImmutableBlob(ctx.bucket, r2Key, fullBytes, {
+      contentType: "application/json; charset=utf-8",
+      sha256,
+      customMetadata: {
+        documentId: current.id,
+        workspaceId: ctx.actor.workspaceId,
+        version: String(nextVersion),
+        kind: "quiz",
+        sha256,
+      },
+    }),
+    store.putImmutableBlob(ctx.bucket, publicR2Key, publicBytes, {
+      contentType: "application/json; charset=utf-8",
+      sha256: publicSha,
+      customMetadata: {
+        documentId: current.id,
+        workspaceId: ctx.actor.workspaceId,
+        version: String(nextVersion),
+        kind: "quiz-public",
+        sha256: publicSha,
+      },
+    }),
+  ]);
+
+  if (!fullPut.written || !publicPut.written) {
+    await store
+      .deleteBlobs(ctx.bucket, [r2Key, publicR2Key])
+      .catch(() => undefined);
+    throw new ApiError(
+      412,
+      "VERSION_CONFLICT",
+      "Document changed. Fetch its current version before retrying.",
+    );
+  }
+
+  const now = currentTimestamp(ctx);
+  let updated: store.DocumentMetadataRow | null = null;
+  try {
+    updated = await store.replaceDocumentContentVersion(ctx.db, {
+      workspaceId: ctx.actor.workspaceId,
+      documentId: current.id,
+      expectedVersion,
+      kind: "quiz",
+      r2Key,
+      sizeBytes: fullBytes.length,
+      contentSha256: sha256,
+      versionId: crypto.randomUUID(),
+      createdBy: ctx.actor.userId,
+      changeSummary: changeSummary ?? `Updated quiz to v${nextVersion}`,
+      questionCount,
+      title: nextQuiz.title,
+      hasSubject: nextQuiz.subject !== undefined,
+      subject: nextQuiz.subject ?? null,
+      hasTags: nextQuiz.tags !== undefined,
+      tagsJson: JSON.stringify(nextQuiz.tags ?? []),
+      now,
+    });
+  } catch (err) {
+    await store
+      .deleteBlobs(ctx.bucket, [r2Key, publicR2Key])
+      .catch(() => undefined);
+    throw err;
+  }
+
+  if (!updated) {
+    await store
+      .deleteBlobs(ctx.bucket, [r2Key, publicR2Key])
+      .catch(() => undefined);
+    throw new ApiError(
+      412,
+      "VERSION_CONFLICT",
+      "Document changed. Fetch its current version before retrying.",
+    );
+  }
+
+  return {
+    document: toDocumentMetadata(updated, ctx.contentBaseUrl),
+    quiz: nextQuiz,
+    solutionsStripped: false,
+  };
+}
+
+export async function replaceQuiz(
+  ctx: CoreContext,
+  input: {
+    documentId: string;
+    expectedVersion: number;
+    quiz: unknown;
+    changeSummary?: unknown;
+  },
+): Promise<QuizDocumentResponse> {
+  assertPermission(ctx.actor, "documents:write");
+  const id = validateUuid(input.documentId);
+  const expectedVersion = validatePositiveVersion(input.expectedVersion);
+  const nextQuiz = parseQuizDocumentV1(input.quiz);
+  const changeSummary = validateChangeSummary(input.changeSummary);
+
+  const current = await store.getDocumentMetadata(
+    ctx.db,
+    ctx.actor.workspaceId,
+    id,
+  );
+  if (!current) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+  if (current.kind !== "quiz") {
+    throw new ApiError(
+      400,
+      "NOT_A_QUIZ",
+      "The requested document is not a structured quiz.",
+    );
+  }
+  if (current.version !== expectedVersion) {
+    throw new ApiError(
+      412,
+      "VERSION_CONFLICT",
+      "Document changed. Fetch its current version before retrying.",
+    );
+  }
+
+  return saveNewQuizVersion(ctx, current, expectedVersion, nextQuiz, changeSummary);
+}
+
+function applyQuizPatchOperations(
+  base: QuizDocumentV1,
+  operations: QuizPatchOperation[],
+): QuizDocumentV1 {
+  const draft: QuizDocumentV1 = structuredClone(base);
+
+  for (const op of operations) {
+    switch (op.op) {
+      case "update_metadata": {
+        if (op.title !== undefined) draft.title = op.title;
+        if (op.description !== undefined) {
+          if (op.description === null || op.description === "") {
+            delete draft.description;
+          } else {
+            draft.description = op.description;
+          }
+        }
+        if (op.subject !== undefined) {
+          if (op.subject === null || op.subject === "") {
+            delete draft.subject;
+          } else {
+            draft.subject = op.subject;
+          }
+        }
+        if (op.tags !== undefined) draft.tags = op.tags;
+        break;
+      }
+
+      case "update_settings": {
+        draft.settings = {
+          ...draft.settings,
+          ...op.settings,
+        };
+        break;
+      }
+
+      case "add_item": {
+        if (op.groupId) {
+          if (op.item.type === "stimulus_group") {
+            throw new ApiError(
+              400,
+              "INVALID_PATCH",
+              "Cannot nest a stimulus_group inside another stimulus_group.",
+            );
+          }
+          const group = draft.items.find(
+            (i) => i.type === "stimulus_group" && i.id === op.groupId,
+          );
+          if (!group || group.type !== "stimulus_group") {
+            throw new ApiError(
+              404,
+              "GROUP_NOT_FOUND",
+              `Stimulus group '${op.groupId}' not found.`,
+            );
+          }
+          const idx =
+            op.index !== undefined
+              ? Math.min(op.index, group.questions.length)
+              : group.questions.length;
+          group.questions.splice(idx, 0, op.item);
+        } else {
+          const idx =
+            op.index !== undefined
+              ? Math.min(op.index, draft.items.length)
+              : draft.items.length;
+          draft.items.splice(idx, 0, op.item);
+        }
+        break;
+      }
+
+      case "update_question": {
+        let replaced = false;
+        draft.items = draft.items.map((item): QuizItem => {
+          if (item.type === "stimulus_group") {
+            return {
+              ...item,
+              questions: item.questions.map((q) => {
+                if (q.id === op.questionId) {
+                  replaced = true;
+                  return op.question;
+                }
+                return q;
+              }),
+            };
+          }
+          if (item.id === op.questionId) {
+            replaced = true;
+            return op.question;
+          }
+          return item;
+        });
+        if (!replaced) {
+          throw new ApiError(
+            404,
+            "QUESTION_NOT_FOUND",
+            `Question '${op.questionId}' not found.`,
+          );
+        }
+        break;
+      }
+
+      case "remove_question": {
+        let removed = false;
+        const nextItems: QuizItem[] = [];
+        for (const item of draft.items) {
+          if (item.type === "stimulus_group") {
+            if (item.id === op.questionId) {
+              removed = true;
+              continue;
+            }
+            const remaining = item.questions.filter((q) => {
+              if (q.id === op.questionId) {
+                removed = true;
+                return false;
+              }
+              return true;
+            });
+            if (remaining.length > 0) {
+              nextItems.push({ ...item, questions: remaining });
+            }
+          } else if (item.id === op.questionId) {
+            removed = true;
+          } else {
+            nextItems.push(item);
+          }
+        }
+        if (!removed) {
+          throw new ApiError(
+            404,
+            "QUESTION_NOT_FOUND",
+            `Question '${op.questionId}' not found.`,
+          );
+        }
+        draft.items = nextItems;
+        break;
+      }
+
+      case "reorder_items": {
+        const byId = new Map(draft.items.map((i) => [i.id, i]));
+        if (
+          op.itemIds.length !== draft.items.length ||
+          new Set(op.itemIds).size !== draft.items.length ||
+          op.itemIds.some((id) => !byId.has(id))
+        ) {
+          throw new ApiError(
+            400,
+            "INVALID_PATCH",
+            "reorder_items.itemIds must be an exact permutation of top-level item IDs.",
+          );
+        }
+        draft.items = op.itemIds.map((id) => byId.get(id)!);
+        break;
+      }
+    }
+  }
+
+  return parseQuizDocumentV1(draft);
+}
+
+export async function patchQuiz(
+  ctx: CoreContext,
+  input: {
+    documentId: string;
+    expectedVersion: number;
+    patch: unknown;
+  },
+): Promise<QuizDocumentResponse> {
+  assertPermission(ctx.actor, "documents:write");
+  const id = validateUuid(input.documentId);
+  const expectedVersion = validatePositiveVersion(input.expectedVersion);
+
+  const parsedPatch = QuizPatchRequestSchema.safeParse(input.patch);
+  if (!parsedPatch.success) {
+    throw new ApiError(
+      400,
+      "INVALID_PATCH",
+      `Invalid quiz patch: ${formatZodIssues(parsedPatch.error.issues)}`,
+    );
+  }
+
+  const current = await store.getDocumentMetadata(
+    ctx.db,
+    ctx.actor.workspaceId,
+    id,
+  );
+  if (!current) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+  if (current.kind !== "quiz") {
+    throw new ApiError(
+      400,
+      "NOT_A_QUIZ",
+      "The requested document is not a structured quiz.",
+    );
+  }
+  if (current.version !== expectedVersion) {
+    throw new ApiError(
+      412,
+      "VERSION_CONFLICT",
+      "Document changed. Fetch its current version before retrying.",
+    );
+  }
+
+  const currentQuiz = await loadPinnedQuizVersion(ctx, current, current.version);
+  const nextQuiz = applyQuizPatchOperations(
+    currentQuiz,
+    parsedPatch.data.operations,
+  );
+  const changeSummary =
+    parsedPatch.data.changeSummary ??
+    `Patched quiz (${parsedPatch.data.operations.length} op${parsedPatch.data.operations.length === 1 ? "" : "s"})`;
+
+  return saveNewQuizVersion(ctx, current, expectedVersion, nextQuiz, changeSummary);
+}

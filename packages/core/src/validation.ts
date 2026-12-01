@@ -27,6 +27,7 @@ export function validateUuid(
 export function validateTextField(
   value: unknown,
   name: "title" | "filename",
+  kind: DocumentKind = "html",
 ): string {
   if (
     typeof value !== "string" ||
@@ -42,14 +43,15 @@ export function validateTextField(
     );
   }
   const trimmed = value.trim();
+  const requiredExt = kind === "quiz" ? ".json" : ".html";
   if (
     name === "filename" &&
-    (/[\\/]/.test(trimmed) || !trimmed.toLowerCase().endsWith(".html"))
+    (/[\\/]/.test(trimmed) || !trimmed.toLowerCase().endsWith(requiredExt))
   ) {
     throw new ApiError(
       400,
       "INVALID_FIELD",
-      "filename must be a plain .html filename.",
+      `filename must be a plain ${requiredExt} filename.`,
     );
   }
   return trimmed;

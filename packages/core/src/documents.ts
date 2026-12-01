@@ -450,7 +450,7 @@ export async function getPublicDocumentHtml(
         })
       : Promise.resolve(null),
   ]);
-  if (!row) return null;
+  if (!row || row.kind !== "html") return null;
 
   if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
     throw new ApiError(
@@ -646,6 +646,13 @@ export async function replaceDocumentContent(
   if (!current) {
     throw new ApiError(404, "NOT_FOUND", "Document not found.");
   }
+  if (current.kind !== "html") {
+    throw new ApiError(
+      400,
+      "NOT_HTML_DOCUMENT",
+      "Use the quiz update endpoints to modify structured quizzes.",
+    );
+  }
   if (current.version !== expectedVersion) {
     throw new ApiError(
       412,
@@ -746,10 +753,19 @@ export async function updateDocumentMetadata(
     input.title !== undefined
       ? validateTextField(input.title, "title")
       : undefined;
-  const filename =
-    input.filename !== undefined
-      ? validateTextField(input.filename, "filename")
-      : undefined;
+  let filename: string | undefined = undefined;
+  if (input.filename !== undefined) {
+    const existing = await store.getDocumentMetadata(
+      ctx.db,
+      ctx.actor.workspaceId,
+      id,
+    );
+    filename = validateTextField(
+      input.filename,
+      "filename",
+      existing?.kind ?? "html",
+    );
+  }
   let folderId: string | null | undefined = undefined;
   if (input.hasFolderId) {
     folderId =
@@ -944,15 +960,26 @@ export async function restoreDocumentVersion(
   const expectedVersion = validatePositiveVersion(input.expectedVersion);
 
   const historical = await getDocumentVersionContent(ctx, id, targetVersion);
-  const html = new TextDecoder("utf-8", {
+  const text = new TextDecoder("utf-8", {
     fatal: true,
     ignoreBOM: true,
   }).decode(historical.bytes);
 
+  if (historical.kind === "quiz") {
+    const { replaceQuiz } = await import("./quizzes");
+    const restored = await replaceQuiz(ctx, {
+      documentId: id,
+      expectedVersion,
+      quiz: JSON.parse(text),
+      changeSummary: input.changeSummary ?? `Restored from v${targetVersion}`,
+    });
+    return restored.document;
+  }
+
   return replaceDocumentContent(ctx, {
     documentId: id,
     expectedVersion,
-    html,
+    html: text,
     preEncodedBytes: historical.bytes,
     changeSummary: input.changeSummary ?? `Restored from v${targetVersion}`,
   });
