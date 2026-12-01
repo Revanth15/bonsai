@@ -1,6 +1,10 @@
 import {
+  API_KEY_PREFIX,
   ApiError,
   MAX_HTML_BYTES,
+  MAX_QUIZ_BYTES,
+  MAX_STATE_BYTES,
+  OAUTH_ACCESS_TOKEN_PREFIX,
   viewUrl,
 } from "../../../packages/contracts/src/index";
 import {
@@ -12,6 +16,7 @@ import {
 import * as core from "../../../packages/core/src/index";
 import {
   createBetterAuth,
+  resolveAuthBaseUrl,
   resolveRequestAuth,
   toSessionResponse,
 } from "../../../packages/core/src/auth";
@@ -21,9 +26,113 @@ import {
   encodeAttachmentFilename,
   expectedVersion,
   readJson,
+  readText,
   readTextWithBytes,
   requireType,
 } from "./validation";
+
+const TRUSTED_MCP_ORIGINS = new Set([
+  "https://claude.ai",
+  "https://chatgpt.com",
+  "https://chat.openai.com",
+]);
+
+function isTrustedMcpOrigin(originHeader: string, selfOrigin: string): boolean {
+  return originHeader === selfOrigin || TRUSTED_MCP_ORIGINS.has(originHeader);
+}
+
+function mcpCorsHeaders(originHeader: string | null, selfOrigin: string): Record<string, string> {
+  if (!originHeader || !isTrustedMcpOrigin(originHeader, selfOrigin)) {
+    return {};
+  }
+  return {
+    "Access-Control-Allow-Origin": originHeader,
+    "Access-Control-Allow-Methods": "POST, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers":
+      "Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id",
+    "Access-Control-Expose-Headers": "MCP-Protocol-Version, WWW-Authenticate",
+    Vary: "Origin",
+  };
+}
+
+function oauthDiscoveryCorsHeaders(): Record<string, string> {
+  return {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  };
+}
+
+function oauthErrorResponse(
+  status: number,
+  error: string,
+  errorDescription: string,
+  extraHeaders: Record<string, string> = {},
+): Response {
+  return Response.json(
+    { error, error_description: errorDescription },
+    {
+      status,
+      headers: {
+        "Cache-Control": "no-store",
+        Pragma: "no-cache",
+        ...extraHeaders,
+      },
+    },
+  );
+}
+
+async function readOAuthParams(
+  request: Request,
+): Promise<Record<string, string>> {
+  const ct = (request.headers.get("content-type") ?? "").toLowerCase();
+  const raw = await readText(request, 32_768, "INVALID_REQUEST");
+  if (ct.includes("application/x-www-form-urlencoded")) {
+    const sp = new URLSearchParams(raw);
+    const out: Record<string, string> = {};
+    for (const [k, v] of sp.entries()) out[k] = v;
+    return out;
+  }
+  if (ct.includes("application/json")) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new ApiError(400, "invalid_request", "Invalid JSON body.");
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new ApiError(400, "invalid_request", "Expected a JSON object.");
+    }
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "string") out[k] = v;
+    }
+    return out;
+  }
+  throw new ApiError(
+    415,
+    "invalid_request",
+    "Use application/x-www-form-urlencoded or application/json.",
+  );
+}
+
+function extractBasicClientCredentials(
+  request: Request,
+): { clientId: string; clientSecret: string } | null {
+  const auth = request.headers.get("authorization");
+  if (!auth || !/^Basic\s+/i.test(auth)) return null;
+  try {
+    const decoded = atob(auth.replace(/^Basic\s+/i, "").trim());
+    const idx = decoded.indexOf(":");
+    if (idx === -1) return null;
+    return {
+      clientId: decodeURIComponent(decoded.slice(0, idx)),
+      clientSecret: decodeURIComponent(decoded.slice(idx + 1)),
+    };
+  } catch {
+    return null;
+  }
+}
 
 const edgeCache = createDefaultEdgeCache();
 
@@ -79,6 +188,265 @@ async function route(
 
   if (path === "/health" && method === "GET") {
     return json({ status: "ok" });
+  }
+
+  const authBaseOrigin = resolveAuthBaseUrl(env, url);
+
+  // OAuth 2.1 Discovery Metadata (RFC 9728 Protected Resource + RFC 8414 Auth Server)
+  if (
+    path === "/.well-known/oauth-protected-resource" ||
+    path === "/.well-known/oauth-protected-resource/mcp"
+  ) {
+    if (method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: oauthDiscoveryCorsHeaders() });
+    }
+    if (method === "GET") {
+      return json(
+        core.buildProtectedResourceMetadata(authBaseOrigin),
+        200,
+        oauthDiscoveryCorsHeaders(),
+      );
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET, OPTIONS" } });
+  }
+
+  if (path === "/.well-known/oauth-authorization-server") {
+    if (method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: oauthDiscoveryCorsHeaders() });
+    }
+    if (method === "GET") {
+      return json(
+        core.buildAuthorizationServerMetadata(authBaseOrigin),
+        200,
+        oauthDiscoveryCorsHeaders(),
+      );
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET, OPTIONS" } });
+  }
+
+  // OAuth 2.1 Dynamic Client Registration (RFC 7591)
+  if (path === "/oauth/register") {
+    if (method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: oauthDiscoveryCorsHeaders() });
+    }
+    if (method === "POST") {
+      await core.assertRateLimit({
+        kv: env.AUTH_KV,
+        namespace: "oauth_register",
+        key: core.extractClientIp(request),
+        limit: 30,
+        windowSeconds: 60,
+      });
+      try {
+        const body = await readJson(request);
+        const registered = await core.registerOAuthClient(db, body);
+        return json(registered, 201, {
+          ...oauthDiscoveryCorsHeaders(),
+          "Cache-Control": "no-store",
+        });
+      } catch (err) {
+        if (err instanceof ApiError) {
+          return oauthErrorResponse(
+            err.status,
+            err.code,
+            err.message,
+            oauthDiscoveryCorsHeaders(),
+          );
+        }
+        throw err;
+      }
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST, OPTIONS" } });
+  }
+
+  // OAuth 2.1 Token Endpoint (authorization_code + refresh_token with rotation)
+  if (path === "/oauth/token") {
+    if (method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: oauthDiscoveryCorsHeaders() });
+    }
+    if (method === "POST") {
+      await core.assertRateLimit({
+        kv: env.AUTH_KV,
+        namespace: "oauth_token",
+        key: core.extractClientIp(request),
+        limit: 60,
+        windowSeconds: 60,
+      });
+      try {
+        const params = await readOAuthParams(request);
+        const basic = extractBasicClientCredentials(request);
+        const tokenRes = await core.exchangeOAuthToken(db, authBaseOrigin, {
+          grantType: params.grant_type ?? null,
+          code: params.code ?? null,
+          redirectUri: params.redirect_uri ?? null,
+          clientId: basic?.clientId ?? params.client_id ?? null,
+          clientSecret: basic?.clientSecret ?? params.client_secret ?? null,
+          codeVerifier: params.code_verifier ?? null,
+          refreshToken: params.refresh_token ?? null,
+          resource: params.resource ?? null,
+        });
+        return json(tokenRes, 200, {
+          ...oauthDiscoveryCorsHeaders(),
+          "Cache-Control": "no-store",
+          Pragma: "no-cache",
+        });
+      } catch (err) {
+        if (err instanceof ApiError) {
+          return oauthErrorResponse(
+            err.status,
+            err.code,
+            err.message,
+            oauthDiscoveryCorsHeaders(),
+          );
+        }
+        throw err;
+      }
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST, OPTIONS" } });
+  }
+
+  // OAuth 2.1 Token Revocation (RFC 7009)
+  if (path === "/oauth/revoke") {
+    if (method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: oauthDiscoveryCorsHeaders() });
+    }
+    if (method === "POST") {
+      const params = await readOAuthParams(request);
+      await core.revokeOAuthToken(db, params.token ?? null);
+      return new Response(null, {
+        status: 200,
+        headers: oauthDiscoveryCorsHeaders(),
+      });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST, OPTIONS" } });
+  }
+
+  // Remote MCP Endpoint (/mcp — Streamable HTTP + OAuth 2.1 / scoped API keys)
+  if (path === "/mcp") {
+    const reqOrigin = request.headers.get("origin");
+    if (reqOrigin && !isTrustedMcpOrigin(reqOrigin, url.origin)) {
+      // DNS rebinding & cross-site browser invocation defense.
+      throw new ApiError(
+        403,
+        "FORBIDDEN_ORIGIN",
+        "Untrusted Origin header for MCP endpoint.",
+      );
+    }
+    const cors = mcpCorsHeaders(reqOrigin, url.origin);
+
+    if (method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: cors });
+    }
+    if (method === "DELETE") {
+      return new Response(null, { status: 204, headers: cors });
+    }
+    if (method !== "POST") {
+      return new Response(null, {
+        status: 405,
+        headers: { ...cors, Allow: "POST, DELETE, OPTIONS" },
+      });
+    }
+
+    const wwwAuthHeader = `Bearer realm="HTML Daemon MCP", resource_metadata="${authBaseOrigin}/.well-known/oauth-protected-resource", error="invalid_token"`;
+    const authHeader = request.headers.get("authorization");
+    const bearerMatch = authHeader
+      ? /^Bearer\s+(.+)$/i.exec(authHeader.trim())
+      : null;
+
+    if (!bearerMatch) {
+      return json(
+        {
+          error: {
+            code: "UNAUTHORIZED",
+            message: "Bearer OAuth 2.1 token or API key required for /mcp.",
+          },
+        },
+        401,
+        { ...cors, "WWW-Authenticate": wwwAuthHeader },
+      );
+    }
+
+    const rawToken = bearerMatch[1].trim();
+    let mcpActor: core.ActorContext;
+    let mcpWorkspacePlan: "free" | "demon" | "centre";
+
+    try {
+      if (rawToken.startsWith(OAUTH_ACCESS_TOKEN_PREFIX)) {
+        const authResult = await core.authenticateOAuthAccessToken(
+          db,
+          rawToken,
+          core.mcpResourceUri(authBaseOrigin),
+          waitUntil,
+        );
+        mcpActor = authResult.actor;
+        mcpWorkspacePlan = authResult.workspace.plan_tier;
+      } else if (rawToken.startsWith(API_KEY_PREFIX)) {
+        const keyResult = await core.authenticateApiKey(db, rawToken, waitUntil);
+        mcpActor = keyResult.actor;
+        mcpWorkspacePlan = keyResult.workspace.plan_tier;
+      } else {
+        throw new ApiError(401, "INVALID_TOKEN", "Invalid bearer token.");
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        return json(
+          { error: { code: err.code, message: err.message } },
+          401,
+          { ...cors, "WWW-Authenticate": wwwAuthHeader },
+        );
+      }
+      throw err;
+    }
+
+    await core.assertRateLimit({
+      kv: env.AUTH_KV,
+      namespace: "mcp",
+      key: mcpActor.userId ?? core.extractClientIp(request),
+      limit: 120,
+      windowSeconds: 60,
+    });
+
+    requireType(request, "application/json");
+    let rpcBody: unknown;
+    try {
+      const rawText = await readText(
+        request,
+        MAX_QUIZ_BYTES,
+        "DOCUMENT_TOO_LARGE",
+      );
+      rpcBody = JSON.parse(rawText);
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      return json(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32700, message: "Parse error: invalid JSON." },
+        },
+        400,
+        { ...cors, "MCP-Protocol-Version": core.MCP_PROTOCOL_VERSION },
+      );
+    }
+
+    const mcpCtx = core.createCoreContext({
+      db,
+      bucket: env.CONTENT_BUCKET,
+      cache: edgeCache,
+      actor: mcpActor,
+      entitlements: core.resolveEntitlements(mcpWorkspacePlan),
+      contentBaseUrl: env.CONTENT_BASE_URL,
+      waitUntil,
+    });
+
+    const rpcResult = await core.handleMcpJsonRpc(mcpCtx, rpcBody);
+    const mcpHeaders: Record<string, string> = {
+      ...cors,
+      "MCP-Protocol-Version": core.MCP_PROTOCOL_VERSION,
+    };
+    if (rpcResult.body === null) {
+      return new Response(null, { status: rpcResult.status, headers: mcpHeaders });
+    }
+    return json(rpcResult.body, rpcResult.status, mcpHeaders);
   }
 
   // Better Auth endpoints (/api/auth/*): Email+Password, Google OAuth, Organization, JWKS.
@@ -531,6 +899,428 @@ async function route(
     return new Response(null, { status: 405, headers: { Allow: "DELETE" } });
   }
 
+  // --- Stage 3: OAuth 2.1 Consent & Connected MCP Clients (session-only!) ---
+
+  if (path === "/v1/oauth/authorize/info") {
+    if (method === "GET") {
+      if (coreCtx.actor.authMethod !== "session" || !coreCtx.actor.userId) {
+        throw new ApiError(
+          403,
+          "SESSION_REQUIRED",
+          "Browser session authentication is required for OAuth consent.",
+        );
+      }
+      const info = await core.getAuthorizeConsentInfo(
+        db,
+        authBaseOrigin,
+        coreCtx.actor.userId,
+        {
+          responseType: url.searchParams.get("response_type"),
+          clientId: url.searchParams.get("client_id"),
+          redirectUri: url.searchParams.get("redirect_uri"),
+          scope: url.searchParams.get("scope"),
+          state: url.searchParams.get("state"),
+          codeChallenge: url.searchParams.get("code_challenge"),
+          codeChallengeMethod: url.searchParams.get("code_challenge_method"),
+          resource: url.searchParams.get("resource"),
+        },
+      );
+      return json(info, 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  }
+
+  if (path === "/v1/oauth/authorize/decision") {
+    if (method === "POST") {
+      if (coreCtx.actor.authMethod !== "session" || !coreCtx.actor.userId) {
+        throw new ApiError(
+          403,
+          "SESSION_REQUIRED",
+          "Browser session authentication is required for OAuth consent.",
+        );
+      }
+      const body = await readJson(request);
+      checkFields(body, [
+        "decision",
+        "workspaceId",
+        "response_type",
+        "client_id",
+        "redirect_uri",
+        "scope",
+        "state",
+        "code_challenge",
+        "code_challenge_method",
+        "resource",
+      ]);
+      const result = await core.completeAuthorizeDecision(
+        db,
+        authBaseOrigin,
+        coreCtx.actor.userId,
+        {
+          decision: body.decision,
+          workspaceId: body.workspaceId,
+          responseType:
+            typeof body.response_type === "string" ? body.response_type : null,
+          clientId:
+            typeof body.client_id === "string" ? body.client_id : null,
+          redirectUri:
+            typeof body.redirect_uri === "string" ? body.redirect_uri : null,
+          scope: typeof body.scope === "string" ? body.scope : null,
+          state: typeof body.state === "string" ? body.state : null,
+          codeChallenge:
+            typeof body.code_challenge === "string"
+              ? body.code_challenge
+              : null,
+          codeChallengeMethod:
+            typeof body.code_challenge_method === "string"
+              ? body.code_challenge_method
+              : null,
+          resource: typeof body.resource === "string" ? body.resource : null,
+        },
+      );
+      return json(result, 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
+  if (path === "/v1/oauth/tokens") {
+    if (method === "GET") {
+      if (coreCtx.actor.authMethod !== "session") {
+        throw new ApiError(
+          403,
+          "SESSION_REQUIRED",
+          "Browser session authentication is required to manage connected apps.",
+        );
+      }
+      return json(await core.listConnectedOAuthTokens(coreCtx), 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  }
+
+  const oauthTokenMatch = /^\/v1\/oauth\/tokens\/([^/]+)$/.exec(path);
+  if (oauthTokenMatch) {
+    const [, tokenId] = oauthTokenMatch;
+    if (method === "DELETE") {
+      if (coreCtx.actor.authMethod !== "session") {
+        throw new ApiError(
+          403,
+          "SESSION_REQUIRED",
+          "Browser session authentication is required to revoke connected apps.",
+        );
+      }
+      return json(await core.revokeConnectedOAuthToken(coreCtx, tokenId), 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "DELETE" } });
+  }
+
+  // --- Stage 3: Structured Quizzes (quiz-v1) ---
+
+  if (path === "/v1/quizzes") {
+    if (method === "POST") {
+      const body = await readJson(request, true, MAX_QUIZ_BYTES);
+      // Accept either `{ quiz: {...}, title?, ... }` wrapper or a direct `quiz-v1` object.
+      const isWrapped =
+        "quiz" in body && typeof body.quiz === "object" && body.quiz !== null;
+      if (isWrapped) {
+        checkFields(body, [
+          "quiz",
+          "title",
+          "filename",
+          "folderId",
+          "subject",
+          "tags",
+          "visibility",
+          "changeSummary",
+        ]);
+      }
+      const created = await core.createQuiz(
+        coreCtx,
+        isWrapped
+          ? {
+              quiz: body.quiz,
+              title: body.title,
+              filename: body.filename,
+              folderId: body.folderId,
+              subject: body.subject,
+              tags: body.tags,
+              visibility: body.visibility,
+              changeSummary: body.changeSummary,
+            }
+          : { quiz: body },
+      );
+      return json(created, 201, {
+        Location: `/v1/quizzes/${created.document.id}`,
+        ETag: `"${created.document.version}"`,
+      });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
+  const quizAttemptsMatch = /^\/v1\/quizzes\/([^/]+)\/attempts$/.exec(path);
+  if (quizAttemptsMatch) {
+    const [, quizId] = quizAttemptsMatch;
+    if (method === "POST") {
+      let body: Record<string, unknown> = {};
+      if (request.headers.get("content-type")) {
+        body = await readJson(request);
+        checkFields(body, ["mode", "documentVersion"]);
+      }
+      const started = await core.startQuizAttempt(coreCtx, {
+        documentId: quizId,
+        mode: body.mode,
+        documentVersion:
+          typeof body.documentVersion === "number"
+            ? body.documentVersion
+            : undefined,
+      });
+      return json(started, 201, {
+        Location: `/v1/attempts/${started.id}`,
+        ETag: `"${started.version}"`,
+      });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
+  const quizMatch = /^\/v1\/quizzes\/([^/]+)$/.exec(path);
+  if (quizMatch) {
+    const [, quizId] = quizMatch;
+    if (method === "GET") {
+      const modeParam = url.searchParams.get("mode");
+      let mode: "practice" | "exam" | "author" | undefined;
+      if (modeParam) {
+        if (
+          modeParam !== "practice" &&
+          modeParam !== "exam" &&
+          modeParam !== "author"
+        ) {
+          throw new ApiError(
+            400,
+            "INVALID_QUERY",
+            "mode must be 'practice', 'exam', or 'author'.",
+          );
+        }
+        mode = modeParam;
+      }
+      const rawVer = url.searchParams.get("version");
+      let version: number | undefined;
+      if (rawVer !== null) {
+        if (!/^[1-9]\d*$/.test(rawVer)) {
+          throw new ApiError(
+            400,
+            "INVALID_VERSION",
+            "version must be a positive integer.",
+          );
+        }
+        version = Number(rawVer);
+      }
+      const quizDoc = await core.getQuizDocument(coreCtx, quizId, {
+        mode,
+        version,
+      });
+      return json(quizDoc, 200, { ETag: `"${quizDoc.document.version}"` });
+    }
+    if (method === "PUT") {
+      const version = expectedVersion(request);
+      const body = await readJson(request, true, MAX_QUIZ_BYTES);
+      const isWrapped =
+        "quiz" in body && typeof body.quiz === "object" && body.quiz !== null;
+      if (isWrapped) {
+        checkFields(body, ["quiz", "changeSummary"]);
+      }
+      const updated = await core.replaceQuiz(coreCtx, {
+        documentId: quizId,
+        expectedVersion: version,
+        quiz: isWrapped ? body.quiz : body,
+        changeSummary: isWrapped
+          ? body.changeSummary
+          : (request.headers.get("x-change-summary") ?? undefined),
+      });
+      return json(updated, 200, { ETag: `"${updated.document.version}"` });
+    }
+    if (method === "PATCH") {
+      const version = expectedVersion(request);
+      const body = await readJson(request, true, MAX_QUIZ_BYTES);
+      checkFields(body, ["operations", "changeSummary"]);
+      const updated = await core.patchQuiz(coreCtx, {
+        documentId: quizId,
+        expectedVersion: version,
+        patch: body,
+      });
+      return json(updated, 200, { ETag: `"${updated.document.version}"` });
+    }
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "GET, PUT, PATCH" },
+    });
+  }
+
+  // --- Stage 3: Quiz Attempts & Grading ---
+
+  if (path === "/v1/attempts") {
+    if (method === "GET") {
+      const rawLimit = url.searchParams.get("limit") ?? "25";
+      if (!/^\d+$/.test(rawLimit)) {
+        throw new ApiError(400, "INVALID_QUERY", "limit must be an integer.");
+      }
+      const list = await core.listAttempts(coreCtx, {
+        documentId: url.searchParams.get("documentId"),
+        status: url.searchParams.get("status"),
+        limit: Number(rawLimit),
+      });
+      return json(list, 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  }
+
+  const attemptActionMatch =
+    /^\/v1\/attempts\/([^/]+)\/(submit|self-grade|feedback)$/.exec(path);
+  if (attemptActionMatch) {
+    const [, attemptId, action] = attemptActionMatch;
+    if (method !== "POST") {
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    }
+    if (action === "submit") {
+      const version = expectedVersion(request);
+      let body: Record<string, unknown> = {};
+      if (request.headers.get("content-type")) {
+        body = await readJson(request, true, MAX_STATE_BYTES);
+        checkFields(body, ["answers", "durationSec"]);
+      }
+      const submitted = await core.submitQuizAttempt(coreCtx, {
+        attemptId,
+        expectedVersion: version,
+        answers: body.answers,
+        durationSec: body.durationSec,
+      });
+      return json(submitted, 200, { ETag: `"${submitted.version}"` });
+    }
+    if (action === "self-grade") {
+      const version = expectedVersion(request);
+      const body = await readJson(request);
+      checkFields(body, ["questionId", "pointsAwarded", "isCorrect", "feedback"]);
+      if (typeof body.questionId !== "string") {
+        throw new ApiError(400, "INVALID_FIELD", "questionId is required.");
+      }
+      const updated = await core.saveAttemptFeedback(coreCtx, {
+        attemptId,
+        expectedVersion: version,
+        source: "self",
+        items: [
+          {
+            questionId: body.questionId,
+            pointsAwarded:
+              typeof body.pointsAwarded === "number"
+                ? body.pointsAwarded
+                : undefined,
+            isCorrect:
+              typeof body.isCorrect === "boolean" ? body.isCorrect : undefined,
+            feedback:
+              typeof body.feedback === "string" || body.feedback === null
+                ? body.feedback
+                : undefined,
+          },
+        ],
+      });
+      return json(updated, 200, { ETag: `"${updated.version}"` });
+    }
+    if (action === "feedback") {
+      const version = expectedVersion(request);
+      const body = await readJson(request);
+      checkFields(body, ["items", "overallFeedback"]);
+      const updated = await core.saveAttemptFeedback(coreCtx, {
+        attemptId,
+        expectedVersion: version,
+        source: "mcp_ai_draft",
+        items: body.items as core.FeedbackItemInput[] | undefined,
+        overallFeedback: body.overallFeedback as string | null | undefined,
+      });
+      return json(updated, 200, { ETag: `"${updated.version}"` });
+    }
+  }
+
+  const attemptMatch = /^\/v1\/attempts\/([^/]+)$/.exec(path);
+  if (attemptMatch) {
+    const [, attemptId] = attemptMatch;
+    if (method === "GET") {
+      const detail = await core.getAttemptDetail(coreCtx, attemptId);
+      return json(detail, 200, { ETag: `"${detail.version}"` });
+    }
+    if (method === "PATCH") {
+      const version = expectedVersion(request);
+      const body = await readJson(request, true, MAX_STATE_BYTES);
+      checkFields(body, ["answers", "durationSec"]);
+      const saved = await core.saveAttemptProgress(coreCtx, {
+        attemptId,
+        expectedVersion: version,
+        answers: body.answers,
+        durationSec: body.durationSec,
+      });
+      return json(saved, 200, { ETag: `"${saved.version}"` });
+    }
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "GET, PATCH" },
+    });
+  }
+
+  // --- Stage 3: Mistake Bank & Growth Summary ---
+
+  if (path === "/v1/analytics/mistakes") {
+    if (method === "GET") {
+      const rawLimit = url.searchParams.get("limit") ?? "25";
+      if (!/^\d+$/.test(rawLimit)) {
+        throw new ApiError(400, "INVALID_QUERY", "limit must be an integer.");
+      }
+      const mistakes = await core.getMissedQuestions(coreCtx, {
+        topic: url.searchParams.get("topic"),
+        subject: url.searchParams.get("subject"),
+        documentId: url.searchParams.get("documentId"),
+        includeResolved: url.searchParams.get("includeResolved") === "true",
+        limit: Number(rawLimit),
+      });
+      return json(mistakes, 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  }
+
+  if (path === "/v1/analytics/mistakes/retry-quiz") {
+    if (method === "POST") {
+      let body: Record<string, unknown> = {};
+      if (request.headers.get("content-type")) {
+        body = await readJson(request);
+        checkFields(body, ["topic", "subject", "documentId", "title", "limit"]);
+      }
+      const created = await core.createRetryMissedQuiz(coreCtx, {
+        topic: typeof body.topic === "string" ? body.topic : null,
+        subject: typeof body.subject === "string" ? body.subject : null,
+        documentId:
+          typeof body.documentId === "string" ? body.documentId : null,
+        title: typeof body.title === "string" ? body.title : undefined,
+        limit: typeof body.limit === "number" ? body.limit : undefined,
+      });
+      return json(created, 201, {
+        Location: `/v1/quizzes/${created.document.id}`,
+        ETag: `"${created.document.version}"`,
+      });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
+  if (path === "/v1/analytics/growth") {
+    if (method === "GET") {
+      const rawDays = url.searchParams.get("days") ?? "30";
+      if (!/^\d+$/.test(rawDays)) {
+        throw new ApiError(400, "INVALID_QUERY", "days must be an integer.");
+      }
+      const summary = await core.getGrowthSummary(coreCtx, {
+        days: Number(rawDays),
+        subject: url.searchParams.get("subject"),
+      });
+      return json(summary, 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  }
+
   throw new ApiError(404, "NOT_FOUND", "API route not found.");
 }
 
@@ -546,6 +1336,8 @@ export default {
     const preferPrimary =
       isMutation ||
       requestPath.startsWith("/api/auth/") ||
+      requestPath.startsWith("/oauth/") ||
+      requestPath === "/mcp" ||
       requestPath === "/v1/session";
     const session = openDbSession(env.DB, {
       bookmark: extractRequestBookmark(request),
@@ -606,7 +1398,7 @@ export default {
       ).origin.replace("example.", "*.");
       response.headers.set(
         "Content-Security-Policy",
-        `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://lh3.googleusercontent.com; connect-src 'self'; frame-src ${contentOrigin} blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
+        `default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https://lh3.googleusercontent.com; connect-src 'self'; frame-src ${contentOrigin} blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
       );
     }
     return response;
