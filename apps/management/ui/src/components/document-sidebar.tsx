@@ -203,120 +203,121 @@ function SidebarContent({
         </div>
       </div>
 
-      <div
-        id={activeIds ? "library-scroll" : undefined}
-        ref={scrollRef}
-        className="library-scroll min-h-0 flex-1 overflow-y-auto p-2"
-      >
-        <div className="mb-2">
-          <button
-            id={activeIds ? "nav-study-insights" : undefined}
-            type="button"
-            aria-pressed={Boolean(insightsOpen)}
-            onClick={onOpenInsights}
-            className={cn(
-              "flex w-full cursor-pointer items-center gap-2 rounded-[7px] border px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors",
-              insightsOpen
-                ? "border-primary-border bg-primary-soft text-primary-text"
-                : "border-transparent bg-transparent text-secondary hover:bg-surface-elevated hover:text-foreground",
-            )}
-          >
-            <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Study &amp; Growth</span>
-          </button>
-        </div>
-
-        <div className="flex items-center justify-between px-2 pt-0.5 pb-1.5">
-          <span className="text-[10.5px] font-semibold tracking-[0.7px] text-muted-foreground uppercase">
-            Documents
-          </span>
-          <span
-            id={activeIds ? "count" : undefined}
-            className="text-[10.5px] font-medium text-muted-foreground"
-          >
-            {countLabel}
-          </span>
-        </div>
-
+      <div className="relative flex min-h-0 flex-1 flex-col">
         <div
-          id={activeIds ? "documents" : undefined}
-          className="flex flex-col gap-0.5"
+          id={activeIds ? "library-scroll" : undefined}
+          ref={scrollRef}
+          className="library-scroll min-h-0 flex-1 overflow-y-auto p-2 pb-[68px]"
         >
-          {documents.length === 0 ? (
-            <p className="m-0 px-3 py-8 text-center text-[12.5px] leading-[1.6] text-muted-foreground">
-              {search
-                ? "No matching documents."
-                : "Your library is ready. Upload an HTML or quiz JSON file to get started."}
-            </p>
-          ) : (
-            documents.map((item) => {
-              const active = item.id === selectedId && !insightsOpen;
-              const isQuiz = item.kind === "quiz";
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onSelect(item)}
-                  className={cn(
-                    "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[9px] text-left whitespace-normal transition-colors",
-                    active
-                      ? "border-border-strong bg-surface-active"
-                      : "border-transparent bg-transparent hover:bg-surface-elevated",
-                  )}
-                >
-                  <span className="flex items-center gap-[9px] text-[12.5px] leading-[1.35] font-medium [overflow-wrap:anywhere] text-foreground">
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[10px] leading-none",
-                        active || isQuiz
-                          ? "border-primary-border bg-primary-soft text-primary-text"
-                          : "border-border bg-surface-elevated text-secondary",
-                      )}
-                    >
-                      {isQuiz ? "Q" : "</>"}
+          <div className="mb-2">
+            <button
+              id={activeIds ? "nav-study-insights" : undefined}
+              type="button"
+              aria-pressed={Boolean(insightsOpen)}
+              onClick={onOpenInsights}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-2 rounded-[7px] border px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors",
+                insightsOpen
+                  ? "border-primary-border bg-primary-soft text-primary-text"
+                  : "border-transparent bg-transparent text-secondary hover:bg-surface-elevated hover:text-foreground",
+              )}
+            >
+              <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Study &amp; Growth</span>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between px-2 pt-0.5 pb-1.5">
+            <span className="text-[10.5px] font-semibold tracking-[0.7px] text-muted-foreground uppercase">
+              Documents
+            </span>
+            <span
+              id={activeIds ? "count" : undefined}
+              className="text-[10.5px] font-medium text-muted-foreground"
+            >
+              {countLabel}
+            </span>
+          </div>
+
+          <div
+            id={activeIds ? "documents" : undefined}
+            className="flex flex-col gap-0.5"
+          >
+            {documents.length === 0 ? (
+              <p className="m-0 px-3 py-8 text-center text-[12.5px] leading-[1.6] text-muted-foreground">
+                {search
+                  ? "No matching documents."
+                  : "Your library is ready. Upload an HTML or quiz JSON file to get started."}
+              </p>
+            ) : (
+              documents.map((item) => {
+                const active = item.id === selectedId && !insightsOpen;
+                const isQuiz = item.kind === "quiz";
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onSelect(item)}
+                    className={cn(
+                      "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[9px] text-left whitespace-normal transition-colors",
+                      active
+                        ? "border-border-strong bg-surface-active"
+                        : "border-transparent bg-transparent hover:bg-surface-elevated",
+                    )}
+                  >
+                    <span className="flex items-center gap-[9px] text-[12.5px] leading-[1.35] font-medium [overflow-wrap:anywhere] text-foreground">
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[10px] leading-none",
+                          active || isQuiz
+                            ? "border-primary-border bg-primary-soft text-primary-text"
+                            : "border-border bg-surface-elevated text-secondary",
+                        )}
+                      >
+                        {isQuiz ? "Q" : "</>"}
+                      </span>
+                      <span>{item.title}</span>
                     </span>
-                    <span>{item.title}</span>
-                  </span>
-                  <div className="mt-1 ml-[34px] text-[10.5px] text-muted-foreground">
-                    {isQuiz && item.questionCount !== null
-                      ? `${item.questionCount} Qs`
-                      : formatBytes(item.sizeBytes)}{" "}
-                    · {formatDate(item.updatedAt)}
-                  </div>
-                </button>
-              );
-            })
-          )}
+                    <div className="mt-1 ml-[34px] text-[10.5px] text-muted-foreground">
+                      {isQuiz && item.questionCount !== null
+                        ? `${item.questionCount} Qs`
+                        : formatBytes(item.sizeBytes)}{" "}
+                      · {formatDate(item.updatedAt)}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          <Button
+            id={activeIds ? "more" : undefined}
+            type="button"
+            hidden={!hasNextPage}
+            disabled={isFetchingNextPage}
+            onClick={onLoadMore}
+            className="mt-2 w-full text-[11.5px]! text-secondary!"
+          >
+            {isFetchingNextPage ? "Loading…" : "Load more"}
+          </Button>
+          <div
+            id={activeIds ? "sentinel" : undefined}
+            ref={sentinelRef}
+            className="h-px w-full"
+          />
         </div>
 
-        <Button
-          id={activeIds ? "more" : undefined}
-          type="button"
-          hidden={!hasNextPage}
-          disabled={isFetchingNextPage}
-          onClick={onLoadMore}
-          className="mt-2 w-full text-[11.5px]! text-secondary!"
-        >
-          {isFetchingNextPage ? "Loading…" : "Load more"}
-        </Button>
-        <div
-          id={activeIds ? "sentinel" : undefined}
-          ref={sentinelRef}
-          className="h-px w-full"
+        <AccountMenu
+          activeIdPrefix={activeIds}
+          session={session}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onOpenAccountSettings={onOpenAccountSettings}
+          onSignOut={onSignOut}
+          onOpenChange={onAccountMenuOpenChange}
         />
       </div>
-
-      <AccountMenu
-        activeIdPrefix={activeIds}
-        session={session}
-        theme={theme}
-        onToggleTheme={onToggleTheme}
-        onOpenCommandMenu={onOpenCommandMenu}
-        onOpenAccountSettings={onOpenAccountSettings}
-        onSignOut={onSignOut}
-        onOpenChange={onAccountMenuOpenChange}
-      />
     </>
   );
 }

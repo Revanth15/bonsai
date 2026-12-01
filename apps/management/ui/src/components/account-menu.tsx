@@ -6,17 +6,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import {
-  Building2,
-  ChevronsUpDown,
-  Command,
-  KeyRound,
-  Link2,
-  LogOut,
-  Moon,
-  Sun,
-  User,
-} from "lucide-react";
+import { ChevronDown, Info, LogOut, Moon, Settings, User } from "lucide-react";
 import type { SessionResponse } from "../../../../../packages/contracts/src/index";
 import type { AccountDialogTab } from "@/components/account-settings-dialog";
 import { useDismissable } from "@/hooks/use-dismissable";
@@ -28,7 +18,6 @@ interface AccountMenuProps {
   session: SessionResponse;
   theme: Theme;
   onToggleTheme: () => void;
-  onOpenCommandMenu: () => void;
   onOpenAccountSettings: (tab: AccountDialogTab) => void;
   onSignOut: () => void;
   onOpenChange?: (open: boolean) => void;
@@ -44,7 +33,10 @@ interface MenuPosition {
 
 const ACCOUNT_MENU_EXIT_MS = 150;
 
-function getInitials(name: string | undefined, email: string | undefined): string {
+function getInitials(
+  name: string | undefined,
+  email: string | undefined,
+): string {
   const source = (name || email || "").trim();
   if (!source) return "";
   const parts = source.split(/\s+/).filter(Boolean);
@@ -59,7 +51,6 @@ export function AccountMenu({
   session,
   theme,
   onToggleTheme,
-  onOpenCommandMenu,
   onOpenAccountSettings,
   onSignOut,
   onOpenChange,
@@ -68,22 +59,42 @@ export function AccountMenu({
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
   const [pos, setPos] = useState<MenuPosition | null>(null);
+
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [infoMounted, setInfoMounted] = useState(false);
+  const [infoVisible, setInfoVisible] = useState(false);
+  const [infoPos, setInfoPos] = useState<MenuPosition | null>(null);
+
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const infoTriggerRef = useRef<HTMLButtonElement>(null);
+  const infoRef = useRef<HTMLDivElement>(null);
 
   const setMenuOpen = useCallback(
     (next: boolean) => {
       setOpen(next);
+      if (next) setInfoOpen(false);
+      onOpenChange?.(next);
+    },
+    [onOpenChange],
+  );
+
+  const setInfoPopoverOpen = useCallback(
+    (next: boolean) => {
+      setInfoOpen(next);
+      if (next) setOpen(false);
       onOpenChange?.(next);
     },
     [onOpenChange],
   );
 
   useEffect(() => {
-    if (!activeIdPrefix && open) {
-      setMenuOpen(false);
+    if (!activeIdPrefix && (open || infoOpen)) {
+      setOpen(false);
+      setInfoOpen(false);
+      onOpenChange?.(false);
     }
-  }, [activeIdPrefix, open, setMenuOpen]);
+  }, [activeIdPrefix, open, infoOpen, onOpenChange]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -101,32 +112,27 @@ export function AccountMenu({
       const trigger = triggerRef.current;
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
-      const isDesktop = window.innerWidth >= 768;
+      const minWidth = Math.min(256, window.innerWidth - 16);
+      const left = Math.max(
+        8,
+        Math.min(rect.left, window.innerWidth - minWidth - 8),
+      );
+      const spaceAbove = rect.top;
 
-      if (isDesktop) {
+      if (spaceAbove > 220) {
         setPos({
-          left: Math.min(rect.right + 10, window.innerWidth - 264),
-          bottom: Math.max(8, window.innerHeight - rect.bottom),
-          minWidth: 248,
+          left,
+          bottom: window.innerHeight - rect.top + 8,
+          minWidth,
           origin: "bottom-left",
         });
       } else {
-        const spaceAbove = rect.top;
-        if (spaceAbove > 260) {
-          setPos({
-            left: Math.max(8, rect.left),
-            bottom: window.innerHeight - rect.top + 8,
-            minWidth: Math.min(264, window.innerWidth - 16),
-            origin: "bottom-left",
-          });
-        } else {
-          setPos({
-            left: Math.max(8, rect.left),
-            top: rect.bottom + 8,
-            minWidth: Math.min(264, window.innerWidth - 16),
-            origin: "top-left",
-          });
-        }
+        setPos({
+          left,
+          top: rect.bottom + 8,
+          minWidth,
+          origin: "top-left",
+        });
       }
     };
 
@@ -141,6 +147,57 @@ export function AccountMenu({
     };
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!infoOpen) {
+      setInfoVisible(false);
+      const timer = setTimeout(() => {
+        setInfoMounted(false);
+        setInfoPos(null);
+      }, ACCOUNT_MENU_EXIT_MS);
+      return () => clearTimeout(timer);
+    }
+
+    setInfoMounted(true);
+
+    const updatePosition = () => {
+      const trigger = infoTriggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const minWidth = Math.min(236, window.innerWidth - 16);
+      const left = Math.max(
+        8,
+        Math.min(rect.right - minWidth, window.innerWidth - minWidth - 8),
+      );
+      const spaceAbove = rect.top;
+
+      if (spaceAbove > 180) {
+        setInfoPos({
+          left,
+          bottom: window.innerHeight - rect.top + 8,
+          minWidth,
+          origin: "bottom-left",
+        });
+      } else {
+        setInfoPos({
+          left,
+          top: rect.bottom + 8,
+          minWidth,
+          origin: "top-left",
+        });
+      }
+    };
+
+    updatePosition();
+    const rafId = requestAnimationFrame(() => setInfoVisible(true));
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [infoOpen]);
+
   useDismissable({
     open,
     refs: [triggerRef, menuRef],
@@ -149,57 +206,106 @@ export function AccountMenu({
     stopEscapePropagation: true,
   });
 
+  useDismissable({
+    open: infoOpen,
+    refs: [infoTriggerRef, infoRef],
+    onClose: () => setInfoPopoverOpen(false),
+    restoreFocus: () => infoTriggerRef.current?.focus(),
+    stopEscapePropagation: true,
+  });
+
+  const isDark = theme === "dark";
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
-  const themeText = theme === "light" ? "Dark mode" : "Light mode";
   const displayName = session.user?.name || session.user?.email || "Account";
   const workspaceLabel = session.activeWorkspace?.name ?? "Personal Library";
+  const planTier = session.activeWorkspace?.planTier ?? "free";
   const initials = getInitials(session.user?.name, session.user?.email);
 
-  const renderAvatar = () =>
-    session.user?.image ? (
-      <img
-        src={session.user.image}
-        alt=""
-        referrerPolicy="no-referrer"
-        className="h-8 w-8 shrink-0 rounded-lg border border-border object-cover"
-      />
-    ) : (
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-[11px] font-semibold text-primary-text">
-        {initials || <User className="h-4 w-4" aria-hidden="true" />}
-      </span>
-    );
-
-  return (
-    <div className="shrink-0 border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-      <button
-        ref={triggerRef}
-        id={activeIdPrefix ? "account-menu-trigger" : undefined}
-        type="button"
-        aria-label="Account menu"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={activeIdPrefix ? "account-menu" : undefined}
-        onClick={() => setMenuOpen(!open)}
+  const renderAvatar = (variant: "bar" | "menu") => {
+    const sizeClass =
+      variant === "bar" ? "h-7 w-7 rounded-[7px]" : "h-8 w-8 rounded-lg";
+    if (session.user?.image) {
+      return (
+        <img
+          src={session.user.image}
+          alt=""
+          referrerPolicy="no-referrer"
+          className={cn(
+            sizeClass,
+            "shrink-0 border border-border object-cover",
+          )}
+        />
+      );
+    }
+    return (
+      <span
         className={cn(
-          "flex w-full cursor-pointer items-center gap-2.5 rounded-lg border px-2 py-1.5 text-left transition-colors hover:bg-surface-hover",
-          open ? "border-border bg-surface-hover" : "border-transparent",
+          sizeClass,
+          "flex shrink-0 items-center justify-center bg-primary text-[11px] font-semibold text-white",
         )}
       >
-        {renderAvatar()}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[12.5px] leading-tight font-medium text-foreground">
+        {initials || <User className="h-3.5 w-3.5" aria-hidden="true" />}
+      </span>
+    );
+  };
+
+  return (
+    <div className="account-footer-bar absolute inset-x-0 bottom-0 z-10 px-2.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+      <div
+        className="account-footer-fade pointer-events-none absolute inset-x-0 -top-5 h-5"
+        aria-hidden="true"
+      />
+      <div className="relative flex items-center justify-between gap-2">
+        <button
+          ref={triggerRef}
+          id={activeIdPrefix ? "account-menu-trigger" : undefined}
+          type="button"
+          aria-label="Account menu"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={activeIdPrefix ? "account-menu" : undefined}
+          onClick={() => setMenuOpen(!open)}
+          className={cn(
+            "flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-1.5 py-1 text-left transition-colors hover:bg-surface-hover/80",
+            open && "bg-surface-hover/80",
+          )}
+        >
+          {renderAvatar("bar")}
+          <span className="truncate text-[13px] leading-tight font-medium text-foreground">
             {displayName}
           </span>
-          <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground">
-            {workspaceLabel}
-          </span>
-        </span>
-        <ChevronsUpDown
-          className="h-4 w-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
-      </button>
+          <ChevronDown
+            className={cn(
+              "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150",
+              open && "rotate-180",
+            )}
+            aria-hidden="true"
+          />
+        </button>
+
+        <button
+          ref={infoTriggerRef}
+          id={activeIdPrefix ? "account-info-trigger" : undefined}
+          type="button"
+          aria-label="About HTML Daemon"
+          aria-haspopup="dialog"
+          aria-expanded={infoOpen}
+          aria-controls={activeIdPrefix ? "account-info-popover" : undefined}
+          title="About & shortcuts"
+          onClick={() => setInfoPopoverOpen(!infoOpen)}
+          className={cn(
+            "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover/80 hover:text-foreground",
+            infoOpen && "bg-surface-hover/80 text-foreground",
+          )}
+        >
+          <Info
+            className="h-[17px] w-[17px]"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+        </button>
+      </div>
 
       {mounted && pos
         ? createPortal(
@@ -221,17 +327,25 @@ export function AccountMenu({
               }}
               className="hd-popover actions-menu-surface fixed z-60 flex flex-col rounded-xl border border-border-strong bg-surface-elevated p-1.5 text-foreground"
             >
-              <div className="flex items-center gap-2.5 px-2 py-1.5">
-                {renderAvatar()}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] leading-tight font-semibold text-foreground">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenAccountSettings("profile");
+                }}
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 py-1.5 text-left transition-colors hover:bg-surface-hover"
+              >
+                {renderAvatar("menu")}
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="truncate text-[13px] leading-tight font-semibold text-foreground">
                     {displayName}
-                  </div>
-                  <div className="mt-0.5 truncate text-[11px] leading-tight text-muted-foreground">
-                    {session.user?.email}
-                  </div>
-                </div>
-              </div>
+                  </span>
+                  <span className="shrink-0 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground capitalize">
+                    {planTier}
+                  </span>
+                </span>
+              </button>
 
               <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />
 
@@ -244,90 +358,42 @@ export function AccountMenu({
                 }}
                 className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
               >
-                <Building2
+                <Settings
                   className="h-4 w-4 shrink-0 text-secondary"
                   aria-hidden="true"
                 />
-                <span className="flex-1 truncate">{workspaceLabel}</span>
-                <span className="rounded-full border border-border bg-surface px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground capitalize">
-                  {session.activeWorkspace?.planTier ?? "free"}
-                </span>
+                <span className="flex-1">Settings</span>
               </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenAccountSettings("api-keys");
-                }}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
-              >
-                <KeyRound
-                  className="h-4 w-4 shrink-0 text-secondary"
-                  aria-hidden="true"
-                />
-                <span className="flex-1">API keys</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenAccountSettings("claim");
-                }}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
-              >
-                <Link2
-                  className="h-4 w-4 shrink-0 text-secondary"
-                  aria-hidden="true"
-                />
-                <span className="flex-1">Claim #s= link</span>
-              </button>
-
-              <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />
 
               <button
                 id={activeIdPrefix ? "toggle-theme" : undefined}
                 type="button"
-                role="menuitem"
+                role="menuitemcheckbox"
+                aria-checked={isDark}
                 aria-label={themeLabel}
                 title={themeLabel}
                 onClick={onToggleTheme}
                 className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
               >
-                {theme === "light" ? (
-                  <Moon
-                    className="h-4 w-4 shrink-0 text-secondary"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Sun
-                    className="h-4 w-4 shrink-0 text-secondary"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="flex-1">{themeText}</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenCommandMenu();
-                }}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
-              >
-                <Command
+                <Moon
                   className="h-4 w-4 shrink-0 text-secondary"
                   aria-hidden="true"
                 />
-                <span className="flex-1">Command menu</span>
-                <kbd className="font-mono text-[10.5px] text-muted-foreground">
-                  ⌘K
-                </kbd>
+                <span className="flex-1">Dark mode</span>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "inline-flex h-[18px] w-8 shrink-0 items-center rounded-full p-[2px] transition-colors",
+                    isDark ? "bg-primary" : "bg-border-strong",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform",
+                      isDark ? "translate-x-3.5" : "translate-x-0",
+                    )}
+                  />
+                </span>
               </button>
 
               <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />
@@ -340,14 +406,80 @@ export function AccountMenu({
                   setMenuOpen(false);
                   onSignOut();
                 }}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-destructive transition-colors hover:bg-destructive-bg"
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
               >
                 <LogOut
-                  className="h-4 w-4 shrink-0"
+                  className="h-4 w-4 shrink-0 text-destructive"
                   aria-hidden="true"
                 />
-                <span className="flex-1">Sign out</span>
+                <span className="flex-1">Log out</span>
               </button>
+
+              <div className="px-2.5 pt-1.5 pb-1 text-[11px] leading-none text-muted-foreground select-none">
+                v{__APP_VERSION__}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {infoMounted && infoPos
+        ? createPortal(
+            <div
+              ref={infoRef}
+              id={activeIdPrefix ? "account-info-popover" : undefined}
+              role="dialog"
+              aria-label="About HTML Daemon"
+              aria-hidden={!infoVisible}
+              inert={!infoVisible}
+              data-open={infoVisible}
+              data-origin={infoPos.origin}
+              style={{
+                left: `${infoPos.left}px`,
+                bottom:
+                  infoPos.bottom !== undefined
+                    ? `${infoPos.bottom}px`
+                    : undefined,
+                top: infoPos.top !== undefined ? `${infoPos.top}px` : undefined,
+                minWidth: infoPos.minWidth
+                  ? `${infoPos.minWidth}px`
+                  : undefined,
+              }}
+              className="hd-popover actions-menu-surface fixed z-60 flex flex-col gap-2.5 rounded-xl border border-border-strong bg-surface-elevated p-3 text-foreground"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12.5px] font-semibold text-foreground">
+                  HTML Daemon
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  v{__APP_VERSION__}
+                </span>
+              </div>
+              <div className="text-[11.5px] text-muted-foreground">
+                Workspace:{" "}
+                <span className="font-medium text-foreground">
+                  {workspaceLabel}
+                </span>
+              </div>
+              <div className="border-t border-border pt-2">
+                <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  Shortcuts
+                </div>
+                <div className="flex flex-col gap-1 text-[11.5px] text-secondary">
+                  <div className="flex items-center justify-between">
+                    <span>Command menu</span>
+                    <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                      ⌘K
+                    </kbd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Toggle sidebar</span>
+                    <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                      ⌘B
+                    </kbd>
+                  </div>
+                </div>
+              </div>
             </div>,
             document.body,
           )

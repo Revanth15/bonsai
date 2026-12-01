@@ -39,7 +39,9 @@ test("Stage 2 auth UI: Email+Password sign-up/sign-out, Continue with Google but
     await pageA.locator("#auth-submit").click();
 
     // Alice lands in her personal workspace.
-    await expect(pageA.getByRole("button", { name: /Upload HTML/ })).toBeVisible();
+    await expect(
+      pageA.getByRole("button", { name: /Upload HTML/ }),
+    ).toBeVisible();
     await expect(pageA.locator("#account-menu-trigger")).toContainText(
       "Alice UI",
     );
@@ -178,8 +180,9 @@ test("Stage 2 UI: API key lifecycle and legacy #s= link claim into account", asy
     // Signed-in user opens management UI, creates & tests & revokes an API key, then claims the #s= link.
     await page.goto("/");
     await page.locator("#account-menu-trigger").click();
-    await page.getByRole("menuitem", { name: "API keys" }).click();
+    await page.getByRole("menuitem", { name: "Settings" }).click();
     await expect(page.locator("#account-settings-dialog")).toBeVisible();
+    await page.getByRole("tab", { name: "API keys" }).click();
 
     await page.locator("#new-api-key-name").fill("Playwright CLI Key");
     await page.locator("#create-api-key-submit").click();
@@ -209,8 +212,9 @@ test("Stage 2 UI: API key lifecycle and legacy #s= link claim into account", asy
     );
     expect(afterRevoke.status()).toBe(401);
 
-    // Switch to Claim #s= link tab and claim the legacy URL.
-    await page.getByRole("tab", { name: "Claim #s= link" }).click();
+    // Switch to Workspaces tab, expand Advanced disclosure, and claim the legacy URL.
+    await page.getByRole("tab", { name: "Workspaces" }).click();
+    await page.locator("#legacy-claim-section summary").click();
     await page.locator("#claim-link-input").fill(legacySyncUrl);
     await page.locator("#claim-link-submit").click();
     await expect(

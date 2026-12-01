@@ -1,9 +1,14 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 const rootDir = import.meta.dirname;
+const rootPackageJson = JSON.parse(
+  readFileSync(resolve(rootDir, "../../../package.json"), "utf8"),
+) as { version?: string };
+const appVersion = rootPackageJson.version ?? "0.0.0";
 
 function stripSonnerStyleInjection(): Plugin {
   return {
@@ -24,6 +29,9 @@ function stripSonnerStyleInjection(): Plugin {
 
 export default defineConfig({
   root: rootDir,
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   plugins: [stripSonnerStyleInjection(), react(), tailwindcss()],
   optimizeDeps: {
     exclude: ["sonner"],

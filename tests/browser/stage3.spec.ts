@@ -18,7 +18,8 @@ const stage3QuizPayload = {
   schemaVersion: 1,
   kind: "quiz",
   title: "Stage 3 E2E Physics & Math Quiz",
-  description: "Verify **KaTeX** ($E = mc^2$), sanitized SVG, and all 9 Tier-1 types.",
+  description:
+    "Verify **KaTeX** ($E = mc^2$), sanitized SVG, and all 9 Tier-1 types.",
   subject: "Physics",
   tags: ["stage3", "e2e"],
   settings: {
@@ -145,7 +146,8 @@ const stage3QuizPayload = {
         {
           id: "q_fr",
           type: "free_response",
-          prompt: "Explain why mechanical energy is conserved in a frictionless system.",
+          prompt:
+            "Explain why mechanical energy is conserved in a frictionless system.",
           points: 4,
           solution: {
             modelAnswer:
@@ -311,11 +313,15 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   await expect(page.locator(".katex").first()).toBeVisible();
   await expect(
     page
-      .locator('[data-testid="question-q_mcq1"] [data-testid="code-block"][data-language="python"] .hljs-keyword')
+      .locator(
+        '[data-testid="question-q_mcq1"] [data-testid="code-block"][data-language="python"] .hljs-keyword',
+      )
       .first(),
   ).toBeVisible();
   await expect(
-    page.locator('[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"]'),
+    page.locator(
+      '[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"]',
+    ),
   ).toContainText("--");
   const svgXss = await page.evaluate(
     () => (window as unknown as { __svgXss?: boolean }).__svgXss,
@@ -334,14 +340,18 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   );
   await page.locator('[data-testid="q-q_mcq1-opt-a"]').click();
   await expect(
-    page.locator('[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"] [aria-label="Answered"]'),
+    page.locator(
+      '[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"] [aria-label="Answered"]',
+    ),
   ).toBeVisible();
   // Verify refreshing mid-attempt keeps us in the same attempt with saved answers restored.
   await savePatchPromise;
   await page.reload();
   await expect(page).toHaveURL(/\/documents\/[^/]+\/attempts\/att_[0-9a-f]+$/);
   await expect(
-    page.locator('[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"] [aria-label="Answered"]'),
+    page.locator(
+      '[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"] [aria-label="Answered"]',
+    ),
   ).toBeVisible();
   await page.locator('[data-testid="q-q_mcqm-opt-p2"]').click();
   await page.locator('[data-testid="q-q_mcqm-opt-p5"]').click();
@@ -365,7 +375,9 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
 
   // Submit & verify deterministic auto-grade + 1-click Claude/ChatGPT prefill links!
   await page.locator("#submit-quiz-btn").click();
-  await expect(page.locator('[data-testid="quiz-results-summary"]')).toBeVisible();
+  await expect(
+    page.locator('[data-testid="quiz-results-summary"]'),
+  ).toBeVisible();
   await expect(page.locator('[data-testid="quiz-final-score"]')).toContainText(
     "13 / 18",
   );
@@ -437,14 +449,15 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   await page.reload();
   await expect(page).toHaveURL(/\/study$/);
   await expect(page.locator("#study-insights")).toBeVisible();
-  await expect(
-    page.locator('[data-testid="growth-attempt-count"]'),
-  ).toHaveText("1");
+  await expect(page.locator('[data-testid="growth-attempt-count"]')).toHaveText(
+    "1",
+  );
   await expect(page.locator('[data-testid="mistake-q_sa"]')).toBeVisible();
 
   // 7. Create an API key via Account Settings and verify the Public Python CLI skill end-to-end!
   await page.locator("#account-menu-trigger").click();
-  await page.getByRole("menuitem", { name: "API keys" }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "API keys" }).click();
   await page.locator("#new-api-key-name").fill("Stage3 CLI");
   await page.locator("#create-api-key-submit").click();
   const revealedKey = (

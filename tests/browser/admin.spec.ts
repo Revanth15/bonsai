@@ -421,12 +421,18 @@ test("theme can be toggled between dark and light mode from the account menu and
 
   await accountTrigger.click();
   await expect(accountMenu).toBeVisible();
+  await expect(accountMenu).not.toContainText("demo@htmldaemon.local");
+  await expect(accountMenu).not.toContainText("Command menu");
+  await expect(accountMenu).not.toContainText("Claim #s= link");
+  await expect(accountMenu).toContainText(/v\d+\.\d+\.\d+/);
   await expect(toggle).toHaveAttribute("aria-label", "Switch to light mode");
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
 
   await toggle.click();
   await expect(htmlRoot).toHaveAttribute("data-theme", "light");
   await expect(body).toHaveCSS("background-color", "rgb(245, 245, 245)");
   await expect(toggle).toHaveAttribute("aria-label", "Switch to dark mode");
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
 
   await page.keyboard.press("Escape");
   await expect(accountMenu).toHaveCount(0);
@@ -437,10 +443,12 @@ test("theme can be toggled between dark and light mode from the account menu and
 
   await accountTrigger.click();
   await expect(toggle).toHaveAttribute("aria-label", "Switch to dark mode");
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
   await toggle.click();
   await expect(htmlRoot).toHaveAttribute("data-theme", "dark");
   await expect(body).toHaveCSS("background-color", "rgb(15, 15, 15)");
   await expect(toggle).toHaveAttribute("aria-label", "Switch to light mode");
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
 });
 
 test("preview transitions from loading state to ready without reloading on rename", async ({

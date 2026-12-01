@@ -3,12 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
   Check,
+  ChevronRight,
   Copy,
   KeyRound,
   Link2,
   Plug,
   Plus,
   Trash2,
+  User,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -35,10 +37,20 @@ import {
 import { formatBytes, formatDate } from "@/lib/utils";
 
 export type AccountDialogTab =
-  | "workspace"
-  | "api-keys"
-  | "integrations"
-  | "claim";
+  "profile" | "workspace" | "api-keys" | "integrations";
+
+function getInitials(
+  name: string | undefined,
+  email: string | undefined,
+): string {
+  const source = (name || email || "").trim();
+  if (!source) return "";
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
 
 interface AccountSettingsDialogProps {
   open: boolean;
@@ -75,7 +87,12 @@ function parseLegacyLinkOrToken(
       ? parsed.hash.slice(1)
       : parsed.hash;
     const token = new URLSearchParams(rawHash).get("s");
-    if (documentId && UUID.test(documentId) && token && STATE_TOKEN.test(token)) {
+    if (
+      documentId &&
+      UUID.test(documentId) &&
+      token &&
+      STATE_TOKEN.test(token)
+    ) {
       return { documentId, token };
     }
   } catch {
@@ -260,7 +277,7 @@ export function AccountSettingsDialog({
       <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
         <div>
           <h2 className="m-0 text-[15px] font-semibold text-foreground">
-            Account &amp; Workspace
+            Settings
           </h2>
           <p className="mt-0.5 mb-0 text-[11.5px] text-muted-foreground">
             {session.user?.email}
@@ -284,10 +301,10 @@ export function AccountSettingsDialog({
       >
         {(
           [
+            { id: "profile", label: "Profile", icon: User },
             { id: "workspace", label: "Workspaces", icon: Building2 },
             { id: "api-keys", label: "API keys", icon: KeyRound },
             { id: "integrations", label: "MCP & CLI", icon: Plug },
-            { id: "claim", label: "Claim #s= link", icon: Link2 },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -313,6 +330,59 @@ export function AccountSettingsDialog({
       </div>
 
       <div className="max-h-[68vh] overflow-y-auto px-5 py-4">
+        {tab === "profile" ? (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center gap-3 rounded-lg border border-border bg-background p-3.5">
+              {session.user?.image ? (
+                <img
+                  src={session.user.image}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="h-11 w-11 shrink-0 rounded-lg border border-border object-cover"
+                />
+              ) : (
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-[14px] font-semibold text-primary-text">
+                  {getInitials(session.user?.name, session.user?.email) || (
+                    <User className="h-5 w-5" aria-hidden="true" />
+                  )}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-[14px] font-semibold text-foreground">
+                    {session.user?.name || session.user?.email || "Account"}
+                  </span>
+                  <span className="shrink-0 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground capitalize">
+                    {activeWs?.planTier ?? "free"}
+                  </span>
+                </div>
+                <div className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                  {session.user?.email}
+                </div>
+              </div>
+            </div>
+
+            <dl className="m-0 grid grid-cols-2 gap-2.5 text-[12px]">
+              <div className="rounded-lg border border-border bg-background px-3 py-2.5">
+                <dt className="text-[11px] font-medium text-muted-foreground">
+                  Active workspace
+                </dt>
+                <dd className="m-0 mt-0.5 truncate font-medium text-foreground">
+                  {activeWs?.name ?? "Personal Library"}
+                </dd>
+              </div>
+              <div className="rounded-lg border border-border bg-background px-3 py-2.5">
+                <dt className="text-[11px] font-medium text-muted-foreground">
+                  Storage used
+                </dt>
+                <dd className="m-0 mt-0.5 font-medium text-foreground">
+                  {formatBytes(activeWs?.storageUsedBytes ?? 0)}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        ) : null}
+
         {tab === "workspace" ? (
           <div className="flex flex-col gap-4">
             <div>
@@ -391,6 +461,77 @@ export function AccountSettingsDialog({
                 </Button>
               </form>
             </div>
+
+            <details
+              id="legacy-claim-section"
+              className="group border-t border-border pt-3.5"
+            >
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+                <ChevronRight
+                  className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90"
+                  aria-hidden="true"
+                />
+                <span>Advanced</span>
+              </summary>
+              <form
+                onSubmit={handleClaim}
+                className="mt-3 flex flex-col gap-3 rounded-lg border border-border bg-background p-3.5"
+              >
+                <div>
+                  <div className="text-[12px] font-semibold text-foreground">
+                    Claim legacy #s= link
+                  </div>
+                  <p className="mt-1 mb-0 text-[11.5px] leading-[1.5] text-secondary">
+                    Paste a legacy sync link (containing{" "}
+                    <code className="font-mono text-[11px]">#s=...</code>) to
+                    transfer its saved progress into your signed-in account and
+                    revoke the anonymous share token.
+                  </p>
+                </div>
+                <div>
+                  <label
+                    htmlFor="claim-link-input"
+                    className="mb-1 block text-[12px] font-medium text-secondary"
+                  >
+                    Legacy sync URL or token
+                  </label>
+                  <Input
+                    id="claim-link-input"
+                    type="text"
+                    placeholder="https://111416.xyz/d/...#s=..."
+                    value={claimInput}
+                    onChange={(e) => setClaimInput(e.target.value)}
+                    disabled={claimMutation.isPending}
+                  />
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-[12px] text-secondary">
+                  <input
+                    type="checkbox"
+                    checked={claimOverwrite}
+                    onChange={(e) => setClaimOverwrite(e.target.checked)}
+                    disabled={claimMutation.isPending}
+                  />
+                  <span>
+                    Overwrite existing account state if one already exists
+                  </span>
+                </label>
+                <div className="flex justify-end pt-1">
+                  <Button
+                    id="claim-link-submit"
+                    type="submit"
+                    variant="primary"
+                    disabled={claimMutation.isPending || !claimInput.trim()}
+                  >
+                    <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {claimMutation.isPending
+                        ? "Claiming…"
+                        : "Claim into account"}
+                    </span>
+                  </Button>
+                </div>
+              </form>
+            </details>
           </div>
         ) : null}
 
@@ -607,7 +748,8 @@ export function AccountSettingsDialog({
                 Public CLI &amp; Agent Skill
               </div>
               <p className="mt-0 mb-2 text-[11.5px] leading-[1.5] text-secondary">
-                Create an API key in the <strong>API keys</strong> tab, then run:
+                Create an API key in the <strong>API keys</strong> tab, then
+                run:
               </p>
               <pre className="m-0 overflow-x-auto rounded border border-border bg-surface p-2.5 font-mono text-[11px] text-foreground">
                 {`python3 skills/html-daemon/scripts/html_daemon.py login --api-key hd_live_...
@@ -615,55 +757,6 @@ python3 skills/html-daemon/scripts/html_daemon.py upload-quiz ./quiz.json`}
               </pre>
             </div>
           </div>
-        ) : null}
-
-        {tab === "claim" ? (
-          <form onSubmit={handleClaim} className="flex flex-col gap-3">
-            <p className="m-0 text-[12px] leading-[1.55] text-secondary">
-              Paste a legacy sync link (containing{" "}
-              <code className="font-mono text-[11px]">#s=...</code>) to transfer
-              its saved progress into your signed-in account and revoke the
-              anonymous share token.
-            </p>
-            <div>
-              <label
-                htmlFor="claim-link-input"
-                className="mb-1 block text-[12px] font-medium text-secondary"
-              >
-                Legacy sync URL or token
-              </label>
-              <Input
-                id="claim-link-input"
-                type="text"
-                placeholder="https://111416.xyz/d/...#s=..."
-                value={claimInput}
-                onChange={(e) => setClaimInput(e.target.value)}
-                disabled={claimMutation.isPending}
-              />
-            </div>
-            <label className="flex cursor-pointer items-center gap-2 text-[12px] text-secondary">
-              <input
-                type="checkbox"
-                checked={claimOverwrite}
-                onChange={(e) => setClaimOverwrite(e.target.checked)}
-                disabled={claimMutation.isPending}
-              />
-              <span>Overwrite existing account state if one already exists</span>
-            </label>
-            <div className="flex justify-end pt-1">
-              <Button
-                id="claim-link-submit"
-                type="submit"
-                variant="primary"
-                disabled={claimMutation.isPending || !claimInput.trim()}
-              >
-                <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {claimMutation.isPending ? "Claiming…" : "Claim into account"}
-                </span>
-              </Button>
-            </div>
-          </form>
         ) : null}
       </div>
     </Dialog>

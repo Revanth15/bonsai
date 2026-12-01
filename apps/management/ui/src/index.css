@@ -183,6 +183,20 @@
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
+.account-footer-bar {
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  -webkit-backdrop-filter: blur(6px) saturate(135%);
+  backdrop-filter: blur(6px) saturate(135%);
+}
+
+.account-footer-fade {
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in srgb, var(--surface) 58%, transparent) 100%
+  );
+}
+
 .sidebar-icon-fill {
   opacity: 0;
   transform: scaleX(0);
