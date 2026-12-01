@@ -78,6 +78,19 @@
   --skeleton-base: #191919;
   --skeleton-shine: #252525;
   --skeleton-border: #232323;
+  --code-bg: #111214;
+  --code-header-bg: #17181c;
+  --code-gutter: #555966;
+  --hl-comment: #7a8290;
+  --hl-keyword: #c792ea;
+  --hl-string: #98c379;
+  --hl-number: #f78c6c;
+  --hl-function: #82aaff;
+  --hl-type: #ffcb6b;
+  --hl-attr: #89ddff;
+  --hl-variable: #f07178;
+  --hl-operator: #89ddff;
+  --hl-meta: #b2ccd6;
 }
 
 :root[data-theme="light"] {
@@ -123,6 +136,19 @@
   --skeleton-base: #eaeaea;
   --skeleton-shine: #f6f6f6;
   --skeleton-border: #e0e0e0;
+  --code-bg: #f8f9fb;
+  --code-header-bg: #f0f2f5;
+  --code-gutter: #9ca3af;
+  --hl-comment: #6b7280;
+  --hl-keyword: #8839ef;
+  --hl-string: #2b7a3d;
+  --hl-number: #c45100;
+  --hl-function: #1d5bbf;
+  --hl-type: #9a6700;
+  --hl-attr: #0e7490;
+  --hl-variable: #b42318;
+  --hl-operator: #0e7490;
+  --hl-meta: #475569;
 }
 
 @layer base {
@@ -943,6 +969,82 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
 
 :root[data-theme="light"] .auth-arc-stroke {
   stroke: rgba(255, 255, 255, 0.72);
+}
+
+.quiz-code-block {
+  background: var(--code-bg);
+}
+
+.quiz-code-header {
+  background: var(--code-header-bg);
+}
+
+.quiz-code-gutter {
+  color: var(--code-gutter);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--hl-comment);
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-doctag,
+.hljs-template-tag {
+  color: var(--hl-keyword);
+  font-weight: 500;
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute,
+.hljs-meta .hljs-string {
+  color: var(--hl-string);
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--hl-number);
+}
+
+.hljs-title,
+.hljs-title\.function_,
+.hljs-section {
+  color: var(--hl-function);
+}
+
+.hljs-type,
+.hljs-class .hljs-title,
+.hljs-title\.class_,
+.hljs-built_in {
+  color: var(--hl-type);
+}
+
+.hljs-attr,
+.hljs-property,
+.hljs-selector-attr,
+.hljs-selector-pseudo,
+.hljs-operator {
+  color: var(--hl-attr);
+}
+
+.hljs-variable,
+.hljs-template-variable,
+.hljs-params,
+.hljs-name,
+.hljs-tag,
+.hljs-deletion {
+  color: var(--hl-variable);
+}
+
+.hljs-meta,
+.hljs-punctuation {
+  color: var(--hl-meta);
 }
 
 @media print {

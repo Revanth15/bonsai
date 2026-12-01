@@ -1,7 +1,103 @@
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { common, createLowlight } from "lowlight";
+import { Check, Code2, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+const lowlight = createLowlight(common);
+
+const LANGUAGE_LABELS: Record<string, string> = {
+  py: "Python",
+  python: "Python",
+  js: "JavaScript",
+  javascript: "JavaScript",
+  ts: "TypeScript",
+  typescript: "TypeScript",
+  jsx: "JSX",
+  tsx: "TSX",
+  c: "C",
+  cpp: "C++",
+  "c++": "C++",
+  cs: "C#",
+  csharp: "C#",
+  java: "Java",
+  go: "Go",
+  rust: "Rust",
+  rs: "Rust",
+  sql: "SQL",
+  bash: "Bash",
+  sh: "Shell",
+  shell: "Shell",
+  zsh: "Shell",
+  html: "HTML",
+  xml: "XML",
+  css: "CSS",
+  scss: "SCSS",
+  json: "JSON",
+  yaml: "YAML",
+  yml: "YAML",
+  md: "Markdown",
+  markdown: "Markdown",
+  rb: "Ruby",
+  ruby: "Ruby",
+  php: "PHP",
+  swift: "Swift",
+  kotlin: "Kotlin",
+  r: "R",
+  graphql: "GraphQL",
+  diff: "Diff",
+  dockerfile: "Dockerfile",
+  plaintext: "Plain Text",
+  text: "Plain Text",
+  txt: "Plain Text",
+};
+
+interface HastNode {
+  type: string;
+  value?: string;
+  tagName?: string;
+  properties?: { className?: string[] | string };
+  children?: HastNode[];
+}
+
+function renderHastNodes(nodes: HastNode[], prefix: string): ReactNode[] {
+  return nodes.map((node, idx) => {
+    const key = `${prefix}-${idx}`;
+    if (node.type === "text") {
+      return <Fragment key={key}>{node.value ?? ""}</Fragment>;
+    }
+    if (node.type === "element") {
+      const cls = node.properties?.className;
+      const className = Array.isArray(cls) ? cls.join(" ") : cls;
+      return (
+        <span key={key} className={className}>
+          {node.children ? renderHastNodes(node.children, key) : null}
+        </span>
+      );
+    }
+    return null;
+  });
+}
+
+function formatLanguageLabel(lang?: string): string {
+  if (!lang) return "Code";
+  const lower = lang.trim().toLowerCase();
+  return LANGUAGE_LABELS[lower] ?? lang.trim().toUpperCase();
+}
+
+function parseFenceMeta(info: string): { language?: string; filename?: string } {
+  const trimmed = info.trim();
+  if (!trimmed) return {};
+  const titleMatch = /(?:title|file|filename)=["']([^"']+)["']/i.exec(trimmed);
+  const parts = trimmed.split(/\s+/);
+  const language = parts[0] || undefined;
+  let filename = titleMatch?.[1];
+  if (!filename && parts.length > 1 && !parts[1].includes("=")) {
+    filename = parts.slice(1).join(" ");
+  }
+  return { language, filename };
+}
 
 const SAFE_SVG_TAGS = new Set([
   "svg",
@@ -286,27 +382,139 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
 export function CodeBlock({
   content,
   language,
+  filename,
   className,
 }: {
   content: string;
   language?: string;
+  filename?: string;
   className?: string;
 }) {
+  const [copied, setCopied] = useState(false);
+
+  const normalizedContent = useMemo(
+    () => content.replace(/\r\n/g, "\n").replace(/\n$/, ""),
+    [content],
+  );
+
+  const { highlightedNodes, resolvedLanguage } = useMemo(() => {
+    const rawLang = language?.trim().toLowerCase();
+    const isPlain =
+      rawLang === "text" || rawLang === "txt" || rawLang === "plaintext";
+
+    if (isPlain) {
+      return {
+        highlightedNodes: null as ReactNode[] | null,
+        resolvedLanguage: "plaintext",
+      };
+    }
+
+    try {
+      if (rawLang && lowlight.registered(rawLang)) {
+        const tree = lowlight.highlight(rawLang, normalizedContent);
+        return {
+          highlightedNodes: renderHastNodes(
+            tree.children as unknown as HastNode[],
+            "hl",
+          ),
+          resolvedLanguage: rawLang,
+        };
+      }
+      if (!rawLang && normalizedContent.trim().length > 0) {
+        const auto = lowlight.highlightAuto(normalizedContent);
+        const detected = auto.data?.language;
+        return {
+          highlightedNodes: renderHastNodes(
+            auto.children as unknown as HastNode[],
+            "hl",
+          ),
+          resolvedLanguage: detected || undefined,
+        };
+      }
+    } catch {
+      // Fallback to plain text if highlighting fails on malformed input.
+    }
+
+    return {
+      highlightedNodes: null as ReactNode[] | null,
+      resolvedLanguage: rawLang || undefined,
+    };
+  }, [normalizedContent, language]);
+
+  const lineCount = useMemo(
+    () => (normalizedContent ? normalizedContent.split("\n").length : 1),
+    [normalizedContent],
+  );
+  const showLineNumbers = lineCount > 1;
+  const displayLang = formatLanguageLabel(resolvedLanguage ?? language);
+
+  const handleCopy = () => {
+    void navigator.clipboard
+      ?.writeText(normalizedContent)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1600);
+      })
+      .catch(() => {});
+  };
+
   return (
     <div
+      data-testid="code-block"
+      data-language={resolvedLanguage ?? language ?? "code"}
       className={cn(
-        "my-2 overflow-hidden rounded-lg border border-border bg-surface-sub",
+        "quiz-code-block my-2.5 overflow-hidden rounded-lg border border-border",
         className,
       )}
     >
-      {language ? (
-        <div className="border-b border-border bg-surface px-3 py-1 font-mono text-[10.5px] font-medium text-muted-foreground uppercase">
-          {language}
+      <div className="quiz-code-header flex items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <Code2
+            className="h-3.5 w-3.5 shrink-0 text-primary-text"
+            aria-hidden="true"
+          />
+          <span className="rounded bg-surface-elevated px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tracking-wide text-foreground">
+            {displayLang}
+          </span>
+          {filename ? (
+            <span className="truncate font-mono text-[11px] text-secondary">
+              {filename}
+            </span>
+          ) : null}
         </div>
-      ) : null}
-      <pre className="m-0 overflow-x-auto p-3 font-mono text-[12px] leading-[1.6] text-foreground">
-        <code>{content}</code>
-      </pre>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex cursor-pointer items-center gap-1 rounded border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground print:hidden"
+        >
+          {copied ? (
+            <>
+              <Check className="h-3 w-3 text-primary-text" aria-hidden="true" />
+              <span className="text-primary-text">Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="h-3 w-3" aria-hidden="true" />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <div className="flex overflow-x-auto">
+        {showLineNumbers ? (
+          <div
+            aria-hidden="true"
+            className="quiz-code-gutter select-none border-r border-border px-2.5 py-3 text-right font-mono text-[12px] leading-[1.65]"
+          >
+            {Array.from({ length: lineCount }, (_, idx) => (
+              <div key={idx}>{idx + 1}</div>
+            ))}
+          </div>
+        ) : null}
+        <pre className="m-0 flex-1 overflow-x-auto p-3 font-mono text-[12.5px] leading-[1.65] text-foreground">
+          <code>{highlightedNodes ?? normalizedContent}</code>
+        </pre>
+      </div>
     </div>
   );
 }
@@ -342,7 +550,7 @@ export function RichMarkdown({
 
     // Fenced code block
     if (trimmed.startsWith("```")) {
-      const lang = trimmed.slice(3).trim() || undefined;
+      const { language: lang, filename } = parseFenceMeta(trimmed.slice(3));
       const codeLines: string[] = [];
       i += 1;
       while (i < lines.length && !lines[i].trim().startsWith("```")) {
@@ -354,6 +562,7 @@ export function RichMarkdown({
         <CodeBlock
           key={`b-${blockKey++}`}
           language={lang}
+          filename={filename}
           content={codeLines.join("\n")}
         />,
       );

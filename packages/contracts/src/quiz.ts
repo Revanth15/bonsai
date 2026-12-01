@@ -53,6 +53,7 @@ export type QuizMode = z.infer<typeof QuizModeSchema>;
 
 export const CodeSnippetSchema = z.object({
   language: z.string().trim().min(1).max(40).optional(),
+  filename: z.string().trim().min(1).max(120).optional(),
   content: z.string().min(1).max(20_000),
 });
 

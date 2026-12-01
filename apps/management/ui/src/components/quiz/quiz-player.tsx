@@ -9,7 +9,9 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  Flag,
   HelpCircle,
+  LayoutGrid,
   Play,
   Printer,
   RefreshCw,
@@ -17,6 +19,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  X,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -181,16 +184,41 @@ function formatSolutionReadable(q: Tier1Question): string {
   }
 }
 
+function questionTypeLabel(type: AnyQuestion["type"]): string {
+  switch (type) {
+    case "mcq_single":
+      return "Single Choice";
+    case "mcq_multi":
+      return "Multiple Select";
+    case "true_false":
+      return "True / False";
+    case "fill_blank":
+      return "Fill in the Blank";
+    case "short_answer":
+      return "Short Answer";
+    case "numeric":
+      return "Numeric";
+    case "matching":
+      return "Matching";
+    case "ordering":
+      return "Ordering";
+    case "free_response":
+      return "Free Response";
+  }
+}
+
 interface QuestionCardProps {
   question: AnyQuestion;
   displayNumber: string;
   mode: QuizMode;
   submitted: boolean;
   answer: unknown;
+  flagged: boolean;
   itemResult?: QuizAttemptItemRecord;
   showHintsInPractice: boolean;
   allowSelfGradeInPractice: boolean;
   isSelfGrading: boolean;
+  onToggleFlag: (questionId: string) => void;
   onChangeAnswer: (questionId: string, value: unknown) => void;
   onSelfGrade: (questionId: string, pointsAwarded: number, feedback?: string) => void;
 }
@@ -201,10 +229,12 @@ function QuestionCard({
   mode,
   submitted,
   answer,
+  flagged,
   itemResult,
   showHintsInPractice,
   allowSelfGradeInPractice,
   isSelfGrading,
+  onToggleFlag,
   onChangeAnswer,
   onSelfGrade,
 }: QuestionCardProps) {
@@ -271,13 +301,18 @@ function QuestionCard({
 
   return (
     <article
+      id={`quiz-q-${q.id}`}
+      data-question-id={q.id}
       data-testid={`question-${q.id}`}
-      className="quiz-question-card rounded-xl border border-border bg-surface p-4 sm:p-5"
+      className="quiz-question-card scroll-mt-16 rounded-xl border border-border bg-surface p-4 sm:p-5"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-md bg-surface-elevated px-2 py-0.5 font-mono text-[11.5px] font-semibold text-foreground">
             Q{displayNumber}
+          </span>
+          <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-muted-foreground">
+            {questionTypeLabel(q.type)}
           </span>
           {q.topic ? (
             <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-secondary">
@@ -290,14 +325,38 @@ function QuestionCard({
             </span>
           ) : null}
         </div>
-        {statusBadge}
+        <div className="flex items-center gap-1.5">
+          {!submitted ? (
+            <button
+              type="button"
+              data-testid={`flag-q-${q.id}`}
+              aria-pressed={flagged}
+              title={flagged ? "Remove flag" : "Flag for review"}
+              onClick={() => onToggleFlag(q.id)}
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors print:hidden",
+                flagged
+                  ? "border-amber-500/40 bg-amber-500/12 text-amber-500"
+                  : "border-border bg-background text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+              )}
+            >
+              <Flag className="h-3 w-3" aria-hidden="true" />
+              <span className="hidden sm:inline">{flagged ? "Flagged" : "Flag"}</span>
+            </button>
+          ) : null}
+          {statusBadge}
+        </div>
       </div>
 
       <div className="mb-3">
         <RichMarkdown text={q.prompt} />
         {q.svg ? <SafeSvg svg={q.svg} /> : null}
         {q.code ? (
-          <CodeBlock language={q.code.language} content={q.code.content} />
+          <CodeBlock
+            language={q.code.language}
+            filename={q.code.filename}
+            content={q.code.content}
+          />
         ) : null}
       </div>
 
@@ -795,6 +854,138 @@ function QuestionCard({
   );
 }
 
+interface QuestionMiniMapProps {
+  questions: Array<{ question: AnyQuestion; displayNumber: string }>;
+  answers: Record<string, unknown>;
+  flaggedIds: Set<string>;
+  activeQuestionId: string | null;
+  submitted: boolean;
+  itemsByQuestionId: Map<string, QuizAttemptItemRecord>;
+  onJumpToQuestion: (questionId: string) => void;
+}
+
+function QuestionMiniMap({
+  questions,
+  answers,
+  flaggedIds,
+  activeQuestionId,
+  submitted,
+  itemsByQuestionId,
+  onJumpToQuestion,
+}: QuestionMiniMapProps) {
+  return (
+    <div
+      data-testid="question-minimap"
+      className="grid grid-cols-3 gap-2"
+      role="navigation"
+      aria-label="Question navigator"
+    >
+      {questions.map(({ question: q, displayNumber }) => {
+        const answered = isAnswered(q, answers[q.id]);
+        const flagged = flaggedIds.has(q.id);
+        const isActive = activeQuestionId === q.id;
+        const result = submitted ? itemsByQuestionId.get(q.id) : undefined;
+
+        let tileTone =
+          "border-border bg-background text-foreground hover:border-border-hover hover:bg-surface-hover";
+        let indicator: React.ReactNode = (
+          <span
+            aria-label="Unanswered"
+            className="font-mono text-[13px] leading-none tracking-[-0.1em] text-muted-foreground"
+          >
+            --
+          </span>
+        );
+
+        if (submitted && result) {
+          if (result.gradedBy === "pending") {
+            tileTone =
+              "border-border-strong bg-surface-elevated text-secondary hover:bg-surface-hover";
+            indicator = (
+              <Clock
+                className="h-3.5 w-3.5 text-secondary"
+                aria-label="Pending grading"
+              />
+            );
+          } else if (result.isCorrect) {
+            tileTone =
+              "border-primary-border bg-primary-soft text-primary-text hover:opacity-90";
+            indicator = (
+              <Check
+                className="h-3.5 w-3.5 text-primary-text"
+                strokeWidth={2.6}
+                aria-label="Correct"
+              />
+            );
+          } else if (result.pointsAwarded > 0) {
+            tileTone =
+              "border-amber-500/40 bg-amber-500/12 text-amber-500 hover:opacity-90";
+            indicator = (
+              <span
+                aria-label="Partial credit"
+                className="font-mono text-[10.5px] leading-none font-semibold"
+              >
+                {result.pointsAwarded}/{result.maxPoints}
+              </span>
+            );
+          } else {
+            tileTone =
+              "border-destructive-border bg-destructive-bg text-destructive hover:opacity-90";
+            indicator = (
+              <X
+                className="h-3.5 w-3.5 text-destructive"
+                strokeWidth={2.5}
+                aria-label="Incorrect"
+              />
+            );
+          }
+        } else if (answered) {
+          tileTone =
+            "border-primary-border/70 bg-primary-soft/60 text-foreground hover:bg-primary-soft";
+          indicator = (
+            <Check
+              className="h-3.5 w-3.5 text-primary-text"
+              strokeWidth={2.6}
+              aria-label="Answered"
+            />
+          );
+        }
+
+        const shortLabel = displayNumber.replace("(", "").replace(")", "");
+
+        return (
+          <button
+            key={q.id}
+            type="button"
+            data-testid={`minimap-tile-${q.id}`}
+            aria-current={isActive ? "step" : undefined}
+            title={`Question ${displayNumber}${flagged ? " (flagged)" : ""}`}
+            onClick={() => onJumpToQuestion(q.id)}
+            className={cn(
+              "relative flex h-[54px] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border px-1 py-1.5 transition-all",
+              tileTone,
+              isActive && "ring-2 ring-primary/50 ring-offset-1 ring-offset-surface",
+            )}
+          >
+            {flagged && !submitted ? (
+              <span
+                aria-label="Flagged"
+                className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-amber-500"
+              />
+            ) : null}
+            <span className="font-mono text-[12.5px] leading-none font-semibold text-primary-text">
+              {shortLabel}
+            </span>
+            <span className="flex h-4 items-center justify-center">
+              {indicator}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 interface QuizPlayerProps {
   document: DocumentMetadata;
   onAttemptCompleted?: () => void;
@@ -808,8 +999,12 @@ export function QuizPlayer({
   const [selectedMode, setSelectedMode] = useState<QuizMode>("practice");
   const [activeAttemptId, setActiveAttemptId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
+  const [flaggedIds, setFlaggedIds] = useState<Set<string>>(() => new Set());
+  const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
+  const [mobileMapOpen, setMobileMapOpen] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const attemptVersionRef = useRef<number>(1);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -819,6 +1014,9 @@ export function QuizPlayer({
   useEffect(() => {
     setActiveAttemptId(null);
     setAnswers({});
+    setFlaggedIds(new Set());
+    setActiveQuestionId(null);
+    setMobileMapOpen(false);
     setElapsedSec(0);
     setCopiedPrompt(false);
   }, [doc.id]);
@@ -1024,6 +1222,67 @@ export function QuizPlayer({
     return map;
   }, [activeAttempt?.items]);
 
+  const handleToggleFlag = useCallback((questionId: string) => {
+    setFlaggedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(questionId)) {
+        next.delete(questionId);
+      } else {
+        next.add(questionId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleJumpToQuestion = useCallback((questionId: string) => {
+    setActiveQuestionId(questionId);
+    setMobileMapOpen(false);
+    const el = document.getElementById(`quiz-q-${questionId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, []);
+
+  // Track which question card is currently in view for the mini-map highlight.
+  useEffect(() => {
+    if (!activeAttempt || flatQuestions.length === 0) return;
+    setActiveQuestionId((prev) => prev ?? flatQuestions[0].question.id);
+    const root = scrollContainerRef.current;
+    if (!root || typeof IntersectionObserver === "undefined") return;
+
+    const visibleRatios = new Map<string, number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const qid = (entry.target as HTMLElement).dataset.questionId;
+          if (!qid) continue;
+          if (entry.isIntersecting) {
+            visibleRatios.set(qid, entry.intersectionRatio);
+          } else {
+            visibleRatios.delete(qid);
+          }
+        }
+        if (visibleRatios.size > 0) {
+          for (const { question } of flatQuestions) {
+            if (visibleRatios.has(question.id)) {
+              setActiveQuestionId(question.id);
+              break;
+            }
+          }
+        }
+      },
+      {
+        root,
+        rootMargin: "-10% 0px -55% 0px",
+        threshold: [0.1, 0.4, 0.75],
+      },
+    );
+
+    const nodes = root.querySelectorAll<HTMLElement>("[data-question-id]");
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [activeAttempt?.id, flatQuestions]);
+
   const handleCopyPrompt = async (promptText: string) => {
     try {
       await navigator.clipboard.writeText(promptText);
@@ -1092,6 +1351,7 @@ export function QuizPlayer({
               {item.stimulus.code ? (
                 <CodeBlock
                   language={item.stimulus.code.language}
+                  filename={item.stimulus.code.filename}
                   content={item.stimulus.code.content}
                 />
               ) : null}
@@ -1105,6 +1365,7 @@ export function QuizPlayer({
                   mode={activeAttempt?.mode ?? selectedMode}
                   submitted={submitted}
                   answer={answers[subQ.id]}
+                  flagged={flaggedIds.has(subQ.id)}
                   itemResult={itemsByQuestionId.get(subQ.id)}
                   showHintsInPractice={
                     quizData.settings?.showHintsInPractice ?? true
@@ -1113,6 +1374,7 @@ export function QuizPlayer({
                     quizData.settings?.allowSelfGradeInPractice ?? true
                   }
                   isSelfGrading={selfGradeMutation.isPending}
+                  onToggleFlag={handleToggleFlag}
                   onChangeAnswer={handleChangeAnswer}
                   onSelfGrade={(questionId, pointsAwarded, feedback) =>
                     selfGradeMutation.mutate({
@@ -1136,12 +1398,14 @@ export function QuizPlayer({
           mode={activeAttempt?.mode ?? selectedMode}
           submitted={submitted}
           answer={answers[item.id]}
+          flagged={flaggedIds.has(item.id)}
           itemResult={itemsByQuestionId.get(item.id)}
           showHintsInPractice={quizData.settings?.showHintsInPractice ?? true}
           allowSelfGradeInPractice={
             quizData.settings?.allowSelfGradeInPractice ?? true
           }
           isSelfGrading={selfGradeMutation.isPending}
+          onToggleFlag={handleToggleFlag}
           onChangeAnswer={handleChangeAnswer}
           onSelfGrade={(questionId, pointsAwarded, feedback) =>
             selfGradeMutation.mutate({ questionId, pointsAwarded, feedback })
@@ -1153,10 +1417,19 @@ export function QuizPlayer({
 
   return (
     <div
+      ref={scrollContainerRef}
       id="quiz-player"
       className="quiz-printable library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-border bg-background"
     >
-      <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 p-4 sm:p-6">
+      <div
+        className={cn(
+          "mx-auto w-full p-4 sm:p-6",
+          activeAttempt
+            ? "max-w-[1080px] lg:grid lg:grid-cols-[minmax(0,1fr)_224px] lg:items-start lg:gap-5"
+            : "max-w-[820px]",
+        )}
+      >
+        <div className="flex min-w-0 flex-col gap-5">
         {/* Quiz Header Card */}
         <div className="rounded-xl border border-border bg-surface p-4 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1335,6 +1608,16 @@ export function QuizPlayer({
             </div>
             <div className="flex items-center gap-2">
               <Button
+                type="button"
+                variant="default"
+                className="lg:hidden"
+                aria-expanded={mobileMapOpen}
+                onClick={() => setMobileMapOpen((open) => !open)}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Questions</span>
+              </Button>
+              <Button
                 id="submit-quiz-btn"
                 type="button"
                 variant="primary"
@@ -1347,6 +1630,19 @@ export function QuizPlayer({
                 </span>
               </Button>
             </div>
+            {mobileMapOpen ? (
+              <div className="w-full border-t border-border pt-3 lg:hidden">
+                <QuestionMiniMap
+                  questions={flatQuestions}
+                  answers={answers}
+                  flaggedIds={flaggedIds}
+                  activeQuestionId={activeQuestionId}
+                  submitted={submitted}
+                  itemsByQuestionId={itemsByQuestionId}
+                  onJumpToQuestion={handleJumpToQuestion}
+                />
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -1509,6 +1805,111 @@ export function QuizPlayer({
               </div>
             ) : null}
           </div>
+        ) : null}
+        </div>
+
+        {/* Sticky Side Question Mini-Map (Desktop) */}
+        {activeAttempt ? (
+          <aside
+            data-testid="question-minimap-rail"
+            className="sticky top-4 hidden rounded-xl border border-border bg-surface p-3.5 lg:block print:hidden"
+          >
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <span className="text-[11.5px] font-semibold tracking-wide text-foreground uppercase">
+                Questions
+              </span>
+              <span className="font-mono text-[11.5px] text-secondary tabular-nums">
+                {answeredCount}/{flatQuestions.length}
+              </span>
+            </div>
+
+            {/* Compact progress bar */}
+            <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
+              <div
+                className="h-full rounded-full bg-primary transition-[width] duration-200"
+                style={{
+                  width: `${
+                    flatQuestions.length > 0
+                      ? Math.round((answeredCount / flatQuestions.length) * 100)
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+
+            <div className="library-scroll max-h-[calc(100dvh-290px)] overflow-y-auto pr-0.5">
+              <QuestionMiniMap
+                questions={flatQuestions}
+                answers={answers}
+                flaggedIds={flaggedIds}
+                activeQuestionId={activeQuestionId}
+                submitted={submitted}
+                itemsByQuestionId={itemsByQuestionId}
+                onJumpToQuestion={handleJumpToQuestion}
+              />
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-[11px] text-muted-foreground">
+              {!submitted ? (
+                <>
+                  <span className="inline-flex items-center gap-1">
+                    <Check className="h-3 w-3 text-primary-text" aria-hidden="true" />
+                    Answered
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="font-mono">--</span>
+                    Left
+                  </span>
+                  {flaggedIds.size > 0 ? (
+                    <span className="inline-flex items-center gap-1 text-amber-500">
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                      {flaggedIds.size} flagged
+                    </span>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <span className="inline-flex items-center gap-1 text-primary-text">
+                    <Check className="h-3 w-3" aria-hidden="true" />
+                    Correct
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-destructive">
+                    <X className="h-3 w-3" aria-hidden="true" />
+                    Missed
+                  </span>
+                </>
+              )}
+            </div>
+
+            {!submitted ? (
+              <Button
+                type="button"
+                variant="primary"
+                className="mt-3 w-full"
+                disabled={submitMutation.isPending}
+                onClick={() => submitMutation.mutate()}
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {submitMutation.isPending ? "Grading…" : "Submit Quiz"}
+                </span>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="default"
+                className="mt-3 w-full"
+                onClick={() =>
+                  scrollContainerRef.current?.scrollTo({
+                    top: 0,
+                    behavior: "smooth",
+                  })
+                }
+              >
+                <span>Back to summary</span>
+              </Button>
+            )}
+          </aside>
         ) : null}
       </div>
     </div>

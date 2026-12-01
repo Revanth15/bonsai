@@ -33,6 +33,11 @@ const stage3QuizPayload = {
       id: "q_mcq1",
       type: "mcq_single",
       prompt: "What is $\\frac{d}{dx}(x^2)$?",
+      code: {
+        language: "python",
+        filename: "derivative.py",
+        content: "def d_dx_square(x: float) -> float:\n    return 2 * x",
+      },
       points: 2,
       topic: "Calculus",
       difficulty: "easy",
@@ -270,8 +275,16 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   await expect(page.locator("#quiz-player")).toBeVisible();
   await page.locator("#start-quiz-btn").click();
 
-  // Verify KaTeX rendered and SVG XSS script was stripped!
+  // Verify KaTeX rendered, syntax highlighting works, Question mini-map works, and SVG XSS script was stripped!
   await expect(page.locator(".katex").first()).toBeVisible();
+  await expect(
+    page
+      .locator('[data-testid="question-q_mcq1"] [data-testid="code-block"][data-language="python"] .hljs-keyword')
+      .first(),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"]'),
+  ).toContainText("--");
   const svgXss = await page.evaluate(
     () => (window as unknown as { __svgXss?: boolean }).__svgXss,
   );
@@ -282,6 +295,9 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
 
   // Answer all 9 question types (intentionally miss q_sa so it appears in Mistake Bank!)
   await page.locator('[data-testid="q-q_mcq1-opt-a"]').click();
+  await expect(
+    page.locator('[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"] [aria-label="Answered"]'),
+  ).toBeVisible();
   await page.locator('[data-testid="q-q_mcqm-opt-p2"]').click();
   await page.locator('[data-testid="q-q_mcqm-opt-p5"]').click();
   await page.locator('[data-testid="q-q_tf-tf-true"]').click();
