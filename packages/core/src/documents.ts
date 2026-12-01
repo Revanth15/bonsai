@@ -536,6 +536,23 @@ export async function getPublicDocumentHtml(
   };
 }
 
+export async function isUnlistedQuiz(
+  ctx: CoreContext,
+  documentIdInput: string,
+): Promise<boolean> {
+  const id = validateUuid(documentIdInput);
+  const row = await store.getDocumentContentPointer(ctx.db, id);
+  if (!row || row.kind !== "quiz") return false;
+  if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+    throw new ApiError(
+      410,
+      "DOCUMENT_EXPIRED",
+      "This document link has expired.",
+    );
+  }
+  return row.visibility === "unlisted";
+}
+
 export interface MintViewerTokenInput {
   documentId: string;
   mode?: unknown;

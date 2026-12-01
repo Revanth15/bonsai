@@ -1,0 +1,150 @@
+import { useCallback, useEffect, useState } from "react";
+
+export type StudyDaysWindow = 7 | 30 | 90;
+
+export type AppRoute =
+  | { kind: "home" }
+  | { kind: "study"; days: StudyDaysWindow; topic?: string }
+  | {
+      kind: "document";
+      documentId: string;
+      attemptId?: string;
+      stateId?: string;
+    };
+
+function safeDecode(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+export function parsePublicQuizId(pathname: string): string | null {
+  const normalized =
+    pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const match = /^\/q\/([^/]+)$/.exec(normalized);
+  return match ? safeDecode(match[1]) : null;
+}
+
+function parseStudyDays(raw: string | null): StudyDaysWindow {
+  if (raw === "7") return 7;
+  if (raw === "90") return 90;
+  return 30;
+}
+
+export function parseAppRoute(pathname: string, search: string): AppRoute {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+
+  if (normalized === "/study") {
+    const params = new URLSearchParams(search);
+    const days = parseStudyDays(params.get("days"));
+    const rawTopic = params.get("topic")?.trim();
+    return {
+      kind: "study",
+      days,
+      ...(rawTopic ? { topic: rawTopic } : {}),
+    };
+  }
+
+  const attemptMatch = /^\/documents\/([^/]+)\/attempts\/([^/]+)$/.exec(
+    normalized,
+  );
+  if (attemptMatch) {
+    return {
+      kind: "document",
+      documentId: safeDecode(attemptMatch[1]),
+      attemptId: safeDecode(attemptMatch[2]),
+    };
+  }
+
+  const docMatch = /^\/documents\/([^/]+)$/.exec(normalized);
+  if (docMatch) {
+    const params = new URLSearchParams(search);
+    const rawState = params.get("state")?.trim();
+    return {
+      kind: "document",
+      documentId: safeDecode(docMatch[1]),
+      ...(rawState ? { stateId: rawState } : {}),
+    };
+  }
+
+  return { kind: "home" };
+}
+
+export function buildAppUrl(route: AppRoute): string {
+  switch (route.kind) {
+    case "home":
+      return "/";
+    case "study": {
+      const params = new URLSearchParams();
+      if (route.days !== 30) {
+        params.set("days", String(route.days));
+      }
+      if (route.topic) {
+        params.set("topic", route.topic);
+      }
+      const qs = params.toString();
+      return qs ? `/study?${qs}` : "/study";
+    }
+    case "document": {
+      const base = `/documents/${encodeURIComponent(route.documentId)}`;
+      if (route.attemptId) {
+        return `${base}/attempts/${encodeURIComponent(route.attemptId)}`;
+      }
+      if (route.stateId) {
+        const params = new URLSearchParams({ state: route.stateId });
+        return `${base}?${params.toString()}`;
+      }
+      return base;
+    }
+  }
+}
+
+export function routesEqual(a: AppRoute, b: AppRoute): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "home") return true;
+  if (a.kind === "study" && b.kind === "study") {
+    return a.days === b.days && (a.topic ?? undefined) === (b.topic ?? undefined);
+  }
+  if (a.kind === "document" && b.kind === "document") {
+    return (
+      a.documentId === b.documentId &&
+      (a.attemptId ?? undefined) === (b.attemptId ?? undefined) &&
+      (a.stateId ?? undefined) === (b.stateId ?? undefined)
+    );
+  }
+  return false;
+}
+
+export function useAppRoute() {
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseAppRoute(window.location.pathname, window.location.search),
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(parseAppRoute(window.location.pathname, window.location.search));
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const navigate = useCallback(
+    (nextRoute: AppRoute, options?: { replace?: boolean }) => {
+      const nextUrl = buildAppUrl(nextRoute);
+      const currentUrl = `${window.location.pathname}${window.location.search}`;
+      if (nextUrl !== currentUrl) {
+        if (options?.replace) {
+          window.history.replaceState(null, "", nextUrl);
+        } else {
+          window.history.pushState(null, "", nextUrl);
+        }
+      }
+      setRoute((prev) => (routesEqual(prev, nextRoute) ? prev : nextRoute));
+    },
+    [],
+  );
+
+  return { route, navigate };
+}

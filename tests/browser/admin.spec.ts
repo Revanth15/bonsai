@@ -137,7 +137,7 @@ test("content sandbox blocks parent navigation and outside network requests", as
       "data-navigation",
       "blocked",
     );
-    expect(page.url()).toBe("http://localhost:8787/");
+    expect(page.url()).toBe(`http://localhost:8787/documents/${doc.id}`);
   } finally {
     await request.delete(`/v1/documents/${doc.id}`, {
       headers: { "If-Match": '"1"' },

@@ -1165,4 +1165,94 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
     expect(growthMcp.result.isError).toBe(false);
     expect(growthMcp.result.structuredContent.totals.attemptCount).toBe(1);
   });
+
+  it("redirects unlisted quizzes from /d/:id to /q/:id and supports unauthenticated viewing & grading while blocking private quizzes", async () => {
+    const owner = await signUpUser({
+      name: "Quiz Sharer",
+      email: "sharer-s3@example.com",
+      password: "Password123!",
+    });
+
+    const createRes = await mgmtFetch("/v1/quizzes", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: owner.cookie,
+      },
+      body: JSON.stringify({ quiz: buildAllTypesQuiz() }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as QuizDocumentResponse;
+    const docId = created.document.id;
+
+    // Private quiz is hidden on content worker and public quiz endpoints
+    expect(
+      (
+        await content.fetch(
+          new Request(`http://localhost:8788/d/${docId}`),
+          contentEnv,
+        )
+      ).status,
+    ).toBe(404);
+    expect((await mgmtFetch(`/v1/public/quizzes/${docId}`)).status).toBe(404);
+    expect(
+      (
+        await mgmtFetch(`/v1/public/quizzes/${docId}/grade`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ answers: {}, mode: "practice" }),
+        })
+      ).status,
+    ).toBe(404);
+
+    // Enable unlisted visibility
+    const patchRes = await mgmtFetch(`/v1/documents/${docId}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": '"1"',
+        Cookie: owner.cookie,
+      },
+      body: JSON.stringify({ visibility: "unlisted" }),
+    });
+    expect(patchRes.status).toBe(200);
+
+    // Content worker /d/:id redirects to ${ADMIN_ORIGIN}/q/:id
+    const redirectRes = await content.fetch(
+      new Request(`http://localhost:8788/d/${docId}`),
+      contentEnv,
+    );
+    expect(redirectRes.status).toBe(302);
+    expect(redirectRes.headers.get("location")).toBe(
+      `http://localhost:8787/q/${docId}`,
+    );
+
+    // Unauthenticated GET strips solutions and omits workspaceId
+    const pubGetRes = await mgmtFetch(`/v1/public/quizzes/${docId}`);
+    expect(pubGetRes.status).toBe(200);
+    const pubGet = (await pubGetRes.json()) as QuizDocumentResponse;
+    expect(pubGet.solutionsStripped).toBe(true);
+    expect(pubGet.document.workspaceId).toBe("");
+    expect(JSON.stringify(pubGet.quiz)).not.toContain('"solution"');
+
+    // Unauthenticated POST grades deterministically and reveals solutions
+    const pubGradeRes = await mgmtFetch(`/v1/public/quizzes/${docId}/grade`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "practice",
+        durationSec: 42,
+        answers: {
+          q_mcq1: "a",
+          q_tf: true,
+        },
+      }),
+    });
+    expect(pubGradeRes.status).toBe(200);
+    const graded = (await pubGradeRes.json()) as QuizAttemptDetail;
+    expect(graded.solutionsStripped).toBe(false);
+    expect(graded.autoScore).toBeGreaterThan(0);
+    expect(graded.durationSec).toBe(42);
+    expect(graded.deepLinks).toBeNull();
+  });
 });

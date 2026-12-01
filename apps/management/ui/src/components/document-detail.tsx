@@ -45,6 +45,7 @@ import { cn, formatBytes, formatDate, formatDateTime } from "@/lib/utils";
 
 interface DocumentDetailProps {
   document: DocumentMetadata;
+  attemptId?: string;
   states: DocumentStateSummary[];
   isLoadingStates: boolean;
   selectedStateId: string | null;
@@ -78,10 +79,12 @@ interface DocumentDetailProps {
   onCopyUrl: () => void;
   onCopyId: () => void;
   onOpenDelete: () => void;
+  onChangeAttemptId: (attemptId: string | null) => void;
 }
 
 export function DocumentDetail({
   document: doc,
+  attemptId,
   states,
   isLoadingStates,
   selectedStateId,
@@ -115,6 +118,7 @@ export function DocumentDetail({
   onCopyUrl,
   onCopyId,
   onOpenDelete,
+  onChangeAttemptId,
 }: DocumentDetailProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
@@ -604,6 +608,23 @@ export function DocumentDetail({
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
             </>
+          ) : isUnlisted ? (
+            <a
+              id="open"
+              href={openUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open public quiz"
+              title="Open unlisted quiz link in new tab"
+              className={cn(
+                buttonVariants({ variant: "default" }),
+                "h-[30px] gap-1.5 px-2.5 no-underline",
+              )}
+            >
+              <Globe className="h-3.5 w-3.5 text-primary-text" aria-hidden="true" />
+              <span className="hidden sm:inline">Public link</span>
+              <ExternalLink className="h-3 w-3 opacity-75" aria-hidden="true" />
+            </a>
           ) : null}
 
           <DropdownMenu
@@ -647,11 +668,13 @@ export function DocumentDetail({
                 {formattedSize} · v{doc.version} · Updated {formattedUpdated}
               </div>
             </div>
-            <div
-              role="group"
-              aria-label="Preview zoom"
-              className="flex flex-col gap-1.5 px-2 py-1.5"
-            >
+            {!isQuiz ? (
+              <>
+                <div
+                  role="group"
+                  aria-label="Preview zoom"
+                  className="flex flex-col gap-1.5 px-2 py-1.5"
+                >
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <span className="text-[11px] font-medium text-muted-foreground">
                   Zoom
@@ -739,6 +762,8 @@ export function DocumentDetail({
               </div>
             </div>
             <DropdownMenuSeparator />
+              </>
+            ) : null}
             <DropdownMenuItem
               id="toggle-visibility"
               disabled={isUpdatingVisibility}
@@ -762,20 +787,22 @@ export function DocumentDetail({
                 {isUnlisted ? "Make private" : "Enable unlisted link"}
               </span>
             </DropdownMenuItem>
-            <DropdownMenuItem
-              id="replace"
-              disabled={isReplacing}
-              onClick={() => {
-                setMenuOpen(false);
-                onTriggerReplace();
-              }}
-            >
-              <Upload
-                className="h-3.5 w-3.5 text-secondary"
-                aria-hidden="true"
-              />
-              <span>Replace file</span>
-            </DropdownMenuItem>
+            {!isQuiz ? (
+              <DropdownMenuItem
+                id="replace"
+                disabled={isReplacing}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onTriggerReplace();
+                }}
+              >
+                <Upload
+                  className="h-3.5 w-3.5 text-secondary"
+                  aria-hidden="true"
+                />
+                <span>Replace file</span>
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuLink
               id="download"
               href={doc.downloadUrl}
@@ -863,7 +890,11 @@ export function DocumentDetail({
 
       <div className="flex min-h-0 flex-1 p-0 md:px-2.5 md:pb-2.5">
         {isQuiz ? (
-          <QuizPlayer document={doc} />
+          <QuizPlayer
+            document={doc}
+            attemptId={attemptId ?? null}
+            onChangeAttemptId={onChangeAttemptId}
+          />
         ) : (
           <PreviewStage
             document={doc}

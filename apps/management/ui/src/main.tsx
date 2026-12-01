@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useState } from "react";
+import { StrictMode, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import {
   QueryClient,
@@ -10,7 +10,9 @@ import "sonner/dist/styles.css";
 import { AuthScreen } from "@/components/auth-screen";
 import { OAuthConsentScreen } from "@/components/oauth-consent-screen";
 import { LibraryPage } from "@/pages/library-page";
+import { PublicQuizPage } from "@/pages/public-quiz-page";
 import { documentKeys, getSession, signOut } from "@/lib/api";
+import { parsePublicQuizId, useAppRoute } from "@/lib/router";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -23,29 +25,9 @@ const queryClient = new QueryClient({
   },
 });
 
-function readDocumentIdFromPath(pathname: string): string | undefined {
-  const match = /^\/documents\/([^/]+)$/.exec(pathname);
-  if (!match) return undefined;
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return match[1];
-  }
-}
-
 function App() {
   const qc = useQueryClient();
-  const [initialDocumentId, setInitialDocumentId] = useState<
-    string | undefined
-  >(() => readDocumentIdFromPath(window.location.pathname));
-
-  useEffect(() => {
-    const onPopState = () => {
-      setInitialDocumentId(readDocumentIdFromPath(window.location.pathname));
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  const { route, navigate } = useAppRoute();
 
   const sessionQuery = useQuery({
     queryKey: documentKeys.session(),
@@ -58,14 +40,14 @@ function App() {
       window.location.pathname === "/login" ||
       window.location.pathname === "/signup"
     ) {
-      history.replaceState(null, "", "/");
+      navigate({ kind: "home" }, { replace: true });
     }
     qc.removeQueries({
       predicate: (query) => query.queryKey[0] !== "session",
     });
     const freshSession = await getSession();
     qc.setQueryData(documentKeys.session(), freshSession);
-  }, [qc]);
+  }, [qc, navigate]);
 
   const handleSignOut = useCallback(async () => {
     await signOut();
@@ -75,6 +57,16 @@ function App() {
     const freshSession = await getSession();
     qc.setQueryData(documentKeys.session(), freshSession);
   }, [qc]);
+
+  const publicQuizId = parsePublicQuizId(window.location.pathname);
+  if (publicQuizId) {
+    return (
+      <PublicQuizPage
+        documentId={publicQuizId}
+        authenticated={Boolean(sessionQuery.data?.authenticated)}
+      />
+    );
+  }
 
   if (sessionQuery.isPending) {
     return (
@@ -106,7 +98,8 @@ function App() {
   return (
     <LibraryPage
       session={session}
-      initialDocumentId={initialDocumentId}
+      route={route}
+      onNavigate={navigate}
       onSignOut={handleSignOut}
     />
   );

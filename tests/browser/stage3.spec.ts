@@ -162,6 +162,7 @@ const stage3QuizPayload = {
 };
 
 test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 types, KaTeX, SVG XSS defense) -> auto-grade + MCP save_attempt_feedback + Mistake Bank + Growth Summary + CLI", async ({
+  browser,
   page,
   request,
 }) => {
@@ -273,7 +274,38 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   await quizNavBtn.click();
 
   await expect(page.locator("#quiz-player")).toBeVisible();
+  await expect(page).toHaveURL(/\/documents\/[^/]+$/);
+  const quizDocId = /\/documents\/([^/]+)$/.exec(page.url())![1];
+  await page.reload();
+  await expect(page.locator("#quiz-player")).toBeVisible();
+  await expect(page.locator("#start-quiz-btn")).toBeVisible();
+
+  // Verify enabling unlisted link allows an unauthenticated (incognito) visitor to open /d/:id -> /q/:id and submit!
+  await page.locator("#more-actions").click();
+  await page.locator("#toggle-visibility").click();
+  await expect(page.locator("#open")).toBeVisible();
+
+  const incognitoContext = await browser.newContext();
+  try {
+    const anonPage = await incognitoContext.newPage();
+    await anonPage.goto(`http://localhost:8788/d/${quizDocId}`);
+    await expect(anonPage).toHaveURL(new RegExp(`/q/${quizDocId}$`));
+    await expect(anonPage.locator("#quiz-player")).toBeVisible();
+    await anonPage.locator("#start-quiz-btn").click();
+    await anonPage.locator('[data-testid="q-q_mcq1-opt-a"]').click();
+    await anonPage.locator("#submit-quiz-btn").click();
+    await expect(
+      anonPage.locator('[data-testid="quiz-results-summary"]'),
+    ).toBeVisible();
+    await expect(
+      anonPage.locator('[data-testid="quiz-final-score"]'),
+    ).toContainText("2 / 18");
+  } finally {
+    await incognitoContext.close();
+  }
+
   await page.locator("#start-quiz-btn").click();
+  await expect(page).toHaveURL(/\/documents\/[^/]+\/attempts\/att_[0-9a-f]+$/);
 
   // Verify KaTeX rendered, syntax highlighting works, Question mini-map works, and SVG XSS script was stripped!
   await expect(page.locator(".katex").first()).toBeVisible();
@@ -294,7 +326,20 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   ).toBeVisible();
 
   // Answer all 9 question types (intentionally miss q_sa so it appears in Mistake Bank!)
+  const savePatchPromise = page.waitForResponse(
+    (res) =>
+      res.url().includes("/v1/attempts/") &&
+      res.request().method() === "PATCH" &&
+      res.status() === 200,
+  );
   await page.locator('[data-testid="q-q_mcq1-opt-a"]').click();
+  await expect(
+    page.locator('[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"] [aria-label="Answered"]'),
+  ).toBeVisible();
+  // Verify refreshing mid-attempt keeps us in the same attempt with saved answers restored.
+  await savePatchPromise;
+  await page.reload();
+  await expect(page).toHaveURL(/\/documents\/[^/]+\/attempts\/att_[0-9a-f]+$/);
   await expect(
     page.locator('[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"] [aria-label="Answered"]'),
   ).toBeVisible();
@@ -385,8 +430,12 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
     "Clear explanation covering both rubric criteria.",
   );
 
-  // 6. Open Study & Growth view -> verify Growth Summary & Mistake Bank show q_sa!
+  // 6. Open Study & Growth view -> verify URL updates to /study, survives reload, and shows q_sa!
   await page.locator("#nav-study-insights").click();
+  await expect(page).toHaveURL(/\/study$/);
+  await expect(page.locator("#study-insights")).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL(/\/study$/);
   await expect(page.locator("#study-insights")).toBeVisible();
   await expect(
     page.locator('[data-testid="growth-attempt-count"]'),

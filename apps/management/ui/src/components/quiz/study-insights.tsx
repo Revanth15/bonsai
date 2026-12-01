@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -19,18 +18,25 @@ import {
   getGrowthSummary,
   getMistakeBank,
 } from "@/lib/api";
+import type { StudyDaysWindow } from "@/lib/router";
 import { cn, formatDate } from "@/lib/utils";
 
 interface StudyInsightsProps {
+  days: StudyDaysWindow;
+  selectedTopic?: string;
+  onChangeFilters: (next: { days: StudyDaysWindow; topic?: string }) => void;
   onOpenQuiz: (doc: DocumentMetadata) => void;
+  onOpenAttempt: (documentId: string, attemptId: string) => void;
 }
 
-export function StudyInsights({ onOpenQuiz }: StudyInsightsProps) {
+export function StudyInsights({
+  days,
+  selectedTopic,
+  onChangeFilters,
+  onOpenQuiz,
+  onOpenAttempt,
+}: StudyInsightsProps) {
   const queryClient = useQueryClient();
-  const [selectedTopic, setSelectedTopic] = useState<string | undefined>(
-    undefined,
-  );
-  const [days, setDays] = useState<number>(30);
 
   const growthQuery = useQuery({
     queryKey: documentKeys.growth(days),
@@ -90,7 +96,9 @@ export function StudyInsights({ onOpenQuiz }: StudyInsightsProps) {
               <button
                 key={windowVal}
                 type="button"
-                onClick={() => setDays(windowVal)}
+                onClick={() =>
+                  onChangeFilters({ days: windowVal, topic: selectedTopic })
+                }
                 className={cn(
                   "cursor-pointer rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors",
                   days === windowVal
@@ -213,9 +221,13 @@ export function StudyInsights({ onOpenQuiz }: StudyInsightsProps) {
                     key={topic.topic}
                     type="button"
                     onClick={() =>
-                      setSelectedTopic((cur) =>
-                        cur === topic.topic ? undefined : topic.topic,
-                      )
+                      onChangeFilters({
+                        days,
+                        topic:
+                          selectedTopic === topic.topic
+                            ? undefined
+                            : topic.topic,
+                      })
                     }
                     className={cn(
                       "block w-full cursor-pointer rounded-lg border p-2.5 text-left transition-colors",
@@ -275,9 +287,11 @@ export function StudyInsights({ onOpenQuiz }: StudyInsightsProps) {
             ) : (
               <div className="space-y-2">
                 {growth.trajectory.map((pt) => (
-                  <div
+                  <button
                     key={pt.attemptId}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-[12px]"
+                    type="button"
+                    onClick={() => onOpenAttempt(pt.documentId, pt.attemptId)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-left text-[12px] transition-colors hover:bg-surface-hover"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium text-foreground">
@@ -299,7 +313,7 @@ export function StudyInsights({ onOpenQuiz }: StudyInsightsProps) {
                         {pt.scorePercent}%
                       </span>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
@@ -333,7 +347,7 @@ export function StudyInsights({ onOpenQuiz }: StudyInsightsProps) {
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={() => setSelectedTopic(undefined)}
+                  onClick={() => onChangeFilters({ days, topic: undefined })}
                 >
                   Clear filter
                 </Button>

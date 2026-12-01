@@ -494,6 +494,62 @@ async function route(
     return new Response(null, { status: 405, headers: { Allow: "GET" } });
   }
 
+  // Public unlisted quiz endpoints (no login required; strictly enforced visibility === "unlisted").
+  const publicQuizGradeMatch = /^\/v1\/public\/quizzes\/([^/]+)\/grade$/.exec(
+    path,
+  );
+  if (publicQuizGradeMatch) {
+    if (method !== "POST") {
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    }
+    checkSameOriginMutation(request, url);
+    await core.assertRateLimit({
+      kv: env.AUTH_KV,
+      namespace: "public-quiz-grade",
+      key: core.extractClientIp(request),
+      limit: 60,
+      windowSeconds: 60,
+    });
+    const body = await readJson(request, true, MAX_STATE_BYTES);
+    checkFields(body, ["answers", "mode", "durationSec"]);
+    const publicCtx = core.createCoreContext({
+      db,
+      bucket: env.CONTENT_BUCKET,
+      cache: edgeCache,
+      contentBaseUrl: env.CONTENT_BASE_URL,
+      waitUntil,
+    });
+    const graded = await core.gradePublicUnlistedQuiz(
+      publicCtx,
+      publicQuizGradeMatch[1],
+      {
+        answers: body.answers ?? {},
+        mode: body.mode,
+        durationSec: body.durationSec,
+      },
+    );
+    return json(graded);
+  }
+
+  const publicQuizMatch = /^\/v1\/public\/quizzes\/([^/]+)$/.exec(path);
+  if (publicQuizMatch) {
+    if (method !== "GET") {
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    }
+    const publicCtx = core.createCoreContext({
+      db,
+      bucket: env.CONTENT_BUCKET,
+      cache: edgeCache,
+      contentBaseUrl: env.CONTENT_BASE_URL,
+      waitUntil,
+    });
+    const quizRes = await core.getPublicUnlistedQuiz(
+      publicCtx,
+      publicQuizMatch[1],
+    );
+    return json(quizRes);
+  }
+
   // Static SPA assets & client-side routes (non-/v1/).
   if (!path.startsWith("/v1/")) {
     if (!["GET", "HEAD"].includes(method)) {

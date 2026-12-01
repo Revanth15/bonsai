@@ -45,17 +45,20 @@ import {
   setActiveWorkspaceId,
   updateDocumentDetails,
 } from "@/lib/api";
+import type { AppRoute, StudyDaysWindow } from "@/lib/router";
 import { cn, readHtmlFile } from "@/lib/utils";
 
 interface LibraryPageProps {
   session: SessionResponse;
-  initialDocumentId?: string;
+  route: AppRoute;
+  onNavigate: (route: AppRoute, options?: { replace?: boolean }) => void;
   onSignOut: () => Promise<void>;
 }
 
 export function LibraryPage({
   session,
-  initialDocumentId,
+  route,
+  onNavigate,
   onSignOut,
 }: LibraryPageProps) {
   const queryClient = useQueryClient();
@@ -70,11 +73,14 @@ export function LibraryPage({
 
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(
-    initialDocumentId ?? null,
-  );
-  const [insightsOpen, setInsightsOpen] = useState(false);
-  const [selectedStateId, setSelectedStateId] = useState<string | null>(null);
+  const selectedId = route.kind === "document" ? route.documentId : null;
+  const activeAttemptId =
+    route.kind === "document" ? route.attemptId : undefined;
+  const selectedStateId =
+    route.kind === "document" ? (route.stateId ?? null) : null;
+  const insightsOpen = route.kind === "study";
+  const studyDays: StudyDaysWindow = route.kind === "study" ? route.days : 30;
+  const studyTopic = route.kind === "study" ? route.topic : undefined;
   const [reloadNonce, setReloadNonce] = useState(0);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -86,12 +92,6 @@ export function LibraryPage({
     useState<AccountDialogTab>("workspace");
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (initialDocumentId !== undefined) {
-      setSelectedId(initialDocumentId);
-    }
-  }, [initialDocumentId]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchInput), 200);
@@ -112,7 +112,6 @@ export function LibraryPage({
   );
 
   useEffect(() => {
-    setSelectedStateId(null);
     setDeleteStateTarget(null);
   }, [selectedId]);
 
@@ -130,7 +129,7 @@ export function LibraryPage({
       detailQuery.data?.kind,
     [documents, selectedId, detailQuery.data?.kind],
   );
-  const isHtmlSelected = Boolean(selectedId) && selectedKind !== "quiz";
+  const isHtmlSelected = Boolean(selectedId) && selectedKind === "html";
 
   const statesQuery = useQuery({
     queryKey: documentKeys.states(selectedId ?? ""),
@@ -154,13 +153,17 @@ export function LibraryPage({
 
   useEffect(() => {
     if (
+      selectedId &&
       selectedStateId &&
       statesQuery.data &&
       !statesQuery.data.states.some((item) => item.id === selectedStateId)
     ) {
-      setSelectedStateId(null);
+      onNavigate(
+        { kind: "document", documentId: selectedId },
+        { replace: true },
+      );
     }
-  }, [selectedStateId, statesQuery.data]);
+  }, [selectedId, selectedStateId, statesQuery.data, onNavigate]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -243,6 +246,9 @@ export function LibraryPage({
 
   const activeOpenUrl = useMemo<string>(() => {
     if (!selected) return "";
+    if (selected.kind === "quiz") {
+      return `${window.location.origin}/q/${encodeURIComponent(selected.id)}`;
+    }
     if (selectedState && selectedState.mode === "link") {
       if (selected.visibility === "unlisted") return selectedState.viewUrl;
       return viewerUrl
@@ -321,8 +327,7 @@ export function LibraryPage({
     },
     onSuccess: async (item) => {
       queryClient.setQueryData(documentKeys.detail(item.id), item);
-      setInsightsOpen(false);
-      setSelectedId(item.id);
+      onNavigate({ kind: "document", documentId: item.id });
       if (isMobile) setCollapsed(true);
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       toast.success(item.kind === "quiz" ? "Quiz saved." : "Document saved.");
@@ -354,7 +359,14 @@ export function LibraryPage({
     },
     onSuccess: async (item) => {
       queryClient.setQueryData(documentKeys.detail(item.id), item);
-      setSelectedId(item.id);
+      onNavigate(
+        {
+          kind: "document",
+          documentId: item.id,
+          ...(selectedStateId ? { stateId: selectedStateId } : {}),
+        },
+        { replace: true },
+      );
       setReloadNonce((n) => n + 1);
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       toast.success("Document replaced.");
@@ -427,7 +439,7 @@ export function LibraryPage({
       deleteDocument({ id: target.id, version: target.version }),
     onSuccess: async (_, target) => {
       setDeleteOpen(false);
-      setSelectedId(null);
+      onNavigate({ kind: "home" }, { replace: true });
       clearDocumentZoom(target.id);
       queryClient.removeQueries({ queryKey: documentKeys.detail(target.id) });
       await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
@@ -447,7 +459,12 @@ export function LibraryPage({
       }),
     onSuccess: async (_, target) => {
       setDeleteStateTarget(null);
-      setSelectedStateId((current) => (current === target.id ? null : current));
+      if (selectedStateId === target.id && selectedId) {
+        onNavigate(
+          { kind: "document", documentId: selectedId },
+          { replace: true },
+        );
+      }
       await queryClient.invalidateQueries({
         queryKey: documentKeys.states(target.documentId),
       });
@@ -469,18 +486,71 @@ export function LibraryPage({
   const handleSelect = useCallback(
     (doc: DocumentMetadata) => {
       queryClient.setQueryData(documentKeys.detail(doc.id), doc);
-      setInsightsOpen(false);
-      setSelectedId(doc.id);
+      onNavigate({ kind: "document", documentId: doc.id });
       if (isMobile) setCollapsed(true);
     },
-    [queryClient, isMobile, setCollapsed],
+    [queryClient, onNavigate, isMobile, setCollapsed],
   );
 
   const handleOpenInsights = useCallback(() => {
-    setInsightsOpen(true);
-    setSelectedId(null);
+    onNavigate({ kind: "study", days: studyDays, topic: studyTopic });
     if (isMobile) setCollapsed(true);
-  }, [isMobile, setCollapsed]);
+  }, [onNavigate, studyDays, studyTopic, isMobile, setCollapsed]);
+
+  const handleChangeStudyFilters = useCallback(
+    (next: { days: StudyDaysWindow; topic?: string }) => {
+      onNavigate(
+        { kind: "study", days: next.days, topic: next.topic },
+        { replace: true },
+      );
+    },
+    [onNavigate],
+  );
+
+  const handleSelectState = useCallback(
+    (stateId: string | null) => {
+      if (!selectedId) return;
+      onNavigate(
+        {
+          kind: "document",
+          documentId: selectedId,
+          ...(stateId ? { stateId } : {}),
+        },
+        { replace: true },
+      );
+    },
+    [selectedId, onNavigate],
+  );
+
+  const handleChangeAttemptId = useCallback(
+    (attemptId: string | null) => {
+      if (!selectedId) return;
+      onNavigate({
+        kind: "document",
+        documentId: selectedId,
+        ...(attemptId ? { attemptId } : {}),
+      });
+    },
+    [selectedId, onNavigate],
+  );
+
+  const handleOpenAttempt = useCallback(
+    (documentId: string, attemptId: string) => {
+      onNavigate({ kind: "document", documentId, attemptId });
+      if (isMobile) setCollapsed(true);
+    },
+    [onNavigate, isMobile, setCollapsed],
+  );
+
+  useEffect(() => {
+    if (insightsOpen) {
+      document.title = "Study & Growth · HTML Daemon";
+    } else if (selected?.title) {
+      document.title = `${selected.title} · HTML Daemon`;
+    } else {
+      document.title = "HTML Daemon";
+    }
+  }, [insightsOpen, selected?.title]);
 
   const handleRefresh = useCallback(() => {
     void refetchList();
@@ -503,9 +573,11 @@ export function LibraryPage({
       if (!selected) return;
       try {
         const shareableUrl =
-          selectedState?.mode === "link"
-            ? selectedState.viewUrl
-            : selected.viewUrl;
+          selected.kind === "quiz"
+            ? `${window.location.origin}/q/${encodeURIComponent(selected.id)}`
+            : selectedState?.mode === "link"
+              ? selectedState.viewUrl
+              : selected.viewUrl;
         const value = field === "viewUrl" ? shareableUrl : selected.id;
         await navigator.clipboard.writeText(value);
         if (field === "id") {
@@ -534,23 +606,23 @@ export function LibraryPage({
   const handleSwitchWorkspace = useCallback(
     (workspace: WorkspaceMembershipSummary) => {
       setActiveWorkspaceId(workspace.id);
-      setSelectedId(null);
-      setSelectedStateId(null);
+      if (route.kind === "document") {
+        onNavigate({ kind: "home" }, { replace: true });
+      }
       void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
       void queryClient.invalidateQueries({ queryKey: documentKeys.all });
       void queryClient.invalidateQueries({ queryKey: documentKeys.apiKeys() });
       toast.success(`Switched to ${workspace.name}.`);
     },
-    [queryClient],
+    [queryClient, route.kind, onNavigate],
   );
 
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
   const handleGoHome = useCallback(() => {
-    setInsightsOpen(false);
-    setSelectedId(null);
+    onNavigate({ kind: "home" });
     if (isMobile) setCollapsed(true);
-  }, [isMobile, setCollapsed]);
+  }, [onNavigate, isMobile, setCollapsed]);
   const handleTriggerUpload = useCallback(() => {
     uploadInputRef.current?.click();
   }, []);
@@ -580,7 +652,7 @@ export function LibraryPage({
           isMobile={isMobile}
           animate={animateLayout}
           documents={documents}
-          selectedId={selected?.id}
+          selectedId={selectedId ?? undefined}
           insightsOpen={insightsOpen}
           search={searchInput}
           onSearchChange={setSearchInput}
@@ -607,6 +679,7 @@ export function LibraryPage({
           {selected ? (
             <DocumentDetail
               document={selected}
+              attemptId={activeAttemptId}
               states={documentStates}
               isLoadingStates={statesQuery.isFetching}
               selectedStateId={selectedStateId}
@@ -623,7 +696,7 @@ export function LibraryPage({
               isMobile={isMobile}
               animateHeader={animateLayout}
               theme={theme}
-              onSelectState={setSelectedStateId}
+              onSelectState={handleSelectState}
               onRefreshStates={handleRefreshStates}
               onRequestDeleteState={setDeleteStateTarget}
               onToggleVisibility={() => visibilityMutation.mutate(selected)}
@@ -640,6 +713,7 @@ export function LibraryPage({
               onCopyUrl={() => void handleCopy("viewUrl")}
               onCopyId={() => void handleCopy("id")}
               onOpenDelete={() => setDeleteOpen(true)}
+              onChangeAttemptId={handleChangeAttemptId}
             />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col">
@@ -737,8 +811,39 @@ export function LibraryPage({
                   showWelcomeHeader ? "pt-0" : "pt-2.5",
                 )}
               >
-                {insightsOpen ? (
-                  <StudyInsights onOpenQuiz={handleSelect} />
+                {selectedId ? (
+                  <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-background p-6 text-center sm:p-10">
+                    {detailQuery.isError ? (
+                      <>
+                        <p className="m-0 text-[13px] text-destructive">
+                          {detailQuery.error instanceof Error
+                            ? detailQuery.error.message
+                            : "Unable to load document."}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="default"
+                          onClick={handleGoHome}
+                        >
+                          Back to home
+                        </Button>
+                      </>
+                    ) : (
+                      <p className="m-0 text-[13px] text-muted-foreground">
+                        {activeAttemptId
+                          ? "Loading attempt…"
+                          : "Loading document…"}
+                      </p>
+                    )}
+                  </div>
+                ) : insightsOpen ? (
+                  <StudyInsights
+                    days={studyDays}
+                    selectedTopic={studyTopic}
+                    onChangeFilters={handleChangeStudyFilters}
+                    onOpenQuiz={handleSelect}
+                    onOpenAttempt={handleOpenAttempt}
+                  />
                 ) : (
                   <div
                     id="welcome"

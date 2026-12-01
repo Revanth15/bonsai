@@ -89,6 +89,7 @@ export const documentKeys = {
   details: () => [...documentKeys.all, "detail"] as const,
   detail: (id: string) => [...documentKeys.details(), id] as const,
   quiz: (id: string) => [...documentKeys.detail(id), "quiz"] as const,
+  publicQuiz: (id: string) => ["public-quiz", id] as const,
   attempts: (documentId?: string) =>
     documentId
       ? (["attempts", "doc", documentId] as const)
@@ -374,6 +375,37 @@ export function getQuizDocument(
   });
 }
 
+export function getPublicQuizDocument(
+  id: string,
+  signal?: AbortSignal,
+): Promise<QuizDocumentResponse> {
+  return apiFetch<QuizDocumentResponse>(`/v1/public/quizzes/${id}`, {
+    signal,
+  });
+}
+
+export function gradePublicQuiz(input: {
+  documentId: string;
+  answers: Record<string, unknown>;
+  mode: QuizMode;
+  durationSec?: number;
+}): Promise<QuizAttemptDetail> {
+  return apiFetch<QuizAttemptDetail>(
+    `/v1/public/quizzes/${input.documentId}/grade`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        answers: input.answers,
+        mode: input.mode,
+        ...(input.durationSec !== undefined
+          ? { durationSec: input.durationSec }
+          : {}),
+      }),
+    },
+  );
+}
+
 export function startQuizAttempt(input: {
   documentId: string;
   mode: QuizMode;
@@ -409,9 +441,11 @@ export function saveAttemptProgress(input: {
   version: number;
   answers: Record<string, unknown>;
   durationSec?: number;
+  keepalive?: boolean;
 }): Promise<QuizAttemptSummary> {
   return apiFetch<QuizAttemptSummary>(`/v1/attempts/${input.attemptId}`, {
     method: "PATCH",
+    keepalive: input.keepalive,
     headers: {
       "Content-Type": "application/json",
       "If-Match": `"${input.version}"`,

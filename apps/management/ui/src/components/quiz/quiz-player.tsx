@@ -30,6 +30,7 @@ import type {
   PublicTier1Question,
   QuizAttemptDetail,
   QuizAttemptItemRecord,
+  QuizDocumentResponse,
   QuizDocumentV1,
   QuizMode,
   Tier1Question,
@@ -44,6 +45,7 @@ import {
   documentKeys,
   getAttemptDetail,
   getQuizDocument,
+  gradePublicQuiz,
   listAttempts,
   saveAttemptProgress,
   selfGradeAttemptItem,
@@ -304,7 +306,7 @@ function QuestionCard({
       id={`quiz-q-${q.id}`}
       data-question-id={q.id}
       data-testid={`question-${q.id}`}
-      className="quiz-question-card scroll-mt-16 rounded-xl border border-border bg-surface p-4 sm:p-5"
+      className="quiz-question-card scroll-mt-16 rounded-xl border border-border bg-surface p-4 sm:p-5 lg:scroll-mt-5"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -962,9 +964,10 @@ function QuestionMiniMap({
             title={`Question ${displayNumber}${flagged ? " (flagged)" : ""}`}
             onClick={() => onJumpToQuestion(q.id)}
             className={cn(
-              "relative flex h-[54px] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border px-1 py-1.5 transition-all",
+              "relative flex h-[54px] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border px-1 py-1.5 transition-colors",
               tileTone,
-              isActive && "ring-2 ring-primary/50 ring-offset-1 ring-offset-surface",
+              isActive &&
+                "border-primary shadow-[inset_0_0_0_1px_var(--color-primary)]",
             )}
           >
             {flagged && !submitted ? (
@@ -988,57 +991,165 @@ function QuestionMiniMap({
 
 interface QuizPlayerProps {
   document: DocumentMetadata;
+  attemptId?: string | null;
+  onChangeAttemptId?: (attemptId: string | null) => void;
+  publicQuiz?: QuizDocumentResponse;
   onAttemptCompleted?: () => void;
+}
+
+function readStoredPublicAttempt(
+  documentId: string,
+): QuizAttemptDetail | null {
+  try {
+    const raw = window.sessionStorage.getItem(`hd-public-attempt:${documentId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as QuizAttemptDetail;
+    if (parsed && parsed.documentId === documentId && typeof parsed.id === "string") {
+      return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeStoredPublicAttempt(
+  documentId: string,
+  attempt: QuizAttemptDetail | null,
+) {
+  try {
+    const key = `hd-public-attempt:${documentId}`;
+    if (!attempt) {
+      window.sessionStorage.removeItem(key);
+    } else {
+      window.sessionStorage.setItem(key, JSON.stringify(attempt));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readStoredFlags(attemptId: string | null): Set<string> {
+  if (!attemptId) return new Set();
+  try {
+    const raw = window.sessionStorage.getItem(`hd-quiz-flags:${attemptId}`);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return new Set(parsed.filter((v): v is string => typeof v === "string"));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return new Set();
 }
 
 export function QuizPlayer({
   document: doc,
+  attemptId,
+  onChangeAttemptId,
+  publicQuiz,
   onAttemptCompleted,
 }: QuizPlayerProps) {
+  const isPublic = Boolean(publicQuiz);
   const queryClient = useQueryClient();
   const [selectedMode, setSelectedMode] = useState<QuizMode>("practice");
-  const [activeAttemptId, setActiveAttemptId] = useState<string | null>(null);
-  const [answers, setAnswers] = useState<Record<string, unknown>>({});
-  const [flaggedIds, setFlaggedIds] = useState<Set<string>>(() => new Set());
+  const [localPublicAttempt, setLocalPublicAttempt] =
+    useState<QuizAttemptDetail | null>(() =>
+      isPublic ? readStoredPublicAttempt(doc.id) : null,
+    );
+  const [uncontrolledAttemptId, setUncontrolledAttemptId] = useState<
+    string | null
+  >(null);
+  const activeAttemptId = isPublic
+    ? (localPublicAttempt?.id ?? null)
+    : onChangeAttemptId !== undefined
+      ? (attemptId ?? null)
+      : uncontrolledAttemptId;
+  const setActiveAttemptId = useCallback(
+    (nextId: string | null) => {
+      if (isPublic) {
+        if (!nextId) {
+          setLocalPublicAttempt(null);
+          writeStoredPublicAttempt(doc.id, null);
+        }
+        return;
+      }
+      if (onChangeAttemptId) {
+        onChangeAttemptId(nextId);
+      } else {
+        setUncontrolledAttemptId(nextId);
+      }
+    },
+    [isPublic, doc.id, onChangeAttemptId],
+  );
+  const [answers, setAnswers] = useState<Record<string, unknown>>(() =>
+    isPublic ? (readStoredPublicAttempt(doc.id)?.answers ?? {}) : {},
+  );
+  const [flaggedIds, setFlaggedIds] = useState<Set<string>>(() =>
+    readStoredFlags(activeAttemptId),
+  );
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
   const [mobileMapOpen, setMobileMapOpen] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const scrollSpyLockedRef = useRef(false);
+  const scrollSpyUnlockTimerRef = useRef<
+    ReturnType<typeof setTimeout> | undefined
+  >(undefined);
   const attemptVersionRef = useRef<number>(1);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
+  const pendingSaveRef = useRef<{
+    attemptId: string;
+    answers: Record<string, unknown>;
+  } | null>(null);
+  const latestElapsedSecRef = useRef(0);
+  latestElapsedSecRef.current = elapsedSec;
 
-  // Reset player state when switching to a different quiz document.
+  // Reset local player UI state when switching quizzes or attempts.
   useEffect(() => {
-    setActiveAttemptId(null);
-    setAnswers({});
-    setFlaggedIds(new Set());
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = undefined;
+    }
+    pendingSaveRef.current = null;
+    if (!isPublic) {
+      setAnswers({});
+    }
+    setFlaggedIds(readStoredFlags(activeAttemptId));
     setActiveQuestionId(null);
     setMobileMapOpen(false);
     setElapsedSec(0);
     setCopiedPrompt(false);
-  }, [doc.id]);
+  }, [doc.id, activeAttemptId, isPublic]);
 
   const quizQuery = useQuery({
     queryKey: documentKeys.quiz(doc.id),
     queryFn: ({ signal }) => getQuizDocument(doc.id, undefined, signal),
+    enabled: !isPublic,
   });
 
   const attemptsQuery = useQuery({
     queryKey: documentKeys.attempts(doc.id),
     queryFn: ({ signal }) => listAttempts(doc.id, signal),
+    enabled: !isPublic,
   });
 
   const attemptDetailQuery = useQuery({
     queryKey: documentKeys.attemptDetail(activeAttemptId ?? ""),
     queryFn: ({ signal }) => getAttemptDetail(activeAttemptId!, signal),
-    enabled: Boolean(activeAttemptId),
+    enabled: !isPublic && Boolean(activeAttemptId),
   });
 
   // Sync local answers & version when loading an attempt detail.
-  const activeAttempt = attemptDetailQuery.data ?? null;
+  const loadedAttempt = isPublic
+    ? localPublicAttempt
+    : (attemptDetailQuery.data ?? null);
+  const activeAttempt =
+    loadedAttempt && loadedAttempt.documentId === doc.id ? loadedAttempt : null;
   useEffect(() => {
     if (!activeAttempt) return;
     attemptVersionRef.current = activeAttempt.version;
@@ -1055,7 +1166,9 @@ export function QuizPlayer({
 
   // Refetch submitted attempt automatically when returning to tab (e.g. after Claude/ChatGPT MCP grading!).
   useEffect(() => {
-    if (!activeAttemptId || activeAttempt?.status === "in_progress") return;
+    if (isPublic || !activeAttemptId || activeAttempt?.status === "in_progress") {
+      return;
+    }
     const onFocus = () => {
       void queryClient.invalidateQueries({
         queryKey: documentKeys.attemptDetail(activeAttemptId),
@@ -1063,7 +1176,7 @@ export function QuizPlayer({
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [activeAttemptId, activeAttempt?.status, queryClient]);
+  }, [isPublic, activeAttemptId, activeAttempt?.status, queryClient]);
 
   // Live timer while attempt is in progress.
   useEffect(() => {
@@ -1075,14 +1188,51 @@ export function QuizPlayer({
   }, [activeAttempt?.id, activeAttempt?.status]);
 
   const startMutation = useMutation({
-    mutationFn: (mode: QuizMode) =>
-      startQuizAttempt({ documentId: doc.id, mode }),
+    mutationFn: async (mode: QuizMode): Promise<QuizAttemptDetail> => {
+      if (isPublic && publicQuiz) {
+        const now = new Date().toISOString();
+        return {
+          id: `pub_${Math.random().toString(36).slice(2, 12)}`,
+          workspaceId: "",
+          documentId: doc.id,
+          documentTitle: doc.title,
+          documentVersion: doc.version,
+          userId: "guest",
+          assignmentId: null,
+          mode,
+          status: "in_progress",
+          startedAt: now,
+          submittedAt: null,
+          durationSec: null,
+          autoScore: 0,
+          manualScore: 0,
+          finalScore: 0,
+          maxScore: 0,
+          scorePercent: 0,
+          overallFeedback: null,
+          version: 1,
+          updatedAt: now,
+          answers: {},
+          items: [],
+          quiz: publicQuiz.quiz,
+          solutionsStripped: true,
+          pendingManualCount: 0,
+          deepLinks: null,
+        };
+      }
+      return startQuizAttempt({ documentId: doc.id, mode });
+    },
     onSuccess: async (started) => {
       attemptVersionRef.current = started.version;
-      setAnswers(started.answers ?? {});
-      setElapsedSec(0);
-      setActiveAttemptId(started.id);
+      if (isPublic) {
+        setLocalPublicAttempt(started);
+        setAnswers({});
+        setElapsedSec(0);
+        writeStoredPublicAttempt(doc.id, started);
+        return;
+      }
       queryClient.setQueryData(documentKeys.attemptDetail(started.id), started);
+      setActiveAttemptId(started.id);
       await queryClient.invalidateQueries({
         queryKey: documentKeys.attempts(doc.id),
       });
@@ -1103,12 +1253,21 @@ export function QuizPlayer({
     }) => saveAttemptProgress(payload),
     onSuccess: (saved) => {
       attemptVersionRef.current = saved.version;
+      pendingSaveRef.current = null;
     },
   });
 
   const submitMutation = useMutation({
     mutationFn: () => {
       if (!activeAttempt) throw new Error("No active attempt.");
+      if (isPublic) {
+        return gradePublicQuiz({
+          documentId: doc.id,
+          answers,
+          mode: activeAttempt.mode,
+          durationSec: elapsedSec,
+        });
+      }
       return submitQuizAttempt({
         attemptId: activeAttempt.id,
         version: attemptVersionRef.current,
@@ -1117,16 +1276,25 @@ export function QuizPlayer({
       });
     },
     onSuccess: async (graded) => {
-      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = undefined;
+      }
+      pendingSaveRef.current = null;
       attemptVersionRef.current = graded.version;
-      queryClient.setQueryData(documentKeys.attemptDetail(graded.id), graded);
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: documentKeys.attempts(doc.id),
-        }),
-        queryClient.invalidateQueries({ queryKey: documentKeys.growth() }),
-        queryClient.invalidateQueries({ queryKey: documentKeys.mistakes() }),
-      ]);
+      if (isPublic) {
+        setLocalPublicAttempt(graded);
+        writeStoredPublicAttempt(doc.id, graded);
+      } else {
+        queryClient.setQueryData(documentKeys.attemptDetail(graded.id), graded);
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: documentKeys.attempts(doc.id),
+          }),
+          queryClient.invalidateQueries({ queryKey: documentKeys.growth() }),
+          queryClient.invalidateQueries({ queryKey: documentKeys.mistakes() }),
+        ]);
+      }
       onAttemptCompleted?.();
       toast.success(
         graded.pendingManualCount > 0
@@ -1142,12 +1310,53 @@ export function QuizPlayer({
   });
 
   const selfGradeMutation = useMutation({
-    mutationFn: (input: {
+    mutationFn: async (input: {
       questionId: string;
       pointsAwarded: number;
       feedback?: string;
-    }) => {
+    }): Promise<QuizAttemptDetail> => {
       if (!activeAttempt) throw new Error("No active attempt.");
+      if (isPublic) {
+        const nextItems = activeAttempt.items.map((item) => {
+          if (item.questionId !== input.questionId) return item;
+          const clamped = Math.max(
+            0,
+            Math.min(item.maxPoints, input.pointsAwarded),
+          );
+          return {
+            ...item,
+            pointsAwarded: clamped,
+            isCorrect: clamped >= item.maxPoints,
+            gradedBy: "self" as const,
+            feedback: input.feedback ?? item.feedback,
+          };
+        });
+        const manualScore =
+          Math.round(
+            nextItems
+              .filter((i) => i.gradedBy !== "auto" && i.gradedBy !== "pending")
+              .reduce((sum, i) => sum + i.pointsAwarded, 0) * 100,
+          ) / 100;
+        const finalScore =
+          Math.round((activeAttempt.autoScore + manualScore) * 100) / 100;
+        const pendingManualCount = nextItems.filter(
+          (i) => i.gradedBy === "pending",
+        ).length;
+        const scorePercent =
+          activeAttempt.maxScore > 0
+            ? Math.round((finalScore / activeAttempt.maxScore) * 1000) / 10
+            : 0;
+        return {
+          ...activeAttempt,
+          items: nextItems,
+          manualScore,
+          finalScore,
+          scorePercent,
+          pendingManualCount,
+          status: pendingManualCount > 0 ? "submitted" : "graded",
+          version: activeAttempt.version + 1,
+        };
+      }
       return selfGradeAttemptItem({
         attemptId: activeAttempt.id,
         version: attemptVersionRef.current,
@@ -1156,14 +1365,19 @@ export function QuizPlayer({
     },
     onSuccess: async (updated) => {
       attemptVersionRef.current = updated.version;
-      queryClient.setQueryData(documentKeys.attemptDetail(updated.id), updated);
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: documentKeys.attempts(doc.id),
-        }),
-        queryClient.invalidateQueries({ queryKey: documentKeys.growth() }),
-        queryClient.invalidateQueries({ queryKey: documentKeys.mistakes() }),
-      ]);
+      if (isPublic) {
+        setLocalPublicAttempt(updated);
+        writeStoredPublicAttempt(doc.id, updated);
+      } else {
+        queryClient.setQueryData(documentKeys.attemptDetail(updated.id), updated);
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: documentKeys.attempts(doc.id),
+          }),
+          queryClient.invalidateQueries({ queryKey: documentKeys.growth() }),
+          queryClient.invalidateQueries({ queryKey: documentKeys.mistakes() }),
+        ]);
+      }
       toast.success("Self-grade saved.");
     },
     onError: (err) => {
@@ -1178,30 +1392,68 @@ export function QuizPlayer({
       setAnswers((prev) => {
         const next = { ...prev, [questionId]: value };
         if (activeAttempt && activeAttempt.status === "in_progress") {
+          if (isPublic) {
+            const updated: QuizAttemptDetail = {
+              ...activeAttempt,
+              answers: next,
+            };
+            setLocalPublicAttempt(updated);
+            writeStoredPublicAttempt(doc.id, updated);
+            return next;
+          }
+          pendingSaveRef.current = {
+            attemptId: activeAttempt.id,
+            answers: next,
+          };
           if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
           autosaveTimerRef.current = setTimeout(() => {
+            autosaveTimerRef.current = undefined;
             autosaveMutation.mutate({
               attemptId: activeAttempt.id,
               version: attemptVersionRef.current,
               answers: next,
-              durationSec: elapsedSec,
+              durationSec: latestElapsedSecRef.current,
             });
-          }, 1200);
+          }, 500);
         }
         return next;
       });
     },
-    [activeAttempt, autosaveMutation, elapsedSec],
+    [activeAttempt, autosaveMutation, isPublic, doc.id],
   );
 
+  // Flush any pending unsaved answers if the user refreshes or closes the tab.
   useEffect(() => {
+    const flushPending = () => {
+      const pending = pendingSaveRef.current;
+      if (!pending) return;
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = undefined;
+      }
+      pendingSaveRef.current = null;
+      void saveAttemptProgress({
+        attemptId: pending.attemptId,
+        version: attemptVersionRef.current,
+        answers: pending.answers,
+        durationSec: latestElapsedSecRef.current,
+        keepalive: true,
+      }).catch(() => {});
+    };
+    window.addEventListener("pagehide", flushPending);
     return () => {
-      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      window.removeEventListener("pagehide", flushPending);
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = undefined;
+      }
     };
   }, []);
 
   const quizData: AnyQuiz | null =
-    activeAttempt?.quiz ?? quizQuery.data?.quiz ?? null;
+    activeAttempt?.quiz ??
+    (isPublic ? publicQuiz?.quiz : quizQuery.data?.quiz) ??
+    null;
   const flatQuestions = useMemo(
     () => (quizData ? flattenAnyQuiz(quizData) : []),
     [quizData],
@@ -1222,65 +1474,138 @@ export function QuizPlayer({
     return map;
   }, [activeAttempt?.items]);
 
-  const handleToggleFlag = useCallback((questionId: string) => {
-    setFlaggedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(questionId)) {
-        next.delete(questionId);
-      } else {
-        next.add(questionId);
-      }
-      return next;
-    });
-  }, []);
+  const handleToggleFlag = useCallback(
+    (questionId: string) => {
+      setFlaggedIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(questionId)) {
+          next.delete(questionId);
+        } else {
+          next.add(questionId);
+        }
+        if (activeAttemptId) {
+          try {
+            window.sessionStorage.setItem(
+              `hd-quiz-flags:${activeAttemptId}`,
+              JSON.stringify([...next]),
+            );
+          } catch {
+            // ignore storage errors
+          }
+        }
+        return next;
+      });
+    },
+    [activeAttemptId],
+  );
 
   const handleJumpToQuestion = useCallback((questionId: string) => {
+    scrollSpyLockedRef.current = true;
+    if (scrollSpyUnlockTimerRef.current) {
+      clearTimeout(scrollSpyUnlockTimerRef.current);
+    }
     setActiveQuestionId(questionId);
     setMobileMapOpen(false);
     const el = document.getElementById(`quiz-q-${questionId}`);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+    const root = scrollContainerRef.current;
+    const unlock = () => {
+      scrollSpyLockedRef.current = false;
+      if (scrollSpyUnlockTimerRef.current) {
+        clearTimeout(scrollSpyUnlockTimerRef.current);
+        scrollSpyUnlockTimerRef.current = undefined;
+      }
+    };
+    if (root) {
+      root.addEventListener("scrollend", unlock, { once: true });
+    }
+    scrollSpyUnlockTimerRef.current = setTimeout(() => {
+      if (root) {
+        root.removeEventListener("scrollend", unlock);
+      }
+      unlock();
+    }, 800);
   }, []);
 
-  // Track which question card is currently in view for the mini-map highlight.
+  // Track which question card is currently in view for the mini-map highlight
+  // without fighting programmatic smooth-scroll jumps from clicking tiles.
   useEffect(() => {
     if (!activeAttempt || flatQuestions.length === 0) return;
     setActiveQuestionId((prev) => prev ?? flatQuestions[0].question.id);
     const root = scrollContainerRef.current;
-    if (!root || typeof IntersectionObserver === "undefined") return;
+    if (!root) return;
 
-    const visibleRatios = new Map<string, number>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const qid = (entry.target as HTMLElement).dataset.questionId;
-          if (!qid) continue;
-          if (entry.isIntersecting) {
-            visibleRatios.set(qid, entry.intersectionRatio);
-          } else {
-            visibleRatios.delete(qid);
-          }
-        }
-        if (visibleRatios.size > 0) {
-          for (const { question } of flatQuestions) {
-            if (visibleRatios.has(question.id)) {
-              setActiveQuestionId(question.id);
-              break;
-            }
-          }
-        }
-      },
-      {
-        root,
-        rootMargin: "-10% 0px -55% 0px",
-        threshold: [0.1, 0.4, 0.75],
-      },
-    );
+    let rafId = 0;
 
-    const nodes = root.querySelectorAll<HTMLElement>("[data-question-id]");
-    nodes.forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
+    const syncActiveFromScroll = () => {
+      rafId = 0;
+      if (scrollSpyLockedRef.current) return;
+
+      const nodes = root.querySelectorAll<HTMLElement>("[data-question-id]");
+      if (nodes.length === 0) return;
+
+      const atBottom =
+        root.scrollTop + root.clientHeight >= root.scrollHeight - 8;
+      if (atBottom) {
+        const lastId = nodes[nodes.length - 1]?.dataset.questionId;
+        if (lastId) {
+          setActiveQuestionId((prev) => (prev === lastId ? prev : lastId));
+        }
+        return;
+      }
+
+      const rootTop = root.getBoundingClientRect().top;
+      const anchorOffset = 120;
+      let nextId = nodes[0]?.dataset.questionId ?? null;
+
+      for (const node of nodes) {
+        const relTop = node.getBoundingClientRect().top - rootTop;
+        if (relTop <= anchorOffset) {
+          nextId = node.dataset.questionId ?? nextId;
+        } else {
+          break;
+        }
+      }
+
+      if (nextId) {
+        setActiveQuestionId((prev) => (prev === nextId ? prev : nextId));
+      }
+    };
+
+    const handleScroll = () => {
+      if (scrollSpyLockedRef.current || rafId !== 0) return;
+      rafId = window.requestAnimationFrame(syncActiveFromScroll);
+    };
+
+    const handleUserScrollIntent = () => {
+      if (!scrollSpyLockedRef.current) return;
+      scrollSpyLockedRef.current = false;
+      if (scrollSpyUnlockTimerRef.current) {
+        clearTimeout(scrollSpyUnlockTimerRef.current);
+        scrollSpyUnlockTimerRef.current = undefined;
+      }
+    };
+
+    root.addEventListener("scroll", handleScroll, { passive: true });
+    root.addEventListener("wheel", handleUserScrollIntent, { passive: true });
+    root.addEventListener("touchstart", handleUserScrollIntent, {
+      passive: true,
+    });
+
+    return () => {
+      root.removeEventListener("scroll", handleScroll);
+      root.removeEventListener("wheel", handleUserScrollIntent);
+      root.removeEventListener("touchstart", handleUserScrollIntent);
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+      if (scrollSpyUnlockTimerRef.current) {
+        clearTimeout(scrollSpyUnlockTimerRef.current);
+        scrollSpyUnlockTimerRef.current = undefined;
+      }
+    };
   }, [activeAttempt?.id, flatQuestions]);
 
   const handleCopyPrompt = async (promptText: string) => {
@@ -1294,10 +1619,37 @@ export function QuizPlayer({
     }
   };
 
-  if (quizQuery.isLoading) {
+  if (
+    !isPublic &&
+    (quizQuery.isLoading ||
+      (Boolean(activeAttemptId) && attemptDetailQuery.isPending))
+  ) {
     return (
       <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background p-8 text-[13px] text-muted-foreground">
-        Loading quiz…
+        {activeAttemptId ? "Loading attempt…" : "Loading quiz…"}
+      </div>
+    );
+  }
+
+  if (
+    !isPublic &&
+    activeAttemptId &&
+    (attemptDetailQuery.error || (loadedAttempt && loadedAttempt.documentId !== doc.id))
+  ) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-background p-8 text-center">
+        <p className="m-0 text-[13px] text-destructive">
+          {attemptDetailQuery.error instanceof Error
+            ? attemptDetailQuery.error.message
+            : "This attempt could not be found for this quiz."}
+        </p>
+        <Button
+          type="button"
+          variant="default"
+          onClick={() => setActiveAttemptId(null)}
+        >
+          Back to quiz
+        </Button>
       </div>
     );
   }
@@ -1584,9 +1936,9 @@ export function QuizPlayer({
           ) : null}
         </div>
 
-        {/* Active Attempt Sticky Status Bar */}
+        {/* Active Attempt Sticky Status Bar (Mobile / Tablet only; desktop uses the right rail) */}
         {activeAttempt && !submitted ? (
-          <div className="sticky top-2 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-strong bg-surface-elevated px-4 py-2.5 shadow-sm print:hidden">
+          <div className="sticky top-2 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-strong bg-surface-elevated px-4 py-2.5 shadow-sm lg:hidden print:hidden">
             <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
               <span className="rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-text capitalize">
                 {activeAttempt.mode} mode
@@ -1610,7 +1962,6 @@ export function QuizPlayer({
               <Button
                 type="button"
                 variant="default"
-                className="lg:hidden"
                 aria-expanded={mobileMapOpen}
                 onClick={() => setMobileMapOpen((open) => !open)}
               >
@@ -1618,7 +1969,6 @@ export function QuizPlayer({
                 <span>Questions</span>
               </Button>
               <Button
-                id="submit-quiz-btn"
                 type="button"
                 variant="primary"
                 disabled={submitMutation.isPending}
@@ -1631,7 +1981,7 @@ export function QuizPlayer({
               </Button>
             </div>
             {mobileMapOpen ? (
-              <div className="w-full border-t border-border pt-3 lg:hidden">
+              <div className="w-full border-t border-border pt-3">
                 <QuestionMiniMap
                   questions={flatQuestions}
                   answers={answers}
@@ -1684,22 +2034,24 @@ export function QuizPlayer({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 print:hidden">
-                <Button
-                  id="refresh-attempt-feedback"
-                  type="button"
-                  variant="default"
-                  disabled={attemptDetailQuery.isFetching}
-                  onClick={() => void attemptDetailQuery.refetch()}
-                >
-                  <RefreshCw
-                    className={cn(
-                      "h-3.5 w-3.5",
-                      attemptDetailQuery.isFetching && "animate-spin",
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span>Refresh feedback</span>
-                </Button>
+                {!isPublic ? (
+                  <Button
+                    id="refresh-attempt-feedback"
+                    type="button"
+                    variant="default"
+                    disabled={attemptDetailQuery.isFetching}
+                    onClick={() => void attemptDetailQuery.refetch()}
+                  >
+                    <RefreshCw
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        attemptDetailQuery.isFetching && "animate-spin",
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span>Refresh feedback</span>
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="default"
@@ -1808,19 +2160,40 @@ export function QuizPlayer({
         ) : null}
         </div>
 
-        {/* Sticky Side Question Mini-Map (Desktop) */}
+        {/* Sticky Side Question Mini-Map & Attempt Status (Desktop) */}
         {activeAttempt ? (
           <aside
             data-testid="question-minimap-rail"
             className="sticky top-4 hidden rounded-xl border border-border bg-surface p-3.5 lg:block print:hidden"
           >
+            {!submitted ? (
+              <div className="mb-3 flex items-center justify-between gap-2 border-b border-border pb-2.5">
+                <span className="rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold text-primary-text capitalize">
+                  {activeAttempt.mode} mode
+                </span>
+                <span className="inline-flex items-center gap-1 font-mono text-[11.5px] text-secondary tabular-nums">
+                  <Clock className="h-3 w-3" aria-hidden="true" />
+                  {remainingSec !== null
+                    ? `${formatDuration(remainingSec)} left`
+                    : formatDuration(elapsedSec)}
+                </span>
+              </div>
+            ) : null}
+
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <span className="text-[11.5px] font-semibold tracking-wide text-foreground uppercase">
                 Questions
               </span>
-              <span className="font-mono text-[11.5px] text-secondary tabular-nums">
-                {answeredCount}/{flatQuestions.length}
-              </span>
+              <div className="flex items-center gap-2">
+                {autosaveMutation.isPending ? (
+                  <span className="text-[10.5px] text-muted-foreground">
+                    Saving…
+                  </span>
+                ) : null}
+                <span className="font-mono text-[11.5px] text-secondary tabular-nums">
+                  {answeredCount}/{flatQuestions.length}
+                </span>
+              </div>
             </div>
 
             {/* Compact progress bar */}
@@ -1837,7 +2210,7 @@ export function QuizPlayer({
               />
             </div>
 
-            <div className="library-scroll max-h-[calc(100dvh-290px)] overflow-y-auto pr-0.5">
+            <div className="library-scroll max-h-[calc(100dvh-330px)] overflow-y-auto pr-0.5">
               <QuestionMiniMap
                 questions={flatQuestions}
                 answers={answers}
@@ -1883,6 +2256,7 @@ export function QuizPlayer({
 
             {!submitted ? (
               <Button
+                id="submit-quiz-btn"
                 type="button"
                 variant="primary"
                 className="mt-3 w-full"

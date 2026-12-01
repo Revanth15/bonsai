@@ -514,6 +514,18 @@ export default {
         viewerClaims,
       });
       if (!result) {
+        if (await core.isUnlistedQuiz(coreCtx, id)) {
+          const target = new URL(`/q/${id}`, env.ADMIN_ORIGIN).toString();
+          return new Response(null, {
+            status: 302,
+            headers: {
+              Location: target,
+              "Cache-Control": "no-store, no-transform",
+              "Referrer-Policy": "no-referrer",
+              "X-Content-Type-Options": "nosniff",
+            },
+          });
+        }
         return new Response("Document not found.", { status: 404, headers });
       }
       let html = result.html;

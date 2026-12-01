@@ -11,9 +11,12 @@ import {
   type DocumentMetadata,
   type DocumentVisibility,
   type PublicQuizDocumentV1,
+  type QuizAttemptDetail,
+  type QuizAttemptItemRecord,
   type QuizDocumentResponse,
   type QuizDocumentV1,
   type QuizItem,
+  type QuizMode,
   type QuizPatchOperation,
 } from "../../contracts/src/index";
 import { checksum } from "../../contracts/src/http";
@@ -21,6 +24,7 @@ import * as store from "../../storage/src/index";
 import { assertPermission, hasPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
 import { toDocumentMetadata } from "./documents";
+import { gradeQuizAttempt } from "./quiz-grader";
 import {
   assertDocumentCountWithinQuota,
   assertStorageWithinQuota,
@@ -778,4 +782,133 @@ export async function patchQuiz(
     `Patched quiz (${parsedPatch.data.operations.length} op${parsedPatch.data.operations.length === 1 ? "" : "s"})`;
 
   return saveNewQuizVersion(ctx, current, expectedVersion, nextQuiz, changeSummary);
+}
+
+function toPublicUnlistedMetadata(
+  row: store.DocumentMetadataRow,
+  contentBaseUrl: string,
+): DocumentMetadata {
+  const meta = toDocumentMetadata(row, contentBaseUrl);
+  return {
+    ...meta,
+    workspaceId: "",
+    folderId: null,
+  };
+}
+
+async function resolvePublicUnlistedQuizRow(
+  ctx: CoreContext,
+  documentIdInput: string,
+): Promise<store.DocumentMetadataRow> {
+  const id = validateUuid(documentIdInput);
+  const row = await store.getDocumentMetadataById(ctx.db, id);
+  if (!row || row.kind !== "quiz" || row.visibility !== "unlisted") {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+  if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+    throw new ApiError(
+      410,
+      "DOCUMENT_EXPIRED",
+      "This document link has expired.",
+    );
+  }
+  return row;
+}
+
+export async function getPublicUnlistedQuiz(
+  ctx: CoreContext,
+  documentIdInput: string,
+): Promise<QuizDocumentResponse> {
+  const row = await resolvePublicUnlistedQuizRow(ctx, documentIdInput);
+  const fullQuiz = await loadPinnedQuizVersion(ctx, row, row.version);
+  const stripped = stripQuizSolutions(fullQuiz, { stripHints: false });
+  return {
+    document: toPublicUnlistedMetadata(row, ctx.contentBaseUrl),
+    quiz: stripped,
+    solutionsStripped: true,
+  };
+}
+
+export async function gradePublicUnlistedQuiz(
+  ctx: CoreContext,
+  documentIdInput: string,
+  input: {
+    answers: unknown;
+    mode?: unknown;
+    durationSec?: unknown;
+  },
+): Promise<QuizAttemptDetail> {
+  const row = await resolvePublicUnlistedQuizRow(ctx, documentIdInput);
+  if (
+    !input.answers ||
+    typeof input.answers !== "object" ||
+    Array.isArray(input.answers)
+  ) {
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      "answers must be a JSON object keyed by question ID.",
+    );
+  }
+  const answers = input.answers as Record<string, unknown>;
+  const mode: QuizMode = input.mode === "exam" ? "exam" : "practice";
+  const durationSec =
+    typeof input.durationSec === "number" &&
+    Number.isFinite(input.durationSec) &&
+    input.durationSec >= 0
+      ? Math.round(input.durationSec)
+      : null;
+
+  const fullQuiz = await loadPinnedQuizVersion(ctx, row, row.version);
+  const graded = gradeQuizAttempt(fullQuiz, answers);
+  const now = currentTimestamp(ctx);
+  const attemptId = `pub_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  const items: QuizAttemptItemRecord[] = graded.items.map((item) => ({
+    attemptId,
+    questionId: item.questionId,
+    questionType: item.questionType,
+    topic: item.topic,
+    difficulty: item.difficulty,
+    response: item.response,
+    isCorrect: item.isCorrect,
+    pointsAwarded: item.pointsAwarded,
+    maxPoints: item.maxPoints,
+    gradedBy: item.gradedBy,
+    feedback: null,
+    answeredAt: now,
+  }));
+  const pendingManualCount = items.filter((i) => i.gradedBy === "pending").length;
+  const scorePercent =
+    graded.maxScore > 0
+      ? Math.round((graded.finalScore / graded.maxScore) * 1000) / 10
+      : 0;
+
+  return {
+    id: attemptId,
+    workspaceId: "",
+    documentId: row.id,
+    documentTitle: row.title,
+    documentVersion: row.version,
+    userId: "guest",
+    assignmentId: null,
+    mode,
+    status: graded.hasPendingManual ? "submitted" : "graded",
+    startedAt: now,
+    submittedAt: now,
+    durationSec,
+    autoScore: graded.autoScore,
+    manualScore: graded.manualScore,
+    finalScore: graded.finalScore,
+    maxScore: graded.maxScore,
+    scorePercent,
+    overallFeedback: null,
+    version: 1,
+    updatedAt: now,
+    answers,
+    items,
+    quiz: fullQuiz,
+    solutionsStripped: false,
+    pendingManualCount,
+    deepLinks: null,
+  };
 }
