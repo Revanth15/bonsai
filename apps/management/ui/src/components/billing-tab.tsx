@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Check,
@@ -158,6 +158,174 @@ const PLAN_COMPARISON: ReadonlyArray<ComparisonSection> = [
     ],
   },
 ];
+
+const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
+
+function NumericText({
+  value,
+  className,
+}: {
+  value: string;
+  className?: string;
+}) {
+  let digitOrder = 0;
+  return (
+    <span className={cn("numeric-text", className)}>
+      <span className="sr-only">{value}</span>
+      <span aria-hidden="true" className="inline-flex items-baseline">
+        {Array.from(value).map((char, index) => {
+          const isDigit = char >= "0" && char <= "9";
+          if (!isDigit) {
+            return (
+              <span key={`static-${index}`} className="leading-[1.12em]">
+                {char}
+              </span>
+            );
+          }
+          const digit = Number(char);
+          const delayMs = digitOrder * 24;
+          digitOrder += 1;
+          return (
+            <span key={`digit-${index}`} className="numeric-digit-window">
+              <span
+                className="numeric-digit-reel"
+                style={{
+                  transform: `translate3d(0, ${-digit * 1.12}em, 0)`,
+                  transitionDelay: `${delayMs}ms`,
+                }}
+              >
+                {DIGITS.map((d) => (
+                  <span key={d} className="numeric-digit-cell">
+                    {d}
+                  </span>
+                ))}
+              </span>
+            </span>
+          );
+        })}
+      </span>
+    </span>
+  );
+}
+
+function BillingCycleSwitcher({
+  selectedPlan,
+  onSelect,
+  open,
+}: {
+  selectedPlan: CheckoutPlanId;
+  onSelect: (planId: CheckoutPlanId) => void;
+  open: boolean;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const hasMeasuredRef = useRef(false);
+  const [indicator, setIndicator] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    animate: boolean;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      hasMeasuredRef.current = false;
+      return;
+    }
+
+    const measure = (allowAnimate: boolean) => {
+      const btn = buttonRefs.current[selectedPlan];
+      if (!btn || btn.offsetWidth === 0) return;
+      setIndicator({
+        x: btn.offsetLeft,
+        y: btn.offsetTop,
+        width: btn.offsetWidth,
+        height: btn.offsetHeight,
+        animate: allowAnimate && hasMeasuredRef.current,
+      });
+      hasMeasuredRef.current = true;
+    };
+
+    measure(true);
+    const rafId = requestAnimationFrame(() => {
+      if (!hasMeasuredRef.current) measure(false);
+    });
+
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === "undefined") {
+      return () => cancelAnimationFrame(rafId);
+    }
+    const observer = new ResizeObserver(() => measure(false));
+    observer.observe(container);
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [selectedPlan, open]);
+
+  return (
+    <div className="flex flex-col items-center gap-1.5">
+      <div
+        ref={containerRef}
+        role="radiogroup"
+        aria-label="Billing cycle"
+        className="relative inline-flex flex-wrap items-center justify-center gap-1 rounded-xl border border-border bg-surface-sub p-1"
+      >
+        {indicator ? (
+          <span
+            aria-hidden="true"
+            data-animate={indicator.animate}
+            className="billing-segment-indicator"
+            style={{
+              width: `${indicator.width}px`,
+              height: `${indicator.height}px`,
+              transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0)`,
+            }}
+          />
+        ) : null}
+        {DEMON_CYCLE_OPTIONS.map((opt) => {
+          const active = selectedPlan === opt.planId;
+          return (
+            <button
+              key={opt.planId}
+              ref={(el) => {
+                buttonRefs.current[opt.planId] = el;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              data-testid={`plan-option-${opt.planId}`}
+              onClick={() => onSelect(opt.planId)}
+              className={cn(
+                "relative z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-3 py-1.5 text-[12px] font-medium transition-colors duration-200",
+                active
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <span>{opt.label}</span>
+              {opt.pill ? (
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold transition-colors duration-200",
+                    opt.planId === "demon_annual"
+                      ? "bg-primary-soft text-primary-text"
+                      : active
+                        ? "bg-surface-hover text-secondary"
+                        : "bg-surface text-muted-foreground",
+                  )}
+                >
+                  {opt.pill}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function UsageMeter({
   label,
@@ -459,49 +627,11 @@ export function BillingTabPanel({
       </div>
 
       {/* Billing Cycle Segmented Switcher */}
-      <div className="flex flex-col items-center gap-1.5">
-        <div
-          role="radiogroup"
-          aria-label="Billing cycle"
-          className="inline-flex flex-wrap items-center justify-center gap-1 rounded-xl border border-border bg-surface-sub p-1"
-        >
-          {DEMON_CYCLE_OPTIONS.map((opt) => {
-            const active = selectedPlan === opt.planId;
-            return (
-              <button
-                key={opt.planId}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                data-testid={`plan-option-${opt.planId}`}
-                onClick={() => setSelectedPlan(opt.planId)}
-                className={cn(
-                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-medium transition-all",
-                  active
-                    ? "billing-segment-active text-foreground"
-                    : "border-transparent bg-transparent text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <span>{opt.label}</span>
-                {opt.pill ? (
-                  <span
-                    className={cn(
-                      "rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold",
-                      opt.planId === "demon_annual"
-                        ? "bg-primary-soft text-primary-text"
-                        : active
-                          ? "bg-surface-hover text-secondary"
-                          : "bg-surface text-muted-foreground",
-                    )}
-                  >
-                    {opt.pill}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <BillingCycleSwitcher
+        selectedPlan={selectedPlan}
+        onSelect={setSelectedPlan}
+        open={open}
+      />
 
       {/* Side-by-Side Plan Cards: Free vs Demon */}
       <div
@@ -604,19 +734,29 @@ export function BillingTabPanel({
 
           <div className="mt-4 mb-4">
             <div className="flex items-baseline gap-1.5">
-              <span className="text-[32px] leading-none font-bold tracking-tight text-foreground tabular-nums">
-                {activeOption.heroPrice}
-              </span>
-              <span className="text-[12.5px] font-medium text-secondary">
+              <NumericText
+                value={activeOption.heroPrice}
+                className="text-[32px] leading-none font-bold tracking-tight text-foreground"
+              />
+              <span
+                key={activeOption.heroUnit}
+                className="billing-price-meta-enter text-[12.5px] font-medium text-secondary"
+              >
                 {activeOption.heroUnit}
               </span>
               {activeOption.strikePrice ? (
-                <span className="ml-1 text-[13px] font-medium text-muted-foreground line-through tabular-nums">
+                <span
+                  key={activeOption.strikePrice}
+                  className="billing-price-meta-enter ml-1 text-[13px] font-medium text-muted-foreground line-through tabular-nums"
+                >
                   {activeOption.strikePrice}
                 </span>
               ) : null}
             </div>
-            <p className="mt-1.5 mb-0 text-[11.5px] text-secondary">
+            <p
+              key={activeOption.billingCaption}
+              className="billing-price-meta-enter mt-1.5 mb-0 text-[11.5px] text-secondary"
+            >
               {activeOption.billingCaption}
             </p>
           </div>

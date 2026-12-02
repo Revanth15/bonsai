@@ -124,6 +124,7 @@ export function AccountSettingsDialog({
   }, [open, initialTab]);
   const [revealedKey, setRevealedKey] = useState<CreatedApiKey | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
+  const [copiedUserId, setCopiedUserId] = useState(false);
   const [orgName, setOrgName] = useState("");
   const [claimInput, setClaimInput] = useState("");
   const [claimOverwrite, setClaimOverwrite] = useState(false);
@@ -261,6 +262,18 @@ export function AccountSettingsDialog({
     }
   };
 
+  const handleCopyUserId = async () => {
+    if (!session.user?.id) return;
+    try {
+      await navigator.clipboard.writeText(session.user.id);
+      setCopiedUserId(true);
+      toast.success("Account ID copied.");
+      setTimeout(() => setCopiedUserId(false), 1800);
+    } catch {
+      toast.error("Unable to copy account ID.");
+    }
+  };
+
   const activeWs = session.activeWorkspace;
 
   return (
@@ -340,54 +353,93 @@ export function AccountSettingsDialog({
         {tab === "billing" ? <BillingTabPanel open={open} compact /> : null}
 
         {tab === "profile" ? (
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center gap-3 rounded-lg border border-border bg-background p-3.5">
+          <div className="flex flex-col gap-5 py-1">
+            <div className="flex items-center gap-3.5 px-1">
               {session.user?.image ? (
                 <img
                   src={session.user.image}
                   alt=""
                   referrerPolicy="no-referrer"
-                  className="h-11 w-11 shrink-0 rounded-lg border border-border object-cover"
+                  className="h-13 w-13 shrink-0 rounded-2xl border border-border object-cover"
                 />
               ) : (
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-[14px] font-semibold text-primary-text">
+                <span className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl border border-primary-border bg-primary-soft text-[15px] font-semibold tracking-tight text-primary-text">
                   {getInitials(session.user?.name, session.user?.email) || (
                     <User className="h-5 w-5" aria-hidden="true" />
                   )}
                 </span>
               )}
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="truncate text-[14px] font-semibold text-foreground">
-                    {session.user?.name || session.user?.email || "Account"}
-                  </span>
-                  <span className="shrink-0 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground capitalize">
-                    {activeWs?.planTier ?? "free"}
-                  </span>
+                <div className="truncate text-[15.5px] leading-snug font-semibold tracking-tight text-foreground">
+                  {session.user?.name || session.user?.email || "Account"}
                 </div>
-                <div className="mt-0.5 truncate text-[12px] text-muted-foreground">
-                  {session.user?.email}
+                <div className="mt-0.5 truncate text-[12.5px] text-muted-foreground">
+                  {session.user?.email || "—"}
                 </div>
               </div>
             </div>
 
-            <dl className="m-0 grid grid-cols-2 gap-2.5 text-[12px]">
-              <div className="rounded-lg border border-border bg-background px-3 py-2.5">
-                <dt className="text-[11px] font-medium text-muted-foreground">
-                  Active workspace
-                </dt>
-                <dd className="m-0 mt-0.5 truncate font-medium text-foreground">
+            <dl className="m-0 divide-y divide-border/75 overflow-hidden rounded-xl border border-border bg-background/70 text-[12.5px]">
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <dt className="shrink-0 text-muted-foreground">Name</dt>
+                <dd className="m-0 truncate text-right font-medium text-foreground">
+                  {session.user?.name || "—"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <dt className="shrink-0 text-muted-foreground">Email</dt>
+                <dd className="m-0 flex min-w-0 items-center justify-end gap-2 font-medium text-foreground">
+                  <span className="truncate">
+                    {session.user?.email || "—"}
+                  </span>
+                  {session.user?.emailVerified ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-medium text-primary-text">
+                      <Check className="h-2.5 w-2.5" aria-hidden="true" />
+                      Verified
+                    </span>
+                  ) : null}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <dt className="shrink-0 text-muted-foreground">Workspace</dt>
+                <dd className="m-0 truncate text-right font-medium text-foreground">
                   {activeWs?.name ?? "Personal Library"}
                 </dd>
               </div>
-              <div className="rounded-lg border border-border bg-background px-3 py-2.5">
-                <dt className="text-[11px] font-medium text-muted-foreground">
-                  Storage used
-                </dt>
-                <dd className="m-0 mt-0.5 font-medium text-foreground">
-                  {formatBytes(activeWs?.storageUsedBytes ?? 0)}
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <dt className="shrink-0 text-muted-foreground">Plan</dt>
+                <dd className="m-0 text-right font-medium text-foreground capitalize">
+                  {activeWs?.planTier ?? "free"}
                 </dd>
               </div>
+              {session.user?.id ? (
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <dt className="shrink-0 text-muted-foreground">Account ID</dt>
+                  <dd className="m-0 flex min-w-0 items-center justify-end gap-1.5">
+                    <code className="truncate font-mono text-[11.5px] text-secondary">
+                      {session.user.id}
+                    </code>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Copy account ID"
+                      title="Copy account ID"
+                      onClick={() => void handleCopyUserId()}
+                      className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+                    >
+                      {copiedUserId ? (
+                        <Check
+                          className="h-3 w-3 text-primary-text"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                      )}
+                    </Button>
+                  </dd>
+                </div>
+              ) : null}
             </dl>
           </div>
         ) : null}
