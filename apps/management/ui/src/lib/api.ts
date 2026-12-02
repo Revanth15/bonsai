@@ -18,6 +18,7 @@ import {
   type MistakeBankResponse,
   type OAuthAuthorizeInfoResponse,
   type OAuthConnectedTokenList,
+  type PdfExportAllowanceResponse,
   type PortalSessionResponse,
   type QuizAttemptDetail,
   type QuizAttemptList,
@@ -384,6 +385,17 @@ export function deleteDocument(input: {
     method: "DELETE",
     headers: { "If-Match": `"${input.version}"` },
   });
+}
+
+export function consumeDocumentPdfExport(
+  documentId: string,
+): Promise<PdfExportAllowanceResponse> {
+  return apiFetch<PdfExportAllowanceResponse>(
+    `/v1/documents/${documentId}/export-pdf`,
+    {
+      method: "POST",
+    },
+  );
 }
 
 export function deleteDocumentState(input: {

@@ -43,6 +43,7 @@ import type {
   QuizMode,
   Tier1Question,
   WorkspaceEntitlementsSummary,
+  WorkspaceFeatureUsageSummary,
 } from "../../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,6 +52,8 @@ import {
   SafeSvg,
 } from "@/components/quiz/rich-content";
 import {
+  ApiClientError,
+  consumeDocumentPdfExport,
   documentKeys,
   getAttemptDetail,
   getQuizDocument,
@@ -1060,6 +1063,7 @@ function QuestionMiniMap({
 interface QuizPlayerProps {
   document: DocumentMetadata;
   entitlements?: WorkspaceEntitlementsSummary;
+  featureUsage?: WorkspaceFeatureUsageSummary;
   attemptId?: string | null;
   onChangeAttemptId?: (attemptId: string | null) => void;
   publicQuiz?: QuizDocumentResponse;
@@ -1122,6 +1126,7 @@ function readStoredFlags(attemptId: string | null): Set<string> {
 export function QuizPlayer({
   document: doc,
   entitlements,
+  featureUsage,
   attemptId,
   onChangeAttemptId,
   publicQuiz,
@@ -1131,8 +1136,33 @@ export function QuizPlayer({
 }: QuizPlayerProps) {
   const isPublic = Boolean(publicQuiz);
   const canUseExamMode = isPublic || (entitlements?.canUseExamMode ?? true);
+  const maxExamRuns = isPublic ? null : (entitlements?.maxExamRuns ?? null);
+  const examRunsUsed = featureUsage?.examRunsUsed ?? 0;
+  const examRunsRemaining =
+    maxExamRuns === null ? null : Math.max(0, maxExamRuns - examRunsUsed);
+  const examModeLocked =
+    !isPublic &&
+    (!canUseExamMode || (examRunsRemaining !== null && examRunsRemaining <= 0));
+
+  const maxPdfExports = isPublic ? null : (entitlements?.maxPdfExports ?? null);
+  const pdfExportsUsed = featureUsage?.pdfExportsUsed ?? 0;
+  const pdfExportsRemaining =
+    maxPdfExports === null ? null : Math.max(0, maxPdfExports - pdfExportsUsed);
+  const pdfExportLocked =
+    !isPublic &&
+    (!(entitlements?.canExportPdf ?? true) ||
+      (pdfExportsRemaining !== null && pdfExportsRemaining <= 0));
+  const showPrintWatermark =
+    !isPublic && Boolean(entitlements?.pdfExportWatermark);
+
   const queryClient = useQueryClient();
   const [selectedMode, setSelectedMode] = useState<QuizMode>("practice");
+
+  useEffect(() => {
+    if (examModeLocked && selectedMode === "exam") {
+      setSelectedMode("practice");
+    }
+  }, [examModeLocked, selectedMode]);
   const [localPublicAttempt, setLocalPublicAttempt] =
     useState<QuizAttemptDetail | null>(() =>
       isPublic ? readStoredPublicAttempt(doc.id) : null,
@@ -1316,16 +1346,68 @@ export function QuizPlayer({
       }
       queryClient.setQueryData(documentKeys.attemptDetail(started.id), started);
       setActiveAttemptId(started.id);
-      await queryClient.invalidateQueries({
-        queryKey: documentKeys.attempts(doc.id),
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: documentKeys.attempts(doc.id),
+        }),
+        ...(started.mode === "exam"
+          ? [
+              queryClient.invalidateQueries({
+                queryKey: documentKeys.session(),
+              }),
+              queryClient.invalidateQueries({
+                queryKey: documentKeys.billing(),
+              }),
+            ]
+          : []),
+      ]);
     },
     onError: (err) => {
       toast.error(
         err instanceof Error ? err.message : "Could not start quiz attempt.",
       );
+      if (err instanceof ApiClientError && err.code === "PLAN_UPGRADE_REQUIRED") {
+        onOpenUpgrade?.();
+      }
     },
   });
+
+  const pdfExportMutation = useMutation({
+    mutationFn: () => consumeDocumentPdfExport(doc.id),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: documentKeys.session() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.billing() }),
+      ]);
+      window.print();
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Unable to export PDF.",
+      );
+      if (err instanceof ApiClientError && err.code === "PLAN_UPGRADE_REQUIRED") {
+        onOpenUpgrade?.();
+      }
+    },
+  });
+
+  const handlePrintPdf = () => {
+    if (isPublic || maxPdfExports === null) {
+      window.print();
+      return;
+    }
+    if (pdfExportLocked) {
+      if (onOpenUpgrade) {
+        onOpenUpgrade();
+      } else {
+        toast.error(
+          "You've used all free PDF exports. Upgrade to Demon or grab a $9.99 Semester Pass.",
+        );
+      }
+      return;
+    }
+    pdfExportMutation.mutate();
+  };
 
   const autosaveMutation = useMutation({
     mutationFn: (payload: {
@@ -1906,13 +1988,42 @@ export function QuizPlayer({
 
               <div className="flex shrink-0 items-center gap-1.5 print:hidden">
                 <Button
+                  id="print-pdf-btn"
                   type="button"
                   variant="default"
-                  title="Print or save as PDF"
-                  onClick={() => window.print()}
+                  disabled={pdfExportMutation.isPending}
+                  title={
+                    pdfExportLocked
+                      ? "Free PDF exports used — upgrade to Demon for unlimited unbranded exports"
+                      : pdfExportsRemaining !== null
+                        ? `Print or save as PDF (${pdfExportsRemaining} free left)`
+                        : "Print or save as PDF"
+                  }
+                  onClick={handlePrintPdf}
                 >
-                  <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Print / PDF</span>
+                  {pdfExportLocked ? (
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {pdfExportMutation.isPending ? "Preparing…" : "Print / PDF"}
+                  </span>
+                  {pdfExportLocked ? (
+                    <span
+                      data-testid="pdf-export-demon-badge"
+                      className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
+                    >
+                      Demon
+                    </span>
+                  ) : pdfExportsRemaining !== null ? (
+                    <span
+                      data-testid="pdf-export-free-badge"
+                      className="ml-0.5 inline-flex items-center rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] leading-none font-medium text-secondary tabular-nums"
+                    >
+                      {pdfExportsRemaining} free
+                    </span>
+                  ) : null}
                 </Button>
               </div>
             </div>
@@ -1944,12 +2055,12 @@ export function QuizPlayer({
                     type="button"
                     data-testid="mode-exam"
                     onClick={() => {
-                      if (!canUseExamMode) {
+                      if (examModeLocked) {
                         if (onOpenUpgrade) {
                           onOpenUpgrade();
                         } else {
                           toast.error(
-                            "Exam Simulation Mode requires a Demon plan.",
+                            "You've used all free Exam Simulation runs. Upgrade to Demon or grab a $9.99 Semester Pass.",
                           );
                         }
                         return;
@@ -1958,7 +2069,7 @@ export function QuizPlayer({
                     }}
                     className={cn(
                       "cursor-pointer rounded-lg border p-3 text-left transition-colors",
-                      selectedMode === "exam" && canUseExamMode
+                      selectedMode === "exam" && !examModeLocked
                         ? "border-primary-border bg-primary-soft"
                         : "border-border bg-background hover:bg-surface-hover",
                     )}
@@ -1971,7 +2082,7 @@ export function QuizPlayer({
                         />
                         <span>Exam Mode</span>
                       </span>
-                      {!canUseExamMode ? (
+                      {examModeLocked ? (
                         <span
                           data-testid="exam-mode-demon-badge"
                           className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-text"
@@ -1979,11 +2090,19 @@ export function QuizPlayer({
                           <Lock className="h-2.5 w-2.5" aria-hidden="true" />
                           Demon
                         </span>
+                      ) : examRunsRemaining !== null ? (
+                        <span
+                          data-testid="exam-mode-free-badge"
+                          className="inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-text tabular-nums"
+                        >
+                          {examRunsRemaining} free left
+                        </span>
                       ) : null}
                     </div>
                     <div className="mt-0.5 text-[11.5px] text-secondary">
-                      Solutions stripped server-side, hints hidden, timed
-                      attempt locked on submit.
+                      {examModeLocked && maxExamRuns !== null
+                        ? `All ${maxExamRuns} free timed exam runs used. Upgrade to Demon or grab a $9.99 Semester Pass.`
+                        : "Solutions stripped server-side, hints hidden, timed attempt locked on submit."}
                     </div>
                   </button>
                 </div>
@@ -2180,6 +2299,45 @@ export function QuizPlayer({
                 </div>
               </div>
 
+              {!isPublic &&
+              activeAttempt.mode === "exam" &&
+              maxExamRuns !== null ? (
+                <div
+                  data-testid="exam-results-free-nudge"
+                  className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-primary-border/70 bg-primary-soft/60 px-3.5 py-2.5 text-[12px] print:hidden"
+                >
+                  <span className="text-foreground">
+                    {examRunsRemaining === 0 ? (
+                      <>
+                        You&apos;ve used all{" "}
+                        <strong>{maxExamRuns} free</strong> Exam Simulation
+                        runs. Unlock unlimited timed exams with{" "}
+                        <strong>Demon</strong> or the{" "}
+                        <strong>$9.99 Semester Pass</strong>.
+                      </>
+                    ) : (
+                      <>
+                        <strong>{examRunsRemaining}</strong> free Exam
+                        Simulation{" "}
+                        {examRunsRemaining === 1 ? "run" : "runs"} remaining on
+                        Free.
+                      </>
+                    )}
+                  </span>
+                  {onOpenUpgrade ? (
+                    <Button
+                      type="button"
+                      variant={examRunsRemaining === 0 ? "primary" : "default"}
+                      size="sm"
+                      onClick={onOpenUpgrade}
+                    >
+                      <Sparkles className="h-3 w-3" aria-hidden="true" />
+                      <span>Upgrade to Demon</span>
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+
               {activeAttempt.overallFeedback ? (
                 <div
                   data-testid="attempt-overall-feedback"
@@ -2278,6 +2436,16 @@ export function QuizPlayer({
               </div>
             ) : null}
           </div>
+
+          {showPrintWatermark ? (
+            <footer
+              data-testid="print-bonsai-footer"
+              className="print-bonsai-footer hidden items-center justify-between border-t border-border pt-3 text-[11px] text-muted-foreground print:mt-6 print:flex"
+            >
+              <span>Made with Bonsai</span>
+              <span>Interactive quizzes &amp; worksheets</span>
+            </footer>
+          ) : null}
         </div>
 
         {/* Sticky Side Question Mini-Map & Attempt Status (Desktop) */}

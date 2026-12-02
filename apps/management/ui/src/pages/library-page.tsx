@@ -714,6 +714,7 @@ export function LibraryPage({
             <DocumentDetail
               document={selected}
               entitlements={session.entitlements}
+              featureUsage={session.featureUsage}
               attemptId={activeAttemptId}
               states={documentStates}
               isLoadingStates={statesQuery.isFetching}
@@ -879,6 +880,7 @@ export function LibraryPage({
                     days={studyDays}
                     selectedTopic={studyTopic}
                     entitlements={session.entitlements}
+                    featureUsage={session.featureUsage}
                     onChangeFilters={handleChangeStudyFilters}
                     onOpenQuiz={handleSelect}
                     onOpenAttempt={handleOpenAttempt}

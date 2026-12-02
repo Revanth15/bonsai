@@ -3,6 +3,7 @@ import type { CoreContext } from "./context";
 import * as analytics from "./analytics";
 import * as attempts from "./attempts";
 import * as docs from "./documents";
+import { assertFeatureEnabled } from "./entitlements";
 import * as quizzes from "./quizzes";
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -587,12 +588,24 @@ async function dispatchMcpTool(
     }
 
     case "get_growth_summary":
+      assertFeatureEnabled(
+        ctx.entitlements.canUseMcpGrowthTools,
+        "growth_analytics",
+        "MCP Study Growth tools require a Demon plan. Upgrade to let Claude or ChatGPT read your topic mastery and growth summary.",
+        ctx.entitlements,
+      );
       return analytics.getGrowthSummary(ctx, {
         days: asNumber(args.days),
         subject: asString(args.subject),
       });
 
     case "get_missed_questions":
+      assertFeatureEnabled(
+        ctx.entitlements.canUseMcpGrowthTools,
+        "mistake_bank",
+        "MCP Mistake Bank tools require a Demon plan. Upgrade to let Claude or ChatGPT drill your missed questions.",
+        ctx.entitlements,
+      );
       return analytics.getMissedQuestions(ctx, {
         topic: asString(args.topic),
         subject: asString(args.subject),

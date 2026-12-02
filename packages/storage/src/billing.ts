@@ -3,6 +3,8 @@ import type {
   BillingProviderName,
   PlanTier,
   SubscriptionStatus,
+  WorkspaceFeatureUsageSummary,
+  WorkspaceSampleFeature,
 } from "../../contracts/src/index";
 import type { D1Queryable } from "./session";
 
@@ -211,4 +213,84 @@ export async function expireWorkspaceSubscription(
       )
       .bind(now, workspaceId),
   ]);
+}
+
+export async function getWorkspaceFeatureUsage(
+  db: D1Queryable,
+  workspaceId: string,
+): Promise<WorkspaceFeatureUsageSummary> {
+  const rows = (
+    await db
+      .prepare(
+        "SELECT feature, used_count FROM workspace_feature_usage WHERE workspace_id = ?",
+      )
+      .bind(workspaceId)
+      .all<{ feature: WorkspaceSampleFeature; used_count: number }>()
+  ).results;
+
+  const usage: WorkspaceFeatureUsageSummary = {
+    examRunsUsed: 0,
+    retryDrillsUsed: 0,
+    pdfExportsUsed: 0,
+  };
+  for (const row of rows) {
+    if (row.feature === "exam_runs") {
+      usage.examRunsUsed = Number(row.used_count);
+    } else if (row.feature === "retry_drills") {
+      usage.retryDrillsUsed = Number(row.used_count);
+    } else if (row.feature === "pdf_exports") {
+      usage.pdfExportsUsed = Number(row.used_count);
+    }
+  }
+  return usage;
+}
+
+/**
+ * Atomically consumes 1 allowance unit for a workspace sample feature if and only if
+ * `used_count < limit`. Returns `{ allowed: true, usedCount }` on success, or
+ * `{ allowed: false, usedCount: limit }` when the allowance is exhausted.
+ */
+export async function consumeWorkspaceFeatureUsage(
+  db: D1Queryable,
+  workspaceId: string,
+  feature: WorkspaceSampleFeature,
+  limit: number,
+  now: string,
+): Promise<{ allowed: boolean; usedCount: number }> {
+  if (limit <= 0) {
+    return { allowed: false, usedCount: 0 };
+  }
+  const row = await db
+    .prepare(
+      `INSERT INTO workspace_feature_usage (workspace_id, feature, used_count, updated_at)
+       VALUES (?, ?, 1, ?)
+       ON CONFLICT(workspace_id, feature) DO UPDATE SET
+         used_count = used_count + 1,
+         updated_at = excluded.updated_at
+       WHERE workspace_feature_usage.used_count < ?
+       RETURNING used_count`,
+    )
+    .bind(workspaceId, feature, now, limit)
+    .first<{ used_count: number }>();
+
+  if (!row) {
+    return { allowed: false, usedCount: limit };
+  }
+  return { allowed: true, usedCount: Number(row.used_count) };
+}
+
+export async function refundWorkspaceFeatureUsage(
+  db: D1Queryable,
+  workspaceId: string,
+  feature: WorkspaceSampleFeature,
+  now: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE workspace_feature_usage
+       SET used_count = MAX(0, used_count - 1), updated_at = ?
+       WHERE workspace_id = ? AND feature = ?`,
+    )
+    .bind(now, workspaceId, feature)
+    .run();
 }

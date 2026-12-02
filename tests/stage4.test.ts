@@ -142,6 +142,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await bindings.DB.batch([
+    bindings.DB.prepare("DELETE FROM workspace_feature_usage"),
     bindings.DB.prepare("DELETE FROM billing_webhook_events"),
     bindings.DB.prepare("DELETE FROM subscriptions"),
     bindings.DB.prepare("DELETE FROM oauth_tokens"),
@@ -811,7 +812,9 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
       "API_KEY_QUOTA_EXCEEDED",
     );
 
-    // 3. Create a quiz on Free: Practice mode works, Exam Mode -> 403 PLAN_UPGRADE_REQUIRED
+    // 3. Create a quiz on Free:
+    //    - Practice mode is unlimited
+    //    - Exam Simulation Mode allows 2 free timed runs (with server-side anti-cheat); 3rd run -> 403 PLAN_UPGRADE_REQUIRED
     const quizRes = await mgmtFetch("/v1/quizzes", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: alice.cookie },
@@ -831,35 +834,154 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
     );
     expect(practiceStart.status).toBe(201);
 
-    const examStartFree = await mgmtFetch(
-      `/v1/quizzes/${quizDoc.id}/attempts`,
+    // Exam run #1 succeeds & strips solutions server-side (anti-cheat)
+    const examRun1Res = await mgmtFetch(`/v1/quizzes/${quizDoc.id}/attempts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ mode: "exam" }),
+    });
+    expect(examRun1Res.status).toBe(201);
+    const examRun1 = (await examRun1Res.json()) as {
+      id: string;
+      version: number;
+      solutionsStripped: boolean;
+    };
+    expect(examRun1.solutionsStripped).toBe(true);
+
+    // Submit Exam run #1 with a wrong answer ("b") so real weak-topic & mistake data accumulates on Free!
+    const submitExam1 = await mgmtFetch(`/v1/attempts/${examRun1.id}/submit`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: alice.cookie,
+        "If-Match": `"${examRun1.version}"`,
+      },
+      body: JSON.stringify({ answers: { q1: "b" }, durationSec: 42 }),
+    });
+    expect(submitExam1.status).toBe(200);
+
+    // Exam run #2 succeeds (2nd and final free sample)
+    const examRun2Res = await mgmtFetch(`/v1/quizzes/${quizDoc.id}/attempts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ mode: "exam" }),
+    });
+    expect(examRun2Res.status).toBe(201);
+
+    // Exam run #3 on Free -> 403 PLAN_UPGRADE_REQUIRED prompting Demon / $9.99 Semester Pass!
+    const examRun3Free = await mgmtFetch(`/v1/quizzes/${quizDoc.id}/attempts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ mode: "exam" }),
+    });
+    expect(examRun3Free.status).toBe(403);
+    const examRun3Err = (await examRun3Free.json()) as {
+      error: { code: string; message: string };
+    };
+    expect(examRun3Err.error.code).toBe("PLAN_UPGRADE_REQUIRED");
+    expect(examRun3Err.error.message).toContain("$9.99");
+
+    // 4. Mistake Bank & Topic Mastery on Free:
+    //    - Free users SEE their real weak-topic breakdown and missed-question count via REST
+    //    - Free users get 1 free "Retry Missed" drill; 2nd drill -> 403 PLAN_UPGRADE_REQUIRED
+    //    - Core MCP tools (list_documents) remain 100% INCLUDED on Free
+    //    - MCP growth & mistake tools (get_growth_summary, get_missed_questions) remain gated behind Demon!
+    const mistakesFreeRes = await mgmtFetch("/v1/analytics/mistakes", {
+      headers: { Cookie: alice.cookie },
+    });
+    expect(mistakesFreeRes.status).toBe(200);
+    const mistakesFree = (await mistakesFreeRes.json()) as {
+      totalCount: number;
+      mistakes: Array<{ questionId: string; topic: string | null }>;
+    };
+    expect(mistakesFree.totalCount).toBe(1);
+    expect(mistakesFree.mistakes[0]?.questionId).toBe("q1");
+
+    const growthFreeRes = await mgmtFetch("/v1/analytics/growth?days=30", {
+      headers: { Cookie: alice.cookie },
+    });
+    expect(growthFreeRes.status).toBe(200);
+    const growthFree = (await growthFreeRes.json()) as {
+      totals: { attemptCount: number };
+      weakTopics: string[];
+    };
+    expect(growthFree.totals.attemptCount).toBe(1);
+    expect(growthFree.weakTopics).toContain("Arithmetic");
+
+    // 1st Retry Missed drill succeeds on Free!
+    const retryDrill1Res = await mgmtFetch("/v1/analytics/mistakes/retry-quiz", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({}),
+    });
+    expect(retryDrill1Res.status).toBe(201);
+
+    // 2nd Retry Missed drill on Free -> 403 PLAN_UPGRADE_REQUIRED!
+    const retryDrill2Free = await mgmtFetch(
+      "/v1/analytics/mistakes/retry-quiz",
       {
         method: "POST",
         headers: { "Content-Type": "application/json", Cookie: alice.cookie },
-        body: JSON.stringify({ mode: "exam" }),
+        body: JSON.stringify({}),
       },
     );
-    expect(examStartFree.status).toBe(403);
+    expect(retryDrill2Free.status).toBe(403);
     expect(
-      ((await examStartFree.json()) as { error: { code: string } }).error.code,
+      ((await retryDrill2Free.json()) as { error: { code: string } }).error.code,
     ).toBe("PLAN_UPGRADE_REQUIRED");
 
-    // 4. Mistake Bank, Retry Quiz & Growth Analytics -> 403 on Free (both REST and MCP!)
-    // Core MCP tools (list_documents) remain 100% INCLUDED on Free!
+    // PDF Export on Free: 2 free exports (with Bonsai watermark), 3rd -> 403 PLAN_UPGRADE_REQUIRED!
+    const pdf1Res = await mgmtFetch(`/v1/documents/${quizDoc.id}/export-pdf`, {
+      method: "POST",
+      headers: { Cookie: alice.cookie },
+    });
+    expect(pdf1Res.status).toBe(200);
+    expect(await pdf1Res.json()).toEqual({
+      allowed: true,
+      used: 1,
+      limit: 2,
+      remaining: 1,
+      watermark: true,
+    });
+
+    const pdf2Res = await mgmtFetch(`/v1/documents/${quizDoc.id}/export-pdf`, {
+      method: "POST",
+      headers: { Cookie: alice.cookie },
+    });
+    expect(pdf2Res.status).toBe(200);
+    expect(await pdf2Res.json()).toEqual({
+      allowed: true,
+      used: 2,
+      limit: 2,
+      remaining: 0,
+      watermark: true,
+    });
+
+    const pdf3Free = await mgmtFetch(`/v1/documents/${quizDoc.id}/export-pdf`, {
+      method: "POST",
+      headers: { Cookie: alice.cookie },
+    });
+    expect(pdf3Free.status).toBe(403);
     expect(
-      (
-        await mgmtFetch("/v1/analytics/mistakes", {
-          headers: { Cookie: alice.cookie },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await mgmtFetch("/v1/analytics/growth?days=30", {
-          headers: { Cookie: alice.cookie },
-        })
-      ).status,
-    ).toBe(403);
+      ((await pdf3Free.json()) as { error: { code: string } }).error.code,
+    ).toBe("PLAN_UPGRADE_REQUIRED");
+
+    // Verify /v1/session and /v1/billing expose exact Free sample usage counts
+    const sessionWithUsage = (await (
+      await mgmtFetch("/v1/session", { headers: { Cookie: alice.cookie } })
+    ).json()) as SessionResponse;
+    expect(sessionWithUsage.featureUsage).toEqual({
+      examRunsUsed: 2,
+      retryDrillsUsed: 1,
+      pdfExportsUsed: 2,
+    });
+
+    const billingWithUsage = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(billingWithUsage.usage.examRunsUsed).toBe(2);
+    expect(billingWithUsage.usage.retryDrillsUsed).toBe(1);
+    expect(billingWithUsage.usage.pdfExportsUsed).toBe(2);
 
     const mcpListFree = (await (
       await mgmtFetch("/mcp", {
@@ -902,6 +1024,35 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
     expect(
       (JSON.parse(mcpGrowthFree.result.content[0].text) as { error: { code: string } })
         .error.code,
+    ).toBe("PLAN_UPGRADE_REQUIRED");
+
+    const mcpMistakesFree = (await (
+      await mgmtFetch("/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key1.key}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "get_missed_questions", arguments: {} },
+        }),
+      })
+    ).json()) as {
+      result: {
+        isError: boolean;
+        content: Array<{ type: string; text: string }>;
+      };
+    };
+    expect(mcpMistakesFree.result.isError).toBe(true);
+    expect(
+      (
+        JSON.parse(mcpMistakesFree.result.content[0].text) as {
+          error: { code: string };
+        }
+      ).error.code,
     ).toBe("PLAN_UPGRADE_REQUIRED");
 
     // 5. Create 4 unlisted HTML documents to test cloud-sync limit (3 docs Free) & 128 KiB state cap
@@ -1006,8 +1157,8 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
     });
     expect(freePasscode.status).toBe(403);
 
-    // 8. Document count quota: create up to 20 total docs (we already have 1 quiz + 4 html = 5)
-    for (let i = 5; i < 20; i++) {
+    // 8. Document count quota: create up to 20 total docs (we already have 1 quiz + 1 retry drill + 4 html = 6)
+    for (let i = 6; i < 20; i++) {
       const r = await mgmtFetch("/v1/documents", {
         method: "POST",
         headers: { "Content-Type": "application/json", Cookie: alice.cookie },
@@ -1122,7 +1273,7 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
     );
     expect(demonRestore.status).toBe(200);
 
-    // Exam Mode, Mistake Bank, Growth Analytics (REST & MCP) all succeed!
+    // Exam Mode, Retry Drills, PDF Export (unbranded), Mistake Bank, Growth Analytics (REST & MCP) all unlock on Demon!
     expect(
       (
         await mgmtFetch(`/v1/quizzes/${quizDoc.id}/attempts`, {
@@ -1141,11 +1292,70 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
     ).toBe(200);
     expect(
       (
+        await mgmtFetch("/v1/analytics/mistakes/retry-quiz", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+          body: JSON.stringify({}),
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
         await mgmtFetch("/v1/analytics/growth?days=30", {
           headers: { Cookie: alice.cookie },
         })
       ).status,
     ).toBe(200);
+
+    const pdfDemonRes = await mgmtFetch(
+      `/v1/documents/${quizDoc.id}/export-pdf`,
+      {
+        method: "POST",
+        headers: { Cookie: alice.cookie },
+      },
+    );
+    expect(pdfDemonRes.status).toBe(200);
+    expect(await pdfDemonRes.json()).toEqual({
+      allowed: true,
+      used: 0,
+      limit: null,
+      remaining: null,
+      watermark: false,
+    });
+
+    const mcpGrowthDemon = (await (
+      await mgmtFetch("/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key1.key}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 4,
+          method: "tools/call",
+          params: { name: "get_growth_summary", arguments: { days: 30 } },
+        }),
+      })
+    ).json()) as { result: { isError: boolean } };
+    expect(mcpGrowthDemon.result.isError).toBe(false);
+
+    const mcpMistakesDemon = (await (
+      await mgmtFetch("/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key1.key}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 5,
+          method: "tools/call",
+          params: { name: "get_missed_questions", arguments: {} },
+        }),
+      })
+    ).json()) as { result: { isError: boolean } };
+    expect(mcpMistakesDemon.result.isError).toBe(false);
   });
 
   it("enforces passcode-protected and expiring share links across HTML (/d/:id + /unlock) and Quiz (/v1/public/quizzes/:id), rotating cookies on passcode change", async () => {

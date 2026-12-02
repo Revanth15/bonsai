@@ -91,6 +91,7 @@ export interface SessionResponse {
   activeWorkspace: WorkspaceMembershipSummary | null;
   workspaces: WorkspaceMembershipSummary[];
   entitlements?: WorkspaceEntitlementsSummary;
+  featureUsage?: WorkspaceFeatureUsageSummary;
   providers: AuthProvidersInfo;
 }
 
@@ -491,6 +492,25 @@ export type CheckoutPlanId =
   | "centre_monthly"
   | "centre_annual";
 
+export type WorkspaceSampleFeature =
+  | "exam_runs"
+  | "retry_drills"
+  | "pdf_exports";
+
+export interface WorkspaceFeatureUsageSummary {
+  examRunsUsed: number;
+  retryDrillsUsed: number;
+  pdfExportsUsed: number;
+}
+
+export interface PdfExportAllowanceResponse {
+  allowed: true;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  watermark: boolean;
+}
+
 export interface WorkspaceEntitlementsSummary {
   tier: PlanTier;
   maxDocuments: number;
@@ -502,9 +522,14 @@ export interface WorkspaceEntitlementsSummary {
   canRestoreVersions: boolean;
   canUsePasscodeLinks: boolean;
   canUseExamMode: boolean;
+  maxExamRuns: number | null;
   canUseMistakeBank: boolean;
+  maxRetryDrills: number | null;
   canUseGrowthAnalytics: boolean;
+  canUseMcpGrowthTools: boolean;
   canExportPdf: boolean;
+  maxPdfExports: number | null;
+  pdfExportWatermark: boolean;
   maxApiKeys: number;
   seatLimit: number;
 }
@@ -523,7 +548,7 @@ export interface SubscriptionSummary {
   updatedAt: string;
 }
 
-export interface WorkspaceUsageSummary {
+export interface WorkspaceUsageSummary extends WorkspaceFeatureUsageSummary {
   documentCount: number;
   storageUsedBytes: number;
   cloudSyncedDocCount: number;

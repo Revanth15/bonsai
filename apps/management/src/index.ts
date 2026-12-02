@@ -12,6 +12,7 @@ import {
   applyResponseBookmark,
   createDefaultEdgeCache,
   extractRequestBookmark,
+  getWorkspaceFeatureUsage,
   openDbSession,
 } from "../../../packages/storage/src/index";
 import * as core from "../../../packages/core/src/index";
@@ -523,7 +524,11 @@ async function route(
         env,
         waitUntil,
       });
-      return json(toSessionResponse(resolved));
+      const featureUsage =
+        resolved.authenticated && resolved.activeWorkspace
+          ? await getWorkspaceFeatureUsage(db, resolved.activeWorkspace.id)
+          : undefined;
+      return json(toSessionResponse(resolved, featureUsage));
     }
     return new Response(null, { status: 405, headers: { Allow: "GET" } });
   }
@@ -959,6 +964,16 @@ async function route(
       }
       return new Response(null, { status: 405, headers: { Allow: "POST" } });
     }
+  }
+
+  const exportPdfMatch = /^\/v1\/documents\/([^/]+)\/export-pdf$/.exec(path);
+  if (exportPdfMatch) {
+    const [, id] = exportPdfMatch;
+    if (method === "POST") {
+      const result = await core.consumeDocumentPdfExport(coreCtx, id);
+      return json(result, 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
 
   const docMatch =

@@ -99,14 +99,21 @@ export async function getWorkspaceBillingStatus(
   assertPermission(ctx.actor, "workspace:read");
   const billingProvider = provider ?? new StripeBillingProvider(env, origin);
 
-  const [workspace, subscription, documentCount, cloudSyncedDocCount, activeApiKeyCount] =
-    await Promise.all([
-      store.getWorkspace(ctx.db, ctx.actor.workspaceId),
-      store.getSubscriptionByWorkspace(ctx.db, ctx.actor.workspaceId),
-      store.countWorkspaceDocuments(ctx.db, ctx.actor.workspaceId),
-      store.countWorkspaceCloudSyncedDocuments(ctx.db, ctx.actor.workspaceId),
-      store.countActiveWorkspaceApiKeys(ctx.db, ctx.actor.workspaceId),
-    ]);
+  const [
+    workspace,
+    subscription,
+    documentCount,
+    cloudSyncedDocCount,
+    activeApiKeyCount,
+    featureUsage,
+  ] = await Promise.all([
+    store.getWorkspace(ctx.db, ctx.actor.workspaceId),
+    store.getSubscriptionByWorkspace(ctx.db, ctx.actor.workspaceId),
+    store.countWorkspaceDocuments(ctx.db, ctx.actor.workspaceId),
+    store.countWorkspaceCloudSyncedDocuments(ctx.db, ctx.actor.workspaceId),
+    store.countActiveWorkspaceApiKeys(ctx.db, ctx.actor.workspaceId),
+    store.getWorkspaceFeatureUsage(ctx.db, ctx.actor.workspaceId),
+  ]);
 
   if (!workspace) {
     throw new ApiError(404, "WORKSPACE_NOT_FOUND", "Workspace not found.");
@@ -123,6 +130,7 @@ export async function getWorkspaceBillingStatus(
       storageUsedBytes: workspace.storage_used_bytes,
       cloudSyncedDocCount,
       activeApiKeyCount,
+      ...featureUsage,
     },
     subscription: subscription ? toSubscriptionSummary(subscription) : null,
     stripeConfigured: billingProvider.isCheckoutConfigured(),

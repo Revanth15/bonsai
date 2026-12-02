@@ -13,7 +13,7 @@ import {
 } from "../../contracts/src/index";
 import * as store from "../../storage/src/index";
 import { assertPermission } from "./authz";
-import type { CoreContext } from "./context";
+import { currentTimestamp, type CoreContext } from "./context";
 import { assertFeatureEnabled } from "./entitlements";
 import { createQuiz, loadPinnedQuizVersion } from "./quizzes";
 import { validateSubject, validateUuid } from "./validation";
@@ -247,10 +247,54 @@ export async function createRetryMissedQuiz(
     items: selectedQuestions,
   };
 
-  return createQuiz(ctx, {
-    quiz,
-    changeSummary: "Generated from Mistake Bank",
-  });
+  const now = currentTimestamp(ctx);
+  let consumedFreeDrill = false;
+  if (
+    ctx.entitlements.enforceQuotas &&
+    ctx.entitlements.maxRetryDrills !== null
+  ) {
+    const consumed = await store.consumeWorkspaceFeatureUsage(
+      ctx.db,
+      ctx.actor.workspaceId,
+      "retry_drills",
+      ctx.entitlements.maxRetryDrills,
+      now,
+    );
+    if (!consumed.allowed) {
+      throw new ApiError(
+        403,
+        "PLAN_UPGRADE_REQUIRED",
+        `You've used your ${ctx.entitlements.maxRetryDrills} free Retry Missed drill. Upgrade to Demon or grab a $9.99 Semester Pass for unlimited targeted retry drills.`,
+        {
+          feature: "mistake_bank",
+          tier: ctx.entitlements.tier,
+          requiredTier: "demon",
+          used: consumed.usedCount,
+          limit: ctx.entitlements.maxRetryDrills,
+        },
+      );
+    }
+    consumedFreeDrill = true;
+  }
+
+  try {
+    return await createQuiz(ctx, {
+      quiz,
+      changeSummary: "Generated from Mistake Bank",
+    });
+  } catch (err) {
+    if (consumedFreeDrill) {
+      await store
+        .refundWorkspaceFeatureUsage(
+          ctx.db,
+          ctx.actor.workspaceId,
+          "retry_drills",
+          now,
+        )
+        .catch(() => undefined);
+    }
+    throw err;
+  }
 }
 
 export async function getGrowthSummary(

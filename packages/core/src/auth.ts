@@ -7,6 +7,7 @@ import {
   type AuthProvidersInfo,
   type SessionResponse,
   type UserProfile,
+  type WorkspaceFeatureUsageSummary,
   type WorkspaceMembershipSummary,
 } from "../../contracts/src/index";
 import * as store from "../../storage/src/index";
@@ -343,14 +344,20 @@ export async function resolveRequestAuth(options: {
   };
 }
 
-export function toSessionResponse(auth: ResolvedRequestAuth): SessionResponse {
+export function toSessionResponse(
+  auth: ResolvedRequestAuth,
+  featureUsage?: WorkspaceFeatureUsageSummary,
+): SessionResponse {
   return {
     authenticated: auth.authenticated,
     user: auth.user,
     activeWorkspace: auth.activeWorkspace,
     workspaces: auth.workspaces,
     ...(auth.authenticated
-      ? { entitlements: toEntitlementsSummary(auth.entitlements) }
+      ? {
+          entitlements: toEntitlementsSummary(auth.entitlements),
+          ...(featureUsage ? { featureUsage } : {}),
+        }
       : {}),
     providers: auth.providers,
   };

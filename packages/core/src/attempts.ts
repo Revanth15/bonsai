@@ -234,6 +234,9 @@ export async function startQuizAttempt(
     mode = input.mode;
   }
 
+  const now = currentTimestamp(ctx);
+  let consumedFreeExamRun = false;
+
   if (mode === "exam") {
     assertFeatureEnabled(
       ctx.entitlements.canUseExamMode,
@@ -241,9 +244,35 @@ export async function startQuizAttempt(
       "Exam Simulation Mode requires a Demon plan. Upgrade to unlock timed exam simulations.",
       ctx.entitlements,
     );
+    if (
+      ctx.entitlements.enforceQuotas &&
+      ctx.entitlements.maxExamRuns !== null
+    ) {
+      const consumed = await store.consumeWorkspaceFeatureUsage(
+        ctx.db,
+        ctx.actor.workspaceId,
+        "exam_runs",
+        ctx.entitlements.maxExamRuns,
+        now,
+      );
+      if (!consumed.allowed) {
+        throw new ApiError(
+          403,
+          "PLAN_UPGRADE_REQUIRED",
+          `You've used all ${ctx.entitlements.maxExamRuns} free Exam Simulation runs. Upgrade to Demon or grab a $9.99 Semester Pass for unlimited timed exams.`,
+          {
+            feature: "exam_mode",
+            tier: ctx.entitlements.tier,
+            requiredTier: "demon",
+            used: consumed.usedCount,
+            limit: ctx.entitlements.maxExamRuns,
+          },
+        );
+      }
+      consumedFreeExamRun = true;
+    }
   }
 
-  const now = currentTimestamp(ctx);
   const maxScore = computeQuizMaxScore(fullQuiz);
   const attemptRow: store.QuizAttemptRow = {
     id: generateAttemptId(),
@@ -268,7 +297,21 @@ export async function startQuizAttempt(
     document_title: doc.title,
   };
 
-  await store.insertQuizAttempt(ctx.db, attemptRow);
+  try {
+    await store.insertQuizAttempt(ctx.db, attemptRow);
+  } catch (err) {
+    if (consumedFreeExamRun) {
+      await store
+        .refundWorkspaceFeatureUsage(
+          ctx.db,
+          ctx.actor.workspaceId,
+          "exam_runs",
+          now,
+        )
+        .catch(() => undefined);
+    }
+    throw err;
+  }
   return buildAttemptDetail(attemptRow, [], fullQuiz, ctx);
 }
 

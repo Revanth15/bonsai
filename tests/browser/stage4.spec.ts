@@ -78,6 +78,15 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
     "free",
   );
   await expect(page.locator('[data-testid="billing-usage-meters"]')).toBeVisible();
+  await expect(page.locator('[data-testid="billing-free-samples"]')).toContainText(
+    "Exams 0/2",
+  );
+  await expect(page.locator('[data-testid="billing-free-samples"]')).toContainText(
+    "Retry drills 0/1",
+  );
+  await expect(page.locator('[data-testid="billing-free-samples"]')).toContainText(
+    "PDF exports 0/2",
+  );
   await expect(
     page.locator('[data-testid="plan-option-demon_annual"]'),
   ).toBeVisible();
@@ -113,11 +122,17 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   await page.keyboard.press("Escape");
   await page.locator("#toggle-sidebar").click();
 
-  // 3. Free user sees Study Growth & Mistake Bank upgrade gate
+  // 3. Free user sees real Study Growth & Mistake Bank dashboard (not a dead-end wall!) with Free sample banner
   await page.locator("#nav-study-insights").click();
   await expect(
-    page.locator('[data-testid="study-insights-upgrade-gate"]'),
+    page.locator('[data-testid="study-insights-free-banner"]'),
   ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="growth-attempt-count"]'),
+  ).toHaveText("0");
+  await expect(
+    page.locator('[data-testid="mistake-bank-count"]'),
+  ).toHaveText("0");
 
   // 4. Create an HTML document (v1 + v2) and a Quiz via API in the same browser session
   const createdHtml = (await page.evaluate(async () => {
@@ -175,15 +190,119 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   ).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // 6. Verify Free user sees Demon lock badge on Exam Mode for Quiz
+  // 6. Verify Action-Based Free "Taste" on Quiz:
+  //    - 2 free timed Exam Simulation runs -> 3rd prompts Demon / $9.99 Semester Pass
+  //    - 2 free PDF exports with subtle "Made with Bonsai" print footer -> 3rd prompts Demon
+  //    - Real weak-topic breakdown + missed-question count + 1 free Retry Missed drill -> 2nd prompts Demon
   await page.goto(`/documents/${createdQuiz.id}`);
+  await expect(
+    page.locator('[data-testid="exam-mode-free-badge"]'),
+  ).toHaveText("2 free left");
+  await expect(
+    page.locator('[data-testid="pdf-export-free-badge"]'),
+  ).toHaveText("2 free");
+
+  // Verify Free print view includes subtle "Made with Bonsai" footer
+  await page.emulateMedia({ media: "print" });
+  await expect(
+    page.locator('[data-testid="print-bonsai-footer"]'),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="print-bonsai-footer"]'),
+  ).toContainText("Made with Bonsai");
+  await page.emulateMedia({ media: "screen" });
+
+  // Stub window.print so Playwright doesn't hang on native print dialog; test 2 free PDF exports -> 3rd opens upgrade modal
+  await page.evaluate(() => {
+    let calls = 0;
+    (window as unknown as { __printCalls?: number }).__printCalls = 0;
+    window.print = () => {
+      calls += 1;
+      (window as unknown as { __printCalls?: number }).__printCalls = calls;
+    };
+  });
+  await page.locator("#print-pdf-btn").click();
+  await expect(
+    page.locator('[data-testid="pdf-export-free-badge"]'),
+  ).toHaveText("1 free");
+  await page.locator("#print-pdf-btn").click();
+  await expect(
+    page.locator('[data-testid="pdf-export-demon-badge"]'),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __printCalls?: number }).__printCalls,
+    ),
+  ).toBe(2);
+  // 3rd PDF export click opens Plan & Billing modal!
+  await page.locator("#print-pdf-btn").click();
+  await expect(page.locator("#billing-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Exam Simulation Run #1 (answer wrong on purpose to accumulate real Mistake Bank & weak-topic data!)
+  await page.locator('[data-testid="mode-exam"]').click();
+  await page.locator("#start-quiz-btn").click();
+  await expect(page).toHaveURL(/\/documents\/[^/]+\/attempts\/att_[0-9a-f]+$/);
+  await page.locator('[data-testid="q-q1-opt-b"]').click();
+  await page.locator("#submit-quiz-btn").click();
+  await expect(
+    page.locator('[data-testid="quiz-results-summary"]'),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="exam-results-free-nudge"]'),
+  ).toContainText("1 free Exam Simulation run remaining");
+
+  // Retake -> badge shows "1 free left" -> Exam Simulation Run #2
+  await page.getByRole("button", { name: "Retake" }).click();
+  await expect(
+    page.locator('[data-testid="exam-mode-free-badge"]'),
+  ).toHaveText("1 free left");
+  await page.locator('[data-testid="mode-exam"]').click();
+  await page.locator("#start-quiz-btn").click();
+  await page.locator('[data-testid="q-q1-opt-b"]').click();
+  await page.locator("#submit-quiz-btn").click();
+  await expect(
+    page.locator('[data-testid="exam-results-free-nudge"]'),
+  ).toContainText("$9.99 Semester Pass");
+
+  // Retake -> Exam Mode now shows Demon lock badge, and clicking it opens Billing!
+  await page.getByRole("button", { name: "Retake" }).click();
   await expect(
     page.locator('[data-testid="exam-mode-demon-badge"]'),
   ).toBeVisible();
-  // Clicking locked Exam Mode opens the Billing upgrade tab!
   await page.locator('[data-testid="mode-exam"]').click();
   await expect(page.locator("#billing-panel")).toBeVisible();
   await page.keyboard.press("Escape");
+
+  // 6b. Open Study Insights on Free -> sees real accumulated weak topic (Mechanics) & 1 mistake, runs 1 free Retry Missed drill -> 2nd locks to Demon!
+  await page.locator("#nav-study-insights").click();
+  await expect(
+    page.locator('[data-testid="growth-attempt-count"]'),
+  ).toHaveText("2");
+  await expect(
+    page.locator('[data-testid="mistake-bank-count"]'),
+  ).toHaveText("1");
+  await expect(page.locator("#study-insights")).toContainText("Mechanics");
+  await expect(page.locator('[data-testid="mistake-q1"]')).toBeVisible();
+  await expect(
+    page.locator('[data-testid="retry-drill-free-badge"]'),
+  ).toHaveText("1 free");
+
+  await page.locator("#retry-missed-btn").click();
+  await expect(page.locator("#quiz-player")).toBeVisible();
+  await expect(page.locator("#quiz-player")).toContainText("Retry Drill:");
+
+  // Back to /study -> Retry Missed button is now locked to Demon and clicking it opens Billing!
+  await page.locator("#nav-study-insights").click();
+  await expect(
+    page.locator('[data-testid="retry-drill-demon-badge"]'),
+  ).toBeVisible();
+  await page.locator("#retry-missed-btn").click();
+  await expect(page.locator("#billing-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Navigate back to the original quiz before upgrading to Demon
+  await page.goto(`/documents/${createdQuiz.id}`);
 
   // 7. Upgrade workspace to DEMON via signed Stripe checkout.session.completed webhook!
   const upgradePayload = JSON.stringify({
@@ -220,6 +339,15 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   await expect(
     page.locator('[data-testid="exam-mode-demon-badge"]'),
   ).toHaveCount(0);
+  await expect(
+    page.locator('[data-testid="exam-mode-free-badge"]'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('[data-testid="pdf-export-demon-badge"]'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('[data-testid="print-bonsai-footer"]'),
+  ).toHaveCount(0);
 
   // Billing tab shows Demon tier
   await page.locator("#account-menu-trigger").click();
@@ -229,14 +357,17 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   );
   await page.keyboard.press("Escape");
 
-  // Study Growth & Mistake Bank is now unlocked!
+  // Study Growth & Mistake Bank has unlimited Retry Drills and no Free sample banner on Demon!
   await page.locator("#nav-study-insights").click();
   await expect(
-    page.locator('[data-testid="study-insights-upgrade-gate"]'),
+    page.locator('[data-testid="study-insights-free-banner"]'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('[data-testid="retry-drill-demon-badge"]'),
   ).toHaveCount(0);
   await expect(
     page.locator('[data-testid="growth-attempt-count"]'),
-  ).toBeVisible();
+  ).toHaveText("2");
 
   // 8. Demon Version History Restore UI: restore v1 -> becomes v3!
   await page.goto(`/documents/${createdHtml.id}`);
@@ -293,7 +424,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   await page.locator("#save-share-settings").click();
   await expect(page.locator("#share-settings-dialog")).toBeHidden();
 
-  await anonPage.goto(`http://localhost:8787/q/${createdQuiz.id}`);
+  await anonPage.goto(new URL(`/q/${createdQuiz.id}`, page.url()).toString());
   await expect(anonPage.locator("#public-quiz-passcode-form")).toBeVisible();
   await anonPage.locator("#public-quiz-passcode-input").fill("bad-guess");
   await anonPage.locator("#public-quiz-unlock-submit").click();
@@ -332,8 +463,15 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
 
   await page.goto("/study");
   await expect(
-    page.locator('[data-testid="study-insights-upgrade-gate"]'),
+    page.locator('[data-testid="study-insights-free-banner"]'),
   ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="retry-drill-demon-badge"]'),
+  ).toBeVisible();
+  // Real accumulated study data remains visible after downgrade!
+  await expect(
+    page.locator('[data-testid="mistake-bank-count"]'),
+  ).toHaveText("1");
 
   expect(pageErrors).toEqual([]);
 });

@@ -79,8 +79,12 @@ const FREE_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
     detail: "128 KB saved state",
   },
   {
-    title: "Practice mode",
-    detail: "Instant hints & explanations",
+    title: "Practice & insights",
+    detail: "Weak topics & mistake counts",
+  },
+  {
+    title: "Free study samples",
+    detail: "2 exam runs · 1 retry drill · 2 PDFs",
   },
   {
     title: "5-version history",
@@ -98,12 +102,12 @@ const DEMON_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
     detail: "1 MB state per doc",
   },
   {
-    title: "Mistake Bank & Mastery",
-    detail: "Retry missed + growth",
+    title: "Unlimited Retry Drills",
+    detail: "Plus MCP growth tools",
   },
   {
-    title: "Exam Simulation Mode",
-    detail: "Timed + Print & PDF",
+    title: "Unlimited Exam Mode",
+    detail: "Plus unbranded Print & PDF",
   },
   {
     title: "30-version history",
@@ -141,10 +145,15 @@ const PLAN_COMPARISON: ReadonlyArray<ComparisonSection> = [
     category: "Study & quizzes",
     rows: [
       { label: "Interactive practice mode", free: true, demon: true },
-      { label: "Exam Simulation Mode", free: false, demon: true },
-      { label: "Mistake Bank & Retry Missed", free: false, demon: true },
-      { label: "Topic Mastery & growth analytics", free: false, demon: true },
-      { label: "Print & PDF worksheet export", free: false, demon: true },
+      { label: "Exam Simulation Mode", free: "2 free runs", demon: "Unlimited" },
+      { label: "Weak-topic & mistake insights", free: true, demon: true },
+      { label: "Retry Missed drills", free: "1 free drill", demon: "Unlimited" },
+      { label: "MCP growth & mistake tools", free: false, demon: true },
+      {
+        label: "Print & PDF worksheet export",
+        free: "2 free (Bonsai footer)",
+        demon: "Unlimited, unbranded",
+      },
     ],
   },
   {
@@ -624,6 +633,34 @@ export function BillingTabPanel({
             ratio={usage.activeApiKeyCount / entitlements.maxApiKeys}
           />
         </div>
+
+        {!isPaid &&
+        (entitlements.maxExamRuns !== null ||
+          entitlements.maxRetryDrills !== null ||
+          entitlements.maxPdfExports !== null) ? (
+          <div
+            data-testid="billing-free-samples"
+            className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2.5 text-[11px] text-muted-foreground"
+          >
+            <span className="font-medium text-secondary">Free samples:</span>
+            {entitlements.maxExamRuns !== null ? (
+              <span className="rounded-md border border-border/80 bg-background/80 px-2 py-0.5 font-mono tabular-nums text-foreground">
+                Exams {usage.examRunsUsed}/{entitlements.maxExamRuns}
+              </span>
+            ) : null}
+            {entitlements.maxRetryDrills !== null ? (
+              <span className="rounded-md border border-border/80 bg-background/80 px-2 py-0.5 font-mono tabular-nums text-foreground">
+                Retry drills {usage.retryDrillsUsed}/
+                {entitlements.maxRetryDrills}
+              </span>
+            ) : null}
+            {entitlements.maxPdfExports !== null ? (
+              <span className="rounded-md border border-border/80 bg-background/80 px-2 py-0.5 font-mono tabular-nums text-foreground">
+                PDF exports {usage.pdfExportsUsed}/{entitlements.maxPdfExports}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* Billing Cycle Segmented Switcher */}

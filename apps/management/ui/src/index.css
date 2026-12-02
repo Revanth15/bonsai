@@ -1338,4 +1338,16 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   .quiz-printable textarea::placeholder {
     color: transparent !important;
   }
+
+  .print-bonsai-footer {
+    display: flex !important;
+    margin-top: 20px;
+    padding-top: 10px;
+    border-top: 1px solid #e5e5e5 !important;
+    color: #666666 !important;
+    font-size: 10.5px;
+    letter-spacing: 0.01em;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

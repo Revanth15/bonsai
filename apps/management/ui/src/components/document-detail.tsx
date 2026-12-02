@@ -26,6 +26,7 @@ import type {
   DocumentMetadata,
   DocumentStateSummary,
   WorkspaceEntitlementsSummary,
+  WorkspaceFeatureUsageSummary,
 } from "../../../../../packages/contracts/src/index";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
@@ -49,6 +50,7 @@ import { cn, formatBytes, formatDate, formatDateTime } from "@/lib/utils";
 interface DocumentDetailProps {
   document: DocumentMetadata;
   entitlements?: WorkspaceEntitlementsSummary;
+  featureUsage?: WorkspaceFeatureUsageSummary;
   attemptId?: string;
   states: DocumentStateSummary[];
   isLoadingStates: boolean;
@@ -92,6 +94,7 @@ interface DocumentDetailProps {
 export function DocumentDetail({
   document: doc,
   entitlements,
+  featureUsage,
   attemptId,
   states,
   isLoadingStates,
@@ -945,6 +948,7 @@ export function DocumentDetail({
           <QuizPlayer
             document={doc}
             entitlements={entitlements}
+            featureUsage={featureUsage}
             attemptId={attemptId ?? null}
             onChangeAttemptId={onChangeAttemptId}
             onOpenUpgrade={onOpenUpgrade}

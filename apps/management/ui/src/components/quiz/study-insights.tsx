@@ -14,10 +14,12 @@ import { toast } from "sonner";
 import type {
   DocumentMetadata,
   WorkspaceEntitlementsSummary,
+  WorkspaceFeatureUsageSummary,
 } from "../../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
 import { RichMarkdown } from "@/components/quiz/rich-content";
 import {
+  ApiClientError,
   createRetryMissedQuiz,
   documentKeys,
   getGrowthSummary,
@@ -30,6 +32,7 @@ interface StudyInsightsProps {
   days: StudyDaysWindow;
   selectedTopic?: string;
   entitlements?: WorkspaceEntitlementsSummary;
+  featureUsage?: WorkspaceFeatureUsageSummary;
   onChangeFilters: (next: { days: StudyDaysWindow; topic?: string }) => void;
   onOpenQuiz: (doc: DocumentMetadata) => void;
   onOpenAttempt: (documentId: string, attemptId: string) => void;
@@ -40,26 +43,36 @@ export function StudyInsights({
   days,
   selectedTopic,
   entitlements,
+  featureUsage,
   onChangeFilters,
   onOpenQuiz,
   onOpenAttempt,
   onOpenUpgrade,
 }: StudyInsightsProps) {
   const queryClient = useQueryClient();
-  const analyticsUnlocked = entitlements
-    ? entitlements.canUseGrowthAnalytics && entitlements.canUseMistakeBank
-    : true;
+  const canViewGrowth = entitlements?.canUseGrowthAnalytics ?? true;
+  const canViewMistakes = entitlements?.canUseMistakeBank ?? true;
+  const canUseMcpGrowth = entitlements?.canUseMcpGrowthTools ?? true;
+  const maxRetryDrills = entitlements?.maxRetryDrills ?? null;
+  const retryDrillsUsed = featureUsage?.retryDrillsUsed ?? 0;
+  const retryDrillsRemaining =
+    maxRetryDrills === null
+      ? null
+      : Math.max(0, maxRetryDrills - retryDrillsUsed);
+  const retryDrillLocked =
+    retryDrillsRemaining !== null && retryDrillsRemaining <= 0;
+  const showFreeSampleBanner = maxRetryDrills !== null || !canUseMcpGrowth;
 
   const growthQuery = useQuery({
     queryKey: documentKeys.growth(days),
     queryFn: ({ signal }) => getGrowthSummary(days, signal),
-    enabled: analyticsUnlocked,
+    enabled: canViewGrowth,
   });
 
   const mistakesQuery = useQuery({
     queryKey: documentKeys.mistakes(selectedTopic),
     queryFn: ({ signal }) => getMistakeBank(selectedTopic, signal),
-    enabled: analyticsUnlocked,
+    enabled: canViewMistakes,
   });
 
   const retryDrillMutation = useMutation({
@@ -73,7 +86,11 @@ export function StudyInsights({
         documentKeys.detail(created.document.id),
         created.document,
       );
-      await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: documentKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.session() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.billing() }),
+      ]);
       toast.success("Targeted retry drill created!");
       onOpenQuiz(created.document);
     },
@@ -83,13 +100,16 @@ export function StudyInsights({
           ? err.message
           : "Could not create retry drill quiz.",
       );
+      if (err instanceof ApiClientError && err.code === "PLAN_UPGRADE_REQUIRED") {
+        onOpenUpgrade?.();
+      }
     },
   });
 
   const growth = growthQuery.data;
   const mistakes = mistakesQuery.data?.mistakes ?? [];
 
-  if (!analyticsUnlocked) {
+  if (!canViewGrowth && !canViewMistakes) {
     return (
       <div
         id="study-insights"
@@ -183,6 +203,53 @@ export function StudyInsights({
             </Button>
           </div>
         </div>
+
+        {/* Free Plan Action-Based Taste Banner */}
+        {showFreeSampleBanner ? (
+          <div
+            data-testid="study-insights-free-banner"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary-border/60 bg-primary-soft/50 px-4 py-3 text-[12px]"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5 font-semibold text-foreground">
+                <Sparkles
+                  className="h-3.5 w-3.5 shrink-0 text-primary-text"
+                  aria-hidden="true"
+                />
+                <span>
+                  {retryDrillLocked
+                    ? "Free Retry Missed drill used"
+                    : "Your study insights are accumulating live"}
+                </span>
+                {retryDrillsRemaining !== null ? (
+                  <span className="rounded-full border border-primary-border bg-background/80 px-2 py-0.5 text-[10.5px] font-medium text-primary-text tabular-nums">
+                    {retryDrillsRemaining > 0
+                      ? `${retryDrillsRemaining} free drill left`
+                      : "0 free drills left"}
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-0.5 mb-0 text-[11.5px] leading-[1.5] text-secondary">
+                {retryDrillLocked
+                  ? "Upgrade to Demon or grab a $9.99 Semester Pass for unlimited Retry Missed drills and MCP growth tools in Claude & ChatGPT."
+                  : "Free workspaces track your real weak topics and mistakes and include 1 free Retry Missed drill. Upgrade to Demon for unlimited drills & MCP growth tools."}
+              </p>
+            </div>
+            {onOpenUpgrade ? (
+              <Button
+                id="study-insights-upgrade-btn"
+                type="button"
+                variant={retryDrillLocked ? "primary" : "default"}
+                size="sm"
+                onClick={onOpenUpgrade}
+                className="shrink-0"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Upgrade to Demon</span>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* KPI Cards */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -408,16 +475,55 @@ export function StudyInsights({
               <Button
                 id="retry-missed-btn"
                 type="button"
-                variant="primary"
-                disabled={mistakes.length === 0 || retryDrillMutation.isPending}
-                onClick={() => retryDrillMutation.mutate()}
+                variant={retryDrillLocked ? "default" : "primary"}
+                data-locked={retryDrillLocked ? "true" : "false"}
+                disabled={
+                  !retryDrillLocked &&
+                  (mistakes.length === 0 || retryDrillMutation.isPending)
+                }
+                onClick={() => {
+                  if (retryDrillLocked) {
+                    if (onOpenUpgrade) {
+                      onOpenUpgrade();
+                    } else {
+                      toast.error(
+                        "You've used your free Retry Missed drill. Upgrade to Demon or grab a $9.99 Semester Pass.",
+                      );
+                    }
+                    return;
+                  }
+                  retryDrillMutation.mutate();
+                }}
               >
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {retryDrillMutation.isPending
-                    ? "Building drill…"
-                    : "Retry Missed Questions"}
-                </span>
+                {retryDrillLocked ? (
+                  <>
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Unlock Unlimited Drills</span>
+                    <span
+                      data-testid="retry-drill-demon-badge"
+                      className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
+                    >
+                      Demon
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {retryDrillMutation.isPending
+                        ? "Building drill…"
+                        : "Retry Missed Questions"}
+                    </span>
+                    {retryDrillsRemaining !== null ? (
+                      <span
+                        data-testid="retry-drill-free-badge"
+                        className="ml-0.5 inline-flex items-center rounded-full bg-white/18 px-1.5 py-0.5 text-[10px] leading-none font-semibold tabular-nums"
+                      >
+                        {retryDrillsRemaining} free
+                      </span>
+                    ) : null}
+                  </>
+                )}
               </Button>
             </div>
           </div>

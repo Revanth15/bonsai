@@ -8,6 +8,7 @@ import {
   type DocumentVersionList,
   type DocumentVersionSummary,
   type DocumentVisibility,
+  type PdfExportAllowanceResponse,
   type ViewerMode,
   type ViewerTokenClaims,
   type ViewerTokenResponse,
@@ -1138,4 +1139,65 @@ export async function restoreDocumentVersion(
     preEncodedBytes: historical.bytes,
     changeSummary: input.changeSummary ?? `Restored from v${targetVersion}`,
   });
+}
+
+export async function consumeDocumentPdfExport(
+  ctx: CoreContext,
+  documentIdInput: string,
+): Promise<PdfExportAllowanceResponse> {
+  assertPermission(ctx.actor, "documents:read");
+  const id = validateUuid(documentIdInput);
+  if (!(await store.documentExists(ctx.db, id, ctx.actor.workspaceId))) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+
+  assertFeatureEnabled(
+    ctx.entitlements.canExportPdf,
+    "pdf_export",
+    "PDF Export requires a Demon plan. Upgrade to unlock clean PDF worksheet exports.",
+    ctx.entitlements,
+  );
+
+  const limit = ctx.entitlements.maxPdfExports;
+  const watermark = ctx.entitlements.pdfExportWatermark;
+
+  if (!ctx.entitlements.enforceQuotas || limit === null) {
+    return {
+      allowed: true,
+      used: 0,
+      limit: null,
+      remaining: null,
+      watermark,
+    };
+  }
+
+  const consumed = await store.consumeWorkspaceFeatureUsage(
+    ctx.db,
+    ctx.actor.workspaceId,
+    "pdf_exports",
+    limit,
+    currentTimestamp(ctx),
+  );
+  if (!consumed.allowed) {
+    throw new ApiError(
+      403,
+      "PLAN_UPGRADE_REQUIRED",
+      `You've used all ${limit} free PDF exports. Upgrade to Demon or grab a $9.99 Semester Pass for unlimited unbranded PDF exports.`,
+      {
+        feature: "pdf_export",
+        tier: ctx.entitlements.tier,
+        requiredTier: "demon",
+        used: consumed.usedCount,
+        limit,
+      },
+    );
+  }
+
+  return {
+    allowed: true,
+    used: consumed.usedCount,
+    limit,
+    remaining: Math.max(0, limit - consumed.usedCount),
+    watermark,
+  };
 }
