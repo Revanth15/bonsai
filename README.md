@@ -2,9 +2,8 @@
 
 A Cloudflare Workers + D1 library for self-contained HTML documents, with a small admin UI.
 
-- Admin/API: https://admin.111416.xyz
-- Content: https://111416.xyz/d/DOCUMENT_ID
-- Staging admin/API: https://staging.111416.xyz
+- App/API: https://app.mybonsai.space
+- Content: https://content.mybonsai.space/d/DOCUMENT_ID
 
 ## Use it
 

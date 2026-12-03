@@ -389,9 +389,7 @@ export function AccountSettingsDialog({
               <div className="flex items-center justify-between gap-4 px-4 py-3">
                 <dt className="shrink-0 text-muted-foreground">Email</dt>
                 <dd className="m-0 flex min-w-0 items-center justify-end gap-2 font-medium text-foreground">
-                  <span className="truncate">
-                    {session.user?.email || "—"}
-                  </span>
+                  <span className="truncate">{session.user?.email || "—"}</span>
                   {session.user?.emailVerified ? (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-medium text-primary-text">
                       <Check className="h-2.5 w-2.5" aria-hidden="true" />
@@ -559,7 +557,7 @@ export function AccountSettingsDialog({
                   <Input
                     id="claim-link-input"
                     type="text"
-                    placeholder="https://111416.xyz/d/...#s=..."
+                    placeholder="https://content.mybonsai.space/d/...#s=..."
                     value={claimInput}
                     onChange={(e) => setClaimInput(e.target.value)}
                     disabled={claimMutation.isPending}

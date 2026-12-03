@@ -30,46 +30,17 @@
     },
   ],
   "env": {
-    "staging": {
-      "name": "html-daemon-content-staging",
-      "vars": {
-        "CONTENT_BASE_URL": "https://staging-content.111416.xyz/d/{id}",
-        "ADMIN_ORIGIN": "https://staging.111416.xyz",
-      },
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "html-daemon-staging",
-          "database_id": "3e3a003a-2493-493f-a4d9-4b25b80af53f",
-          "migrations_dir": "../../migrations",
-        },
-      ],
-      "r2_buckets": [
-        {
-          "binding": "CONTENT_BUCKET",
-          "bucket_name": "html-daemon-content-staging",
-        },
-      ],
-      "workers_dev": false,
-      "preview_urls": false,
-      "routes": [
-        {
-          "pattern": "staging-content.111416.xyz",
-          "custom_domain": true,
-        },
-      ],
-    },
     "production": {
       "name": "html-daemon-content",
       "routes": [
         {
-          "pattern": "111416.xyz",
+          "pattern": "content.mybonsai.space",
           "custom_domain": true,
         },
       ],
       "vars": {
-        "CONTENT_BASE_URL": "https://111416.xyz/d/{id}",
-        "ADMIN_ORIGIN": "https://admin.111416.xyz",
+        "CONTENT_BASE_URL": "https://content.mybonsai.space/d/{id}",
+        "ADMIN_ORIGIN": "https://app.mybonsai.space",
       },
       "d1_databases": [
         {

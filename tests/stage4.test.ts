@@ -244,7 +244,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
 
     // 5. Production fail-closed: non-localhost without STRIPE_WEBHOOK_SECRET MUST throw 500
     expect(() =>
-      core.resolveStripeWebhookSecret({}, "https://admin.111416.xyz"),
+      core.resolveStripeWebhookSecret({}, "https://app.mybonsai.space"),
     ).toThrow(/STRIPE_WEBHOOK_SECRET/);
 
     // 6. Multi-v1 signature header (Stripe key rotation: old invalid v1 + valid current v1) -> 200
@@ -335,7 +335,10 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
             data: [
               {
                 quantity: 1,
-                price: { id: "price_annual_test", recurring: { interval: "year" } },
+                price: {
+                  id: "price_annual_test",
+                  recurring: { interval: "year" },
+                },
               },
             ],
           },
@@ -620,7 +623,15 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
           current_period_start: nowSec + 30,
           current_period_end: nowSec + 365 * 86400,
           items: {
-            data: [{ quantity: 40, price: { id: "price_centre_yr", recurring: { interval: "year" } } }],
+            data: [
+              {
+                quantity: 40,
+                price: {
+                  id: "price_centre_yr",
+                  recurring: { interval: "year" },
+                },
+              },
+            ],
           },
           metadata: {
             workspace_id: alice.workspaceId,
@@ -683,7 +694,8 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
     }
 
     // Mocked Stripe fetch proves exact Stripe Checkout + Customer Portal adapter params & Idempotency-Key
-    const calls: Array<{ url: string; body: string; headers: HeadersInit }> = [];
+    const calls: Array<{ url: string; body: string; headers: HeadersInit }> =
+      [];
     const mockFetch: typeof fetch = async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();
       const body = String(init?.body ?? "");
@@ -895,9 +907,9 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
       body: JSON.stringify({ name: "Key 2" }),
     });
     expect(key2Res.status).toBe(403);
-    expect(((await key2Res.json()) as { error: { code: string } }).error.code).toBe(
-      "API_KEY_QUOTA_EXCEEDED",
-    );
+    expect(
+      ((await key2Res.json()) as { error: { code: string } }).error.code,
+    ).toBe("API_KEY_QUOTA_EXCEEDED");
 
     // 3. Create a quiz on Free:
     //    - Practice mode is unlimited
@@ -1109,8 +1121,11 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
     };
     expect(mcpGrowthFree.result.isError).toBe(true);
     expect(
-      (JSON.parse(mcpGrowthFree.result.content[0].text) as { error: { code: string } })
-        .error.code,
+      (
+        JSON.parse(mcpGrowthFree.result.content[0].text) as {
+          error: { code: string };
+        }
+      ).error.code,
     ).toBe("PLAN_UPGRADE_REQUIRED");
 
     const mcpMistakesFree = (await (
@@ -1161,11 +1176,16 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
 
     // State > 128 KiB on Free -> 413 STATE_TOO_LARGE
     const over128kState = await content.fetch(
-      new Request(`http://localhost:8788/api/v1/documents/${htmlDocs[0].id}/state`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data: "x".repeat(MAX_FREE_STATE_BYTES + 100) }),
-      }),
+      new Request(
+        `http://localhost:8788/api/v1/documents/${htmlDocs[0].id}/state`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            data: "x".repeat(MAX_FREE_STATE_BYTES + 100),
+          }),
+        },
+      ),
       contentEnv,
     );
     expect(over128kState.status).toBe(413);
@@ -1267,9 +1287,9 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
       }),
     });
     expect(doc21.status).toBe(403);
-    expect(((await doc21.json()) as { error: { code: string } }).error.code).toBe(
-      "DOCUMENT_QUOTA_EXCEEDED",
-    );
+    expect(
+      ((await doc21.json()) as { error: { code: string } }).error.code,
+    ).toBe("DOCUMENT_QUOTA_EXCEEDED");
 
     // 9. UPGRADE TO BLOOM via signed Stripe webhook -> EVERY single cap & feature unlocks!
     const upgradeRes = await sendSignedStripeWebhook({

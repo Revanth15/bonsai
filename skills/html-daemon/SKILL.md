@@ -5,11 +5,10 @@ description: Create and manage structured quizzes (quiz-v1), standalone interact
 
 # HTML Daemon / Bonsai
 
-Use the bundled dependency-free Python 3 CLI (or connect directly to the Remote MCP server at `https://admin.111416.xyz/mcp` via OAuth 2.1).
+Use the bundled dependency-free Python 3 CLI (or connect directly to the Remote MCP server at `https://app.mybonsai.space/mcp` via OAuth 2.1).
 
-- Admin, API & Remote MCP: `https://admin.111416.xyz` (`POST /mcp`)
-- Sandboxed HTML Viewer: `https://111416.xyz/d/DOCUMENT_ID`
-- Staging API: `https://staging.111416.xyz`
+- App, API & Remote MCP: `https://app.mybonsai.space` (`POST /mcp`)
+- Sandboxed HTML Viewer: `https://content.mybonsai.space/d/DOCUMENT_ID`
 - Local API (`npm run dev`): `http://localhost:8787`
 
 ## Authentication

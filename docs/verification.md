@@ -9,7 +9,7 @@ Validated on 2026-11-16.
 - Chromium checks on live staging and production confirmed the admin iframe, inline JavaScript and localStorage behavior. Each smoke fixture was deleted after the check.
 - Skill validation passes for the repository copy and installed copy at `~/.codex/skills/html-daemon`.
 
-Run `npm run check` for local checks. Run `node scripts/smoke.mjs https://staging.111416.xyz` to repeat the deployed-service check. The smoke script creates a uniquely named fixture and deletes only that fixture. The smoke test requires Python 3 and Playwright's Chromium installation.
+Run `npm run check` for local checks. Run `node scripts/smoke.mjs https://app.mybonsai.space` to repeat the deployed-service check. The smoke script creates a uniquely named fixture and deletes only that fixture. The smoke test requires Python 3 and Playwright's Chromium installation.
 
 Known limits: 1 MiB per document; no authentication; shared content-origin browser storage; browser privacy settings may restrict or partition storage. Cross-document storage isolation and other browser engines were not validated or promised for this release.
 
@@ -21,7 +21,7 @@ After production deployment, the existing COR-IS1704 report rendered in the live
 
 ## Custom-domain migration
 
-Production now uses `admin.111416.xyz` for management and `111416.xyz` for HTML. Staging uses `staging.111416.xyz` and `staging-content.111416.xyz`. Public DNS and HTTPS were verified for all four hosts. Cloudflare's API reports both account-subdomain and preview routes disabled for all four Workers.
+Production uses `app.mybonsai.space` for the app/API and `content.mybonsai.space` for sandboxed HTML. Cloudflare's API reports both account-subdomain and preview routes disabled for both Workers.
 
 The custom zone's automatic analytics injection initially changed downloaded HTML. Both Workers now send `Cache-Control: no-store, no-transform`; verified uploads through the skill client match the original SHA-256 in both environments. An initial DNS propagation delay affected new hostnames; the installed client subsequently resolved and used both API hostnames normally. All disposable verification documents were deleted.
 

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-const environment = process.argv[2];
-if (!["production", "staging"].includes(environment)) {
-  console.error("Usage: npm run deploy -- staging|production");
+const environment = process.argv[2] ?? "production";
+if (environment !== "production") {
+  console.error("Usage: npm run deploy [-- production]");
   process.exit(1);
 }
 function run(args) {

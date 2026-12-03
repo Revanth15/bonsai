@@ -42,51 +42,16 @@
     "run_worker_first": true,
   },
   "env": {
-    "staging": {
-      "name": "html-daemon-staging",
-      "vars": {
-        "CONTENT_BASE_URL": "https://staging-content.111416.xyz/d/{id}",
-        "BETTER_AUTH_URL": "https://staging.111416.xyz",
-      },
-      "kv_namespaces": [
-        {
-          "binding": "AUTH_KV",
-          "id": "00000000000000000000000000000002",
-        },
-      ],
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "html-daemon-staging",
-          "database_id": "3e3a003a-2493-493f-a4d9-4b25b80af53f",
-          "migrations_dir": "../../migrations",
-        },
-      ],
-      "r2_buckets": [
-        {
-          "binding": "CONTENT_BUCKET",
-          "bucket_name": "html-daemon-content-staging",
-        },
-      ],
-      "workers_dev": false,
-      "preview_urls": false,
-      "routes": [
-        {
-          "pattern": "staging.111416.xyz",
-          "custom_domain": true,
-        },
-      ],
-    },
     "production": {
       "name": "html-daemon",
       "vars": {
-        "CONTENT_BASE_URL": "https://111416.xyz/d/{id}",
-        "BETTER_AUTH_URL": "https://admin.111416.xyz",
+        "CONTENT_BASE_URL": "https://content.mybonsai.space/d/{id}",
+        "BETTER_AUTH_URL": "https://app.mybonsai.space",
       },
       "kv_namespaces": [
         {
           "binding": "AUTH_KV",
-          "id": "00000000000000000000000000000003",
+          "id": "0352965c4dbd4bb284ff93862419082d",
         },
       ],
       "d1_databases": [
@@ -107,7 +72,7 @@
       "preview_urls": false,
       "routes": [
         {
-          "pattern": "admin.111416.xyz",
+          "pattern": "app.mybonsai.space",
           "custom_domain": true,
         },
       ],

@@ -29,6 +29,7 @@ import {
   type StateAccess,
 } from "../../../packages/storage/src/index";
 import * as core from "../../../packages/core/src/index";
+import { documentErrorPageResponse } from "./error-page";
 import { STORAGE_SDK_HASH, STORAGE_SDK_JS } from "./generated/storage-sdk";
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
@@ -89,9 +90,7 @@ export function injectInitialAccountState(
   const tag = serializeSafeJsonScript(payload);
   const sdkIdx = renderedHtml.indexOf(DAEMON_STORAGE_TAG);
   if (sdkIdx !== -1) {
-    return (
-      renderedHtml.slice(0, sdkIdx) + tag + renderedHtml.slice(sdkIdx)
-    );
+    return renderedHtml.slice(0, sdkIdx) + tag + renderedHtml.slice(sdkIdx);
   }
   const legacySdkIdx = renderedHtml.indexOf('<script src="/__hd/storage');
   if (legacySdkIdx !== -1) {
@@ -313,6 +312,7 @@ async function handleStateApi(
     bucket: env.CONTENT_BUCKET,
     cache: edgeCache,
     contentBaseUrl: env.CONTENT_BASE_URL,
+    appBaseUrl: env.ADMIN_ORIGIN,
     waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
   });
 
@@ -535,11 +535,13 @@ export default {
       const gateHeaders = contentHeaders(env.ADMIN_ORIGIN);
       if (
         !UUID.test(unlockId) ||
-        `${url.origin}/d/${unlockId}` !== viewUrl(env.CONTENT_BASE_URL, unlockId)
+        `${url.origin}/d/${unlockId}` !==
+          viewUrl(env.CONTENT_BASE_URL, unlockId)
       ) {
-        return new Response("Document not found.", {
+        return documentErrorPageResponse({
           status: 404,
-          headers: gateHeaders,
+          adminOrigin: env.ADMIN_ORIGIN,
+          method: request.method,
         });
       }
       if (request.method !== "POST") {
@@ -578,6 +580,7 @@ export default {
           bucket: env.CONTENT_BUCKET,
           cache: edgeCache,
           contentBaseUrl: env.CONTENT_BASE_URL,
+          appBaseUrl: env.ADMIN_ORIGIN,
           waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
         });
         const unlocked = await core.unlockPublicHtmlDocument(
@@ -609,14 +612,19 @@ export default {
         });
       } catch (error) {
         if (error instanceof ApiError) {
-          return new Response(error.message, {
+          return documentErrorPageResponse({
             status: error.status,
-            headers: gateHeaders,
+            adminOrigin: env.ADMIN_ORIGIN,
+            documentId: unlockId,
+            method: request.method,
+            description: error.message,
           });
         }
-        return new Response("Unable to unlock document.", {
+        return documentErrorPageResponse({
           status: 500,
-          headers: gateHeaders,
+          adminOrigin: env.ADMIN_ORIGIN,
+          documentId: unlockId,
+          method: request.method,
         });
       }
     }
@@ -634,7 +642,11 @@ export default {
       !UUID.test(candidate) ||
       baseHref !== viewUrl(env.CONTENT_BASE_URL, candidate)
     )
-      return new Response("Document not found.", { status: 404, headers });
+      return documentErrorPageResponse({
+        status: 404,
+        adminOrigin: env.ADMIN_ORIGIN,
+        method: request.method,
+      });
     const id = candidate;
 
     // Verify optional Viewer JWT locally with Ed25519 public key (zero DB round-trip).
@@ -649,9 +661,19 @@ export default {
       );
     } catch (error) {
       if (error instanceof ApiError) {
-        return new Response(error.message, { status: error.status, headers });
+        return documentErrorPageResponse({
+          status: error.status,
+          adminOrigin: env.ADMIN_ORIGIN,
+          documentId: id,
+          method: request.method,
+        });
       }
-      return new Response("Invalid viewer token.", { status: 401, headers });
+      return documentErrorPageResponse({
+        status: 401,
+        adminOrigin: env.ADMIN_ORIGIN,
+        documentId: id,
+        method: request.method,
+      });
     }
 
     const session = openDbSession(env.DB, {
@@ -663,6 +685,7 @@ export default {
       bucket: env.CONTENT_BUCKET,
       cache: edgeCache,
       contentBaseUrl: env.CONTENT_BASE_URL,
+      appBaseUrl: env.ADMIN_ORIGIN,
       waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
     });
 
@@ -693,7 +716,12 @@ export default {
             },
           });
         }
-        return new Response("Document not found.", { status: 404, headers });
+        return documentErrorPageResponse({
+          status: 404,
+          adminOrigin: env.ADMIN_ORIGIN,
+          documentId: id,
+          method: request.method,
+        });
       }
       let html = result.html;
       if (viewerClaims && request.method !== "HEAD") {
@@ -725,10 +753,23 @@ export default {
               : "Protected document";
           return passcodeGateResponse(id, docTitle, env.ADMIN_ORIGIN);
         }
-        return new Response(error.message, { status: error.status, headers });
+        return documentErrorPageResponse({
+          status: error.status,
+          adminOrigin: env.ADMIN_ORIGIN,
+          documentId: id,
+          method: request.method,
+          ...(error.status !== 404 && error.status !== 410
+            ? { description: error.message }
+            : {}),
+        });
       }
       console.error(JSON.stringify({ event: "content_read_failed", id }));
-      return new Response("Unable to load document.", { status: 500, headers });
+      return documentErrorPageResponse({
+        status: 500,
+        adminOrigin: env.ADMIN_ORIGIN,
+        documentId: id,
+        method: request.method,
+      });
     }
   },
 } satisfies ExportedHandler<ContentEnv>;

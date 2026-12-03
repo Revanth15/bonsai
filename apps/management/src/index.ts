@@ -43,7 +43,10 @@ function isTrustedMcpOrigin(originHeader: string, selfOrigin: string): boolean {
   return originHeader === selfOrigin || TRUSTED_MCP_ORIGINS.has(originHeader);
 }
 
-function mcpCorsHeaders(originHeader: string | null, selfOrigin: string): Record<string, string> {
+function mcpCorsHeaders(
+  originHeader: string | null,
+  selfOrigin: string,
+): Record<string, string> {
   if (!originHeader || !isTrustedMcpOrigin(originHeader, selfOrigin)) {
     return {};
   }
@@ -165,9 +168,8 @@ function contentDownloadResponse(result: core.DocumentContentResult): Response {
  * from Set-Cookie headers so auth cookies remain strictly host-only.
  */
 function enforceHostOnlyCookies(headers: Headers): void {
-  const getSetCookie = (
-    headers as Headers & { getSetCookie?: () => string[] }
-  ).getSetCookie;
+  const getSetCookie = (headers as Headers & { getSetCookie?: () => string[] })
+    .getSetCookie;
   if (typeof getSetCookie !== "function") return;
   const cookies = getSetCookie.call(headers);
   if (cookies.length === 0) return;
@@ -200,7 +202,10 @@ async function route(
     path === "/.well-known/oauth-protected-resource/mcp"
   ) {
     if (method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: oauthDiscoveryCorsHeaders() });
+      return new Response(null, {
+        status: 204,
+        headers: oauthDiscoveryCorsHeaders(),
+      });
     }
     if (method === "GET") {
       return json(
@@ -209,12 +214,18 @@ async function route(
         oauthDiscoveryCorsHeaders(),
       );
     }
-    return new Response(null, { status: 405, headers: { Allow: "GET, OPTIONS" } });
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "GET, OPTIONS" },
+    });
   }
 
   if (path === "/.well-known/oauth-authorization-server") {
     if (method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: oauthDiscoveryCorsHeaders() });
+      return new Response(null, {
+        status: 204,
+        headers: oauthDiscoveryCorsHeaders(),
+      });
     }
     if (method === "GET") {
       return json(
@@ -223,13 +234,19 @@ async function route(
         oauthDiscoveryCorsHeaders(),
       );
     }
-    return new Response(null, { status: 405, headers: { Allow: "GET, OPTIONS" } });
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "GET, OPTIONS" },
+    });
   }
 
   // OAuth 2.1 Dynamic Client Registration (RFC 7591)
   if (path === "/oauth/register") {
     if (method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: oauthDiscoveryCorsHeaders() });
+      return new Response(null, {
+        status: 204,
+        headers: oauthDiscoveryCorsHeaders(),
+      });
     }
     if (method === "POST") {
       await core.assertRateLimit({
@@ -258,13 +275,19 @@ async function route(
         throw err;
       }
     }
-    return new Response(null, { status: 405, headers: { Allow: "POST, OPTIONS" } });
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "POST, OPTIONS" },
+    });
   }
 
   // OAuth 2.1 Token Endpoint (authorization_code + refresh_token with rotation)
   if (path === "/oauth/token") {
     if (method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: oauthDiscoveryCorsHeaders() });
+      return new Response(null, {
+        status: 204,
+        headers: oauthDiscoveryCorsHeaders(),
+      });
     }
     if (method === "POST") {
       await core.assertRateLimit({
@@ -304,13 +327,19 @@ async function route(
         throw err;
       }
     }
-    return new Response(null, { status: 405, headers: { Allow: "POST, OPTIONS" } });
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "POST, OPTIONS" },
+    });
   }
 
   // OAuth 2.1 Token Revocation (RFC 7009)
   if (path === "/oauth/revoke") {
     if (method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: oauthDiscoveryCorsHeaders() });
+      return new Response(null, {
+        status: 204,
+        headers: oauthDiscoveryCorsHeaders(),
+      });
     }
     if (method === "POST") {
       const params = await readOAuthParams(request);
@@ -320,7 +349,10 @@ async function route(
         headers: oauthDiscoveryCorsHeaders(),
       });
     }
-    return new Response(null, { status: 405, headers: { Allow: "POST, OPTIONS" } });
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "POST, OPTIONS" },
+    });
   }
 
   // Remote MCP Endpoint (/mcp — Streamable HTTP + OAuth 2.1 / scoped API keys)
@@ -383,7 +415,11 @@ async function route(
         mcpActor = authResult.actor;
         mcpWorkspacePlan = authResult.workspace.plan_tier;
       } else if (rawToken.startsWith(API_KEY_PREFIX)) {
-        const keyResult = await core.authenticateApiKey(db, rawToken, waitUntil);
+        const keyResult = await core.authenticateApiKey(
+          db,
+          rawToken,
+          waitUntil,
+        );
         mcpActor = keyResult.actor;
         mcpWorkspacePlan = keyResult.workspace.plan_tier;
       } else {
@@ -391,11 +427,10 @@ async function route(
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        return json(
-          { error: { code: err.code, message: err.message } },
-          401,
-          { ...cors, "WWW-Authenticate": wwwAuthHeader },
-        );
+        return json({ error: { code: err.code, message: err.message } }, 401, {
+          ...cors,
+          "WWW-Authenticate": wwwAuthHeader,
+        });
       }
       throw err;
     }
@@ -446,6 +481,7 @@ async function route(
       actor: mcpActor,
       entitlements: mcpEntitlements,
       contentBaseUrl: env.CONTENT_BASE_URL,
+      appBaseUrl: authBaseOrigin,
       waitUntil,
     });
 
@@ -455,7 +491,10 @@ async function route(
       "MCP-Protocol-Version": core.MCP_PROTOCOL_VERSION,
     };
     if (rpcResult.body === null) {
-      return new Response(null, { status: rpcResult.status, headers: mcpHeaders });
+      return new Response(null, {
+        status: rpcResult.status,
+        headers: mcpHeaders,
+      });
     }
     return json(rpcResult.body, rpcResult.status, mcpHeaders);
   }
@@ -566,6 +605,7 @@ async function route(
       bucket: env.CONTENT_BUCKET,
       cache: edgeCache,
       contentBaseUrl: env.CONTENT_BASE_URL,
+      appBaseUrl: authBaseOrigin,
       waitUntil,
     });
     const graded = await core.gradePublicUnlistedQuiz(
@@ -601,6 +641,7 @@ async function route(
       bucket: env.CONTENT_BUCKET,
       cache: edgeCache,
       contentBaseUrl: env.CONTENT_BASE_URL,
+      appBaseUrl: authBaseOrigin,
       waitUntil,
     });
     const quizRes = await core.getPublicUnlistedQuiz(
@@ -675,6 +716,7 @@ async function route(
     actor: resolvedAuth.actor,
     entitlements: resolvedAuth.entitlements,
     contentBaseUrl: env.CONTENT_BASE_URL,
+    appBaseUrl: authBaseOrigin,
     waitUntil,
   });
 
@@ -1144,8 +1186,7 @@ async function route(
           workspaceId: body.workspaceId,
           responseType:
             typeof body.response_type === "string" ? body.response_type : null,
-          clientId:
-            typeof body.client_id === "string" ? body.client_id : null,
+          clientId: typeof body.client_id === "string" ? body.client_id : null,
           redirectUri:
             typeof body.redirect_uri === "string" ? body.redirect_uri : null,
           scope: typeof body.scope === "string" ? body.scope : null,
@@ -1380,7 +1421,12 @@ async function route(
     if (action === "self-grade") {
       const version = expectedVersion(request);
       const body = await readJson(request);
-      checkFields(body, ["questionId", "pointsAwarded", "isCorrect", "feedback"]);
+      checkFields(body, [
+        "questionId",
+        "pointsAwarded",
+        "isCorrect",
+        "feedback",
+      ]);
       if (typeof body.questionId !== "string") {
         throw new ApiError(400, "INVALID_FIELD", "questionId is required.");
       }
@@ -1527,7 +1573,9 @@ export default {
       bookmark: extractRequestBookmark(request),
       preferPrimary,
     });
-    const waitUntil = ctx ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
+    const waitUntil = ctx
+      ? (p: Promise<unknown>) => ctx.waitUntil(p)
+      : undefined;
 
     let response: Response;
     try {

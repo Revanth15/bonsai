@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
-DEFAULT_URL = "https://admin.111416.xyz"
+DEFAULT_URL = "https://app.mybonsai.space"
 MAX_HTML_BYTES = 1048576
 MAX_QUIZ_BYTES = 2 * 1024 * 1024
 UUID_RE = re.compile(

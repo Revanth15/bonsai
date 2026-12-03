@@ -52,7 +52,22 @@ export type ContentReadSource = "cache" | "r2" | "d1-legacy";
 export function toDocumentMetadata(
   row: store.DocumentMetadataRow,
   contentBaseUrl: string,
+  appBaseUrl?: string,
 ): DocumentMetadata {
+  const normalizedAppBase = appBaseUrl
+    ? appBaseUrl.replace(/\/+$/, "")
+    : undefined;
+  const appUrl = normalizedAppBase
+    ? `${normalizedAppBase}/documents/${row.id}`
+    : `/documents/${row.id}`;
+  const resolvedViewUrl =
+    row.kind === "quiz"
+      ? row.visibility === "unlisted"
+        ? normalizedAppBase
+          ? `${normalizedAppBase}/q/${row.id}`
+          : `/q/${row.id}`
+        : appUrl
+      : viewUrl(contentBaseUrl, row.id);
   return {
     id: row.id,
     workspaceId: row.workspace_id,
@@ -73,7 +88,8 @@ export function toDocumentMetadata(
     hasPasscode: Boolean(row.passcode_hash),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    viewUrl: viewUrl(contentBaseUrl, row.id),
+    appUrl,
+    viewUrl: resolvedViewUrl,
     downloadUrl: `/v1/documents/${row.id}/content`,
   };
 }
@@ -250,7 +266,7 @@ export async function createDocument(
     throw err;
   }
 
-  return toDocumentMetadata(docRow, ctx.contentBaseUrl);
+  return toDocumentMetadata(docRow, ctx.contentBaseUrl, ctx.appBaseUrl);
 }
 
 export interface ListDocumentsInput {
@@ -313,7 +329,7 @@ export async function listDocuments(
 
   return {
     documents: documents.map((row) =>
-      toDocumentMetadata(row, ctx.contentBaseUrl),
+      toDocumentMetadata(row, ctx.contentBaseUrl, ctx.appBaseUrl),
     ),
     nextCursor:
       more && last
@@ -336,7 +352,7 @@ export async function getDocument(
   if (!row) {
     throw new ApiError(404, "NOT_FOUND", "Document not found.");
   }
-  return toDocumentMetadata(row, ctx.contentBaseUrl);
+  return toDocumentMetadata(row, ctx.contentBaseUrl, ctx.appBaseUrl);
 }
 
 export interface DocumentContentResult {
@@ -467,8 +483,8 @@ export async function getPublicDocumentHtml(
 
   const hasValidOwnerToken = Boolean(
     viewerClaims &&
-      viewerClaims.docId === row.id &&
-      viewerClaims.workspaceId === row.workspace_id,
+    viewerClaims.docId === row.id &&
+    viewerClaims.workspaceId === row.workspace_id,
   );
 
   if (
@@ -830,7 +846,7 @@ export async function replaceDocumentContent(
     return missedDocumentMutation(ctx, id);
   }
 
-  return toDocumentMetadata(updated, ctx.contentBaseUrl);
+  return toDocumentMetadata(updated, ctx.contentBaseUrl, ctx.appBaseUrl);
 }
 
 export interface UpdateDocumentMetadataInput {
@@ -968,7 +984,7 @@ export async function updateDocumentMetadata(
     return missedDocumentMutation(ctx, id);
   }
 
-  return toDocumentMetadata(updated, ctx.contentBaseUrl);
+  return toDocumentMetadata(updated, ctx.contentBaseUrl, ctx.appBaseUrl);
 }
 
 export async function deleteDocument(

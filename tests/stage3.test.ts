@@ -126,7 +126,10 @@ function buildAllTypesQuiz(): QuizDocumentV1 {
           { id: "b", text: "$x^2$", explanation: "Forgot factor of 3." },
           { id: "c", text: "$3x^3$" },
         ],
-        solution: { optionId: "a", explanation: "Multiply by exponent and subtract 1." },
+        solution: {
+          optionId: "a",
+          explanation: "Multiply by exponent and subtract 1.",
+        },
       },
       {
         id: "q_mcqm",
@@ -151,7 +154,10 @@ function buildAllTypesQuiz(): QuizDocumentV1 {
         topic: "Reading",
         difficulty: "medium",
         allowNotGiven: true,
-        solution: { answer: "not_given", explanation: "Dark energy is never discussed." },
+        solution: {
+          answer: "not_given",
+          explanation: "Dark energy is never discussed.",
+        },
       },
       {
         id: "q_fb",
@@ -163,7 +169,11 @@ function buildAllTypesQuiz(): QuizDocumentV1 {
         template: "The {{b1}} is the powerhouse of the {{b2}}.",
         blanks: [
           { id: "b1", mode: "text" },
-          { id: "b2", mode: "select", options: ["cell", "nucleus", "membrane"] },
+          {
+            id: "b2",
+            mode: "select",
+            options: ["cell", "nucleus", "membrane"],
+          },
         ],
         solution: {
           answers: { b1: ["mitochondrion", "mitochondria"], b2: "cell" },
@@ -232,7 +242,8 @@ function buildAllTypesQuiz(): QuizDocumentV1 {
         title: "Vertical Launch Scenario",
         topic: "Kinematics",
         stimulus: {
-          markdown: "A ball is thrown straight upward at $v_0 = 20\\text{ m/s}$ ($g = 10\\text{ m/s}^2$).",
+          markdown:
+            "A ball is thrown straight upward at $v_0 = 20\\text{ m/s}$ ($g = 10\\text{ m/s}^2$).",
           svg: '<svg viewBox="0 0 100 100"><circle cx="50" cy="80" r="8" fill="#2ea06a" /></svg>',
         },
         questions: [
@@ -258,7 +269,10 @@ function buildAllTypesQuiz(): QuizDocumentV1 {
                 "Kinetic energy converts continuously into gravitational potential energy while total mechanical energy stays constant (neglecting air resistance).",
               rubric: [
                 { criterion: "Identifies KE -> GPE transfer", points: 2 },
-                { criterion: "States total mechanical energy is conserved", points: 2 },
+                {
+                  criterion: "States total mechanical energy is conserved",
+                  points: 2,
+                },
               ],
               keywords: ["kinetic energy", "potential energy", "conserved"],
             },
@@ -337,7 +351,13 @@ async function mintOAuthToken(options: {
     expires_in: number;
     scope: string;
   };
-  return { clientId: client.client_id, redirectUri, code, codeVerifier, tokens };
+  return {
+    clientId: client.client_id,
+    redirectUri,
+    code,
+    codeVerifier,
+    tokens,
+  };
 }
 
 async function mcpCall(
@@ -930,10 +950,17 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
     const toolsList = (await (
       await mcpCall(aliceFull.tokens.access_token, "tools/list")
     ).json()) as {
-      result: { tools: Array<{ name: string; annotations: Record<string, unknown> }> };
+      result: {
+        tools: Array<{
+          name: string;
+          inputSchema: Record<string, unknown>;
+          annotations: Record<string, unknown>;
+        }>;
+      };
     };
     const toolNames = toolsList.result.tools.map((t) => t.name);
     for (const expected of [
+      "get_quiz_schema",
       "list_documents",
       "search_documents",
       "get_document",
@@ -952,6 +979,80 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
       expect(toolNames).toContain(expected);
     }
 
+    // create_quiz and patch_quiz expose self-describing inputSchemas for clients without resources
+    const createQuizTool = toolsList.result.tools.find(
+      (t) => t.name === "create_quiz",
+    )!;
+    const quizSchemaProp = (
+      createQuizTool.inputSchema.properties as Record<
+        string,
+        Record<string, unknown>
+      >
+    ).quiz;
+    expect(quizSchemaProp.required).toEqual(["title", "items"]);
+
+    // Tool-based schema discovery works even for read-only tokens & clients without resources/read
+    const schemaToolRes = (await (
+      await mcpCall(aliceReadOnly.tokens.access_token, "tools/call", {
+        name: "get_quiz_schema",
+        arguments: {},
+      })
+    ).json()) as {
+      result: {
+        isError: boolean;
+        structuredContent: {
+          questionTypes: Record<string, unknown>;
+          patchOperations: Record<string, unknown>;
+        };
+      };
+    };
+    expect(schemaToolRes.result.isError).toBe(false);
+    expect(schemaToolRes.result.structuredContent.questionTypes).toHaveProperty(
+      "mcq_single",
+    );
+    expect(schemaToolRes.result.structuredContent.patchOperations).toBeTruthy();
+
+    const filteredSchemaRes = (await (
+      await mcpCall(aliceReadOnly.tokens.access_token, "tools/call", {
+        name: "get_quiz_schema",
+        arguments: { section: "mcq_single" },
+      })
+    ).json()) as {
+      result: {
+        isError: boolean;
+        structuredContent: { type: string; example: unknown };
+      };
+    };
+    expect(filteredSchemaRes.result.isError).toBe(false);
+    expect(filteredSchemaRes.result.structuredContent.type).toBe("mcq_single");
+
+    // Validation errors on invalid quiz items must report exact field paths + schema hint
+    const badQuizRes = (await (
+      await mcpCall(aliceFull.tokens.access_token, "tools/call", {
+        name: "create_quiz",
+        arguments: {
+          quiz: {
+            title: "Python Basics",
+            items: [
+              {
+                id: "q1",
+                type: "mcq_single",
+                prompt: "What does print() do?",
+                options: ["prints", "loops"],
+                solution: "prints",
+              },
+            ],
+          },
+        },
+      })
+    ).json()) as {
+      result: { isError: boolean; content: Array<{ text: string }> };
+    };
+    expect(badQuizRes.result.isError).toBe(true);
+    expect(badQuizRes.result.content[0].text).toContain("items.0.options.0");
+    expect(badQuizRes.result.content[0].text).toContain("items.0.solution");
+    expect(badQuizRes.result.content[0].text).toContain("get_quiz_schema");
+
     const schemaRes = (await (
       await mcpCall(aliceFull.tokens.access_token, "resources/read", {
         uri: "hd://schemas/quiz-v1",
@@ -965,7 +1066,9 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
         name: "create_quiz",
         arguments: { quiz: buildAllTypesQuiz() },
       })
-    ).json()) as { result: { isError: boolean; content: Array<{ text: string }> } };
+    ).json()) as {
+      result: { isError: boolean; content: Array<{ text: string }> };
+    };
     expect(roCreate.result.isError).toBe(true);
     expect(roCreate.result.content[0].text).toContain("FORBIDDEN");
 
@@ -975,9 +1078,17 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
         name: "create_quiz",
         arguments: { quiz: buildAllTypesQuiz() },
       })
-    ).json()) as { result: { isError: boolean; structuredContent: QuizDocumentResponse } };
+    ).json()) as {
+      result: { isError: boolean; structuredContent: QuizDocumentResponse };
+    };
     expect(createdMcp.result.isError).toBe(false);
     const quizDocId = createdMcp.result.structuredContent.document.id;
+    expect(createdMcp.result.structuredContent.document.appUrl).toBe(
+      `${origin}/documents/${quizDocId}`,
+    );
+    expect(createdMcp.result.structuredContent.document.viewUrl).toBe(
+      `${origin}/documents/${quizDocId}`,
+    );
 
     // Upload + replace + rename + delete HTML via MCP
     const htmlUpload = (await (
@@ -989,9 +1100,25 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
           html: "<!doctype html><html><body>Hi</body></html>",
         },
       })
-    ).json()) as { result: { isError: boolean; structuredContent: { id: string; version: number } } };
+    ).json()) as {
+      result: {
+        isError: boolean;
+        structuredContent: {
+          id: string;
+          version: number;
+          appUrl: string;
+          viewUrl: string;
+        };
+      };
+    };
     expect(htmlUpload.result.isError).toBe(false);
     const htmlId = htmlUpload.result.structuredContent.id;
+    expect(htmlUpload.result.structuredContent.appUrl).toBe(
+      `${origin}/documents/${htmlId}`,
+    );
+    expect(htmlUpload.result.structuredContent.viewUrl).toBe(
+      `http://localhost:8788/d/${htmlId}`,
+    );
 
     const htmlReplace = (await (
       await mcpCall(aliceFull.tokens.access_token, "tools/call", {
@@ -1002,7 +1129,9 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
           html: "<!doctype html><html><body>Updated</body></html>",
         },
       })
-    ).json()) as { result: { isError: boolean; structuredContent: { version: number } } };
+    ).json()) as {
+      result: { isError: boolean; structuredContent: { version: number } };
+    };
     expect(htmlReplace.result.structuredContent.version).toBe(2);
 
     const htmlRename = (await (
@@ -1014,7 +1143,12 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
           title: "MCP Sim Renamed",
         },
       })
-    ).json()) as { result: { isError: boolean; structuredContent: { version: number; title: string } } };
+    ).json()) as {
+      result: {
+        isError: boolean;
+        structuredContent: { version: number; title: string };
+      };
+    };
     expect(htmlRename.result.structuredContent.title).toBe("MCP Sim Renamed");
 
     const htmlDel = (await (
@@ -1031,7 +1165,9 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
         name: "search_documents",
         arguments: { query: "STEM", kind: "quiz" },
       })
-    ).json()) as { result: { structuredContent: { documents: Array<{ id: string }> } } };
+    ).json()) as {
+      result: { structuredContent: { documents: Array<{ id: string }> } };
+    };
     expect(searchRes.result.structuredContent.documents[0].id).toBe(quizDocId);
 
     // Start & submit attempt with a prompt-injection string inside q_fr!
@@ -1102,9 +1238,13 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
           items: [{ questionId: "q_mcq1", pointsAwarded: 2 }],
         },
       })
-    ).json()) as { result: { isError: boolean; content: Array<{ text: string }> } };
+    ).json()) as {
+      result: { isError: boolean; content: Array<{ text: string }> };
+    };
     expect(tamperAuto.result.isError).toBe(true);
-    expect(tamperAuto.result.content[0].text).toContain("AUTO_GRADED_IMMUTABLE");
+    expect(tamperAuto.result.content[0].text).toContain(
+      "AUTO_GRADED_IMMUTABLE",
+    );
 
     // Valid save_attempt_feedback: grades free_response + adds coaching note on objective q_mcq1 without altering score
     const gradeOk = (await (
@@ -1112,7 +1252,8 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
         name: "save_attempt_feedback",
         arguments: {
           attemptId: attSubmitted.id,
-          overallFeedback: "Review the power rule and write real physics explanations.",
+          overallFeedback:
+            "Review the power rule and write real physics explanations.",
           items: [
             {
               questionId: "q_fr",
@@ -1141,7 +1282,9 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
         name: "get_attempt_detail",
         arguments: { attemptId: attSubmitted.id },
       })
-    ).json()) as { result: { isError: boolean; content: Array<{ text: string }> } };
+    ).json()) as {
+      result: { isError: boolean; content: Array<{ text: string }> };
+    };
     expect(bobRead.result.isError).toBe(true);
     expect(bobRead.result.content[0].text).toContain("NOT_FOUND");
 
@@ -1160,7 +1303,9 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
           overallFeedback: "Trying to overwrite assigned exam",
         },
       })
-    ).json()) as { result: { isError: boolean; content: Array<{ text: string }> } };
+    ).json()) as {
+      result: { isError: boolean; content: Array<{ text: string }> };
+    };
     expect(assignedMutate.result.isError).toBe(true);
     expect(assignedMutate.result.content[0].text).toContain(
       "ASSIGNED_EXAM_PROTECTED",
@@ -1172,7 +1317,9 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
         name: "get_missed_questions",
         arguments: {},
       })
-    ).json()) as { result: { isError: boolean; structuredContent: MistakeBankResponse } };
+    ).json()) as {
+      result: { isError: boolean; structuredContent: MistakeBankResponse };
+    };
     expect(missedMcp.result.isError).toBe(false);
     expect(missedMcp.result.structuredContent.totalCount).toBeGreaterThan(0);
 
@@ -1181,7 +1328,9 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
         name: "get_growth_summary",
         arguments: { days: 30 },
       })
-    ).json()) as { result: { isError: boolean; structuredContent: GrowthSummaryResponse } };
+    ).json()) as {
+      result: { isError: boolean; structuredContent: GrowthSummaryResponse };
+    };
     expect(growthMcp.result.isError).toBe(false);
     expect(growthMcp.result.structuredContent.totals.attemptCount).toBe(1);
   });
@@ -1236,6 +1385,12 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
       body: JSON.stringify({ visibility: "unlisted" }),
     });
     expect(patchRes.status).toBe(200);
+    const patchedUnlisted = (await patchRes.json()) as {
+      appUrl: string;
+      viewUrl: string;
+    };
+    expect(patchedUnlisted.appUrl).toBe(`${origin}/documents/${docId}`);
+    expect(patchedUnlisted.viewUrl).toBe(`${origin}/q/${docId}`);
 
     // Content worker /d/:id redirects to ${ADMIN_ORIGIN}/q/:id
     const redirectRes = await content.fetch(

@@ -246,8 +246,16 @@ export const StimulusGroupSchema = z.object({
 
 export type StimulusGroup = z.infer<typeof StimulusGroupSchema>;
 
-export const QuizItemSchema = z.union([
-  Tier1QuestionSchema,
+export const QuizItemSchema = z.discriminatedUnion("type", [
+  McqSingleQuestionSchema,
+  McqMultiQuestionSchema,
+  TrueFalseQuestionSchema,
+  FillBlankQuestionSchema,
+  ShortAnswerQuestionSchema,
+  NumericQuestionSchema,
+  MatchingQuestionSchema,
+  OrderingQuestionSchema,
+  FreeResponseQuestionSchema,
   StimulusGroupSchema,
 ]);
 
@@ -542,13 +550,22 @@ export const QuizDocumentV1Schema = z
 
 export type QuizDocumentV1 = z.infer<typeof QuizDocumentV1Schema>;
 
-export type PublicMcqOption = Omit<z.infer<typeof McqOptionSchema>, "explanation">;
+export type PublicMcqOption = Omit<
+  z.infer<typeof McqOptionSchema>,
+  "explanation"
+>;
 
 export type PublicTier1Question =
-  | (Omit<z.infer<typeof McqSingleQuestionSchema>, "solution" | "explanation" | "options"> & {
+  | (Omit<
+      z.infer<typeof McqSingleQuestionSchema>,
+      "solution" | "explanation" | "options"
+    > & {
       options: PublicMcqOption[];
     })
-  | (Omit<z.infer<typeof McqMultiQuestionSchema>, "solution" | "explanation" | "options"> & {
+  | (Omit<
+      z.infer<typeof McqMultiQuestionSchema>,
+      "solution" | "explanation" | "options"
+    > & {
       options: PublicMcqOption[];
     })
   | Omit<z.infer<typeof TrueFalseQuestionSchema>, "solution" | "explanation">
@@ -557,7 +574,10 @@ export type PublicTier1Question =
   | Omit<z.infer<typeof NumericQuestionSchema>, "solution" | "explanation">
   | Omit<z.infer<typeof MatchingQuestionSchema>, "solution" | "explanation">
   | Omit<z.infer<typeof OrderingQuestionSchema>, "solution" | "explanation">
-  | Omit<z.infer<typeof FreeResponseQuestionSchema>, "solution" | "explanation">;
+  | Omit<
+      z.infer<typeof FreeResponseQuestionSchema>,
+      "solution" | "explanation"
+    >;
 
 export interface PublicStimulusGroup extends Omit<StimulusGroup, "questions"> {
   questions: PublicTier1Question[];
@@ -573,13 +593,10 @@ function stripQuestionSolution(
   q: Tier1Question,
   options: { stripHints?: boolean } = {},
 ): PublicTier1Question {
-  const {
-    solution: _solution,
-    explanation: _explanation,
-    hint,
-    ...rest
-  } = q;
-  const base = options.stripHints ? rest : { ...rest, ...(hint ? { hint } : {}) };
+  const { solution: _solution, explanation: _explanation, hint, ...rest } = q;
+  const base = options.stripHints
+    ? rest
+    : { ...rest, ...(hint ? { hint } : {}) };
   if (q.type === "mcq_single" || q.type === "mcq_multi") {
     return {
       ...base,
@@ -683,7 +700,12 @@ export const QuizPatchOperationSchema = z.discriminatedUnion("op", [
     op: z.literal("update_metadata"),
     title: NonEmptyText(200).optional(),
     description: z.string().trim().max(2000).nullable().optional(),
-    subject: z.string().trim().max(QUIZ_MAX_SUBJECT_LENGTH).nullable().optional(),
+    subject: z
+      .string()
+      .trim()
+      .max(QUIZ_MAX_SUBJECT_LENGTH)
+      .nullable()
+      .optional(),
     tags: z
       .array(z.string().trim().min(1).max(QUIZ_MAX_TAG_LENGTH))
       .max(QUIZ_MAX_TAGS)
@@ -737,21 +759,30 @@ export const QUIZ_V1_SCHEMA_DOC = {
   schemaVersion: 1,
   summary:
     "Bonsai structured quiz format (quiz-v1). Supports 9 Tier-1 question types + stimulus_group wrapper. Markdown and KaTeX ($inline$, $$block$$) are supported in prompts, options, passages, and explanations. Inline SVG is sanitized on render.",
+  rules: [
+    "Top-level object MUST use 'title' and 'items' (NOT 'questions'). 'schemaVersion': 1 and 'kind': 'quiz' are included by default.",
+    "Every item/question 'id' and option/blank/left/right 'id' must match ^[A-Za-z0-9_-]{1,64}$ and be unique across the quiz.",
+    "Each question uses 'prompt' (NOT 'question'), 'points' (positive number, default 1), and 'solution' (object whose shape depends on 'type').",
+    "For mcq_single / mcq_multi, 'options' is an array of { id, text, explanation? } objects (min 2), NOT plain strings.",
+    "For fill_blank, every blank id in 'blanks' must appear as {{blankId}} in 'template' and as a key in 'solution.answers'.",
+    "For true_false, 'solution.answer' is 'true' | 'false' | 'not_given' (string, NOT boolean; 'not_given' requires allowNotGiven: true).",
+  ],
   topLevel: {
     schemaVersion: 1,
     kind: "quiz",
-    title: "string (1-200 chars)",
+    title: "string (required, 1-200 chars)",
     description: "optional Markdown string",
     subject: "optional string (e.g. 'Physics', 'Calculus')",
     tags: ["optional", "string[]"],
     settings: {
-      defaultMode: "'practice' | 'exam'",
-      timeLimitSec: "optional integer seconds or null",
-      shuffleQuestions: "optional boolean",
-      showHintsInPractice: "optional boolean",
-      allowSelfGradeInPractice: "optional boolean",
+      defaultMode: "'practice' | 'exam' (default 'practice')",
+      timeLimitSec: "optional integer seconds (30-86400) or null",
+      shuffleQuestions: "optional boolean (default false)",
+      showHintsInPractice: "optional boolean (default true)",
+      allowSelfGradeInPractice: "optional boolean (default true)",
     },
-    items: "Array<Tier1Question | StimulusGroup> (1-200 total leaf questions)",
+    items:
+      "Array<Tier1Question | StimulusGroup> (required, 1-200 total leaf questions)",
   },
   questionTypes: {
     mcq_single: {
@@ -785,7 +816,10 @@ export const QUIZ_V1_SCHEMA_DOC = {
       type: "true_false",
       prompt: "Sound travels faster in air than in steel.",
       allowNotGiven: false,
-      solution: { answer: "false", explanation: "Steel is much denser/stiffer." },
+      solution: {
+        answer: "false",
+        explanation: "Steel is much denser/stiffer.",
+      },
     },
     fill_blank: {
       id: "q4",
@@ -850,8 +884,15 @@ export const QUIZ_V1_SCHEMA_DOC = {
         modelAnswer:
           "High thermal energy disrupts hydrogen bonds and weak interactions maintaining the enzyme's tertiary structure, altering the active site shape so substrates can no longer bind.",
         rubric: [
-          { criterion: "Mentions disruption of bonds/tertiary structure", points: 2 },
-          { criterion: "Links active site deformation to loss of substrate binding", points: 2 },
+          {
+            criterion: "Mentions disruption of bonds/tertiary structure",
+            points: 2,
+          },
+          {
+            criterion:
+              "Links active site deformation to loss of substrate binding",
+            points: 2,
+          },
         ],
         keywords: ["active site", "tertiary structure", "hydrogen bonds"],
       },
@@ -862,9 +903,64 @@ export const QUIZ_V1_SCHEMA_DOC = {
       title: "Kinematics Passage",
       topic: "Kinematics",
       stimulus: {
-        markdown: "A ball is thrown vertically upward with $v_0 = 20\\text{ m/s}$ ($g = 10\\text{ m/s}^2$).",
+        markdown:
+          "A ball is thrown vertically upward with $v_0 = 20\\text{ m/s}$ ($g = 10\\text{ m/s}^2$).",
       },
-      questions: ["Array of Tier1Question objects (cannot nest stimulus_group)"],
+      questions: [
+        "Array of Tier1Question objects (cannot nest stimulus_group)",
+      ],
     },
+  },
+  patchOperations: {
+    description:
+      "Operations array passed to patch_quiz({ documentId, expectedVersion, operations, changeSummary? }).",
+    examples: [
+      {
+        op: "update_metadata",
+        title: "New Quiz Title",
+        description: "Optional updated description (or null to clear)",
+        subject: "Python",
+        tags: ["python", "basics"],
+      },
+      {
+        op: "update_settings",
+        settings: {
+          defaultMode: "exam",
+          timeLimitSec: 900,
+          shuffleQuestions: true,
+        },
+      },
+      {
+        op: "add_item",
+        index: 0,
+        groupId: "optional_stimulus_group_id",
+        item: {
+          id: "q_new",
+          type: "mcq_single",
+          prompt: "Which keyword defines a function in Python?",
+          options: [
+            { id: "a", text: "`def`" },
+            { id: "b", text: "`func`" },
+          ],
+          solution: { optionId: "a" },
+        },
+      },
+      {
+        op: "update_question",
+        questionId: "q_new",
+        question: {
+          id: "q_new",
+          type: "mcq_single",
+          prompt: "Updated prompt text",
+          options: [
+            { id: "a", text: "`def`" },
+            { id: "b", text: "`function`" },
+          ],
+          solution: { optionId: "a" },
+        },
+      },
+      { op: "remove_question", questionId: "q_old" },
+      { op: "reorder_items", itemIds: ["q2", "q1"] },
+    ],
   },
 } as const;

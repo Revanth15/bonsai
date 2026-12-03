@@ -167,7 +167,9 @@ describe("Stage 2: Email + Password Auth, Google OAuth, Host-Only Cookies & Mult
     )
       .bind(alice.user.id)
       .first<{ password: string | null }>();
-    expect(acctRow?.password).toMatch(/^pbkdf2_sha256\$100000\$[0-9a-f]+\$[0-9a-f]+$/);
+    expect(acctRow?.password).toMatch(
+      /^pbkdf2_sha256\$100000\$[0-9a-f]+\$[0-9a-f]+$/,
+    );
     expect(acctRow?.password).not.toContain("super-secure-password-123");
 
     // Verify personal workspace was automatically provisioned.
@@ -509,7 +511,9 @@ describe("Stage 2: Ed25519 Viewer JWTs, Content Isolation, Edge Hydration & Lega
       .replace(/\//g, "_")
       .replace(/=+$/, "");
     const algNoneRes = await content.fetch(
-      new Request(`${doc1.viewUrl}?vt=${algNoneHeader}.${parts[1]}.${parts[2]}`),
+      new Request(
+        `${doc1.viewUrl}?vt=${algNoneHeader}.${parts[1]}.${parts[2]}`,
+      ),
       contentEnv,
     );
     expect(algNoneRes.status).toBe(401);
@@ -717,7 +721,9 @@ describe("Stage 2: Ed25519 Viewer JWTs, Content Isolation, Edge Hydration & Lega
       },
     );
     expect(overwriteClaim.status).toBe(200);
-    expect(((await overwriteClaim.json()) as ClaimStateResponse).state.data).toEqual({
+    expect(
+      ((await overwriteClaim.json()) as ClaimStateResponse).state.data,
+    ).toEqual({
       format: "localStorage-v1",
       items: { answer: "Replacement Value" },
     });
@@ -866,14 +872,17 @@ describe("Stage 2: API Keys, Scopes, KV Rate Limiting, Production Fail-Closed & 
 
     // 2. Production fail-closed checks (never fall back to dev keys on non-localhost origins).
     expect(() =>
-      core.resolveViewerPrivateKeyJwk(undefined, "https://admin.111416.xyz"),
+      core.resolveViewerPrivateKeyJwk(undefined, "https://app.mybonsai.space"),
     ).toThrow(/VIEWER_JWT_PRIVATE_KEY/);
     expect(() =>
-      core.resolveViewerPublicKeyJwk(undefined, "https://111416.xyz"),
+      core.resolveViewerPublicKeyJwk(
+        undefined,
+        "https://content.mybonsai.space",
+      ),
     ).toThrow(/VIEWER_JWT_PUBLIC_KEY/);
-    expect(() =>
-      resolveAuthSecret({}, "https://admin.111416.xyz"),
-    ).toThrow(/BETTER_AUTH_SECRET/);
+    expect(() => resolveAuthSecret({}, "https://app.mybonsai.space")).toThrow(
+      /BETTER_AUTH_SECRET/,
+    );
 
     // 3. Generated storage SDK contains zero XMLHttpRequest calls.
     expect(STORAGE_SDK_JS).not.toContain("XMLHttpRequest");

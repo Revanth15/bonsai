@@ -4,12 +4,12 @@ import { Check, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import type { SessionResponse } from "../../../../../packages/contracts/src/index";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
-import {
-  getOAuthAuthorizeInfo,
-  submitOAuthAuthorizeDecision,
-} from "@/lib/api";
+import { getOAuthAuthorizeInfo, submitOAuthAuthorizeDecision } from "@/lib/api";
 
-const SCOPE_LABELS: Record<string, { label: string; desc: string; sensitive?: boolean }> = {
+const SCOPE_LABELS: Record<
+  string,
+  { label: string; desc: string; sensitive?: boolean }
+> = {
   "documents:read": {
     label: "Read documents & quizzes",
     desc: "List, search, and read HTML documents and structured quizzes in the chosen workspace.",
@@ -33,11 +33,7 @@ const SCOPE_LABELS: Record<string, { label: string; desc: string; sensitive?: bo
   },
 };
 
-export function OAuthConsentScreen({
-  session,
-}: {
-  session: SessionResponse;
-}) {
+export function OAuthConsentScreen({ session }: { session: SessionResponse }) {
   const search = window.location.search;
   const sp = new URLSearchParams(search);
 
@@ -87,10 +83,10 @@ export function OAuthConsentScreen({
   })();
 
   return (
-    <div className="auth-canvas flex min-h-dvh w-full items-center justify-center p-4">
+    <div className="auth-canvas flex h-dvh w-full overflow-y-auto overscroll-y-contain p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
       <div
         id="oauth-consent-card"
-        className="w-full max-w-[460px] rounded-2xl border border-border-strong bg-surface-elevated p-6 shadow-2xl"
+        className="library-scroll m-auto max-h-full w-full max-w-[460px] overflow-y-auto overscroll-y-contain rounded-2xl border border-border-strong bg-surface-elevated p-5 shadow-2xl sm:p-6"
       >
         <div className="mb-4 flex items-center gap-2.5">
           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
@@ -130,11 +126,14 @@ export function OAuthConsentScreen({
               </div>
               <div className="mt-0.5 text-[11.5px] text-secondary">
                 wants to connect to your Bonsai Remote MCP server (
-                <code className="font-mono text-[11px]">{info.resource}</code>)
+                <code className="font-mono text-[11px] break-all">
+                  {info.resource}
+                </code>
+                )
               </div>
               <div className="mt-1 text-[11px] text-muted-foreground">
                 Redirect target:{" "}
-                <code className="font-mono">{redirectHost}</code>
+                <code className="font-mono break-all">{redirectHost}</code>
               </div>
             </div>
 

@@ -43,7 +43,10 @@ const request = (path: string, init?: RequestInit) => {
   if (authCookie && !headers.has("cookie") && !headers.has("authorization")) {
     headers.set("cookie", authCookie);
   }
-  return management.fetch(new Request(origin + path, { ...init, headers }), bindings);
+  return management.fetch(
+    new Request(origin + path, { ...init, headers }),
+    bindings,
+  );
 };
 const html =
   '\uFEFF<!doctype html>\r\n<meta charset="utf-8"><h1>你好 🌱</h1><style>h1{color:green}</style><script>localStorage.setItem("hello","world")</script>\n';
@@ -82,9 +85,9 @@ beforeAll(async () => {
     .map((c) => c.split(";")[0].trim())
     .filter(Boolean)
     .join("; ");
-  const session = (await (
-    await request("/v1/session")
-  ).json()) as { activeWorkspace: { id: string } };
+  const session = (await (await request("/v1/session")).json()) as {
+    activeWorkspace: { id: string };
+  };
   authWorkspaceId = session.activeWorkspace.id;
   const createdKey = (await (
     await request("/v1/api-keys", {
@@ -333,8 +336,8 @@ it("uses the custom-domain configuration for viewer URLs and frame isolation", a
   }
   const adminOrigin = `https://${managementConfig.routes[0].pattern}`;
   const contentOrigin = `https://${contentConfig.routes[0].pattern}`;
-  expect(adminOrigin).toBe("https://admin.111416.xyz");
-  expect(contentOrigin).toBe("https://111416.xyz");
+  expect(adminOrigin).toBe("https://app.mybonsai.space");
+  expect(contentOrigin).toBe("https://content.mybonsai.space");
   expect(adminOrigin).not.toBe(contentOrigin);
   const response = await management.fetch(
     new Request(`${adminOrigin}/v1/documents`, {

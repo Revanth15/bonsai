@@ -7,8 +7,7 @@ info:
     browser CORS support. HTML is served on a separate content origin. Mutation
     versions apply to both metadata and content changes.
 servers:
-  - url: https://admin.111416.xyz
-  - url: https://staging.111416.xyz
+  - url: https://app.mybonsai.space
   - url: http://localhost:8787
 paths:
   /health:

@@ -21,6 +21,7 @@ import {
   type AccountDialogTab,
 } from "@/components/account-settings-dialog";
 import { CommandMenu } from "@/components/command-menu";
+import { NotFoundState } from "@/components/not-found-state";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { DocumentDetail } from "@/components/document-detail";
 import { PlanBillingDialog } from "@/components/plan-billing-dialog";
@@ -36,6 +37,7 @@ import { usePreviewZoom } from "@/hooks/use-preview-zoom";
 import { useSidebar } from "@/hooks/use-sidebar";
 import { useTheme } from "@/hooks/use-theme";
 import {
+  ApiClientError,
   createDocument,
   createQuiz,
   deleteDocument,
@@ -116,7 +118,10 @@ export function LibraryPage({
       void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
     } else if (billingStatus === "canceled") {
       toast.info("Checkout canceled — your plan was not changed.");
-    } else if (billingStatus === "portal" || billingStatus === "portal_return") {
+    } else if (
+      billingStatus === "portal" ||
+      billingStatus === "portal_return"
+    ) {
       void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
       void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
     }
@@ -230,7 +235,13 @@ export function LibraryPage({
   }, [listQuery.error]);
 
   useEffect(() => {
-    if (detailQuery.error) {
+    if (
+      detailQuery.error &&
+      !(
+        detailQuery.error instanceof ApiClientError &&
+        detailQuery.error.status === 404
+      )
+    ) {
       toast.error(
         detailQuery.error instanceof Error
           ? detailQuery.error.message
@@ -276,7 +287,9 @@ export function LibraryPage({
   const activeOpenUrl = useMemo<string>(() => {
     if (!selected) return "";
     if (selected.kind === "quiz") {
-      return `${window.location.origin}/q/${encodeURIComponent(selected.id)}`;
+      return selected.visibility === "unlisted"
+        ? `${window.location.origin}/q/${encodeURIComponent(selected.id)}`
+        : `${window.location.origin}/documents/${encodeURIComponent(selected.id)}`;
     }
     if (selectedState && selectedState.mode === "link") {
       if (selected.visibility === "unlisted") return selectedState.viewUrl;
@@ -852,30 +865,27 @@ export function LibraryPage({
                 )}
               >
                 {selectedId ? (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-background p-6 text-center sm:p-10">
-                    {detailQuery.isError ? (
-                      <>
-                        <p className="m-0 text-[13px] text-destructive">
-                          {detailQuery.error instanceof Error
-                            ? detailQuery.error.message
-                            : "Unable to load document."}
-                        </p>
-                        <Button
-                          type="button"
-                          variant="default"
-                          onClick={handleGoHome}
-                        >
-                          Back to home
-                        </Button>
-                      </>
-                    ) : (
+                  detailQuery.isError ? (
+                    <NotFoundState
+                      code="404"
+                      badge="404 · Not found or no access"
+                      heading="This isn’t the document you’re looking for"
+                      description="This document doesn’t exist in your active workspace, was deleted, or belongs to an account you don’t have access to."
+                      footnote="If this document belongs to a different workspace you’re a member of, switch workspaces from the sidebar menu."
+                      primaryAction={{
+                        label: "Back to Library",
+                        onClick: handleGoHome,
+                      }}
+                    />
+                  ) : (
+                    <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-background p-6 text-center sm:p-10">
                       <p className="m-0 text-[13px] text-muted-foreground">
                         {activeAttemptId
                           ? "Loading attempt…"
                           : "Loading document…"}
                       </p>
-                    )}
-                  </div>
+                    </div>
+                  )
                 ) : insightsOpen ? (
                   <StudyInsights
                     days={studyDays}

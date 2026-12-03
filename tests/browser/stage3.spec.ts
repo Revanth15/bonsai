@@ -264,13 +264,34 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
     resource: "http://localhost:8787/mcp",
   });
 
+  const originalViewport = page.viewportSize() ?? { width: 1280, height: 720 };
+  await page.setViewportSize({ width: 375, height: 420 });
   await page.goto(`/oauth/authorize?${authorizeParams.toString()}`);
   await expect(page.locator("#oauth-consent-card")).toBeVisible();
   await expect(page.locator("#oauth-consent-card")).toContainText(
     "Playwright MCP Tutor",
   );
+  // On a compact screen, #oauth-consent-card itself must be scrollable so Approve is reachable
+  const scrollMetrics = await page
+    .locator("#oauth-consent-card")
+    .evaluate((el) => {
+      const before = el.scrollTop;
+      el.scrollTop = el.scrollHeight;
+      return {
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        before,
+        after: el.scrollTop,
+      };
+    });
+  expect(scrollMetrics.scrollHeight).toBeGreaterThan(
+    scrollMetrics.clientHeight,
+  );
+  expect(scrollMetrics.after).toBeGreaterThan(scrollMetrics.before);
+  await page.locator("#oauth-approve-btn").scrollIntoViewIfNeeded();
   await page.locator("#oauth-approve-btn").click();
   await page.waitForURL((u) => u.pathname === "/health");
+  await page.setViewportSize(originalViewport);
 
   const redirectedUrl = new URL(page.url());
   expect(redirectedUrl.searchParams.get("state")).toBe("pw_state_99");

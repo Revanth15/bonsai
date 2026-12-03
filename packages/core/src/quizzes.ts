@@ -40,30 +40,75 @@ import {
   validateVisibility,
 } from "./validation";
 
-function formatZodIssues(
-  issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>,
-): string {
-  return issues
+interface ZodIssueLike {
+  code?: string;
+  path: PropertyKey[];
+  message: string;
+  errors?: ReadonlyArray<ReadonlyArray<ZodIssueLike>>;
+}
+
+function flattenZodIssues(
+  issues: ReadonlyArray<ZodIssueLike>,
+  prefix: PropertyKey[] = [],
+  depth = 0,
+): Array<{ path: string; message: string }> {
+  const out: Array<{ path: string; message: string }> = [];
+  for (const issue of issues) {
+    const fullPath = [...prefix, ...issue.path];
+    if (
+      issue.code === "invalid_union" &&
+      Array.isArray(issue.errors) &&
+      issue.errors.length > 0 &&
+      depth < 3
+    ) {
+      const branchMessages = issue.errors
+        .slice(0, 3)
+        .map((branch) =>
+          flattenZodIssues(branch, fullPath, depth + 1)
+            .slice(0, 3)
+            .map((b) =>
+              b.path && b.path !== fullPath.map(String).join(".")
+                ? `${b.path}: ${b.message}`
+                : b.message,
+            )
+            .join(", "),
+        )
+        .filter(Boolean);
+      if (branchMessages.length > 0) {
+        out.push({
+          path: fullPath.map(String).join("."),
+          message: branchMessages.join(" OR "),
+        });
+        continue;
+      }
+    }
+    out.push({
+      path: fullPath.map(String).join("."),
+      message: issue.message,
+    });
+  }
+  return out;
+}
+
+function formatZodIssues(issues: ReadonlyArray<ZodIssueLike>): string {
+  return flattenZodIssues(issues)
     .slice(0, 8)
-    .map((issue) => {
-      const path = issue.path.map(String).join(".");
-      return path ? `${path}: ${issue.message}` : issue.message;
-    })
+    .map((issue) =>
+      issue.path ? `${issue.path}: ${issue.message}` : issue.message,
+    )
     .join("; ");
 }
 
 export function parseQuizDocumentV1(input: unknown): QuizDocumentV1 {
   const parsed = QuizDocumentV1Schema.safeParse(input);
   if (!parsed.success) {
+    const detailedIssues = flattenZodIssues(parsed.error.issues);
     throw new ApiError(
       400,
       "INVALID_QUIZ_SCHEMA",
       `Invalid quiz-v1 payload: ${formatZodIssues(parsed.error.issues)}`,
       {
-        issues: parsed.error.issues.slice(0, 12).map((i) => ({
-          path: i.path.map(String).join("."),
-          message: i.message,
-        })),
+        issues: detailedIssues.slice(0, 12),
       },
     );
   }
@@ -283,7 +328,7 @@ export async function createQuiz(
   }
 
   return {
-    document: toDocumentMetadata(docRow, ctx.contentBaseUrl),
+    document: toDocumentMetadata(docRow, ctx.contentBaseUrl, ctx.appBaseUrl),
     quiz: normalizedQuiz,
     solutionsStripped: false,
   };
@@ -325,7 +370,11 @@ export async function loadQuizByR2Key(
   try {
     parsedJson = JSON.parse(rawText);
   } catch {
-    throw new ApiError(500, "INVALID_STORED_QUIZ", "Stored quiz JSON is corrupt.");
+    throw new ApiError(
+      500,
+      "INVALID_STORED_QUIZ",
+      "Stored quiz JSON is corrupt.",
+    );
   }
   return parseQuizDocumentV1(parsedJson);
 }
@@ -409,7 +458,7 @@ export async function getQuizDocument(
     : fullQuiz;
 
   return {
-    document: toDocumentMetadata(doc, ctx.contentBaseUrl),
+    document: toDocumentMetadata(doc, ctx.contentBaseUrl, ctx.appBaseUrl),
     quiz: payload,
     solutionsStripped: shouldStrip,
   };
@@ -523,7 +572,7 @@ async function saveNewQuizVersion(
   }
 
   return {
-    document: toDocumentMetadata(updated, ctx.contentBaseUrl),
+    document: toDocumentMetadata(updated, ctx.contentBaseUrl, ctx.appBaseUrl),
     quiz: nextQuiz,
     solutionsStripped: false,
   };
@@ -567,7 +616,13 @@ export async function replaceQuiz(
     );
   }
 
-  return saveNewQuizVersion(ctx, current, expectedVersion, nextQuiz, changeSummary);
+  return saveNewQuizVersion(
+    ctx,
+    current,
+    expectedVersion,
+    nextQuiz,
+    changeSummary,
+  );
 }
 
 function applyQuizPatchOperations(
@@ -773,7 +828,11 @@ export async function patchQuiz(
     );
   }
 
-  const currentQuiz = await loadPinnedQuizVersion(ctx, current, current.version);
+  const currentQuiz = await loadPinnedQuizVersion(
+    ctx,
+    current,
+    current.version,
+  );
   const nextQuiz = applyQuizPatchOperations(
     currentQuiz,
     parsedPatch.data.operations,
@@ -782,14 +841,21 @@ export async function patchQuiz(
     parsedPatch.data.changeSummary ??
     `Patched quiz (${parsedPatch.data.operations.length} op${parsedPatch.data.operations.length === 1 ? "" : "s"})`;
 
-  return saveNewQuizVersion(ctx, current, expectedVersion, nextQuiz, changeSummary);
+  return saveNewQuizVersion(
+    ctx,
+    current,
+    expectedVersion,
+    nextQuiz,
+    changeSummary,
+  );
 }
 
 function toPublicUnlistedMetadata(
   row: store.DocumentMetadataRow,
   contentBaseUrl: string,
+  appBaseUrl?: string,
 ): DocumentMetadata {
-  const meta = toDocumentMetadata(row, contentBaseUrl);
+  const meta = toDocumentMetadata(row, contentBaseUrl, appBaseUrl);
   return {
     ...meta,
     workspaceId: "",
@@ -850,7 +916,7 @@ export async function getPublicUnlistedQuiz(
   const fullQuiz = await loadPinnedQuizVersion(ctx, row, row.version);
   const stripped = stripQuizSolutions(fullQuiz, { stripHints: false });
   return {
-    document: toPublicUnlistedMetadata(row, ctx.contentBaseUrl),
+    document: toPublicUnlistedMetadata(row, ctx.contentBaseUrl, ctx.appBaseUrl),
     quiz: stripped,
     solutionsStripped: true,
   };
@@ -909,7 +975,9 @@ export async function gradePublicUnlistedQuiz(
     feedback: null,
     answeredAt: now,
   }));
-  const pendingManualCount = items.filter((i) => i.gradedBy === "pending").length;
+  const pendingManualCount = items.filter(
+    (i) => i.gradedBy === "pending",
+  ).length;
   const scorePercent =
     graded.maxScore > 0
       ? Math.round((graded.finalScore / graded.maxScore) * 1000) / 10

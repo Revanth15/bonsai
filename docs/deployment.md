@@ -1,20 +1,18 @@
 # Deployment and recovery
 
-Account: `73f4acbc448db5d9ccf3b78c26120e0c`. All deployed endpoints use the active `111416.xyz` zone.
+Account: `73f4acbc448db5d9ccf3b78c26120e0c`. All deployed endpoints use the active `mybonsai.space` zone.
 
-| Environment | Admin and API              | HTML viewer                                      |
-| ----------- | -------------------------- | ------------------------------------------------ |
-| Production  | https://admin.111416.xyz   | https://111416.xyz/d/DOCUMENT_ID                 |
-| Staging     | https://staging.111416.xyz | https://staging-content.111416.xyz/d/DOCUMENT_ID |
+| Environment | App and API                | HTML viewer                                  |
+| ----------- | -------------------------- | -------------------------------------------- |
+| Production  | https://app.mybonsai.space | https://content.mybonsai.space/d/DOCUMENT_ID |
 
 Wrangler manages each hostname as a Worker Custom Domain, including DNS and certificates. Both Workers set `workers_dev: false` and `preview_urls: false` for each environment, so the former account-subdomain endpoints are disabled. The content Worker accepts only its configured viewing origin.
 
-| Environment | D1 database         | ID                                   |
-| ----------- | ------------------- | ------------------------------------ |
-| Production  | html-daemon         | 09adda9a-09ad-4444-a27f-f7ccbe470b0b |
-| Staging     | html-daemon-staging | 3e3a003a-2493-493f-a4d9-4b25b80af53f |
+| Environment | D1 database | ID                                   |
+| ----------- | ----------- | ------------------------------------ |
+| Production  | html-daemon | 09adda9a-09ad-4444-a27f-f7ccbe470b0b |
 
-Production Workers: `html-daemon`, `html-daemon-content`. Staging Workers have `-staging` appended. Both configurations have explicit per-environment D1 bindings and URL variables. Top-level configuration is for local development. Use the deploy script with an explicit environment to avoid uploading localhost URLs.
+Production Workers: `html-daemon`, `html-daemon-content`. Both configurations have explicit per-environment D1 bindings and URL variables. Top-level configuration is for local development. Use the deploy script (`npm run deploy` or `npm run deploy -- production`) to avoid uploading localhost URLs.
 
 ## Deploy and check
 
@@ -22,7 +20,6 @@ Production Workers: `html-daemon`, `html-daemon-content`. Staging Workers have `
 npm ci
 npm run check
 npx wrangler whoami
-npm run deploy -- staging
 npm run deploy -- production
 ```
 

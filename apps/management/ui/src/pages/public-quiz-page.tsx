@@ -1,17 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { KeyRound, Moon, Sun } from "lucide-react";
+import { KeyRound, Lock, Moon, Sun } from "lucide-react";
 import { Toaster } from "sonner";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
+import { NotFoundState } from "@/components/not-found-state";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { QuizPlayer } from "@/components/quiz/quiz-player";
 import { useTheme } from "@/hooks/use-theme";
-import {
-  ApiClientError,
-  documentKeys,
-  getPublicQuizDocument,
-} from "@/lib/api";
+import { ApiClientError, documentKeys, getPublicQuizDocument } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface PublicQuizPageProps {
@@ -25,9 +22,9 @@ export function PublicQuizPage({
 }: PublicQuizPageProps) {
   const { theme, toggleTheme } = useTheme();
   const [passcodeDraft, setPasscodeDraft] = useState("");
-  const [submittedPasscode, setSubmittedPasscode] = useState<string | undefined>(
-    undefined,
-  );
+  const [submittedPasscode, setSubmittedPasscode] = useState<
+    string | undefined
+  >(undefined);
 
   const publicQuizQuery = useQuery({
     queryKey: [...documentKeys.publicQuiz(documentId), submittedPasscode ?? ""],
@@ -200,25 +197,32 @@ export function PublicQuizPage({
             </form>
           </div>
         ) : publicQuizQuery.error || !data ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-background p-8 text-center">
-            <h1 className="m-0 text-[17px] font-semibold text-foreground">
-              Quiz not available
-            </h1>
-            <p className="m-0 max-w-md text-[13px] text-secondary">
-              {publicQuizQuery.error instanceof Error
-                ? publicQuizQuery.error.message
-                : "This quiz link is private, expired, or does not exist."}
-            </p>
-            <a
-              href="/"
-              className={cn(
-                buttonVariants({ variant: "default" }),
-                "mt-1 no-underline",
-              )}
-            >
-              Go to Bonsai
-            </a>
-          </div>
+          <NotFoundState
+            code={
+              err instanceof ApiClientError && err.status === 410
+                ? "410"
+                : "404"
+            }
+            heading={
+              err instanceof ApiClientError && err.status === 410
+                ? "This quiz link has expired"
+                : "This isn’t the quiz you’re looking for"
+            }
+            description={
+              err instanceof ApiClientError && err.status === 410
+                ? "The owner set an expiration date on this shared quiz link. Ask them for a new link, or open it in your Library if you own it."
+                : "This quiz either doesn’t exist, was deleted, or is private to another workspace. If you’re the owner or have access, sign in to open it in your Library."
+            }
+            primaryAction={{
+              label: authenticated ? "Open in Library" : "Sign in to open",
+              href: `/documents/${encodeURIComponent(documentId)}`,
+              icon: <Lock className="h-3.5 w-3.5" aria-hidden="true" />,
+            }}
+            secondaryAction={{
+              label: "Go to Home",
+              href: "/",
+            }}
+          />
         ) : (
           <QuizPlayer
             document={data.document}

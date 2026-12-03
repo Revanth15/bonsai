@@ -12,6 +12,7 @@ export interface CoreContext {
   actor: ActorContext;
   entitlements: WorkspaceEntitlements;
   contentBaseUrl: string;
+  appBaseUrl?: string;
   waitUntil?: (promise: Promise<unknown>) => void;
   now?: () => string;
 }
@@ -23,6 +24,7 @@ export interface CreateCoreContextInput {
   actor?: ActorContext;
   entitlements?: WorkspaceEntitlements;
   contentBaseUrl: string;
+  appBaseUrl?: string;
   waitUntil?: (promise: Promise<unknown>) => void;
   now?: () => string;
 }
@@ -35,6 +37,7 @@ export function createCoreContext(input: CreateCoreContextInput): CoreContext {
     actor: input.actor ?? createDefaultWorkspaceActor(),
     entitlements: input.entitlements ?? resolveEntitlements("free"),
     contentBaseUrl: input.contentBaseUrl,
+    appBaseUrl: input.appBaseUrl,
     waitUntil: input.waitUntil,
     now: input.now,
   };

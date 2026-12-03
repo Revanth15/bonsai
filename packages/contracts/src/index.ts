@@ -192,6 +192,7 @@ export interface DocumentMetadata {
   hasPasscode: boolean;
   createdAt: string;
   updatedAt: string;
+  appUrl: string;
   viewUrl: string;
   downloadUrl: string;
 }
@@ -302,18 +303,9 @@ export function attemptAttachmentKey(
 // --- Stage 3: Quizzes, Attempts, Analytics & OAuth 2.1 ---
 
 export type AttemptStatus =
-  | "in_progress"
-  | "submitted"
-  | "ai_draft"
-  | "graded"
-  | "returned";
+  "in_progress" | "submitted" | "ai_draft" | "graded" | "returned";
 
-export type GradedBy =
-  | "pending"
-  | "auto"
-  | "self"
-  | "mcp_ai_draft"
-  | "teacher";
+export type GradedBy = "pending" | "auto" | "self" | "mcp_ai_draft" | "teacher";
 
 export interface QuizDocumentResponse {
   document: DocumentMetadata;
@@ -480,11 +472,7 @@ export function buildAiTutorDeepLinks(attemptId: string): AiTutorDeepLinks {
 export type BillingProviderName = "stripe" | "paddle" | "polar";
 export type BillingCycle = "monthly" | "annual" | "semester_pass";
 export type SubscriptionStatus =
-  | "active"
-  | "trialing"
-  | "past_due"
-  | "canceled"
-  | "expired";
+  "active" | "trialing" | "past_due" | "canceled" | "expired";
 export type CheckoutPlanId =
   | "bloom_monthly"
   | "bloom_annual"
