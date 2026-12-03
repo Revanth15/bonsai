@@ -466,7 +466,7 @@ export interface OAuthConnectedTokenList {
 }
 
 export function buildAiTutorDeepLinks(attemptId: string): AiTutorDeepLinks {
-  const prompt = `Use the HTML Daemon MCP to fetch attempt ${attemptId}, grade my open-ended answers against the rubric, save feedback via save_attempt_feedback, and coach me on my weak spots.`;
+  const prompt = `Use the Bonsai MCP to fetch attempt ${attemptId}, grade my open-ended answers against the rubric, save feedback via save_attempt_feedback, and coach me on my weak spots.`;
   const encoded = encodeURIComponent(prompt);
   return {
     prompt,

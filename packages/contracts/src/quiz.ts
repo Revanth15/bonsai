@@ -736,7 +736,7 @@ export const QUIZ_V1_SCHEMA_DOC = {
   uri: "hd://schemas/quiz-v1",
   schemaVersion: 1,
   summary:
-    "Bonsai / HTML Daemon structured quiz format (quiz-v1). Supports 9 Tier-1 question types + stimulus_group wrapper. Markdown and KaTeX ($inline$, $$block$$) are supported in prompts, options, passages, and explanations. Inline SVG is sanitized on render.",
+    "Bonsai structured quiz format (quiz-v1). Supports 9 Tier-1 question types + stimulus_group wrapper. Markdown and KaTeX ($inline$, $$block$$) are supported in prompts, options, passages, and explanations. Inline SVG is sanitized on render.",
   topLevel: {
     schemaVersion: 1,
     kind: "quiz",

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Eye, EyeOff, Loader2, Lock, Mail, Moon, Sun, User } from "lucide-react";
 import type { AuthProvidersInfo } from "../../../../../packages/contracts/src/index";
+import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/hooks/use-theme";
 import {
@@ -210,11 +211,11 @@ export function AuthScreen({
 
       {/* Floating brand lockup above the card */}
       <div className="relative z-10 mb-5 flex items-center gap-2.5">
-        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary font-mono text-[12px] leading-none font-bold text-white shadow-xs">
-          &lt;/&gt;
+        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
+          <BonsaiMark className="h-4 w-4" />
         </span>
         <span className="text-[18px] font-semibold tracking-[-0.4px] text-foreground">
-          HTML Daemon
+          Bonsai
         </span>
       </div>
 
@@ -222,16 +223,16 @@ export function AuthScreen({
       <div className="auth-card relative z-10 w-full max-w-[404px] rounded-[24px] px-7 pt-8 pb-7 sm:px-8">
         {/* Centered tactile squircle badge */}
         <div className="mb-5 flex flex-col items-center text-center">
-          <div className="auth-badge-tile mb-4 flex h-12 w-12 items-center justify-center rounded-[15px] font-mono text-[15px] font-bold text-primary-text">
-            &lt;/&gt;
+          <div className="auth-badge-tile mb-4 flex h-12 w-12 items-center justify-center rounded-[15px] text-primary-text">
+            <BonsaiMark className="h-6 w-6" />
           </div>
           <h1 className="m-0 text-[22px] leading-tight font-semibold tracking-[-0.45px] text-foreground">
             {isSignUp ? "Create your workspace" : "Sign in with email"}
           </h1>
           <p className="mt-2 mb-0 max-w-[300px] text-[13px] leading-[1.55] text-secondary">
             {isSignUp
-              ? "Private workspaces, instant HTML previews, and automatic cloud sync."
-              : "Keep your study pages, interactive tools, and progress synced everywhere."}
+              ? "Interactive quizzes, private study docs, and automatic cloud sync."
+              : "Keep your quizzes, study pages, and progress synced everywhere."}
           </p>
         </div>
 
@@ -419,7 +420,7 @@ export function AuthScreen({
             </>
           ) : (
             <>
-              New to HTML Daemon?{" "}
+              New to Bonsai?{" "}
               <button
                 id="auth-tab-signup"
                 type="button"

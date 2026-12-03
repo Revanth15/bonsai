@@ -6,6 +6,7 @@ import type {
 } from "../../../../../packages/contracts/src/index";
 import { AccountMenu } from "@/components/account-menu";
 import type { AccountDialogTab } from "@/components/account-settings-dialog";
+import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import { useDismissable } from "@/hooks/use-dismissable";
@@ -112,7 +113,7 @@ function SidebarContent({
       <div className="flex h-[50px] shrink-0 items-center justify-between border-b border-border pr-2.5 pl-3">
         <a
           href="/"
-          aria-label="HTML Daemon home"
+          aria-label="Bonsai home"
           onClick={(event) => {
             if (
               !event.metaKey &&
@@ -126,10 +127,10 @@ function SidebarContent({
           }}
           className="flex items-center gap-2 rounded-md py-1 pr-1.5 pl-0.5 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline transition-colors hover:bg-surface-hover"
         >
-          <span className="rounded-md bg-primary px-1.5 py-1 font-mono text-[12px] leading-none font-semibold text-white">
-            &lt;/&gt;
+          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-primary text-white">
+            <BonsaiMark className="h-3.5 w-3.5" />
           </span>
-          <span>HTML Daemon</span>
+          <span>Bonsai</span>
         </a>
 
         <Button

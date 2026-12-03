@@ -300,7 +300,7 @@ export function AccountMenu({
           ref={infoTriggerRef}
           id={activeIdPrefix ? "account-info-trigger" : undefined}
           type="button"
-          aria-label="About HTML Daemon"
+          aria-label="About Bonsai"
           aria-haspopup="dialog"
           aria-expanded={infoOpen}
           aria-controls={activeIdPrefix ? "account-info-popover" : undefined}
@@ -460,7 +460,7 @@ export function AccountMenu({
               ref={infoRef}
               id={activeIdPrefix ? "account-info-popover" : undefined}
               role="dialog"
-              aria-label="About HTML Daemon"
+              aria-label="About Bonsai"
               aria-hidden={!infoVisible}
               inert={!infoVisible}
               data-open={infoVisible}
@@ -480,7 +480,7 @@ export function AccountMenu({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[12.5px] font-semibold text-foreground">
-                  HTML Daemon
+                  Bonsai
                 </span>
                 <span className="font-mono text-[11px] text-muted-foreground">
                   v{__APP_VERSION__}

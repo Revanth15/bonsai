@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import type { SessionResponse } from "../../../../../packages/contracts/src/index";
+import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
 import {
   getOAuthAuthorizeInfo,
@@ -92,8 +93,8 @@ export function OAuthConsentScreen({
         className="w-full max-w-[460px] rounded-2xl border border-border-strong bg-surface-elevated p-6 shadow-2xl"
       >
         <div className="mb-4 flex items-center gap-2.5">
-          <span className="rounded-md bg-primary px-2 py-1 font-mono text-[12px] font-semibold text-white">
-            &lt;/&gt;
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
+            <BonsaiMark className="h-4 w-4" />
           </span>
           <div>
             <h1 className="m-0 text-[16px] font-semibold text-foreground">
@@ -128,7 +129,7 @@ export function OAuthConsentScreen({
                 {info.clientName}
               </div>
               <div className="mt-0.5 text-[11.5px] text-secondary">
-                wants to connect to your HTML Daemon Remote MCP server (
+                wants to connect to your Bonsai Remote MCP server (
                 <code className="font-mono text-[11px]">{info.resource}</code>)
               </div>
               <div className="mt-1 text-[11px] text-muted-foreground">

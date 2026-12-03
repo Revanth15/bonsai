@@ -29,7 +29,7 @@ test("admin upload, preview, storage, rename, replace, download and delete", asy
   const request = page.request;
   await page.goto("/");
   await expect(
-    page.getByRole("link", { name: "HTML Daemon home" }),
+    page.getByRole("link", { name: "Bonsai home" }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /Upload HTML/ })).toBeVisible();
   await page.locator("#upload-file").setInputFiles({
@@ -749,7 +749,7 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
 
     // Overlay starts collapsed to just the </> logo badge (buttons hidden until hover/click).
     const logoButton = pageA.getByRole("button", {
-      name: "HTML Daemon storage",
+      name: "Bonsai storage",
     });
     await expect(logoButton).toBeVisible();
     await expect(logoButton).toHaveAttribute("aria-expanded", "false");
@@ -763,7 +763,7 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
     await expect(pageA.locator("#note")).toHaveValue("Draft on laptop A");
 
     // Clicking the </> logo expands the overlay and lets the user enable cloud sync.
-    await pageA.getByRole("button", { name: "HTML Daemon storage" }).click();
+    await pageA.getByRole("button", { name: "Bonsai storage" }).click();
     await expect(
       pageA.getByRole("button", { name: "Sync to cloud" }),
     ).toBeVisible();
@@ -791,7 +791,7 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
     await pageB.evaluate(() =>
       window.htmlDaemonStorage?.configure({ syncIntervalMs: 400 }),
     );
-    await pageB.getByRole("button", { name: "HTML Daemon storage" }).hover();
+    await pageB.getByRole("button", { name: "Bonsai storage" }).hover();
     await pageB.locator("#note").fill("Edited on laptop B");
     await expect(pageB.getByText("Unsynced changes")).toBeVisible();
     await expect(pageB.getByText("Cloud synced")).toBeVisible();
@@ -800,7 +800,7 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
     await expect(pageA.locator("#note")).toHaveValue("Edited on laptop B");
 
     // Switching back to local copies state into localStorage and clears the hash token.
-    await pageA.getByRole("button", { name: "HTML Daemon storage" }).click();
+    await pageA.getByRole("button", { name: "Bonsai storage" }).click();
     await pageA.getByRole("button", { name: "Use local" }).click();
     expect(pageA.url()).toBe(doc.viewUrl);
     await pageA.reload();
@@ -813,7 +813,7 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
       const touchPage = await touchContext.newPage();
       await touchPage.goto(doc.viewUrl);
       const touchLogo = touchPage.getByRole("button", {
-        name: "HTML Daemon storage",
+        name: "Bonsai storage",
       });
       await touchLogo.tap();
       await expect(touchLogo).toHaveAttribute("aria-expanded", "true");
@@ -867,7 +867,7 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
     await pageAlpha.goto(doc.viewUrl);
     await pageAlpha.locator("#note").fill("Session Alpha");
     await pageAlpha
-      .getByRole("button", { name: "HTML Daemon storage" })
+      .getByRole("button", { name: "Bonsai storage" })
       .click();
     await pageAlpha.getByRole("button", { name: "Sync to cloud" }).click();
     await expect(pageAlpha).toHaveURL(/#s=[A-Za-z0-9_-]{32,}/);
@@ -875,7 +875,7 @@ input.oninput = () => localStorage.setItem(KEY, input.value);
     const pageBeta = await ctxBeta.newPage();
     await pageBeta.goto(doc.viewUrl);
     await pageBeta.locator("#note").fill("Session Beta");
-    await pageBeta.getByRole("button", { name: "HTML Daemon storage" }).click();
+    await pageBeta.getByRole("button", { name: "Bonsai storage" }).click();
     await pageBeta.getByRole("button", { name: "Sync to cloud" }).click();
     await expect(pageBeta).toHaveURL(/#s=[A-Za-z0-9_-]{32,}/);
 

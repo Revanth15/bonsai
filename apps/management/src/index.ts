@@ -349,7 +349,7 @@ async function route(
       });
     }
 
-    const wwwAuthHeader = `Bearer realm="HTML Daemon MCP", resource_metadata="${authBaseOrigin}/.well-known/oauth-protected-resource", error="invalid_token"`;
+    const wwwAuthHeader = `Bearer realm="Bonsai MCP", resource_metadata="${authBaseOrigin}/.well-known/oauth-protected-resource", error="invalid_token"`;
     const authHeader = request.headers.get("authorization");
     const bearerMatch = authHeader
       ? /^Bearer\s+(.+)$/i.exec(authHeader.trim())

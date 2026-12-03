@@ -13,6 +13,7 @@ import type {
   SessionResponse,
   WorkspaceMembershipSummary,
 } from "../../../../../packages/contracts/src/index";
+import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import {
@@ -572,11 +573,11 @@ export function LibraryPage({
 
   useEffect(() => {
     if (insightsOpen) {
-      document.title = "Study & Growth · HTML Daemon";
+      document.title = "Study & Growth · Bonsai";
     } else if (selected?.title) {
-      document.title = `${selected.title} · HTML Daemon`;
+      document.title = `${selected.title} · Bonsai`;
     } else {
-      document.title = "HTML Daemon";
+      document.title = "Bonsai";
     }
   }, [insightsOpen, selected?.title]);
 
@@ -792,7 +793,7 @@ export function LibraryPage({
                       </Button>
                       <a
                         href="/"
-                        aria-label="HTML Daemon home"
+                        aria-label="Bonsai home"
                         onClick={(event) => {
                           if (
                             !event.metaKey &&
@@ -806,10 +807,10 @@ export function LibraryPage({
                         }}
                         className="flex min-w-0 items-center gap-2 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline"
                       >
-                        <span className="shrink-0 rounded-md bg-primary px-1.5 py-1 font-mono text-[12px] leading-none font-semibold text-white">
-                          &lt;/&gt;
+                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary text-white">
+                          <BonsaiMark className="h-3.5 w-3.5" />
                         </span>
-                        <span className="truncate">HTML Daemon</span>
+                        <span className="truncate">Bonsai</span>
                       </a>
                     </div>
 
@@ -891,8 +892,8 @@ export function LibraryPage({
                     id="welcome"
                     className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border bg-background p-6 text-center sm:p-10"
                   >
-                    <div className="mb-5 rounded-[14px] border border-border bg-surface-elevated px-5 py-6 font-mono text-[22px] text-secondary">
-                      &lt;html&gt;
+                    <div className="mb-5 inline-flex h-16 w-16 items-center justify-center rounded-[14px] border border-primary-border bg-primary-soft text-primary-text">
+                      <BonsaiMark className="h-8 w-8" />
                     </div>
                     <h2 className="mt-0 mb-2 text-xl font-medium tracking-[-0.3px]">
                       Your study buddy

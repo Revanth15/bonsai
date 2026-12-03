@@ -92,7 +92,7 @@ export function createBetterAuth(options: {
   const trustedOrigins = new Set<string>([baseUrl, options.requestUrl.origin]);
 
   return betterAuth({
-    appName: "HTML Daemon",
+    appName: "Bonsai",
     baseURL: baseUrl,
     basePath: "/api/auth",
     secret,

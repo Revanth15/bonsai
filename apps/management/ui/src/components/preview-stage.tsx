@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
+import { BonsaiMark } from "@/components/ui/bonsai-mark";
 
 const MIN_PREVIEW_LOADER_MS = 140;
 const PREVIEW_LOAD_TIMEOUT_MS = 12000;
@@ -153,8 +154,8 @@ export function PreviewStage({
           aria-hidden="true"
         >
           <div className="mb-2.5 inline-flex max-w-full items-center gap-2 self-start rounded-full border border-border bg-surface py-[5px] pr-2.5 pl-[7px]">
-            <span className="shrink-0 rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 font-mono text-[10px] text-primary-text">
-              &lt;/&gt;
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-primary-border bg-primary-soft text-primary-text">
+              <BonsaiMark className="h-3 w-3" />
             </span>
             <span
               id="preview-loader-title"

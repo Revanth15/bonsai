@@ -82,7 +82,7 @@ test("Stage 2 auth UI: Email+Password sign-up/sign-out, Continue with Google but
 
     // Verify Account Cloud Sync: edit inside preview iframe -> flush -> persists into Alice's account on another device!
     await frame.locator("#note").fill("Alice Account Progress");
-    await frame.getByRole("button", { name: "HTML Daemon storage" }).click();
+    await frame.getByRole("button", { name: "Bonsai storage" }).click();
     await expect(frame.getByText("Unsynced changes")).toBeVisible();
     await frame.getByRole("button", { name: "Sync now" }).click();
     await expect(frame.getByText("Account synced")).toBeVisible();
@@ -172,7 +172,7 @@ test("Stage 2 UI: API key lifecycle and legacy #s= link claim into account", asy
     const anonPage = await ctxAnon.newPage();
     await anonPage.goto(created.viewUrl);
     await anonPage.locator("#note").fill("Legacy Progress From #s");
-    await anonPage.getByRole("button", { name: "HTML Daemon storage" }).click();
+    await anonPage.getByRole("button", { name: "Bonsai storage" }).click();
     await anonPage.getByRole("button", { name: "Sync to cloud" }).click();
     await expect(anonPage).toHaveURL(/#s=[A-Za-z0-9_-]{32,}/);
     const legacySyncUrl = anonPage.url();

@@ -28,6 +28,7 @@ import type {
   WorkspaceEntitlementsSummary,
   WorkspaceFeatureUsageSummary,
 } from "../../../../../packages/contracts/src/index";
+import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import {
@@ -227,8 +228,8 @@ export function DocumentDetail({
               </Button>
               <a
                 href="/"
-                aria-label="HTML Daemon home"
-                title="HTML Daemon home"
+                aria-label="Bonsai home"
+                title="Bonsai home"
                 onClick={(event) => {
                   if (
                     !event.metaKey &&
@@ -242,8 +243,8 @@ export function DocumentDetail({
                 }}
                 className="hidden shrink-0 items-center rounded-md p-0.5 no-underline transition-colors hover:bg-surface-hover sm:flex"
               >
-                <span className="rounded-md bg-primary px-1.5 py-1 font-mono text-[12px] leading-none font-semibold text-white">
-                  &lt;/&gt;
+                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-primary text-white">
+                  <BonsaiMark className="h-3.5 w-3.5" />
                 </span>
               </a>
               <span
@@ -527,7 +528,7 @@ export function DocumentDetail({
                 </div>
               ) : states.length === 0 ? (
                 <div className="px-2.5 py-4 text-center text-[11.5px] leading-[1.5] whitespace-normal text-muted-foreground">
-                  No cloud-synced versions yet. Use the &lt;/&gt; badge on the
+                  No cloud-synced versions yet. Use the Bonsai badge on the
                   page to sync progress.
                 </div>
               ) : (

@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import "sonner/dist/styles.css";
 import { AuthScreen } from "@/components/auth-screen";
+import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { OAuthConsentScreen } from "@/components/oauth-consent-screen";
 import { LibraryPage } from "@/pages/library-page";
 import { PublicQuizPage } from "@/pages/public-quiz-page";
@@ -71,8 +72,8 @@ function App() {
   if (sessionQuery.isPending) {
     return (
       <div className="flex h-dvh w-full items-center justify-center bg-background text-muted-foreground">
-        <span className="rounded-md bg-primary px-2 py-1.5 font-mono text-[13px] leading-none font-semibold text-white">
-          &lt;/&gt;
+        <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white">
+          <BonsaiMark className="h-4 w-4" />
         </span>
       </div>
     );

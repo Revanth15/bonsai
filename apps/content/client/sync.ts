@@ -305,7 +305,7 @@ export function createStorageRuntime(
 
   function stateEndpoint() {
     if (!documentId) {
-      throw new Error("Unable to determine HTML Daemon document ID from URL.");
+      throw new Error("Unable to determine Bonsai document ID from URL.");
     }
     return `/api/v1/documents/${documentId}/state`;
   }

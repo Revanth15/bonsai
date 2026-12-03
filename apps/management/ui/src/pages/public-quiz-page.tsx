@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { KeyRound, Moon, Sun } from "lucide-react";
 import { Toaster } from "sonner";
+import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { QuizPlayer } from "@/components/quiz/quiz-player";
@@ -49,8 +50,8 @@ export function PublicQuizPage({
 
   useEffect(() => {
     document.title = data?.document.title
-      ? `${data.document.title} · HTML Daemon`
-      : "Shared Quiz · HTML Daemon";
+      ? `${data.document.title} · Bonsai`
+      : "Shared Quiz · Bonsai";
   }, [data?.document.title]);
 
   const handleUnlockSubmit = (event: FormEvent) => {
@@ -82,13 +83,13 @@ export function PublicQuizPage({
         <div className="flex min-w-0 items-center gap-2">
           <a
             href="/"
-            aria-label="HTML Daemon home"
+            aria-label="Bonsai home"
             className="flex shrink-0 items-center gap-2 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline"
           >
-            <span className="shrink-0 rounded-md bg-primary px-1.5 py-1 font-mono text-[12px] leading-none font-semibold text-white">
-              &lt;/&gt;
+            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary text-white">
+              <BonsaiMark className="h-3.5 w-3.5" />
             </span>
-            <span className="hidden sm:inline">HTML Daemon</span>
+            <span className="hidden sm:inline">Bonsai</span>
           </a>
           {data?.document.title ? (
             <>
@@ -215,7 +216,7 @@ export function PublicQuizPage({
                 "mt-1 no-underline",
               )}
             >
-              Go to HTML Daemon
+              Go to Bonsai
             </a>
           </div>
         ) : (

@@ -41,7 +41,8 @@ export function mountStorageSwitcher(
         .status-badge { border-color: #ffffff; }
       }
       .logo-btn { position: relative; appearance: none; border: none; padding: 0; margin: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; flex: none; }
-      .mark { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 8px; background: #2ea06a; color: #ffffff; border-radius: 999px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: -0.4px; transition: background-color 140ms ease; }
+      .mark { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; background: #2ea06a; color: #ffffff; border-radius: 999px; transition: background-color 140ms ease; }
+      .mark svg { width: 14px; height: 14px; display: block; }
       .logo-btn:hover .mark { background: #268a5a; }
       .status-badge { position: absolute; right: -1px; top: -1px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #151515; background: #a1a1aa; opacity: 1; transform: scale(1); transition: opacity 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1); }
       .bar:not(.collapsed) .status-badge { opacity: 0; transform: scale(0.4); pointer-events: none; }
@@ -72,7 +73,7 @@ export function mountStorageSwitcher(
         .panel.open { animation: none; }
       }
     </style>
-    <div class="shell" id="shell" role="region" aria-label="HTML Daemon storage sync">
+    <div class="shell" id="shell" role="region" aria-label="Bonsai storage sync">
       <div class="panel" id="panel">
         <p id="panel-note">Bookmark or share this private link to open your saved data on another device.</p>
         <div class="link-row">
@@ -82,8 +83,8 @@ export function mountStorageSwitcher(
         <div class="err" id="panel-error" hidden></div>
       </div>
       <div class="bar collapsed" id="bar">
-        <button type="button" class="logo-btn" id="logo-btn" aria-label="HTML Daemon storage" aria-expanded="false" title="HTML Daemon storage">
-          <span class="mark">&lt;/&gt;</span>
+        <button type="button" class="logo-btn" id="logo-btn" aria-label="Bonsai storage" aria-expanded="false" title="Bonsai storage">
+          <span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17V9.5"/><path d="M12 13.5c1.8 0 3.2-.8 4-2"/><path d="M12 11.5c-1.6 0-2.8-.7-3.5-1.8"/><path d="M6.5 10.5a3.2 3.2 0 0 1 .4-6.3A4.5 4.5 0 0 1 15.8 5a3.5 3.5 0 0 1 .7 6.9"/><path d="M7 17h10l-1.2 3.2a1 1 0 0 1-.9.8H9.1a1 1 0 0 1-.9-.8L7 17Z"/></svg></span>
           <span class="status-badge" id="status-badge"></span>
         </button>
         <div class="controls-wrap" id="controls-wrap" aria-hidden="true">
@@ -166,7 +167,7 @@ export function mountStorageSwitcher(
 
     if (status.mode === "local") {
       label.textContent = "Local storage";
-      logoBtn.title = "HTML Daemon · Local storage";
+      logoBtn.title = "Bonsai · Local storage";
       syncBtn.hidden = false;
       syncBtn.disabled = busy;
       syncBtn.textContent = busy ? "Creating link…" : "Sync to cloud";
@@ -194,7 +195,7 @@ export function mountStorageSwitcher(
                     ? "Account synced"
                     : "Cloud synced";
       label.textContent = text;
-      logoBtn.title = `HTML Daemon · ${text}`;
+      logoBtn.title = `Bonsai · ${text}`;
       syncBtn.hidden = true;
       flushBtn.hidden = !(
         status.hasUnsyncedChanges &&
