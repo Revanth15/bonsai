@@ -1,7 +1,7 @@
 import {
   ApiError,
-  MAX_DEMON_HTML_BYTES,
-  MAX_DEMON_STATE_BYTES,
+  MAX_BLOOM_HTML_BYTES,
+  MAX_BLOOM_STATE_BYTES,
   MAX_FREE_STATE_BYTES,
   MAX_HTML_BYTES,
   type BillingCycle,
@@ -58,12 +58,12 @@ export const PLAN_ENTITLEMENTS: Record<PlanTier, WorkspaceEntitlementsSummary> =
     maxApiKeys: 1,
     seatLimit: 1,
   },
-  demon: {
-    tier: "demon",
+  bloom: {
+    tier: "bloom",
     maxDocuments: 2000,
-    maxHtmlBytes: MAX_DEMON_HTML_BYTES, // 10 MiB
+    maxHtmlBytes: MAX_BLOOM_HTML_BYTES, // 10 MiB
     maxStorageBytes: 5 * 1024 * 1024 * 1024, // 5 GiB
-    maxStateBytes: MAX_DEMON_STATE_BYTES, // 1 MiB
+    maxStateBytes: MAX_BLOOM_STATE_BYTES, // 1 MiB
     maxCloudSyncedDocs: null,
     maxVersionHistory: 30,
     canRestoreVersions: true,
@@ -83,9 +83,9 @@ export const PLAN_ENTITLEMENTS: Record<PlanTier, WorkspaceEntitlementsSummary> =
   centre: {
     tier: "centre",
     maxDocuments: 10000,
-    maxHtmlBytes: MAX_DEMON_HTML_BYTES, // 10 MiB
+    maxHtmlBytes: MAX_BLOOM_HTML_BYTES, // 10 MiB
     maxStorageBytes: 50 * 1024 * 1024 * 1024, // 50 GiB
-    maxStateBytes: MAX_DEMON_STATE_BYTES, // 1 MiB
+    maxStateBytes: MAX_BLOOM_STATE_BYTES, // 1 MiB
     maxCloudSyncedDocs: null,
     maxVersionHistory: 100,
     canRestoreVersions: true,
@@ -409,10 +409,10 @@ export function assertDocumentCountWithinQuota(
     throw new ApiError(
       403,
       "DOCUMENT_QUOTA_EXCEEDED",
-      `Plan limit of ${entitlements.maxDocuments} documents reached. Upgrade to Demon for unlimited documents.`,
+      `Plan limit of ${entitlements.maxDocuments} documents reached. Upgrade to Bloom for unlimited documents.`,
       {
         tier: entitlements.tier,
-        requiredTier: "demon",
+        requiredTier: "bloom",
         maxDocuments: entitlements.maxDocuments,
       },
     );
@@ -429,10 +429,10 @@ export function assertStorageWithinQuota(
     throw new ApiError(
       403,
       "STORAGE_QUOTA_EXCEEDED",
-      "Workspace storage limit reached. Delete unused files or upgrade to Demon for 5 GiB of storage.",
+      "Workspace storage limit reached. Delete unused files or upgrade to Bloom for 5 GiB of storage.",
       {
         tier: entitlements.tier,
-        requiredTier: "demon",
+        requiredTier: "bloom",
         maxStorageBytes: entitlements.maxStorageBytes,
       },
     );
@@ -448,10 +448,10 @@ export function assertApiKeyWithinQuota(
     throw new ApiError(
       403,
       "API_KEY_QUOTA_EXCEEDED",
-      `Plan limit of ${entitlements.maxApiKeys} active API key${entitlements.maxApiKeys === 1 ? "" : "s"} reached. Revoke an existing key or upgrade to Demon.`,
+      `Plan limit of ${entitlements.maxApiKeys} active API key${entitlements.maxApiKeys === 1 ? "" : "s"} reached. Revoke an existing key or upgrade to Bloom.`,
       {
         tier: entitlements.tier,
-        requiredTier: "demon",
+        requiredTier: "bloom",
         maxApiKeys: entitlements.maxApiKeys,
       },
     );
@@ -468,10 +468,10 @@ export function assertCloudSyncWithinQuota(
     throw new ApiError(
       403,
       "CLOUD_SYNC_QUOTA_EXCEEDED",
-      `Free plan supports cloud sync on up to ${entitlements.maxCloudSyncedDocs} documents. Upgrade to Demon for unlimited cloud sync.`,
+      `Free plan supports cloud sync on up to ${entitlements.maxCloudSyncedDocs} documents. Upgrade to Bloom for unlimited cloud sync.`,
       {
         tier: entitlements.tier,
-        requiredTier: "demon",
+        requiredTier: "bloom",
         maxCloudSyncedDocs: entitlements.maxCloudSyncedDocs,
       },
     );
@@ -489,7 +489,7 @@ export function assertFeatureEnabled(
     throw new ApiError(403, "PLAN_UPGRADE_REQUIRED", message, {
       feature,
       tier: entitlements.tier,
-      requiredTier: "demon",
+      requiredTier: "bloom",
     });
   }
 }

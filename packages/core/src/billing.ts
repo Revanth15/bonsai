@@ -24,9 +24,9 @@ import {
 } from "./entitlements";
 
 const VALID_CHECKOUT_PLANS = new Set<CheckoutPlanId>([
-  "demon_monthly",
-  "demon_annual",
-  "demon_semester_pass",
+  "bloom_monthly",
+  "bloom_annual",
+  "bloom_semester_pass",
   "centre_monthly",
   "centre_annual",
 ]);
@@ -174,7 +174,7 @@ export async function createWorkspaceCheckoutSession(
     throw new ApiError(
       400,
       "INVALID_PLAN",
-      "planId must be one of: demon_monthly, demon_annual, demon_semester_pass, centre_monthly, centre_annual.",
+      "planId must be one of: bloom_monthly, bloom_annual, bloom_semester_pass, centre_monthly, centre_annual.",
     );
   }
   const planId = input.planId as CheckoutPlanId;
@@ -195,11 +195,11 @@ export async function createWorkspaceCheckoutSession(
     }
     seats = input.seats;
   }
-  if (planId.startsWith("demon_") && seats !== 1) {
+  if (planId.startsWith("bloom_") && seats !== 1) {
     throw new ApiError(
       400,
       "INVALID_FIELD",
-      "Demon plans are single-seat. Use a Centre plan for multi-seat workspaces.",
+      "Bloom plans are single-seat. Use a Centre plan for multi-seat workspaces.",
     );
   }
 
@@ -610,7 +610,7 @@ export async function handleBillingWebhook(options: {
         existing?.provider_customer_id ??
         `cus_${workspaceId}`,
       provider_sub_id: event.providerSubId,
-      plan_tier: existing?.plan_tier ?? "demon",
+      plan_tier: existing?.plan_tier ?? "bloom",
       billing_cycle: existing?.billing_cycle ?? "monthly",
       status: "expired",
       seat_limit: 1,

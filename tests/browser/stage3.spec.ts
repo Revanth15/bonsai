@@ -197,7 +197,7 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
     "Stage3 Student",
   );
 
-  // Stage 3 E2E exercises Demon-tier Study Growth, Mistake Bank & Retry Drill:
+  // Stage 3 E2E exercises Bloom-tier Study Growth, Mistake Bank & Retry Drill:
   // upgrade this test workspace via a signed Stripe checkout.session.completed webhook.
   const sessionData = (await page.evaluate(async () => {
     const r = await fetch("/v1/session");
@@ -216,7 +216,7 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
         client_reference_id: sessionData.activeWorkspace.id,
         metadata: {
           workspace_id: sessionData.activeWorkspace.id,
-          plan_tier: "demon",
+          plan_tier: "bloom",
           billing_cycle: "annual",
         },
       },

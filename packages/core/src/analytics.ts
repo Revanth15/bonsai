@@ -55,7 +55,7 @@ export async function getMissedQuestions(
   assertFeatureEnabled(
     ctx.entitlements.canUseMistakeBank,
     "mistake_bank",
-    "Mistake Bank requires a Demon plan. Upgrade to review and drill missed questions.",
+    "Mistake Bank requires a Bloom plan. Upgrade to review and drill missed questions.",
     ctx.entitlements,
   );
   const userId = requireUserId(ctx);
@@ -167,7 +167,7 @@ export async function createRetryMissedQuiz(
   assertFeatureEnabled(
     ctx.entitlements.canUseMistakeBank,
     "mistake_bank",
-    "Retry Missed Questions requires a Demon plan. Upgrade to generate targeted retry drills.",
+    "Retry Missed Questions requires a Bloom plan. Upgrade to generate targeted retry drills.",
     ctx.entitlements,
   );
   const userId = requireUserId(ctx);
@@ -264,11 +264,11 @@ export async function createRetryMissedQuiz(
       throw new ApiError(
         403,
         "PLAN_UPGRADE_REQUIRED",
-        `You've used your ${ctx.entitlements.maxRetryDrills} free Retry Missed drill. Upgrade to Demon or grab a $9.99 Semester Pass for unlimited targeted retry drills.`,
+        `You've used your ${ctx.entitlements.maxRetryDrills} free Retry Missed drill. Upgrade to Bloom or grab a $9.99 Semester Pass for unlimited targeted retry drills.`,
         {
           feature: "mistake_bank",
           tier: ctx.entitlements.tier,
-          requiredTier: "demon",
+          requiredTier: "bloom",
           used: consumed.usedCount,
           limit: ctx.entitlements.maxRetryDrills,
         },
@@ -308,7 +308,7 @@ export async function getGrowthSummary(
   assertFeatureEnabled(
     ctx.entitlements.canUseGrowthAnalytics,
     "growth_analytics",
-    "Topic Mastery & Growth Analytics require a Demon plan. Upgrade to track study progress over time.",
+    "Topic Mastery & Growth Analytics require a Bloom plan. Upgrade to track study progress over time.",
     ctx.entitlements,
   );
   const userId = requireUserId(ctx);

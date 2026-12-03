@@ -122,7 +122,7 @@ export function VersionHistoryDialog({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[12px] font-semibold text-primary-text">
                 <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Restore &amp; 30-version history on Demon</span>
+                <span>Restore &amp; 30-version history on Bloom</span>
               </div>
               <p className="mt-0.5 mb-0 text-[11.5px] text-secondary">
                 Free plans can view &amp; download the last 5 versions. Upgrade
@@ -218,10 +218,10 @@ export function VersionHistoryDialog({
                             onOpenUpgrade();
                           }}
                           className="h-7 px-2 text-[11px] text-muted-foreground"
-                          title="Upgrade to Demon to restore versions"
+                          title="Upgrade to Bloom to restore versions"
                         >
                           <Lock className="h-3 w-3" aria-hidden="true" />
-                          <span>Demon</span>
+                          <span>Bloom</span>
                         </Button>
                       )
                     ) : null}

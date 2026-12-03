@@ -122,7 +122,7 @@ export function StudyInsights({
           </div>
           <span className="mb-2 inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary-text">
             <Sparkles className="h-3 w-3" aria-hidden="true" />
-            Demon Feature
+            Bloom Feature
           </span>
           <h1 className="m-0 text-[20px] font-semibold tracking-[-0.3px] text-foreground">
             Unlock Study Growth &amp; Mistake Bank
@@ -140,7 +140,7 @@ export function StudyInsights({
               onClick={onOpenUpgrade}
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Upgrade to Demon</span>
+              <span>Upgrade to Bloom</span>
             </Button>
           ) : null}
         </div>
@@ -231,8 +231,8 @@ export function StudyInsights({
               </div>
               <p className="mt-0.5 mb-0 text-[11.5px] leading-[1.5] text-secondary">
                 {retryDrillLocked
-                  ? "Upgrade to Demon or grab a $9.99 Semester Pass for unlimited Retry Missed drills and MCP growth tools in Claude & ChatGPT."
-                  : "Free workspaces track your real weak topics and mistakes and include 1 free Retry Missed drill. Upgrade to Demon for unlimited drills & MCP growth tools."}
+                  ? "Upgrade to Bloom or grab a $9.99 Semester Pass for unlimited Retry Missed drills and MCP growth tools in Claude & ChatGPT."
+                  : "Free workspaces track your real weak topics and mistakes and include 1 free Retry Missed drill. Upgrade to Bloom for unlimited drills & MCP growth tools."}
               </p>
             </div>
             {onOpenUpgrade ? (
@@ -245,7 +245,7 @@ export function StudyInsights({
                 className="shrink-0"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Upgrade to Demon</span>
+                <span>Upgrade to Bloom</span>
               </Button>
             ) : null}
           </div>
@@ -487,7 +487,7 @@ export function StudyInsights({
                       onOpenUpgrade();
                     } else {
                       toast.error(
-                        "You've used your free Retry Missed drill. Upgrade to Demon or grab a $9.99 Semester Pass.",
+                        "You've used your free Retry Missed drill. Upgrade to Bloom or grab a $9.99 Semester Pass.",
                       );
                     }
                     return;
@@ -500,10 +500,10 @@ export function StudyInsights({
                     <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Unlock Unlimited Drills</span>
                     <span
-                      data-testid="retry-drill-demon-badge"
+                      data-testid="retry-drill-bloom-badge"
                       className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
                     >
-                      Demon
+                      Bloom
                     </span>
                   </>
                 ) : (

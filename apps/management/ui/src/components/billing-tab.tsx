@@ -20,7 +20,7 @@ import {
 } from "@/lib/api";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
-interface DemonCycleOption {
+interface BloomCycleOption {
   planId: CheckoutPlanId;
   label: string;
   pill?: string;
@@ -32,9 +32,9 @@ interface DemonCycleOption {
   ctaLabel: string;
 }
 
-const DEMON_CYCLE_OPTIONS: ReadonlyArray<DemonCycleOption> = [
+const BLOOM_CYCLE_OPTIONS: ReadonlyArray<BloomCycleOption> = [
   {
-    planId: "demon_annual",
+    planId: "bloom_annual",
     label: "Annual",
     pill: "Save 39%",
     heroPrice: "$2.42",
@@ -42,24 +42,24 @@ const DEMON_CYCLE_OPTIONS: ReadonlyArray<DemonCycleOption> = [
     strikePrice: "$3.99",
     billingCaption: "Billed $29 yearly · Save 39% vs. monthly",
     cardBadge: "Best value",
-    ctaLabel: "Upgrade to Demon — $29/yr",
+    ctaLabel: "Upgrade to Bloom — $29/yr",
   },
   {
-    planId: "demon_monthly",
+    planId: "bloom_monthly",
     label: "Monthly",
     heroPrice: "$3.99",
     heroUnit: "/ month",
     billingCaption: "Billed monthly · Cancel anytime",
     cardBadge: "Flexible",
-    ctaLabel: "Upgrade to Demon — $3.99/mo",
+    ctaLabel: "Upgrade to Bloom — $3.99/mo",
   },
   {
-    planId: "demon_semester_pass",
+    planId: "bloom_semester_pass",
     label: "Semester Pass",
     pill: "4 mo",
     heroPrice: "$9.99",
     heroUnit: "one-time",
-    billingCaption: "4 months of full Demon access · No auto-renew",
+    billingCaption: "4 months of full Bloom access · No auto-renew",
     cardBadge: "No auto-renew",
     ctaLabel: "Buy 4-Month Pass — $9.99",
   },
@@ -92,7 +92,7 @@ const FREE_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
   },
 ];
 
-const DEMON_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
+const BLOOM_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
   {
     title: "2,000 docs & quizzes",
     detail: "10 MB HTML · 5 GB storage",
@@ -126,7 +126,7 @@ interface ComparisonSection {
   rows: ReadonlyArray<{
     label: string;
     free: ComparisonValue;
-    demon: ComparisonValue;
+    bloom: ComparisonValue;
   }>;
 }
 
@@ -134,36 +134,36 @@ const PLAN_COMPARISON: ReadonlyArray<ComparisonSection> = [
   {
     category: "Library & storage",
     rows: [
-      { label: "Documents & quizzes", free: "20", demon: "2,000" },
-      { label: "Max HTML file size", free: "1 MB", demon: "10 MB" },
-      { label: "Workspace storage", free: "25 MB", demon: "5 GB" },
-      { label: "Cloud-synced docs", free: "3", demon: "Unlimited" },
-      { label: "Saved state per doc", free: "128 KB", demon: "1 MB" },
+      { label: "Documents & quizzes", free: "20", bloom: "2,000" },
+      { label: "Max HTML file size", free: "1 MB", bloom: "10 MB" },
+      { label: "Workspace storage", free: "25 MB", bloom: "5 GB" },
+      { label: "Cloud-synced docs", free: "3", bloom: "Unlimited" },
+      { label: "Saved state per doc", free: "128 KB", bloom: "1 MB" },
     ],
   },
   {
     category: "Study & quizzes",
     rows: [
-      { label: "Interactive practice mode", free: true, demon: true },
-      { label: "Exam Simulation Mode", free: "2 free runs", demon: "Unlimited" },
-      { label: "Weak-topic & mistake insights", free: true, demon: true },
-      { label: "Retry Missed drills", free: "1 free drill", demon: "Unlimited" },
-      { label: "MCP growth & mistake tools", free: false, demon: true },
+      { label: "Interactive practice mode", free: true, bloom: true },
+      { label: "Exam Simulation Mode", free: "2 free runs", bloom: "Unlimited" },
+      { label: "Weak-topic & mistake insights", free: true, bloom: true },
+      { label: "Retry Missed drills", free: "1 free drill", bloom: "Unlimited" },
+      { label: "MCP growth & mistake tools", free: false, bloom: true },
       {
         label: "Print & PDF worksheet export",
         free: "2 free (Bonsai footer)",
-        demon: "Unlimited, unbranded",
+        bloom: "Unlimited, unbranded",
       },
     ],
   },
   {
     category: "Sharing, history & automation",
     rows: [
-      { label: "Version history snapshots", free: "5", demon: "30" },
-      { label: "1-click version restore", free: false, demon: true },
-      { label: "Passcode & expiring share links", free: false, demon: true },
-      { label: "Remote MCP, deep links & CLI", free: true, demon: true },
-      { label: "Active API keys", free: "1", demon: "10" },
+      { label: "Version history snapshots", free: "5", bloom: "30" },
+      { label: "1-click version restore", free: false, bloom: true },
+      { label: "Passcode & expiring share links", free: false, bloom: true },
+      { label: "Remote MCP, deep links & CLI", free: true, bloom: true },
+      { label: "Active API keys", free: "1", bloom: "10" },
     ],
   },
 ];
@@ -293,7 +293,7 @@ function BillingCycleSwitcher({
             }}
           />
         ) : null}
-        {DEMON_CYCLE_OPTIONS.map((opt) => {
+        {BLOOM_CYCLE_OPTIONS.map((opt) => {
           const active = selectedPlan === opt.planId;
           return (
             <button
@@ -318,7 +318,7 @@ function BillingCycleSwitcher({
                 <span
                   className={cn(
                     "rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold transition-colors duration-200",
-                    opt.planId === "demon_annual"
+                    opt.planId === "bloom_annual"
                       ? "bg-primary-soft text-primary-text"
                       : active
                         ? "bg-surface-hover text-secondary"
@@ -440,7 +440,7 @@ export function BillingTabPanel({
   compact?: boolean;
 }) {
   const [selectedPlan, setSelectedPlan] =
-    useState<CheckoutPlanId>("demon_annual");
+    useState<CheckoutPlanId>("bloom_annual");
 
   const billingQuery = useQuery({
     queryKey: documentKeys.billing(),
@@ -509,8 +509,8 @@ export function BillingTabPanel({
   const isSemesterPass = subscription?.billingCycle === "semester_pass";
   const hasStripeCustomer = Boolean(subscription);
   const activeOption =
-    DEMON_CYCLE_OPTIONS.find((opt) => opt.planId === selectedPlan) ??
-    DEMON_CYCLE_OPTIONS[0];
+    BLOOM_CYCLE_OPTIONS.find((opt) => opt.planId === selectedPlan) ??
+    BLOOM_CYCLE_OPTIONS[0];
 
   return (
     <div id="billing-panel" className="flex flex-col gap-5">
@@ -670,7 +670,7 @@ export function BillingTabPanel({
         open={open}
       />
 
-      {/* Side-by-Side Plan Cards: Free vs Demon */}
+      {/* Side-by-Side Plan Cards: Free vs Bloom */}
       <div
         className={cn(
           "grid items-stretch gap-3.5",
@@ -710,7 +710,7 @@ export function BillingTabPanel({
 
           <div className="mb-5">
             <div className="flex h-9 w-full items-center justify-center rounded-lg border border-border bg-surface text-[12px] font-medium text-muted-foreground select-none">
-              {!isPaid ? "Current plan" : "Included in Demon"}
+              {!isPaid ? "Current plan" : "Included in Bloom"}
             </div>
           </div>
 
@@ -743,9 +743,9 @@ export function BillingTabPanel({
           </div>
         </div>
 
-        {/* Demon Plan Card (Recommended Hero) */}
+        {/* Bloom Plan Card (Recommended Hero) */}
         <div
-          data-testid="demon-upgrade-card"
+          data-testid="bloom-upgrade-card"
           className="billing-hero-card relative flex flex-col rounded-2xl border p-5"
         >
           <div className="flex items-center justify-between gap-2">
@@ -755,7 +755,7 @@ export function BillingTabPanel({
                 aria-hidden="true"
               />
               <h3 className="m-0 text-[16px] font-semibold tracking-tight text-foreground">
-                Demon
+                Bloom
               </h3>
             </div>
             <span className="rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[10.5px] font-semibold text-primary-text">
@@ -802,7 +802,7 @@ export function BillingTabPanel({
             {!isPaid || isSemesterPass ? (
               data.canManageBilling ? (
                 <button
-                  id="upgrade-demon-btn"
+                  id="upgrade-bloom-btn"
                   type="button"
                   disabled={checkoutMutation.isPending || !data.stripeConfigured}
                   onClick={() => checkoutMutation.mutate(selectedPlan)}
@@ -851,7 +851,7 @@ export function BillingTabPanel({
               Everything in Free, plus
             </div>
             <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-              {DEMON_HIGHLIGHTS.map((item) => (
+              {BLOOM_HIGHLIGHTS.map((item) => (
                 <li
                   key={item.title}
                   className="flex items-start gap-2.5 text-[12px] leading-snug"
@@ -896,7 +896,7 @@ export function BillingTabPanel({
                   Free
                 </th>
                 <th className="w-[104px] bg-primary-soft/45 px-3 py-2.5 text-center font-semibold text-primary-text sm:w-[130px]">
-                  Demon
+                  Bloom
                 </th>
               </tr>
             </thead>
@@ -923,7 +923,7 @@ export function BillingTabPanel({
                         <ComparisonCell value={row.free} />
                       </td>
                       <td className="bg-primary-soft/20 px-3 py-2 text-center">
-                        <ComparisonCell value={row.demon} highlight />
+                        <ComparisonCell value={row.bloom} highlight />
                       </td>
                     </tr>
                   ))}

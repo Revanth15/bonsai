@@ -24,9 +24,9 @@ export interface BillingEnvConfig {
   STRIPE_PUB?: string;
   STRIPE_MANAGED_PAYMENTS?: string;
   STRIPE_WEBHOOK_SECRET?: string;
-  STRIPE_PRICE_DEMON_MONTHLY?: string;
-  STRIPE_PRICE_DEMON_ANNUAL?: string;
-  STRIPE_PRICE_DEMON_SEMESTER_PASS?: string;
+  STRIPE_PRICE_BLOOM_MONTHLY?: string;
+  STRIPE_PRICE_BLOOM_ANNUAL?: string;
+  STRIPE_PRICE_BLOOM_SEMESTER_PASS?: string;
   STRIPE_PRICE_CENTRE_MONTHLY?: string;
   STRIPE_PRICE_CENTRE_ANNUAL?: string;
 }
@@ -175,35 +175,35 @@ const PLAN_CATALOG_DEFINITIONS: ReadonlyArray<{
   mode: "subscription" | "payment";
 }> = [
   {
-    id: "demon_annual",
-    tier: "demon",
+    id: "bloom_annual",
+    tier: "bloom",
     billingCycle: "annual",
-    name: "Demon Annual",
+    name: "Bloom Annual",
     priceCents: 2900,
     intervalLabel: "$29 / year ($2.42/mo)",
     badge: "Best Value · Save 39%",
-    priceEnvKey: "STRIPE_PRICE_DEMON_ANNUAL",
+    priceEnvKey: "STRIPE_PRICE_BLOOM_ANNUAL",
     mode: "subscription",
   },
   {
-    id: "demon_monthly",
-    tier: "demon",
+    id: "bloom_monthly",
+    tier: "bloom",
     billingCycle: "monthly",
-    name: "Demon Monthly",
+    name: "Bloom Monthly",
     priceCents: 399,
     intervalLabel: "$3.99 / month",
-    priceEnvKey: "STRIPE_PRICE_DEMON_MONTHLY",
+    priceEnvKey: "STRIPE_PRICE_BLOOM_MONTHLY",
     mode: "subscription",
   },
   {
-    id: "demon_semester_pass",
-    tier: "demon",
+    id: "bloom_semester_pass",
+    tier: "bloom",
     billingCycle: "semester_pass",
     name: "4-Month Semester Pass",
     priceCents: 999,
     intervalLabel: "$9.99 one-time · 4 months",
     badge: "No Auto-Renew",
-    priceEnvKey: "STRIPE_PRICE_DEMON_SEMESTER_PASS",
+    priceEnvKey: "STRIPE_PRICE_BLOOM_SEMESTER_PASS",
     mode: "payment",
   },
   {
@@ -398,8 +398,9 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function parsePlanTier(raw: unknown, fallback: PlanTier = "demon"): PlanTier {
-  if (raw === "free" || raw === "demon" || raw === "centre") return raw;
+function parsePlanTier(raw: unknown, fallback: PlanTier = "bloom"): PlanTier {
+  if (raw === "demon") return "bloom";
+  if (raw === "free" || raw === "bloom" || raw === "centre") return raw;
   return fallback;
 }
 
@@ -435,14 +436,14 @@ function inferTierAndCycleFromPriceId(
   interval?: string | null,
 ): { tier?: PlanTier; cycle?: BillingCycle } {
   if (priceId) {
-    if (priceId === env.STRIPE_PRICE_DEMON_MONTHLY) {
-      return { tier: "demon", cycle: "monthly" };
+    if (priceId === env.STRIPE_PRICE_BLOOM_MONTHLY) {
+      return { tier: "bloom", cycle: "monthly" };
     }
-    if (priceId === env.STRIPE_PRICE_DEMON_ANNUAL) {
-      return { tier: "demon", cycle: "annual" };
+    if (priceId === env.STRIPE_PRICE_BLOOM_ANNUAL) {
+      return { tier: "bloom", cycle: "annual" };
     }
-    if (priceId === env.STRIPE_PRICE_DEMON_SEMESTER_PASS) {
-      return { tier: "demon", cycle: "semester_pass" };
+    if (priceId === env.STRIPE_PRICE_BLOOM_SEMESTER_PASS) {
+      return { tier: "bloom", cycle: "semester_pass" };
     }
     if (priceId === env.STRIPE_PRICE_CENTRE_MONTHLY) {
       return { tier: "centre", cycle: "monthly" };
@@ -494,7 +495,7 @@ export class StripeBillingProvider implements BillingProvider {
       available:
         hasSecret &&
         Boolean(this.env[def.priceEnvKey]?.trim()) &&
-        def.tier === "demon",
+        def.tier === "bloom",
     }));
   }
 
@@ -703,7 +704,7 @@ export class StripeBillingProvider implements BillingProvider {
       const providerCustomerId = asString(dataObj.customer);
       const providerSubId = asString(dataObj.subscription);
       const paymentStatus = asString(dataObj.payment_status) ?? "paid";
-      const planTier = parsePlanTier(metadata.plan_tier, "demon");
+      const planTier = parsePlanTier(metadata.plan_tier, "bloom");
       const billingCycle = parseBillingCycle(
         metadata.billing_cycle,
         mode === "payment" ? "semester_pass" : "monthly",
@@ -775,7 +776,7 @@ export class StripeBillingProvider implements BillingProvider {
 
       const planTier = parsePlanTier(
         metadata.plan_tier ?? inferred.tier,
-        "demon",
+        "bloom",
       );
       const billingCycle = parseBillingCycle(
         metadata.billing_cycle ?? inferred.cycle,

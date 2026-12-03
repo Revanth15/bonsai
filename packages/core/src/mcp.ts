@@ -591,7 +591,7 @@ async function dispatchMcpTool(
       assertFeatureEnabled(
         ctx.entitlements.canUseMcpGrowthTools,
         "growth_analytics",
-        "MCP Study Growth tools require a Demon plan. Upgrade to let Claude or ChatGPT read your topic mastery and growth summary.",
+        "MCP Study Growth tools require a Bloom plan. Upgrade to let Claude or ChatGPT read your topic mastery and growth summary.",
         ctx.entitlements,
       );
       return analytics.getGrowthSummary(ctx, {
@@ -603,7 +603,7 @@ async function dispatchMcpTool(
       assertFeatureEnabled(
         ctx.entitlements.canUseMcpGrowthTools,
         "mistake_bank",
-        "MCP Mistake Bank tools require a Demon plan. Upgrade to let Claude or ChatGPT drill your missed questions.",
+        "MCP Mistake Bank tools require a Bloom plan. Upgrade to let Claude or ChatGPT drill your missed questions.",
         ctx.entitlements,
       );
       return analytics.getMissedQuestions(ctx, {

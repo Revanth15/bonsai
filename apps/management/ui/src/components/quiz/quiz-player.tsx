@@ -1401,7 +1401,7 @@ export function QuizPlayer({
         onOpenUpgrade();
       } else {
         toast.error(
-          "You've used all free PDF exports. Upgrade to Demon or grab a $9.99 Semester Pass.",
+          "You've used all free PDF exports. Upgrade to Bloom or grab a $9.99 Semester Pass.",
         );
       }
       return;
@@ -1994,7 +1994,7 @@ export function QuizPlayer({
                   disabled={pdfExportMutation.isPending}
                   title={
                     pdfExportLocked
-                      ? "Free PDF exports used — upgrade to Demon for unlimited unbranded exports"
+                      ? "Free PDF exports used — upgrade to Bloom for unlimited unbranded exports"
                       : pdfExportsRemaining !== null
                         ? `Print or save as PDF (${pdfExportsRemaining} free left)`
                         : "Print or save as PDF"
@@ -2011,10 +2011,10 @@ export function QuizPlayer({
                   </span>
                   {pdfExportLocked ? (
                     <span
-                      data-testid="pdf-export-demon-badge"
+                      data-testid="pdf-export-bloom-badge"
                       className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
                     >
-                      Demon
+                      Bloom
                     </span>
                   ) : pdfExportsRemaining !== null ? (
                     <span
@@ -2060,7 +2060,7 @@ export function QuizPlayer({
                           onOpenUpgrade();
                         } else {
                           toast.error(
-                            "You've used all free Exam Simulation runs. Upgrade to Demon or grab a $9.99 Semester Pass.",
+                            "You've used all free Exam Simulation runs. Upgrade to Bloom or grab a $9.99 Semester Pass.",
                           );
                         }
                         return;
@@ -2084,11 +2084,11 @@ export function QuizPlayer({
                       </span>
                       {examModeLocked ? (
                         <span
-                          data-testid="exam-mode-demon-badge"
+                          data-testid="exam-mode-bloom-badge"
                           className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-text"
                         >
                           <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                          Demon
+                          Bloom
                         </span>
                       ) : examRunsRemaining !== null ? (
                         <span
@@ -2101,7 +2101,7 @@ export function QuizPlayer({
                     </div>
                     <div className="mt-0.5 text-[11.5px] text-secondary">
                       {examModeLocked && maxExamRuns !== null
-                        ? `All ${maxExamRuns} free timed exam runs used. Upgrade to Demon or grab a $9.99 Semester Pass.`
+                        ? `All ${maxExamRuns} free timed exam runs used. Upgrade to Bloom or grab a $9.99 Semester Pass.`
                         : "Solutions stripped server-side, hints hidden, timed attempt locked on submit."}
                     </div>
                   </button>
@@ -2312,7 +2312,7 @@ export function QuizPlayer({
                         You&apos;ve used all{" "}
                         <strong>{maxExamRuns} free</strong> Exam Simulation
                         runs. Unlock unlimited timed exams with{" "}
-                        <strong>Demon</strong> or the{" "}
+                        <strong>Bloom</strong> or the{" "}
                         <strong>$9.99 Semester Pass</strong>.
                       </>
                     ) : (
@@ -2332,7 +2332,7 @@ export function QuizPlayer({
                       onClick={onOpenUpgrade}
                     >
                       <Sparkles className="h-3 w-3" aria-hidden="true" />
-                      <span>Upgrade to Demon</span>
+                      <span>Upgrade to Bloom</span>
                     </Button>
                   ) : null}
                 </div>

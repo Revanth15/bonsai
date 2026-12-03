@@ -111,7 +111,7 @@ export function LibraryPage({
     window.history.replaceState(null, "", cleanedUrl);
 
     if (billingStatus === "success") {
-      toast.success("Welcome to Demon! Refreshing your workspace entitlements…");
+      toast.success("Welcome to Bloom! Refreshing your workspace entitlements…");
       void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
       void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
     } else if (billingStatus === "canceled") {

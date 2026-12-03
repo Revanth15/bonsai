@@ -38,7 +38,7 @@ const sampleQuizJson = {
   ],
 };
 
-test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Restore UI -> Passcode Share Links (HTML & Quiz) -> Downgrade", async ({
+test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Restore UI -> Passcode Share Links (HTML & Quiz) -> Downgrade", async ({
   page,
   request,
   browser,
@@ -88,13 +88,13 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
     "PDF exports 0/2",
   );
   await expect(
-    page.locator('[data-testid="plan-option-demon_annual"]'),
+    page.locator('[data-testid="plan-option-bloom_annual"]'),
   ).toBeVisible();
   await expect(
-    page.locator('[data-testid="plan-option-demon_monthly"]'),
+    page.locator('[data-testid="plan-option-bloom_monthly"]'),
   ).toBeVisible();
   await expect(
-    page.locator('[data-testid="plan-option-demon_semester_pass"]'),
+    page.locator('[data-testid="plan-option-bloom_semester_pass"]'),
   ).toBeVisible();
   await page.keyboard.press("Escape");
 
@@ -191,9 +191,9 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   await page.keyboard.press("Escape");
 
   // 6. Verify Action-Based Free "Taste" on Quiz:
-  //    - 2 free timed Exam Simulation runs -> 3rd prompts Demon / $9.99 Semester Pass
-  //    - 2 free PDF exports with subtle "Made with Bonsai" print footer -> 3rd prompts Demon
-  //    - Real weak-topic breakdown + missed-question count + 1 free Retry Missed drill -> 2nd prompts Demon
+  //    - 2 free timed Exam Simulation runs -> 3rd prompts Bloom / $9.99 Semester Pass
+  //    - 2 free PDF exports with subtle "Made with Bonsai" print footer -> 3rd prompts Bloom
+  //    - Real weak-topic breakdown + missed-question count + 1 free Retry Missed drill -> 2nd prompts Bloom
   await page.goto(`/documents/${createdQuiz.id}`);
   await expect(
     page.locator('[data-testid="exam-mode-free-badge"]'),
@@ -227,7 +227,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   ).toHaveText("1 free");
   await page.locator("#print-pdf-btn").click();
   await expect(
-    page.locator('[data-testid="pdf-export-demon-badge"]'),
+    page.locator('[data-testid="pdf-export-bloom-badge"]'),
   ).toBeVisible();
   expect(
     await page.evaluate(
@@ -265,16 +265,16 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
     page.locator('[data-testid="exam-results-free-nudge"]'),
   ).toContainText("$9.99 Semester Pass");
 
-  // Retake -> Exam Mode now shows Demon lock badge, and clicking it opens Billing!
+  // Retake -> Exam Mode now shows Bloom lock badge, and clicking it opens Billing!
   await page.getByRole("button", { name: "Retake" }).click();
   await expect(
-    page.locator('[data-testid="exam-mode-demon-badge"]'),
+    page.locator('[data-testid="exam-mode-bloom-badge"]'),
   ).toBeVisible();
   await page.locator('[data-testid="mode-exam"]').click();
   await expect(page.locator("#billing-panel")).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // 6b. Open Study Insights on Free -> sees real accumulated weak topic (Mechanics) & 1 mistake, runs 1 free Retry Missed drill -> 2nd locks to Demon!
+  // 6b. Open Study Insights on Free -> sees real accumulated weak topic (Mechanics) & 1 mistake, runs 1 free Retry Missed drill -> 2nd locks to Bloom!
   await page.locator("#nav-study-insights").click();
   await expect(
     page.locator('[data-testid="growth-attempt-count"]'),
@@ -292,19 +292,19 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   await expect(page.locator("#quiz-player")).toBeVisible();
   await expect(page.locator("#quiz-player")).toContainText("Retry Drill:");
 
-  // Back to /study -> Retry Missed button is now locked to Demon and clicking it opens Billing!
+  // Back to /study -> Retry Missed button is now locked to Bloom and clicking it opens Billing!
   await page.locator("#nav-study-insights").click();
   await expect(
-    page.locator('[data-testid="retry-drill-demon-badge"]'),
+    page.locator('[data-testid="retry-drill-bloom-badge"]'),
   ).toBeVisible();
   await page.locator("#retry-missed-btn").click();
   await expect(page.locator("#billing-panel")).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // Navigate back to the original quiz before upgrading to Demon
+  // Navigate back to the original quiz before upgrading to Bloom
   await page.goto(`/documents/${createdQuiz.id}`);
 
-  // 7. Upgrade workspace to DEMON via signed Stripe checkout.session.completed webhook!
+  // 7. Upgrade workspace to BLOOM via signed Stripe checkout.session.completed webhook!
   const upgradePayload = JSON.stringify({
     id: `evt_stage4_e2e_upgrade_${ts}`,
     type: "checkout.session.completed",
@@ -318,7 +318,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
         client_reference_id: workspaceId,
         metadata: {
           workspace_id: workspaceId,
-          plan_tier: "demon",
+          plan_tier: "bloom",
           billing_cycle: "annual",
         },
       },
@@ -333,43 +333,43 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   });
   expect(webhookRes.status()).toBe(200);
 
-  // Reload to hydrate Demon entitlements
+  // Reload to hydrate Bloom entitlements
   await page.reload();
   await expect(page.locator("#quiz-player")).toBeVisible();
   await expect(
-    page.locator('[data-testid="exam-mode-demon-badge"]'),
+    page.locator('[data-testid="exam-mode-bloom-badge"]'),
   ).toHaveCount(0);
   await expect(
     page.locator('[data-testid="exam-mode-free-badge"]'),
   ).toHaveCount(0);
   await expect(
-    page.locator('[data-testid="pdf-export-demon-badge"]'),
+    page.locator('[data-testid="pdf-export-bloom-badge"]'),
   ).toHaveCount(0);
   await expect(
     page.locator('[data-testid="print-bonsai-footer"]'),
   ).toHaveCount(0);
 
-  // Billing tab shows Demon tier
+  // Billing tab shows Bloom tier
   await page.locator("#account-menu-trigger").click();
   await page.locator("#account-billing-btn").click();
   await expect(page.locator('[data-testid="billing-current-tier"]')).toHaveText(
-    "demon",
+    "bloom",
   );
   await page.keyboard.press("Escape");
 
-  // Study Growth & Mistake Bank has unlimited Retry Drills and no Free sample banner on Demon!
+  // Study Growth & Mistake Bank has unlimited Retry Drills and no Free sample banner on Bloom!
   await page.locator("#nav-study-insights").click();
   await expect(
     page.locator('[data-testid="study-insights-free-banner"]'),
   ).toHaveCount(0);
   await expect(
-    page.locator('[data-testid="retry-drill-demon-badge"]'),
+    page.locator('[data-testid="retry-drill-bloom-badge"]'),
   ).toHaveCount(0);
   await expect(
     page.locator('[data-testid="growth-attempt-count"]'),
   ).toHaveText("2");
 
-  // 8. Demon Version History Restore UI: restore v1 -> becomes v3!
+  // 8. Bloom Version History Restore UI: restore v1 -> becomes v3!
   await page.goto(`/documents/${createdHtml.id}`);
   await expect(page.locator("#meta")).toContainText("v2");
   await page.locator("#more-actions").click();
@@ -387,7 +387,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   }, createdHtml.id);
   expect(restoredText).toContain("Notes Version ONE");
 
-  // 9. Demon Share & Passcode UI on HTML document -> test incognito unlock flow!
+  // 9. Bloom Share & Passcode UI on HTML document -> test incognito unlock flow!
   await page.locator("#more-actions").click();
   await page.locator("#share-access").click();
   await page.locator('[data-testid="share-visibility-unlisted"]').click();
@@ -415,7 +415,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   await anonPage.locator('button[type="submit"]').click();
   await expect(anonPage.locator("h1")).toHaveText("Notes Version ONE");
 
-  // 10. Demon Share & Passcode UI on Quiz -> test incognito React passcode unlock!
+  // 10. Bloom Share & Passcode UI on Quiz -> test incognito React passcode unlock!
   await page.goto(`/documents/${createdQuiz.id}`);
   await page.locator("#more-actions").click();
   await page.locator("#share-access").click();
@@ -439,7 +439,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
   );
   await anonContext.close();
 
-  // 11. Downgrade back to Free via signed customer.subscription.deleted webhook -> re-locks Demon features!
+  // 11. Downgrade back to Free via signed customer.subscription.deleted webhook -> re-locks Bloom features!
   const deletePayload = JSON.stringify({
     id: `evt_stage4_e2e_delete_${ts}`,
     type: "customer.subscription.deleted",
@@ -466,7 +466,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Demon upgrade -> Version Re
     page.locator('[data-testid="study-insights-free-banner"]'),
   ).toBeVisible();
   await expect(
-    page.locator('[data-testid="retry-drill-demon-badge"]'),
+    page.locator('[data-testid="retry-drill-bloom-badge"]'),
   ).toBeVisible();
   // Real accumulated study data remains visible after downgrade!
   await expect(

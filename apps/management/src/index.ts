@@ -370,7 +370,7 @@ async function route(
 
     const rawToken = bearerMatch[1].trim();
     let mcpActor: core.ActorContext;
-    let mcpWorkspacePlan: "free" | "demon" | "centre";
+    let mcpWorkspacePlan: "free" | "bloom" | "centre";
 
     try {
       if (rawToken.startsWith(OAUTH_ACCESS_TOKEN_PREFIX)) {

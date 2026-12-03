@@ -2,10 +2,10 @@ export const DEFAULT_WORKSPACE_ID = "ws_default";
 export const DEFAULT_WORKSPACE_SLUG = "default";
 
 export const MAX_HTML_BYTES = 1024 * 1024;
-export const MAX_DEMON_HTML_BYTES = 10 * 1024 * 1024;
+export const MAX_BLOOM_HTML_BYTES = 10 * 1024 * 1024;
 export const MAX_FREE_STATE_BYTES = 128 * 1024;
 export const MAX_STATE_BYTES = 512 * 1024;
-export const MAX_DEMON_STATE_BYTES = 1024 * 1024;
+export const MAX_BLOOM_STATE_BYTES = 1024 * 1024;
 export const MAX_TAGS_PER_DOCUMENT = 20;
 export const MAX_TAG_LENGTH = 40;
 export const MAX_SUBJECT_LENGTH = 80;
@@ -43,7 +43,7 @@ export type McpScope = (typeof MCP_SUPPORTED_SCOPES)[number];
 
 export type StateMode = "link" | "account";
 export type WorkspaceType = "personal" | "organization";
-export type PlanTier = "free" | "demon" | "centre";
+export type PlanTier = "free" | "bloom" | "centre";
 export type WorkspaceRole = "owner" | "admin" | "teacher" | "student";
 export type DocumentKind = "html" | "quiz";
 export type DocumentVisibility =
@@ -486,9 +486,9 @@ export type SubscriptionStatus =
   | "canceled"
   | "expired";
 export type CheckoutPlanId =
-  | "demon_monthly"
-  | "demon_annual"
-  | "demon_semester_pass"
+  | "bloom_monthly"
+  | "bloom_annual"
+  | "bloom_semester_pass"
   | "centre_monthly"
   | "centre_annual";
 

@@ -241,7 +241,7 @@ export async function startQuizAttempt(
     assertFeatureEnabled(
       ctx.entitlements.canUseExamMode,
       "exam_mode",
-      "Exam Simulation Mode requires a Demon plan. Upgrade to unlock timed exam simulations.",
+      "Exam Simulation Mode requires a Bloom plan. Upgrade to unlock timed exam simulations.",
       ctx.entitlements,
     );
     if (
@@ -259,11 +259,11 @@ export async function startQuizAttempt(
         throw new ApiError(
           403,
           "PLAN_UPGRADE_REQUIRED",
-          `You've used all ${ctx.entitlements.maxExamRuns} free Exam Simulation runs. Upgrade to Demon or grab a $9.99 Semester Pass for unlimited timed exams.`,
+          `You've used all ${ctx.entitlements.maxExamRuns} free Exam Simulation runs. Upgrade to Bloom or grab a $9.99 Semester Pass for unlimited timed exams.`,
           {
             feature: "exam_mode",
             tier: ctx.entitlements.tier,
-            requiredTier: "demon",
+            requiredTier: "bloom",
             used: consumed.usedCount,
             limit: ctx.entitlements.maxExamRuns,
           },

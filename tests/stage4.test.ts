@@ -4,7 +4,7 @@ import management from "../apps/management/src/index";
 import content from "../apps/content/src/index";
 import {
   DEFAULT_WORKSPACE_ID,
-  MAX_DEMON_STATE_BYTES,
+  MAX_BLOOM_STATE_BYTES,
   MAX_FREE_STATE_BYTES,
   MAX_HTML_BYTES,
   PASSCODE_HEADER,
@@ -198,7 +198,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
           client_reference_id: alice.workspaceId,
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "monthly",
           },
         },
@@ -259,7 +259,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
     };
     expect(rotatedBody.handled).toBe(true);
     expect(rotatedBody.duplicate).toBe(false);
-    expect(rotatedBody.planTier).toBe("demon");
+    expect(rotatedBody.planTier).toBe("bloom");
   });
 
   it("handles monthly, annual, cancel-at-period-end, payment failure grace period, recovery, deletion, duplicate replays, and out-of-order events", async () => {
@@ -294,7 +294,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
           current_period_end: nowSec + 30 * 86400,
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "monthly",
           },
         },
@@ -314,7 +314,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
     const afterMonthly = (await (
       await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
     ).json()) as BillingStatusResponse;
-    expect(afterMonthly.planTier).toBe("demon");
+    expect(afterMonthly.planTier).toBe("bloom");
     expect(afterMonthly.subscription?.billingCycle).toBe("monthly");
     expect(afterMonthly.subscription?.status).toBe("active");
 
@@ -341,7 +341,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
           },
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "annual",
           },
         },
@@ -365,7 +365,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
           current_period_end: nowSec + 30 * 86400,
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "monthly",
           },
         },
@@ -381,11 +381,11 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
     const afterStale = (await (
       await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
     ).json()) as BillingStatusResponse;
-    expect(afterStale.planTier).toBe("demon");
+    expect(afterStale.planTier).toBe("bloom");
     expect(afterStale.subscription?.billingCycle).toBe("annual");
     expect(afterStale.subscription?.status).toBe("active");
 
-    // 4. invoice.payment_failed -> marks past_due, retains Demon during 3-day dunning grace!
+    // 4. invoice.payment_failed -> marks past_due, retains Bloom during 3-day dunning grace!
     const failEvt = {
       id: "evt_fail_3",
       type: "invoice.payment_failed",
@@ -402,7 +402,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
       await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
     ).json()) as BillingStatusResponse;
     expect(afterFail.subscription?.status).toBe("past_due");
-    expect(afterFail.planTier).toBe("demon");
+    expect(afterFail.planTier).toBe("bloom");
 
     // 5. invoice.paid -> recovers subscription back to active!
     const paidEvt = {
@@ -423,9 +423,9 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
       await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
     ).json()) as BillingStatusResponse;
     expect(afterPaid.subscription?.status).toBe("active");
-    expect(afterPaid.planTier).toBe("demon");
+    expect(afterPaid.planTier).toBe("bloom");
 
-    // 6. Cancel at period end keeps Demon access until period ends
+    // 6. Cancel at period end keeps Bloom access until period ends
     const cancelAtEndEvt = {
       id: "evt_cancel_end_5",
       type: "customer.subscription.updated",
@@ -440,7 +440,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
           current_period_end: nowSec + 365 * 86400,
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "annual",
           },
         },
@@ -450,7 +450,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
     const afterCancelScheduled = (await (
       await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
     ).json()) as BillingStatusResponse;
-    expect(afterCancelScheduled.planTier).toBe("demon");
+    expect(afterCancelScheduled.planTier).toBe("bloom");
     expect(afterCancelScheduled.subscription?.cancelAtPeriodEnd).toBe(true);
 
     // 7. customer.subscription.deleted -> immediately downgrades to Free & invalidates KV cache
@@ -500,7 +500,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
           client_reference_id: alice.workspaceId,
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "semester_pass",
           },
         },
@@ -511,7 +511,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
     const afterPass1 = (await (
       await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
     ).json()) as BillingStatusResponse;
-    expect(afterPass1.planTier).toBe("demon");
+    expect(afterPass1.planTier).toBe("bloom");
     expect(afterPass1.subscription?.billingCycle).toBe("semester_pass");
     const firstEndMs = Date.parse(afterPass1.subscription!.currentPeriodEnd);
 
@@ -528,7 +528,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
           client_reference_id: alice.workspaceId,
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "semester_pass",
           },
         },
@@ -571,7 +571,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
           client_reference_id: alice.workspaceId,
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "semester_pass",
           },
         },
@@ -583,7 +583,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
           await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
         ).json()) as BillingStatusResponse
       ).planTier,
-    ).toBe("demon");
+    ).toBe("bloom");
 
     const refundRes = await sendSignedStripeWebhook({
       id: "evt_sem_refund",
@@ -661,7 +661,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey.key}`,
       },
-      body: JSON.stringify({ planId: "demon_annual" }),
+      body: JSON.stringify({ planId: "bloom_annual" }),
     });
     expect(apiKeyCheckout.status).toBe(403);
 
@@ -675,7 +675,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
         method: "POST",
         headers: { "Content-Type": "application/json", Cookie: alice.cookie },
         body: JSON.stringify({
-          planId: "demon_annual",
+          planId: "bloom_annual",
           successPath: badPath,
         }),
       });
@@ -704,8 +704,8 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
 
     const stripeEnv: core.BillingEnvConfig = {
       STRIPE_SECRET_KEY: "sk_test_mock_1234567890",
-      STRIPE_PRICE_DEMON_ANNUAL: "price_demon_yr",
-      STRIPE_PRICE_DEMON_SEMESTER_PASS: "price_demon_sem",
+      STRIPE_PRICE_BLOOM_ANNUAL: "price_bloom_yr",
+      STRIPE_PRICE_BLOOM_SEMESTER_PASS: "price_bloom_sem",
     };
     const provider = new core.StripeBillingProvider(
       stripeEnv,
@@ -727,7 +727,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
 
     const chk = await core.createWorkspaceCheckoutSession(
       coreCtx,
-      { planId: "demon_semester_pass" },
+      { planId: "bloom_semester_pass" },
       stripeEnv,
       origin,
       { userEmail: alice.user.email, provider },
@@ -746,7 +746,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
     const aliasProvider = new core.StripeBillingProvider(
       {
         STRIPE_SECRET: "sk_test_alias_1234567890",
-        STRIPE_PRICE_DEMON_ANNUAL: "price_demon_yr",
+        STRIPE_PRICE_BLOOM_ANNUAL: "price_bloom_yr",
       },
       origin,
       mockFetch,
@@ -754,8 +754,8 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
     expect(aliasProvider.isCheckoutConfigured()).toBe(true);
     const aliasChk = await core.createWorkspaceCheckoutSession(
       coreCtx,
-      { planId: "demon_annual" },
-      { STRIPE_SECRET: "sk_test_alias_1234567890", STRIPE_PRICE_DEMON_ANNUAL: "price_demon_yr" },
+      { planId: "bloom_annual" },
+      { STRIPE_SECRET: "sk_test_alias_1234567890", STRIPE_PRICE_BLOOM_ANNUAL: "price_bloom_yr" },
       origin,
       { userEmail: alice.user.email, provider: aliasProvider },
     );
@@ -777,7 +777,7 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
           client_reference_id: alice.workspaceId,
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "annual",
           },
         },
@@ -813,13 +813,13 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
                 quantity: 1,
                 current_period_start: basilPeriodStart,
                 current_period_end: basilPeriodEnd,
-                price: { id: "price_demon_yr", recurring: { interval: "year" } },
+                price: { id: "price_bloom_yr", recurring: { interval: "year" } },
               },
             ],
           },
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "annual",
           },
         },
@@ -860,8 +860,8 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
   });
 });
 
-describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & Content Worker)", () => {
-  it("enforces Free quotas (20 docs, 1 MiB HTML, 25 MiB storage, 1 API key, 3 cloud-synced docs, 128 KiB state, 5 versions, Exam/Mistakes/Growth/Restore/Passcode gates) and unlocks everything on Demon", async () => {
+describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & Content Worker)", () => {
+  it("enforces Free quotas (20 docs, 1 MiB HTML, 25 MiB storage, 1 API key, 3 cloud-synced docs, 128 KiB state, 5 versions, Exam/Mistakes/Growth/Restore/Passcode gates) and unlocks everything on Bloom", async () => {
     const alice = await signUpUser({
       name: "Alice Free",
       email: "alice-quotas@example.com",
@@ -955,7 +955,7 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
     });
     expect(examRun2Res.status).toBe(201);
 
-    // Exam run #3 on Free -> 403 PLAN_UPGRADE_REQUIRED prompting Demon / $9.99 Semester Pass!
+    // Exam run #3 on Free -> 403 PLAN_UPGRADE_REQUIRED prompting Bloom / $9.99 Semester Pass!
     const examRun3Free = await mgmtFetch(`/v1/quizzes/${quizDoc.id}/attempts`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: alice.cookie },
@@ -972,7 +972,7 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
     //    - Free users SEE their real weak-topic breakdown and missed-question count via REST
     //    - Free users get 1 free "Retry Missed" drill; 2nd drill -> 403 PLAN_UPGRADE_REQUIRED
     //    - Core MCP tools (list_documents) remain 100% INCLUDED on Free
-    //    - MCP growth & mistake tools (get_growth_summary, get_missed_questions) remain gated behind Demon!
+    //    - MCP growth & mistake tools (get_growth_summary, get_missed_questions) remain gated behind Bloom!
     const mistakesFreeRes = await mgmtFetch("/v1/analytics/mistakes", {
       headers: { Cookie: alice.cookie },
     });
@@ -1271,9 +1271,9 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
       "DOCUMENT_QUOTA_EXCEEDED",
     );
 
-    // 9. UPGRADE TO DEMON via signed Stripe webhook -> EVERY single cap & feature unlocks!
+    // 9. UPGRADE TO BLOOM via signed Stripe webhook -> EVERY single cap & feature unlocks!
     const upgradeRes = await sendSignedStripeWebhook({
-      id: "evt_unlock_demon",
+      id: "evt_unlock_bloom",
       type: "checkout.session.completed",
       created: Math.floor(Date.now() / 1000),
       data: {
@@ -1285,7 +1285,7 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
           client_reference_id: alice.workspaceId,
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "annual",
           },
         },
@@ -1294,27 +1294,27 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
     expect(upgradeRes.status).toBe(200);
 
     // 21st doc succeeds!
-    const doc21Demon = await mgmtFetch("/v1/documents", {
+    const doc21Bloom = await mgmtFetch("/v1/documents", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: alice.cookie },
       body: JSON.stringify({
-        title: "Doc 21 Demon",
+        title: "Doc 21 Bloom",
         filename: "doc-21.html",
         html: "a".repeat(MAX_HTML_BYTES + 1024), // > 1 MiB HTML now allowed!
       }),
     });
-    expect(doc21Demon.status).toBe(201);
+    expect(doc21Bloom.status).toBe(201);
 
     // 2nd API key succeeds!
-    const key2Demon = await mgmtFetch("/v1/api-keys", {
+    const key2Bloom = await mgmtFetch("/v1/api-keys", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: alice.cookie },
-      body: JSON.stringify({ name: "Key 2 Demon" }),
+      body: JSON.stringify({ name: "Key 2 Bloom" }),
     });
-    expect(key2Demon.status).toBe(201);
+    expect(key2Bloom.status).toBe(201);
 
     // 4th cloud-synced doc with > 128 KiB (up to 1 MiB) state succeeds!
-    const fourthSyncDemon = await content.fetch(
+    const fourthSyncBloom = await content.fetch(
       new Request(
         `http://localhost:8788/api/v1/documents/${htmlDocs[3].id}/state`,
         {
@@ -1327,16 +1327,16 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
       ),
       contentEnv,
     );
-    expect(fourthSyncDemon.status).toBe(201);
+    expect(fourthSyncBloom.status).toBe(201);
 
-    // State > 1 MiB even on Demon -> 413
+    // State > 1 MiB even on Bloom -> 413
     const over1MibState = await content.fetch(
       new Request(
         `http://localhost:8788/api/v1/documents/${htmlDocs[3].id}/state`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data: "z".repeat(MAX_DEMON_STATE_BYTES + 100) }),
+          body: JSON.stringify({ data: "z".repeat(MAX_BLOOM_STATE_BYTES + 100) }),
         },
       ),
       contentEnv,
@@ -1344,23 +1344,23 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
     expect(over1MibState.status).toBe(413);
 
     // All 6 versions visible & Restore v1 succeeds!
-    const demonVersions = (await (
+    const bloomVersions = (await (
       await mgmtFetch(`/v1/documents/${curDoc.id}/versions`, {
         headers: { Cookie: alice.cookie },
       })
     ).json()) as DocumentVersionList;
-    expect(demonVersions.versions).toHaveLength(6);
+    expect(bloomVersions.versions).toHaveLength(6);
 
-    const demonRestore = await mgmtFetch(
+    const bloomRestore = await mgmtFetch(
       `/v1/documents/${curDoc.id}/versions/1/restore`,
       {
         method: "POST",
         headers: { Cookie: alice.cookie, "If-Match": `"${curDoc.version}"` },
       },
     );
-    expect(demonRestore.status).toBe(200);
+    expect(bloomRestore.status).toBe(200);
 
-    // Exam Mode, Retry Drills, PDF Export (unbranded), Mistake Bank, Growth Analytics (REST & MCP) all unlock on Demon!
+    // Exam Mode, Retry Drills, PDF Export (unbranded), Mistake Bank, Growth Analytics (REST & MCP) all unlock on Bloom!
     expect(
       (
         await mgmtFetch(`/v1/quizzes/${quizDoc.id}/attempts`, {
@@ -1394,15 +1394,15 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
       ).status,
     ).toBe(200);
 
-    const pdfDemonRes = await mgmtFetch(
+    const pdfBloomRes = await mgmtFetch(
       `/v1/documents/${quizDoc.id}/export-pdf`,
       {
         method: "POST",
         headers: { Cookie: alice.cookie },
       },
     );
-    expect(pdfDemonRes.status).toBe(200);
-    expect(await pdfDemonRes.json()).toEqual({
+    expect(pdfBloomRes.status).toBe(200);
+    expect(await pdfBloomRes.json()).toEqual({
       allowed: true,
       used: 0,
       limit: null,
@@ -1410,7 +1410,7 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
       watermark: false,
     });
 
-    const mcpGrowthDemon = (await (
+    const mcpGrowthBloom = (await (
       await mgmtFetch("/mcp", {
         method: "POST",
         headers: {
@@ -1425,9 +1425,9 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
         }),
       })
     ).json()) as { result: { isError: boolean } };
-    expect(mcpGrowthDemon.result.isError).toBe(false);
+    expect(mcpGrowthBloom.result.isError).toBe(false);
 
-    const mcpMistakesDemon = (await (
+    const mcpMistakesBloom = (await (
       await mgmtFetch("/mcp", {
         method: "POST",
         headers: {
@@ -1442,7 +1442,7 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
         }),
       })
     ).json()) as { result: { isError: boolean } };
-    expect(mcpMistakesDemon.result.isError).toBe(false);
+    expect(mcpMistakesBloom.result.isError).toBe(false);
   });
 
   it("enforces passcode-protected and expiring share links across HTML (/d/:id + /unlock) and Quiz (/v1/public/quizzes/:id), rotating cookies on passcode change", async () => {
@@ -1452,9 +1452,9 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
       password: "Password123!",
     });
 
-    // Upgrade to Demon
+    // Upgrade to Bloom
     await sendSignedStripeWebhook({
-      id: "evt_share_demon",
+      id: "evt_share_bloom",
       type: "checkout.session.completed",
       created: Math.floor(Date.now() / 1000),
       data: {
@@ -1466,7 +1466,7 @@ describe("Stage 4: Free vs. Demon Quota & Feature Gate Enforcement (REST, MCP & 
           client_reference_id: alice.workspaceId,
           metadata: {
             workspace_id: alice.workspaceId,
-            plan_tier: "demon",
+            plan_tier: "bloom",
             billing_cycle: "monthly",
           },
         },

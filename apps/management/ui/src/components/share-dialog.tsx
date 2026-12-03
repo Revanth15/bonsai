@@ -208,7 +208,7 @@ function ShareDialogForm({
           </div>
         ) : null}
 
-        {/* Passcode & Expiration (Demon) */}
+        {/* Passcode & Expiration (Bloom) */}
         <div className="rounded-lg border border-border bg-surface p-3.5">
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-[12px] font-semibold text-foreground">
@@ -218,7 +218,7 @@ function ShareDialogForm({
             {!canUsePasscodeLinks ? (
               <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary-text">
                 <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-                Demon
+                Bloom
               </span>
             ) : null}
           </div>
@@ -230,7 +230,7 @@ function ShareDialogForm({
             >
               <p className="m-0 text-[11.5px] leading-[1.5] text-secondary">
                 Protect shared HTML pages &amp; quizzes with a passcode or
-                automatic expiry date on the Demon plan.
+                automatic expiry date on the Bloom plan.
               </p>
               <Button
                 type="button"

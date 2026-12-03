@@ -78,9 +78,9 @@ beforeAll(async () => {
     activeWorkspace: { id: string };
   };
   userWorkspaceId = session.activeWorkspace.id;
-  // Version restore is a Demon-tier feature in Stage 4; grant Demon to Stage 1's test workspace.
+  // Version restore is a Bloom-tier feature in Stage 4; grant Bloom to Stage 1's test workspace.
   await bindings.DB.prepare(
-    "UPDATE workspaces SET plan_tier = 'demon' WHERE id = ?",
+    "UPDATE workspaces SET plan_tier = 'bloom' WHERE id = ?",
   )
     .bind(userWorkspaceId)
     .run();
@@ -781,16 +781,16 @@ describe("Stage 1: Multi-workspace isolation, RBAC & entitlements hooks", () => 
       }),
     ).rejects.toMatchObject({ status: 403, code: "DOCUMENT_QUOTA_EXCEEDED" });
 
-    // Demon tier supports >1 MiB HTML (DB schema allows up to 10 MiB without table rebuild).
-    const demonCtx = core.createCoreContext({
+    // Bloom tier supports >1 MiB HTML (DB schema allows up to 10 MiB without table rebuild).
+    const bloomCtx = core.createCoreContext({
       db: bindings.DB,
       bucket: bindings.CONTENT_BUCKET,
-      entitlements: core.resolveEntitlements("demon"),
+      entitlements: core.resolveEntitlements("bloom"),
       contentBaseUrl: "http://localhost:8788/d/{id}",
     });
     const largeHtml = "a".repeat(1024 * 1024 + 100);
-    const largeDoc = await core.createDocument(demonCtx, {
-      title: "Large Demon Simulation",
+    const largeDoc = await core.createDocument(bloomCtx, {
+      title: "Large Bloom Simulation",
       filename: "sim.html",
       html: largeHtml,
     });

@@ -1,6 +1,6 @@
 import {
   ApiError,
-  MAX_DEMON_STATE_BYTES,
+  MAX_BLOOM_STATE_BYTES,
   PASSCODE_HEADER,
   STATE_ID_HEADER,
   STATE_TOKEN_HEADER,
@@ -32,7 +32,7 @@ import * as core from "../../../packages/core/src/index";
 import { STORAGE_SDK_HASH, STORAGE_SDK_JS } from "./generated/storage-sdk";
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
-const MAX_STATE_JSON_ENVELOPE = MAX_DEMON_STATE_BYTES * 6 + 4096;
+const MAX_STATE_JSON_ENVELOPE = MAX_BLOOM_STATE_BYTES * 6 + 4096;
 const DAEMON_STORAGE_PATH = `/__hd/storage.${STORAGE_SDK_HASH}.js`;
 const DAEMON_STORAGE_TAG = `<script src="${DAEMON_STORAGE_PATH}"></script>`;
 const DAEMON_STORAGE_ETAG = `"${STORAGE_SDK_HASH}"`;

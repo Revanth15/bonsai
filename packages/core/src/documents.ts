@@ -902,7 +902,7 @@ export async function updateDocumentMetadata(
       assertFeatureEnabled(
         ctx.entitlements.canUsePasscodeLinks,
         "passcode_links",
-        "Passcode-protected share links require a Demon plan.",
+        "Passcode-protected share links require a Bloom plan.",
         ctx.entitlements,
       );
       passcodeHash = await hashDocumentPasscode(rawPasscode);
@@ -918,7 +918,7 @@ export async function updateDocumentMetadata(
       assertFeatureEnabled(
         ctx.entitlements.canUsePasscodeLinks,
         "passcode_links",
-        "Expiring share links require a Demon plan.",
+        "Expiring share links require a Bloom plan.",
         ctx.entitlements,
       );
       expiresAt = validatedExpiry;
@@ -1108,7 +1108,7 @@ export async function restoreDocumentVersion(
   assertFeatureEnabled(
     ctx.entitlements.canRestoreVersions,
     "version_restore",
-    "Restoring previous document versions requires a Demon plan. Upgrade to unlock 30-version history & restore.",
+    "Restoring previous document versions requires a Bloom plan. Upgrade to unlock 30-version history & restore.",
     ctx.entitlements,
   );
   const id = validateUuid(input.documentId);
@@ -1154,7 +1154,7 @@ export async function consumeDocumentPdfExport(
   assertFeatureEnabled(
     ctx.entitlements.canExportPdf,
     "pdf_export",
-    "PDF Export requires a Demon plan. Upgrade to unlock clean PDF worksheet exports.",
+    "PDF Export requires a Bloom plan. Upgrade to unlock clean PDF worksheet exports.",
     ctx.entitlements,
   );
 
@@ -1182,11 +1182,11 @@ export async function consumeDocumentPdfExport(
     throw new ApiError(
       403,
       "PLAN_UPGRADE_REQUIRED",
-      `You've used all ${limit} free PDF exports. Upgrade to Demon or grab a $9.99 Semester Pass for unlimited unbranded PDF exports.`,
+      `You've used all ${limit} free PDF exports. Upgrade to Bloom or grab a $9.99 Semester Pass for unlimited unbranded PDF exports.`,
       {
         feature: "pdf_export",
         tier: ctx.entitlements.tier,
-        requiredTier: "demon",
+        requiredTier: "bloom",
         used: consumed.usedCount,
         limit,
       },

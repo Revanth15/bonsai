@@ -40,7 +40,7 @@ python3 scripts/html_daemon.py patch-quiz DOCUMENT_ID /path/to/patch.json --vers
 
 ## Standalone Interactive HTML (`kind: "html"`)
 
-Use standalone HTML for custom interactive simulations, visualizers, dashboards, and mini-apps (UTF-8 `.html`, inline CSS/JS, up to 1 MiB on Free / 10 MiB on Demon).
+Use standalone HTML for custom interactive simulations, visualizers, dashboards, and mini-apps (UTF-8 `.html`, inline CSS/JS, up to 1 MiB on Free / 10 MiB on Bloom).
 
 ```sh
 python3 scripts/html_daemon.py upload-html /absolute/path/to/page.html --title "Page title"
