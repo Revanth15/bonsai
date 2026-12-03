@@ -696,7 +696,16 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
     // Mocked Stripe fetch proves exact Stripe Checkout + Customer Portal adapter params & Idempotency-Key
     const calls: Array<{ url: string; body: string; headers: HeadersInit }> =
       [];
-    const mockFetch: typeof fetch = async (input, init) => {
+    const mockFetch: typeof fetch = async function (
+      this: unknown,
+      input,
+      init,
+    ) {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError(
+          "Illegal invocation: function called with incorrect this reference",
+        );
+      }
       const url = typeof input === "string" ? input : input.toString();
       const body = String(init?.body ?? "");
       calls.push({ url, body, headers: init?.headers ?? {} });

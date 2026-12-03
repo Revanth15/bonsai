@@ -463,7 +463,7 @@ export class StripeBillingProvider implements BillingProvider {
   constructor(
     private readonly env: BillingEnvConfig,
     private readonly origin: string,
-    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly fetchImpl?: typeof fetch,
   ) {}
 
   private resolveSecretKey(): string | null {
@@ -542,11 +542,15 @@ export class StripeBillingProvider implements BillingProvider {
       headers["Idempotency-Key"] = idempotencyKey;
     }
 
-    const res = await this.fetchImpl(`${STRIPE_API_BASE}${path}`, {
+    const init: RequestInit = {
       method: "POST",
       headers,
       body: params.toString(),
-    });
+    };
+    const fetcher = this.fetchImpl;
+    const res = await (fetcher
+      ? fetcher(`${STRIPE_API_BASE}${path}`, init)
+      : fetch(`${STRIPE_API_BASE}${path}`, init));
 
     const data = (await res.json().catch(() => null)) as
       | (T & { error?: { message?: string; code?: string } })
