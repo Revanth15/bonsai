@@ -735,11 +735,33 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
     expect(chk.sessionId).toBe("cs_test_123");
     expect(chk.url).toContain("checkout.stripe.com");
     expect(calls[0].body).toContain("mode=payment");
+    expect(calls[0].body).toContain("managed_payments%5Benabled%5D=true");
     expect(calls[0].body).toContain("customer_creation=always");
     expect(calls[0].body).toContain(`client_reference_id=${alice.workspaceId}`);
     expect(
       (calls[0].headers as Record<string, string>)["Idempotency-Key"],
     ).toContain(alice.workspaceId);
+
+    // STRIPE_SECRET alias works identically to STRIPE_SECRET_KEY
+    const aliasProvider = new core.StripeBillingProvider(
+      {
+        STRIPE_SECRET: "sk_test_alias_1234567890",
+        STRIPE_PRICE_DEMON_ANNUAL: "price_demon_yr",
+      },
+      origin,
+      mockFetch,
+    );
+    expect(aliasProvider.isCheckoutConfigured()).toBe(true);
+    const aliasChk = await core.createWorkspaceCheckoutSession(
+      coreCtx,
+      { planId: "demon_annual" },
+      { STRIPE_SECRET: "sk_test_alias_1234567890", STRIPE_PRICE_DEMON_ANNUAL: "price_demon_yr" },
+      origin,
+      { userEmail: alice.user.email, provider: aliasProvider },
+    );
+    expect(aliasChk.sessionId).toBe("cs_test_123");
+    expect(calls[1].body).toContain("mode=subscription");
+    expect(calls[1].body).toContain("managed_payments%5Benabled%5D=true");
 
     // Seed subscription customer so portal opens cleanly
     await sendSignedStripeWebhook({
@@ -769,7 +791,72 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
       { provider },
     );
     expect(portal.url).toContain("billing.stripe.com");
-    expect(calls[1].body).toContain("customer=cus_portal_99");
+    expect(calls[2].body).toContain("customer=cus_portal_99");
+
+    // Verify 2025-03-31.basil+ webhook shapes (item-level periods & parent.subscription_details)
+    const basilNow = Math.floor(Date.now() / 1000) + 100;
+    const basilPeriodStart = basilNow + 10;
+    const basilPeriodEnd = basilNow + 365 * 86400;
+    const basilSubRes = await sendSignedStripeWebhook({
+      id: "evt_basil_sub_item_periods",
+      type: "customer.subscription.updated",
+      created: basilNow,
+      data: {
+        object: {
+          id: "sub_portal_99",
+          customer: "cus_portal_99",
+          status: "active",
+          cancel_at_period_end: false,
+          items: {
+            data: [
+              {
+                quantity: 1,
+                current_period_start: basilPeriodStart,
+                current_period_end: basilPeriodEnd,
+                price: { id: "price_demon_yr", recurring: { interval: "year" } },
+              },
+            ],
+          },
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "demon",
+            billing_cycle: "annual",
+          },
+        },
+      },
+    });
+    expect(basilSubRes.status).toBe(200);
+    const afterBasilSub = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(afterBasilSub.subscription?.currentPeriodStart).toBe(
+      new Date(basilPeriodStart * 1000).toISOString(),
+    );
+    expect(afterBasilSub.subscription?.currentPeriodEnd).toBe(
+      new Date(basilPeriodEnd * 1000).toISOString(),
+    );
+
+    const basilFailRes = await sendSignedStripeWebhook({
+      id: "evt_basil_invoice_failed",
+      type: "invoice.payment_failed",
+      created: basilNow + 20,
+      data: {
+        object: {
+          customer: "cus_portal_99",
+          parent: {
+            subscription_details: {
+              subscription: "sub_portal_99",
+              metadata: { workspace_id: alice.workspaceId },
+            },
+          },
+        },
+      },
+    });
+    expect(basilFailRes.status).toBe(200);
+    const afterBasilFail = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(afterBasilFail.subscription?.status).toBe("past_due");
   });
 });
 

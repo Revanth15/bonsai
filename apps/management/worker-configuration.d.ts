@@ -14,6 +14,9 @@ interface __BaseEnv_ManagementEnv {
 	GOOGLE_CLIENT_ID?: string;
 	GOOGLE_CLIENT_SECRET?: string;
 	STRIPE_SECRET_KEY?: string;
+	STRIPE_SECRET?: string;
+	STRIPE_PUB?: string;
+	STRIPE_MANAGED_PAYMENTS?: string;
 	STRIPE_WEBHOOK_SECRET?: string;
 	STRIPE_PRICE_DEMON_MONTHLY?: string;
 	STRIPE_PRICE_DEMON_ANNUAL?: string;

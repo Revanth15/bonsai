@@ -14,12 +14,15 @@ export const DEV_ONLY_STRIPE_WEBHOOK_SECRET =
   "whsec_html_daemon_local_dev_only_secret_0123456789abcdef";
 
 const STRIPE_API_BASE = "https://api.stripe.com/v1";
-const STRIPE_API_VERSION = "2024-12-18.acacia";
+const STRIPE_API_VERSION = "2026-11-18.endive";
 export const STRIPE_WEBHOOK_TOLERANCE_SECONDS = 300;
 export const SEMESTER_PASS_DURATION_MS = 120 * 24 * 60 * 60 * 1000; // 4 months (120 days)
 
 export interface BillingEnvConfig {
   STRIPE_SECRET_KEY?: string;
+  STRIPE_SECRET?: string;
+  STRIPE_PUB?: string;
+  STRIPE_MANAGED_PAYMENTS?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_PRICE_DEMON_MONTHLY?: string;
   STRIPE_PRICE_DEMON_ANNUAL?: string;
@@ -462,8 +465,19 @@ export class StripeBillingProvider implements BillingProvider {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
+  private resolveSecretKey(): string | null {
+    const key =
+      this.env.STRIPE_SECRET_KEY?.trim() || this.env.STRIPE_SECRET?.trim();
+    return key ? key : null;
+  }
+
+  private isManagedPaymentsEnabled(): boolean {
+    const raw = this.env.STRIPE_MANAGED_PAYMENTS?.trim().toLowerCase();
+    return raw !== "false" && raw !== "0" && raw !== "off";
+  }
+
   isCheckoutConfigured(): boolean {
-    return Boolean(this.env.STRIPE_SECRET_KEY?.trim());
+    return Boolean(this.resolveSecretKey());
   }
 
   getPlanOffers(): BillingPlanOffer[] {
@@ -485,12 +499,12 @@ export class StripeBillingProvider implements BillingProvider {
   }
 
   private requireSecretKey(): string {
-    const key = this.env.STRIPE_SECRET_KEY?.trim();
+    const key = this.resolveSecretKey();
     if (!key) {
       throw new ApiError(
         503,
         "BILLING_NOT_CONFIGURED",
-        "Stripe checkout is not configured in this environment. Configure STRIPE_SECRET_KEY and price IDs to enable live checkout.",
+        "Stripe checkout is not configured in this environment. Configure STRIPE_SECRET_KEY (or STRIPE_SECRET) and price IDs to enable live checkout.",
       );
     }
     return key;
@@ -560,6 +574,9 @@ export class StripeBillingProvider implements BillingProvider {
     params.set("client_reference_id", input.workspaceId);
     params.set("line_items[0][price]", plan.priceId);
     params.set("line_items[0][quantity]", String(input.seats));
+    if (this.isManagedPaymentsEnabled()) {
+      params.set("managed_payments[enabled]", "true");
+    }
     params.set("allow_promotion_codes", "true");
 
     params.set("metadata[workspace_id]", input.workspaceId);
@@ -791,12 +808,13 @@ export class StripeBillingProvider implements BillingProvider {
           billingCycle,
           status: mapStripeSubscriptionStatus(dataObj.status),
           seatLimit,
+          // Stripe API >= 2025-03-31.basil moved billing periods onto subscription items.
           currentPeriodStart: unixSecondsToIso(
-            dataObj.current_period_start,
+            firstItem.current_period_start ?? dataObj.current_period_start,
             startMs,
           ),
           currentPeriodEnd: unixSecondsToIso(
-            dataObj.current_period_end,
+            firstItem.current_period_end ?? dataObj.current_period_end,
             defaultEndMs,
           ),
           cancelAtPeriodEnd: Boolean(dataObj.cancel_at_period_end),
@@ -814,6 +832,10 @@ export class StripeBillingProvider implements BillingProvider {
           "Subscription deletion event missing id or customer.",
         );
       }
+      const itemsData = Array.isArray(asRecord(dataObj.items).data)
+        ? (asRecord(dataObj.items).data as unknown[])
+        : [];
+      const firstItem = asRecord(itemsData[0]);
       const startMs = eventCreated * 1000;
       return {
         kind: "subscription_deleted",
@@ -825,10 +847,13 @@ export class StripeBillingProvider implements BillingProvider {
         providerSubId,
         workspaceId: asString(metadata.workspace_id),
         currentPeriodStart: unixSecondsToIso(
-          dataObj.current_period_start,
+          firstItem.current_period_start ?? dataObj.current_period_start,
           startMs,
         ),
-        currentPeriodEnd: unixSecondsToIso(dataObj.current_period_end, startMs),
+        currentPeriodEnd: unixSecondsToIso(
+          firstItem.current_period_end ?? dataObj.current_period_end,
+          startMs,
+        ),
       };
     }
 
@@ -843,7 +868,12 @@ export class StripeBillingProvider implements BillingProvider {
           provider: "stripe",
         };
       }
-      const subDetailsMeta = asRecord(
+      // Stripe API >= 2025-03-31.basil nests invoice subscription refs under `parent.subscription_details`.
+      const parentSubDetails = asRecord(
+        asRecord(dataObj.parent).subscription_details,
+      );
+      const parentSubMeta = asRecord(parentSubDetails.metadata);
+      const legacySubMeta = asRecord(
         asRecord(dataObj.subscription_details).metadata,
       );
       return {
@@ -853,9 +883,12 @@ export class StripeBillingProvider implements BillingProvider {
         eventCreated,
         provider: "stripe",
         providerCustomerId,
-        providerSubId: asString(dataObj.subscription),
+        providerSubId:
+          asString(parentSubDetails.subscription) ??
+          asString(dataObj.subscription),
         workspaceId:
-          asString(subDetailsMeta.workspace_id) ??
+          asString(parentSubMeta.workspace_id) ??
+          asString(legacySubMeta.workspace_id) ??
           asString(metadata.workspace_id),
       };
     }
@@ -879,7 +912,11 @@ export class StripeBillingProvider implements BillingProvider {
         : [];
       const firstLine = asRecord(linesData[0]);
       const linePeriod = asRecord(firstLine.period);
-      const subDetailsMeta = asRecord(
+      const parentSubDetails = asRecord(
+        asRecord(dataObj.parent).subscription_details,
+      );
+      const parentSubMeta = asRecord(parentSubDetails.metadata);
+      const legacySubMeta = asRecord(
         asRecord(dataObj.subscription_details).metadata,
       );
       return {
@@ -889,9 +926,12 @@ export class StripeBillingProvider implements BillingProvider {
         eventCreated,
         provider: "stripe",
         providerCustomerId,
-        providerSubId: asString(dataObj.subscription),
+        providerSubId:
+          asString(parentSubDetails.subscription) ??
+          asString(dataObj.subscription),
         workspaceId:
-          asString(subDetailsMeta.workspace_id) ??
+          asString(parentSubMeta.workspace_id) ??
+          asString(legacySubMeta.workspace_id) ??
           asString(metadata.workspace_id),
         currentPeriodStart:
           typeof linePeriod.start === "number"
