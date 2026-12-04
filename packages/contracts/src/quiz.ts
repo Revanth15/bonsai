@@ -1,8 +1,11 @@
 import { z } from "zod";
+import {
+  MAX_QUIZ_BYTES,
+  MAX_QUIZ_QUESTIONS,
+  QUIZ_SCHEMA_VERSION,
+} from "./index";
 
-export const QUIZ_SCHEMA_VERSION = 1 as const;
-export const MAX_QUIZ_QUESTIONS = 200;
-export const MAX_QUIZ_BYTES = 2 * 1024 * 1024; // 2 MiB max JSON payload
+export { MAX_QUIZ_BYTES, MAX_QUIZ_QUESTIONS, QUIZ_SCHEMA_VERSION };
 export const MAX_REGEX_LENGTH = 200;
 const QUIZ_MAX_SUBJECT_LENGTH = 80;
 const QUIZ_MAX_TAG_LENGTH = 40;

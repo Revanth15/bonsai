@@ -1,12 +1,14 @@
+import type {
+  GradedBy,
+  QuizDifficulty,
+  QuizDocumentV1,
+  Tier1Question,
+  Tier1QuestionType,
+} from "../../contracts/src/index";
 import {
   flattenQuizQuestions,
   isSafeRegexPattern,
-  type GradedBy,
-  type QuizDifficulty,
-  type QuizDocumentV1,
-  type Tier1Question,
-  type Tier1QuestionType,
-} from "../../contracts/src/index";
+} from "../../contracts/src/quiz";
 
 export interface GradedQuestionResult {
   questionId: string;

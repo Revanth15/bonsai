@@ -1,7 +1,6 @@
 import {
   ApiError,
   QUIZ_SCHEMA_VERSION,
-  flattenQuizQuestions,
   type AttemptTrajectoryPoint,
   type GrowthSummaryResponse,
   type MissedQuestionItem,
@@ -11,6 +10,7 @@ import {
   type Tier1Question,
   type TopicMasterySummary,
 } from "../../contracts/src/index";
+import { flattenQuizQuestions } from "../../contracts/src/quiz";
 import * as store from "../../storage/src/index";
 import { assertPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";

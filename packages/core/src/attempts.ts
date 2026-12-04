@@ -3,9 +3,6 @@ import {
   ApiError,
   MAX_STATE_BYTES,
   buildAiTutorDeepLinks,
-  computeQuizMaxScore,
-  flattenQuizQuestions,
-  stripQuizSolutions,
   type AttemptStatus,
   type GradedBy,
   type QuizAttemptDetail,
@@ -15,6 +12,11 @@ import {
   type QuizDocumentV1,
   type QuizMode,
 } from "../../contracts/src/index";
+import {
+  computeQuizMaxScore,
+  flattenQuizQuestions,
+  stripQuizSolutions,
+} from "../../contracts/src/quiz";
 import { checkStateData } from "../../contracts/src/http";
 import * as store from "../../storage/src/index";
 import { assertPermission, hasPermission } from "./authz";

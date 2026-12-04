@@ -2,12 +2,8 @@ import {
   ApiError,
   MAX_QUIZ_BYTES,
   QUIZ_SCHEMA_VERSION,
-  QuizDocumentV1Schema,
-  QuizPatchRequestSchema,
-  countQuizQuestions,
   quizObjectKey,
   quizPublicObjectKey,
-  stripQuizSolutions,
   type DocumentMetadata,
   type DocumentVisibility,
   type PublicQuizDocumentV1,
@@ -19,6 +15,12 @@ import {
   type QuizMode,
   type QuizPatchOperation,
 } from "../../contracts/src/index";
+import {
+  QuizDocumentV1Schema,
+  QuizPatchRequestSchema,
+  countQuizQuestions,
+  stripQuizSolutions,
+} from "../../contracts/src/quiz";
 import { checksum } from "../../contracts/src/http";
 import * as store from "../../storage/src/index";
 import { assertPermission, hasPermission } from "./authz";

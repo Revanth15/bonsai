@@ -1,4 +1,5 @@
-import { ApiError, QUIZ_V1_SCHEMA_DOC } from "../../contracts/src/index";
+import { ApiError } from "../../contracts/src/index";
+import { QUIZ_V1_SCHEMA_DOC } from "../../contracts/src/quiz";
 import type { CoreContext } from "./context";
 import * as analytics from "./analytics";
 import * as attempts from "./attempts";

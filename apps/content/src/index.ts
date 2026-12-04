@@ -28,7 +28,27 @@ import {
   type DocumentStateRow,
   type StateAccess,
 } from "../../../packages/storage/src/index";
-import * as core from "../../../packages/core/src/index";
+import { createCoreContext } from "../../../packages/core/src/context";
+import {
+  getPublicDocumentHtml,
+  isUnlistedQuiz,
+  unlockPublicHtmlDocument,
+} from "../../../packages/core/src/documents";
+import {
+  documentUnlockCookieName,
+  extractCookieValue,
+} from "../../../packages/core/src/passcode";
+import {
+  createPublicDocumentState,
+  deletePublicDocumentState,
+  getPublicDocumentState,
+  toDocumentStateRecord,
+  updatePublicDocumentState,
+} from "../../../packages/core/src/states";
+import {
+  resolveViewerPublicKeyJwk,
+  verifyViewerJwt,
+} from "../../../packages/core/src/viewer-jwt";
 import { documentErrorPageResponse } from "./error-page";
 import { STORAGE_SDK_HASH, STORAGE_SDK_JS } from "./generated/storage-sdk";
 
@@ -257,11 +277,11 @@ async function verifyOptionalViewerToken(
 ): Promise<ViewerTokenClaims | null> {
   const rawToken = extractRawViewerToken(request, url, allowQueryParam);
   if (!rawToken) return null;
-  const publicJwk = core.resolveViewerPublicKeyJwk(
+  const publicJwk = resolveViewerPublicKeyJwk(
     env.VIEWER_JWT_PUBLIC_KEY,
     url.origin,
   );
-  return core.verifyViewerJwt(rawToken, publicJwk, { expectedDocId: docId });
+  return verifyViewerJwt(rawToken, publicJwk, { expectedDocId: docId });
 }
 
 async function resolveStateAccess(
@@ -307,7 +327,7 @@ async function handleStateApi(
     bookmark: extractRequestBookmark(request),
     preferPrimary: !["GET", "HEAD"].includes(method),
   });
-  const coreCtx = core.createCoreContext({
+  const coreCtx = createCoreContext({
     db: session.db,
     bucket: env.CONTENT_BUCKET,
     cache: edgeCache,
@@ -344,7 +364,7 @@ async function handleStateApi(
       );
       checkFields(body, ["data"]);
       const dataValue = "data" in body ? body.data : {};
-      const { row, token } = await core.createPublicDocumentState(
+      const { row, token } = await createPublicDocumentState(
         coreCtx,
         id,
         dataValue,
@@ -367,7 +387,7 @@ async function handleStateApi(
 
     if (method === "GET") {
       const access = await resolveStateAccess(request, viewerClaims);
-      const row = await core.getPublicDocumentState(coreCtx, id, access, {
+      const row = await getPublicDocumentState(coreCtx, id, access, {
         viewerClaims,
       });
       return apiResponse(
@@ -388,7 +408,7 @@ async function handleStateApi(
       checkFields(body, ["data"]);
       if (!("data" in body))
         throw new ApiError(400, "INVALID_FIELD", "Provide data.");
-      const row = await core.updatePublicDocumentState(
+      const row = await updatePublicDocumentState(
         coreCtx,
         id,
         access,
@@ -406,7 +426,7 @@ async function handleStateApi(
     if (method === "DELETE") {
       const access = await resolveStateAccess(request, viewerClaims);
       const version = expectedVersion(request);
-      await core.deletePublicDocumentState(coreCtx, id, access, version, {
+      await deletePublicDocumentState(coreCtx, id, access, version, {
         viewerClaims,
       });
       return apiResponse(
@@ -575,7 +595,7 @@ export default {
           bookmark: extractRequestBookmark(request),
           preferPrimary: false,
         });
-        const coreCtx = core.createCoreContext({
+        const coreCtx = createCoreContext({
           db: session.db,
           bucket: env.CONTENT_BUCKET,
           cache: edgeCache,
@@ -583,7 +603,7 @@ export default {
           appBaseUrl: env.ADMIN_ORIGIN,
           waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
         });
-        const unlocked = await core.unlockPublicHtmlDocument(
+        const unlocked = await unlockPublicHtmlDocument(
           coreCtx,
           unlockId,
           passcode,
@@ -680,7 +700,7 @@ export default {
       bookmark: extractRequestBookmark(request),
       preferPrimary: false,
     });
-    const coreCtx = core.createCoreContext({
+    const coreCtx = createCoreContext({
       db: session.db,
       bucket: env.CONTENT_BUCKET,
       cache: edgeCache,
@@ -689,14 +709,14 @@ export default {
       waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
     });
 
-    const unlockCookieToken = core.extractCookieValue(
+    const unlockCookieToken = extractCookieValue(
       request.headers.get("cookie"),
-      core.documentUnlockCookieName(id),
+      documentUnlockCookieName(id),
     );
     const headerPasscode = request.headers.get(PASSCODE_HEADER);
 
     try {
-      const result = await core.getPublicDocumentHtml(coreCtx, id, {
+      const result = await getPublicDocumentHtml(coreCtx, id, {
         sdkHash: STORAGE_SDK_HASH,
         injectRuntime: injectDaemonRuntime,
         viewerClaims,
@@ -704,7 +724,7 @@ export default {
         passcode: headerPasscode,
       });
       if (!result) {
-        if (await core.isUnlistedQuiz(coreCtx, id)) {
+        if (await isUnlistedQuiz(coreCtx, id)) {
           const target = new URL(`/q/${id}`, env.ADMIN_ORIGIN).toString();
           return new Response(null, {
             status: 302,
@@ -730,7 +750,7 @@ export default {
           documentId: id,
           canWriteState: viewerClaims.canWriteState,
           state: result.accountState
-            ? core.toDocumentStateRecord(result.accountState)
+            ? toDocumentStateRecord(result.accountState)
             : null,
         };
         html = injectInitialAccountState(html, edgePayload);

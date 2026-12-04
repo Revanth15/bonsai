@@ -4,9 +4,6 @@ import management from "../apps/management/src/index";
 import content from "../apps/content/src/index";
 import {
   DEFAULT_WORKSPACE_ID,
-  QuizDocumentV1Schema,
-  isSafeRegexPattern,
-  stripQuizSolutions,
   type CreatedApiKey,
   type GrowthSummaryResponse,
   type MistakeBankResponse,
@@ -14,6 +11,11 @@ import {
   type QuizDocumentResponse,
   type QuizDocumentV1,
 } from "../packages/contracts/src/index";
+import {
+  QuizDocumentV1Schema,
+  isSafeRegexPattern,
+  stripQuizSolutions,
+} from "../packages/contracts/src/quiz";
 import { gradeQuizAttempt } from "../packages/core/src/quiz-grader";
 import { invalidateWorkspaceEntitlementsCache } from "../packages/core/src/entitlements";
 

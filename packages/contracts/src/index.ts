@@ -6,6 +6,9 @@ export const MAX_BLOOM_HTML_BYTES = 10 * 1024 * 1024;
 export const MAX_FREE_STATE_BYTES = 128 * 1024;
 export const MAX_STATE_BYTES = 512 * 1024;
 export const MAX_BLOOM_STATE_BYTES = 1024 * 1024;
+export const QUIZ_SCHEMA_VERSION = 1 as const;
+export const MAX_QUIZ_QUESTIONS = 200;
+export const MAX_QUIZ_BYTES = 2 * 1024 * 1024; // 2 MiB max JSON payload
 export const MAX_TAGS_PER_DOCUMENT = 20;
 export const MAX_TAG_LENGTH = 40;
 export const MAX_SUBJECT_LENGTH = 80;
@@ -577,4 +580,4 @@ export interface PortalSessionResponse {
   url: string;
 }
 
-export * from "./quiz";
+export type * from "./quiz";
