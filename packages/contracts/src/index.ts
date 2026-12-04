@@ -379,6 +379,7 @@ export interface MissedQuestionItem {
   documentId: string;
   documentTitle: string;
   subject: string | null;
+  tags: string[];
   questionId: string;
   questionType: string;
   topic: string | null;
@@ -386,6 +387,12 @@ export interface MissedQuestionItem {
   prompt: string | null;
   lastResponse: unknown;
   solutionSummary: unknown;
+  userAnswerText: string | null;
+  correctAnswerText: string | null;
+  explanation: string | null;
+  selectedOptionExplanation: string | null;
+  hint: string | null;
+  rubric: string[];
   pointsAwarded: number;
   maxPoints: number;
   feedback: string | null;
@@ -397,13 +404,29 @@ export interface MistakeBankResponse {
   totalCount: number;
 }
 
-export interface TopicMasterySummary {
-  topic: string;
+export interface SubjectMasterySummary {
+  subject: string;
   answered: number;
   correct: number;
   accuracyPercent: number;
+  topicCount: number;
+  missedCount: number;
+  tags: string[];
+  lastStudiedAt: string;
+  status: "weak" | "developing" | "strong";
+}
+
+export interface TopicMasterySummary {
+  topic: string;
+  subject: string;
+  tags: string[];
+  answered: number;
+  correct: number;
+  missedCount: number;
+  accuracyPercent: number;
   recentAccuracyPercent: number | null;
   deltaPercent: number | null;
+  lastAnsweredAt: string | null;
   status: "weak" | "developing" | "strong";
 }
 
@@ -411,10 +434,17 @@ export interface AttemptTrajectoryPoint {
   attemptId: string;
   documentId: string;
   documentTitle: string;
+  subject: string | null;
+  tags: string[];
   scorePercent: number;
   finalScore: number;
   maxScore: number;
   submittedAt: string;
+}
+
+export interface GrowthTagSummary {
+  tag: string;
+  count: number;
 }
 
 export interface GrowthSummaryResponse {
@@ -430,6 +460,8 @@ export interface GrowthSummaryResponse {
   };
   pendingReviewCount: number;
   trajectory: AttemptTrajectoryPoint[];
+  subjects: SubjectMasterySummary[];
+  availableTags: GrowthTagSummary[];
   topicMastery: TopicMasterySummary[];
   weakTopics: string[];
 }
@@ -485,9 +517,7 @@ export type CheckoutPlanId =
   | "centre_annual";
 
 export type WorkspaceSampleFeature =
-  | "exam_runs"
-  | "retry_drills"
-  | "pdf_exports";
+  "exam_runs" | "retry_drills" | "pdf_exports";
 
 export interface WorkspaceFeatureUsageSummary {
   examRunsUsed: number;

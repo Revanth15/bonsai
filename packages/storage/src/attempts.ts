@@ -279,7 +279,9 @@ export async function listQuizAttemptItems(
 ): Promise<QuizAttemptItemRow[]> {
   return (
     await db
-      .prepare(`SELECT ${itemColumns} FROM quiz_attempt_items WHERE attempt_id = ?`)
+      .prepare(
+        `SELECT ${itemColumns} FROM quiz_attempt_items WHERE attempt_id = ?`,
+      )
       .bind(attemptId)
       .all<QuizAttemptItemRow>()
   ).results;
@@ -377,6 +379,7 @@ export interface MistakeQueryRow {
   document_version: number;
   document_title: string;
   subject: string | null;
+  tags_json: string;
   question_id: string;
   question_type: Tier1QuestionType;
   topic: string | null;
@@ -395,6 +398,7 @@ export async function queryMissedQuestions(
     userId: string;
     topic?: string;
     subject?: string;
+    tag?: string;
     documentId?: string;
     includeResolved?: boolean;
     limit: number;
@@ -409,12 +413,20 @@ export async function queryMissedQuestions(
     filters.push("ranked.is_correct = 0");
   }
   if (params.topic) {
-    filters.push("lower(COALESCE(ranked.topic, '')) = lower(?)");
+    filters.push(
+      "lower(COALESCE(NULLIF(trim(ranked.topic), ''), 'General')) = lower(?)",
+    );
     bindings.push(params.topic);
   }
   if (params.subject) {
-    filters.push("lower(COALESCE(d.subject, '')) = lower(?)");
+    filters.push(
+      "lower(COALESCE(NULLIF(trim(d.subject), ''), 'General')) = lower(?)",
+    );
     bindings.push(params.subject);
+  }
+  if (params.tag) {
+    filters.push("instr(lower(COALESCE(d.tags_json, '[]')), lower(?)) > 0");
+    bindings.push(`"${params.tag}"`);
   }
   if (params.documentId) {
     filters.push("ranked.document_id = ?");
@@ -451,6 +463,7 @@ export async function queryMissedQuestions(
       ranked.document_version,
       d.title AS document_title,
       d.subject,
+      COALESCE(d.tags_json, '[]') AS tags_json,
       ranked.question_id,
       ranked.question_type,
       ranked.topic,
@@ -479,6 +492,8 @@ export interface GrowthAttemptRow {
   id: string;
   document_id: string;
   document_title: string;
+  subject: string | null;
+  tags_json: string;
   status: AttemptStatus;
   final_score: number;
   max_score: number;
@@ -486,13 +501,22 @@ export interface GrowthAttemptRow {
 }
 
 export interface GrowthTopicAggRow {
+  subject: string;
   topic: string;
+  tags_json: string;
   answered: number;
   correct: number;
   recent_answered: number;
   recent_correct: number;
   prior_answered: number;
   prior_correct: number;
+  last_answered_at: string;
+}
+
+export interface GrowthUnresolvedTopicRow {
+  subject: string;
+  topic: string;
+  missed_count: number;
 }
 
 export async function queryGrowthSummaryRows(
@@ -503,22 +527,36 @@ export async function queryGrowthSummaryRows(
     sinceIso: string;
     midpointIso: string;
     subject?: string;
+    tag?: string;
   },
 ): Promise<{
   attempts: GrowthAttemptRow[];
   topics: GrowthTopicAggRow[];
+  unresolvedByTopic: GrowthUnresolvedTopicRow[];
   pendingReviewCount: number;
 }> {
-  const subjectClause = params.subject
-    ? "AND lower(COALESCE(d.subject, '')) = lower(?)"
-    : "";
+  const extraClauses: string[] = [];
+  const extraBindings: (string | number)[] = [];
+  if (params.subject) {
+    extraClauses.push(
+      "AND lower(COALESCE(NULLIF(trim(d.subject), ''), 'General')) = lower(?)",
+    );
+    extraBindings.push(params.subject);
+  }
+  if (params.tag) {
+    extraClauses.push(
+      "AND instr(lower(COALESCE(d.tags_json, '[]')), lower(?)) > 0",
+    );
+    extraBindings.push(`"${params.tag}"`);
+  }
+  const filterSql = extraClauses.join(" ");
 
   const attemptBindings: (string | number)[] = [
     params.workspaceId,
     params.userId,
     params.sinceIso,
+    ...extraBindings,
   ];
-  if (params.subject) attemptBindings.push(params.subject);
 
   const topicBindings: (string | number)[] = [
     params.midpointIso,
@@ -528,48 +566,88 @@ export async function queryGrowthSummaryRows(
     params.workspaceId,
     params.userId,
     params.sinceIso,
+    ...extraBindings,
   ];
-  if (params.subject) topicBindings.push(params.subject);
+
+  const unresolvedBindings: (string | number)[] = [
+    params.workspaceId,
+    params.userId,
+    ...extraBindings,
+  ];
 
   const pendingBindings: (string | number)[] = [
     params.workspaceId,
     params.userId,
   ];
 
-  const [attemptsRes, topicsRes, pendingRes] = await db.batch([
+  const [attemptsRes, topicsRes, unresolvedRes, pendingRes] = await db.batch([
     db
       .prepare(
-        `SELECT a.id, a.document_id, d.title AS document_title, a.status,
+        `SELECT a.id, a.document_id, d.title AS document_title, d.subject,
+                COALESCE(d.tags_json, '[]') AS tags_json, a.status,
                 a.final_score, a.max_score, a.submitted_at
          FROM quiz_attempts a
          JOIN documents d ON d.id = a.document_id
          WHERE a.workspace_id = ? AND a.user_id = ?
            AND a.submitted_at IS NOT NULL AND a.submitted_at >= ?
-           ${subjectClause}
+           ${filterSql}
          ORDER BY a.submitted_at DESC, a.id DESC
-         LIMIT 50`,
+         LIMIT 60`,
       )
       .bind(...attemptBindings),
     db
       .prepare(
         `SELECT
+           COALESCE(NULLIF(trim(d.subject), ''), 'General') AS subject,
            COALESCE(NULLIF(trim(i.topic), ''), 'General') AS topic,
+           COALESCE(d.tags_json, '[]') AS tags_json,
            COUNT(*) AS answered,
            SUM(CASE WHEN i.is_correct = 1 THEN 1 ELSE 0 END) AS correct,
            SUM(CASE WHEN i.answered_at >= ? THEN 1 ELSE 0 END) AS recent_answered,
            SUM(CASE WHEN i.answered_at >= ? AND i.is_correct = 1 THEN 1 ELSE 0 END) AS recent_correct,
            SUM(CASE WHEN i.answered_at < ? THEN 1 ELSE 0 END) AS prior_answered,
-           SUM(CASE WHEN i.answered_at < ? AND i.is_correct = 1 THEN 1 ELSE 0 END) AS prior_correct
+           SUM(CASE WHEN i.answered_at < ? AND i.is_correct = 1 THEN 1 ELSE 0 END) AS prior_correct,
+           MAX(i.answered_at) AS last_answered_at
          FROM quiz_attempt_items i
          JOIN documents d ON d.id = i.document_id
          WHERE i.workspace_id = ? AND i.user_id = ?
            AND i.is_correct IS NOT NULL AND i.answered_at >= ?
-           ${subjectClause}
-         GROUP BY COALESCE(NULLIF(trim(i.topic), ''), 'General')
-         ORDER BY (CAST(SUM(CASE WHEN i.is_correct = 1 THEN 1 ELSE 0 END) AS REAL) / COUNT(*)) ASC, answered DESC
-         LIMIT 25`,
+           ${filterSql}
+         GROUP BY
+           COALESCE(NULLIF(trim(d.subject), ''), 'General'),
+           COALESCE(NULLIF(trim(i.topic), ''), 'General'),
+           COALESCE(d.tags_json, '[]')
+         ORDER BY last_answered_at DESC
+         LIMIT 200`,
       )
       .bind(...topicBindings),
+    db
+      .prepare(
+        `WITH ranked AS (
+           SELECT
+             i.document_id,
+             i.topic,
+             i.is_correct,
+             ROW_NUMBER() OVER (
+               PARTITION BY i.document_id, i.question_id
+               ORDER BY i.answered_at DESC, i.attempt_id DESC
+             ) AS rn
+           FROM quiz_attempt_items i
+           WHERE i.workspace_id = ? AND i.user_id = ? AND i.is_correct IS NOT NULL
+         )
+         SELECT
+           COALESCE(NULLIF(trim(d.subject), ''), 'General') AS subject,
+           COALESCE(NULLIF(trim(ranked.topic), ''), 'General') AS topic,
+           COUNT(*) AS missed_count
+         FROM ranked
+         JOIN documents d ON d.id = ranked.document_id
+         WHERE ranked.rn = 1 AND ranked.is_correct = 0
+           ${filterSql}
+         GROUP BY
+           COALESCE(NULLIF(trim(d.subject), ''), 'General'),
+           COALESCE(NULLIF(trim(ranked.topic), ''), 'General')`,
+      )
+      .bind(...unresolvedBindings),
     db
       .prepare(
         `SELECT COUNT(*) AS count
@@ -579,8 +657,11 @@ export async function queryGrowthSummaryRows(
       .bind(...pendingBindings),
   ]);
 
-  const attempts = (attemptsRes?.results ?? []) as unknown as GrowthAttemptRow[];
+  const attempts = (attemptsRes?.results ??
+    []) as unknown as GrowthAttemptRow[];
   const topics = (topicsRes?.results ?? []) as unknown as GrowthTopicAggRow[];
+  const unresolvedByTopic = (unresolvedRes?.results ??
+    []) as unknown as GrowthUnresolvedTopicRow[];
   const pendingRow = (pendingRes?.results?.[0] ?? null) as {
     count?: number;
   } | null;
@@ -588,6 +669,7 @@ export async function queryGrowthSummaryRows(
   return {
     attempts,
     topics,
+    unresolvedByTopic,
     pendingReviewCount: Number(pendingRow?.count ?? 0),
   };
 }

@@ -1505,6 +1505,7 @@ async function route(
       const mistakes = await core.getMissedQuestions(coreCtx, {
         topic: url.searchParams.get("topic"),
         subject: url.searchParams.get("subject"),
+        tag: url.searchParams.get("tag"),
         documentId: url.searchParams.get("documentId"),
         includeResolved: url.searchParams.get("includeResolved") === "true",
         limit: Number(rawLimit),
@@ -1519,11 +1520,19 @@ async function route(
       let body: Record<string, unknown> = {};
       if (request.headers.get("content-type")) {
         body = await readJson(request);
-        checkFields(body, ["topic", "subject", "documentId", "title", "limit"]);
+        checkFields(body, [
+          "topic",
+          "subject",
+          "tag",
+          "documentId",
+          "title",
+          "limit",
+        ]);
       }
       const created = await core.createRetryMissedQuiz(coreCtx, {
         topic: typeof body.topic === "string" ? body.topic : null,
         subject: typeof body.subject === "string" ? body.subject : null,
+        tag: typeof body.tag === "string" ? body.tag : null,
         documentId:
           typeof body.documentId === "string" ? body.documentId : null,
         title: typeof body.title === "string" ? body.title : undefined,
@@ -1546,6 +1555,7 @@ async function route(
       const summary = await core.getGrowthSummary(coreCtx, {
         days: Number(rawDays),
         subject: url.searchParams.get("subject"),
+        tag: url.searchParams.get("tag"),
       });
       return json(summary, 200);
     }
