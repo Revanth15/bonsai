@@ -68,25 +68,16 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   expect(sessionInfo.activeWorkspace.planTier).toBe("free");
   const workspaceId = sessionInfo.activeWorkspace.id;
 
-  // 2. Open Account Menu -> Plan & billing dialog (above Settings)
+  // 2. Open Account Menu -> Plan & billing page (full-page settings with adaptive sidebar)
   await page.locator("#account-menu-trigger").click();
   await expect(page.locator("#account-billing-btn")).toHaveText("Plan & billing");
   await page.locator("#account-billing-btn").click();
-  await expect(page.locator("#plan-billing-dialog")).toBeVisible();
+  await expect(page.locator("#settings-page")).toBeVisible();
   await expect(page.locator("#billing-panel")).toBeVisible();
   await expect(page.locator('[data-testid="billing-current-tier"]')).toHaveText(
     "free",
   );
   await expect(page.locator('[data-testid="billing-usage-meters"]')).toBeVisible();
-  await expect(page.locator('[data-testid="billing-free-samples"]')).toContainText(
-    "Exams 0/2",
-  );
-  await expect(page.locator('[data-testid="billing-free-samples"]')).toContainText(
-    "Retry drills 0/1",
-  );
-  await expect(page.locator('[data-testid="billing-free-samples"]')).toContainText(
-    "PDF exports 0/2",
-  );
   await expect(
     page.locator('[data-testid="plan-option-bloom_annual"]'),
   ).toBeVisible();
@@ -96,7 +87,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   await expect(
     page.locator('[data-testid="plan-option-bloom_semester_pass"]'),
   ).toBeVisible();
-  await page.keyboard.press("Escape");
+  await page.locator("#settings-back-btn").click();
 
   // 2b. Collapse sidebar -> hover left edge peek sidebar -> open account menu by clicking name!
   await page.locator("#toggle-sidebar").click();
@@ -118,9 +109,10 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
       { hasText: "Plan & billing" },
     )
     .click();
-  await expect(page.locator("#plan-billing-dialog")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(page.locator("#settings-page")).toBeVisible();
+  await expect(page.locator("#billing-panel")).toBeVisible();
   await page.locator("#toggle-sidebar").click();
+  await page.locator("#settings-back-btn").click();
 
   // 3. Free user sees real Study Growth & Mistake Bank dashboard (not a dead-end wall!) with Free sample banner
   await page.locator("#nav-study-insights").click();
@@ -234,10 +226,10 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
       () => (window as unknown as { __printCalls?: number }).__printCalls,
     ),
   ).toBe(2);
-  // 3rd PDF export click opens Plan & Billing modal!
+  // 3rd PDF export click opens Plan & Billing page!
   await page.locator("#print-pdf-btn").click();
   await expect(page.locator("#billing-panel")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await page.locator("#settings-back-btn").click();
 
   // Exam Simulation Run #1 (answer wrong on purpose to accumulate real Mistake Bank & weak-topic data!)
   await page.locator('[data-testid="mode-exam"]').click();
@@ -272,7 +264,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   ).toBeVisible();
   await page.locator('[data-testid="mode-exam"]').click();
   await expect(page.locator("#billing-panel")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await page.locator("#settings-back-btn").click();
 
   // 6b. Open Study Insights on Free -> sees real accumulated weak topic (Mechanics) & 1 mistake, runs 1 free Retry Missed drill -> 2nd locks to Bloom!
   await page.locator("#nav-study-insights").click();
@@ -299,7 +291,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   ).toBeVisible();
   await page.locator("#retry-missed-btn").click();
   await expect(page.locator("#billing-panel")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await page.locator("#settings-back-btn").click();
 
   // Navigate back to the original quiz before upgrading to Bloom
   await page.goto(`/documents/${createdQuiz.id}`);
@@ -349,13 +341,13 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
     page.locator('[data-testid="print-bonsai-footer"]'),
   ).toHaveCount(0);
 
-  // Billing tab shows Bloom tier
+  // Billing section shows Bloom tier
   await page.locator("#account-menu-trigger").click();
   await page.locator("#account-billing-btn").click();
   await expect(page.locator('[data-testid="billing-current-tier"]')).toHaveText(
     "bloom",
   );
-  await page.keyboard.press("Escape");
+  await page.locator("#settings-back-btn").click();
 
   // Study Growth & Mistake Bank has unlimited Retry Drills and no Free sample banner on Bloom!
   await page.locator("#nav-study-insights").click();

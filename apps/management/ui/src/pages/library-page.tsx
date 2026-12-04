@@ -24,7 +24,6 @@ import type {
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
-import type { AccountDialogTab } from "@/components/account-settings-dialog";
 import { CommandMenu } from "@/components/command-menu";
 import { NotFoundState } from "@/components/not-found-state";
 import { DocumentSidebar } from "@/components/document-sidebar";
@@ -35,14 +34,9 @@ import {
   RenameDialog,
 } from "@/components/document-dialogs";
 
-const AccountSettingsDialog = lazy(() =>
-  import("@/components/account-settings-dialog").then((m) => ({
-    default: m.AccountSettingsDialog,
-  })),
-);
-const PlanBillingDialog = lazy(() =>
-  import("@/components/plan-billing-dialog").then((m) => ({
-    default: m.PlanBillingDialog,
+const SettingsPage = lazy(() =>
+  import("@/components/settings-page").then((m) => ({
+    default: m.SettingsPage,
   })),
 );
 const ShareDialog = lazy(() =>
@@ -77,6 +71,11 @@ import {
   updateDocumentDetails,
 } from "@/lib/api";
 import type { AppRoute, StudyDaysWindow } from "@/lib/router";
+import {
+  DEFAULT_SETTINGS_SECTION,
+  getSettingsNavItem,
+  type SettingsSectionId,
+} from "@/lib/sidebar-config";
 import { cn, readHtmlFile } from "@/lib/utils";
 
 interface LibraryPageProps {
@@ -110,8 +109,15 @@ export function LibraryPage({
   const selectedStateId =
     route.kind === "document" ? (route.stateId ?? null) : null;
   const insightsOpen = route.kind === "study";
+  const settingsOpen = route.kind === "settings";
+  const settingsSection: SettingsSectionId =
+    route.kind === "settings" ? route.section : DEFAULT_SETTINGS_SECTION;
   const studyDays: StudyDaysWindow = route.kind === "study" ? route.days : 30;
   const studyTopic = route.kind === "study" ? route.topic : undefined;
+  const lastNonSettingsRouteRef = useRef<AppRoute>({ kind: "home" });
+  if (route.kind !== "settings") {
+    lastNonSettingsRouteRef.current = route;
+  }
   const [reloadNonce, setReloadNonce] = useState(0);
   const [manualLocalDocId, setManualLocalDocId] = useState<string | null>(null);
   const [isSyncingState, setIsSyncingState] = useState(false);
@@ -122,10 +128,6 @@ export function LibraryPage({
   const [deleteStateTarget, setDeleteStateTarget] =
     useState<DocumentStateSummary | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
-  const [planBillingOpen, setPlanBillingOpen] = useState(false);
-  const [accountDialogOpen, setAccountDialogOpen] = useState(false);
-  const [accountDialogTab, setAccountDialogTab] =
-    useState<AccountDialogTab>("workspace");
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
 
@@ -794,14 +796,16 @@ export function LibraryPage({
   );
 
   useEffect(() => {
-    if (insightsOpen) {
+    if (settingsOpen) {
+      document.title = `${getSettingsNavItem(settingsSection).title} · Settings · Bonsai`;
+    } else if (insightsOpen) {
       document.title = "Study & Growth · Bonsai";
     } else if (selected?.title) {
       document.title = `${selected.title} · Bonsai`;
     } else {
       document.title = "Bonsai";
     }
-  }, [insightsOpen, selected?.title]);
+  }, [settingsOpen, settingsSection, insightsOpen, selected?.title]);
 
   const handleRefresh = useCallback(() => {
     void refetchList();
@@ -849,18 +853,41 @@ export function LibraryPage({
     [selected, selectedState],
   );
 
-  const handleOpenAccountSettings = useCallback((tab: AccountDialogTab) => {
-    setAccountDialogTab(tab);
-    setAccountDialogOpen(true);
-  }, []);
+  const handleOpenAccountSettings = useCallback(
+    (section: SettingsSectionId) => {
+      setShareOpen(false);
+      setVersionHistoryOpen(false);
+      onNavigate({ kind: "settings", section });
+      if (isMobile) setCollapsed(true);
+    },
+    [onNavigate, isMobile, setCollapsed],
+  );
 
   const handleOpenUpgrade = useCallback(() => {
-    setPlanBillingOpen(true);
-  }, []);
+    setShareOpen(false);
+    setVersionHistoryOpen(false);
+    onNavigate({ kind: "settings", section: "billing" });
+    if (isMobile) setCollapsed(true);
+  }, [onNavigate, isMobile, setCollapsed]);
+
+  const handleSelectSettingsSection = useCallback(
+    (section: SettingsSectionId) => {
+      onNavigate({ kind: "settings", section });
+      if (isMobile) setCollapsed(true);
+    },
+    [onNavigate, isMobile, setCollapsed],
+  );
+
+  const handleExitSettings = useCallback(() => {
+    onNavigate(lastNonSettingsRouteRef.current);
+  }, [onNavigate]);
 
   const handleSwitchWorkspace = useCallback(
     (workspace: WorkspaceMembershipSummary) => {
       setActiveWorkspaceId(workspace.id);
+      if (lastNonSettingsRouteRef.current.kind === "document") {
+        lastNonSettingsRouteRef.current = { kind: "home" };
+      }
       if (route.kind === "document") {
         onNavigate({ kind: "home" }, { replace: true });
       }
@@ -904,12 +931,14 @@ export function LibraryPage({
         className="relative flex min-h-0 w-full flex-1 flex-row overflow-hidden"
       >
         <DocumentSidebar
+          mode={settingsOpen ? "settings" : "library"}
           collapsed={collapsed}
           isMobile={isMobile}
           animate={animateLayout}
           documents={documents}
           selectedId={selectedId ?? undefined}
           insightsOpen={insightsOpen}
+          settingsSection={settingsSection}
           search={searchInput}
           onSearchChange={setSearchInput}
           hasNextPage={Boolean(listQuery.hasNextPage)}
@@ -930,11 +959,36 @@ export function LibraryPage({
           onGoHome={handleGoHome}
           onOpenPlanBilling={handleOpenUpgrade}
           onOpenAccountSettings={handleOpenAccountSettings}
+          onSelectSettingsSection={handleSelectSettingsSection}
+          onExitSettings={handleExitSettings}
           onSignOut={() => void onSignOut()}
         />
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-frame">
-          {selected ? (
+          {settingsOpen ? (
+            <Suspense
+              fallback={
+                <div className="flex flex-1 items-center justify-center bg-frame p-6 text-[13px] text-muted-foreground">
+                  Loading settings…
+                </div>
+              }
+            >
+              <SettingsPage
+                section={settingsSection}
+                session={session}
+                selectedDocumentId={
+                  lastNonSettingsRouteRef.current.kind === "document"
+                    ? lastNonSettingsRouteRef.current.documentId
+                    : undefined
+                }
+                sidebarCollapsed={collapsed}
+                isMobile={isMobile}
+                onToggleSidebar={toggleSidebar}
+                onExitSettings={handleExitSettings}
+                onSwitchWorkspace={handleSwitchWorkspace}
+              />
+            </Suspense>
+          ) : selected ? (
             <DocumentDetail
               document={selected}
               entitlements={session.entitlements}
@@ -1262,29 +1316,6 @@ export function LibraryPage({
             onOpenChange={setShareOpen}
             onUpdated={() => undefined}
             onOpenUpgrade={handleOpenUpgrade}
-          />
-        </Suspense>
-      ) : null}
-
-      {planBillingOpen ? (
-        <Suspense fallback={null}>
-          <PlanBillingDialog
-            open={planBillingOpen}
-            session={session}
-            onOpenChange={setPlanBillingOpen}
-          />
-        </Suspense>
-      ) : null}
-
-      {accountDialogOpen ? (
-        <Suspense fallback={null}>
-          <AccountSettingsDialog
-            open={accountDialogOpen}
-            initialTab={accountDialogTab}
-            session={session}
-            selectedDocumentId={selected?.id}
-            onOpenChange={setAccountDialogOpen}
-            onSwitchWorkspace={handleSwitchWorkspace}
           />
         </Suspense>
       ) : null}

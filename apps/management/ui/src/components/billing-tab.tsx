@@ -434,10 +434,8 @@ function ComparisonCell({
 
 export function BillingTabPanel({
   open,
-  compact = false,
 }: {
   open: boolean;
-  compact?: boolean;
 }) {
   const [selectedPlan, setSelectedPlan] =
     useState<CheckoutPlanId>("bloom_annual");
@@ -508,10 +506,7 @@ export function BillingTabPanel({
             </div>
             <div
               data-testid="billing-usage-meters"
-              className={cn(
-                "mt-3 grid gap-2",
-                compact ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4",
-              )}
+              className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
             >
               {Array.from({ length: 4 }).map((_, index) => (
                 <div
@@ -611,10 +606,7 @@ export function BillingTabPanel({
 
             <div
               data-testid="billing-usage-meters"
-              className={cn(
-                "mt-3 grid gap-2",
-                compact ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4",
-              )}
+              className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
             >
               <UsageMeter
                 label="Documents"
@@ -662,12 +654,7 @@ export function BillingTabPanel({
       />
 
       {/* Side-by-Side Plan Cards: Free vs Bloom */}
-      <div
-        className={cn(
-          "grid items-stretch gap-3.5",
-          compact ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1 md:grid-cols-2",
-        )}
-      >
+      <div className="grid grid-cols-1 items-stretch gap-3.5 md:grid-cols-2">
         {/* Free Plan Card */}
         <div className="flex flex-col rounded-2xl border border-border bg-background/75 p-5">
           <div className="flex items-center justify-between gap-2">

@@ -181,8 +181,8 @@ test("Stage 2 UI: API key lifecycle and legacy #s= link claim into account", asy
     await page.goto("/");
     await page.locator("#account-menu-trigger").click();
     await page.getByRole("menuitem", { name: "Settings" }).click();
-    await expect(page.locator("#account-settings-dialog")).toBeVisible();
-    await page.getByRole("tab", { name: "API keys" }).click();
+    await expect(page.locator("#settings-page")).toBeVisible();
+    await page.locator("#settings-nav-api-keys").click();
 
     await page.locator("#new-api-key-name").fill("Playwright CLI Key");
     await page.locator("#create-api-key-submit").click();
@@ -212,8 +212,8 @@ test("Stage 2 UI: API key lifecycle and legacy #s= link claim into account", asy
     );
     expect(afterRevoke.status()).toBe(401);
 
-    // Switch to Workspaces tab, expand Advanced disclosure, and claim the legacy URL.
-    await page.getByRole("tab", { name: "Workspaces" }).click();
+    // Switch to Workspaces section, expand Advanced disclosure, and claim the legacy URL.
+    await page.locator("#settings-nav-workspace").click();
     await page.locator("#legacy-claim-section summary").click();
     await page.locator("#claim-link-input").fill(legacySyncUrl);
     await page.locator("#claim-link-submit").click();

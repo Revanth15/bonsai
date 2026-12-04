@@ -16,9 +16,9 @@ import {
   User,
 } from "lucide-react";
 import type { SessionResponse } from "../../../../../packages/contracts/src/index";
-import type { AccountDialogTab } from "@/components/account-settings-dialog";
 import { useDismissable } from "@/hooks/use-dismissable";
 import type { Theme } from "@/hooks/use-theme";
+import type { SettingsSectionId } from "@/lib/sidebar-config";
 import { cn } from "@/lib/utils";
 
 interface AccountMenuProps {
@@ -28,7 +28,7 @@ interface AccountMenuProps {
   theme: Theme;
   onToggleTheme: () => void;
   onOpenPlanBilling: () => void;
-  onOpenAccountSettings: (tab: AccountDialogTab) => void;
+  onOpenAccountSettings: (section: SettingsSectionId) => void;
   onSignOut: () => void;
   onOpenChange?: (open: boolean) => void;
 }

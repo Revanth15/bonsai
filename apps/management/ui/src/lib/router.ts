@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
+import {
+  DEFAULT_SETTINGS_SECTION,
+  isSettingsSectionId,
+  type SettingsSectionId,
+} from "@/lib/sidebar-config";
 
 export type StudyDaysWindow = 7 | 30 | 90;
 
 export type AppRoute =
   | { kind: "home" }
   | { kind: "study"; days: StudyDaysWindow; topic?: string }
+  | { kind: "settings"; section: SettingsSectionId }
   | {
       kind: "document";
       documentId: string;
@@ -44,6 +50,21 @@ export function parseAppRoute(pathname: string, search: string): AppRoute {
       kind: "study",
       days,
       ...(rawTopic ? { topic: rawTopic } : {}),
+    };
+  }
+
+  if (normalized === "/settings") {
+    return { kind: "settings", section: DEFAULT_SETTINGS_SECTION };
+  }
+
+  const settingsMatch = /^\/settings\/([^/]+)$/.exec(normalized);
+  if (settingsMatch) {
+    const rawSection = safeDecode(settingsMatch[1]);
+    return {
+      kind: "settings",
+      section: isSettingsSectionId(rawSection)
+        ? rawSection
+        : DEFAULT_SETTINGS_SECTION,
     };
   }
 
@@ -87,6 +108,8 @@ export function buildAppUrl(route: AppRoute): string {
       const qs = params.toString();
       return qs ? `/study?${qs}` : "/study";
     }
+    case "settings":
+      return `/settings/${encodeURIComponent(route.section)}`;
     case "document": {
       const base = `/documents/${encodeURIComponent(route.documentId)}`;
       if (route.attemptId) {
@@ -106,6 +129,9 @@ export function routesEqual(a: AppRoute, b: AppRoute): boolean {
   if (a.kind === "home") return true;
   if (a.kind === "study" && b.kind === "study") {
     return a.days === b.days && (a.topic ?? undefined) === (b.topic ?? undefined);
+  }
+  if (a.kind === "settings" && b.kind === "settings") {
+    return a.section === b.section;
   }
   if (a.kind === "document" && b.kind === "document") {
     return (

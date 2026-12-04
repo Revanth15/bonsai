@@ -1,25 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { BarChart3, Plus, RefreshCw, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, BarChart3, Plus, RefreshCw, Search } from "lucide-react";
 import type {
   DocumentMetadata,
   SessionResponse,
 } from "../../../../../packages/contracts/src/index";
 import { AccountMenu } from "@/components/account-menu";
-import type { AccountDialogTab } from "@/components/account-settings-dialog";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import { useDismissable } from "@/hooks/use-dismissable";
 import type { Theme } from "@/hooks/use-theme";
+import {
+  SETTINGS_NAV_GROUPS,
+  type SettingsSectionId,
+  type SidebarContextMode,
+} from "@/lib/sidebar-config";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 interface DocumentSidebarProps {
+  mode: SidebarContextMode;
   collapsed: boolean;
   isMobile: boolean;
   animate: boolean;
   documents: DocumentMetadata[];
   selectedId?: string;
   insightsOpen?: boolean;
+  settingsSection?: SettingsSectionId;
   search: string;
   onSearchChange: (value: string) => void;
   hasNextPage: boolean;
@@ -39,7 +45,9 @@ interface DocumentSidebarProps {
   onToggleTheme: () => void;
   onGoHome: () => void;
   onOpenPlanBilling: () => void;
-  onOpenAccountSettings: (tab: AccountDialogTab) => void;
+  onOpenAccountSettings: (section: SettingsSectionId) => void;
+  onSelectSettingsSection: (section: SettingsSectionId) => void;
+  onExitSettings: () => void;
   onSignOut: () => void;
 }
 
@@ -53,13 +61,178 @@ interface SidebarContentProps extends Omit<
   onAccountMenuOpenChange?: (open: boolean) => void;
 }
 
+function SettingsSidebarContent({
+  variant,
+  activeIds,
+  isVisible,
+  settingsSection,
+  session,
+  theme,
+  onToggleSidebar,
+  onToggleTheme,
+  onOpenPlanBilling,
+  onOpenAccountSettings,
+  onSelectSettingsSection,
+  onExitSettings,
+  onSignOut,
+  onAccountMenuOpenChange,
+}: Pick<
+  SidebarContentProps,
+  | "variant"
+  | "activeIds"
+  | "isVisible"
+  | "settingsSection"
+  | "session"
+  | "theme"
+  | "onToggleSidebar"
+  | "onToggleTheme"
+  | "onOpenPlanBilling"
+  | "onOpenAccountSettings"
+  | "onSelectSettingsSection"
+  | "onExitSettings"
+  | "onSignOut"
+  | "onAccountMenuOpenChange"
+>) {
+  const [filter, setFilter] = useState("");
+  const isDocked = variant === "docked";
+
+  const filteredGroups = useMemo(() => {
+    const query = filter.trim().toLowerCase();
+    if (!query) return SETTINGS_NAV_GROUPS;
+    return SETTINGS_NAV_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        if (item.label.toLowerCase().includes(query)) return true;
+        if (item.description.toLowerCase().includes(query)) return true;
+        return item.keywords?.some((kw) => kw.toLowerCase().includes(query));
+      }),
+    })).filter((group) => group.items.length > 0);
+  }, [filter]);
+
+  return (
+    <>
+      <div className="flex h-[50px] shrink-0 items-center justify-between border-b border-border pr-2.5 pl-2.5">
+        <button
+          id={activeIds ? "settings-back-btn" : undefined}
+          type="button"
+          onClick={onExitSettings}
+          className="flex cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 py-1.5 text-[13px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Back</span>
+        </button>
+
+        <Button
+          id={activeIds ? "toggle-sidebar" : undefined}
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={isDocked ? "Collapse sidebar" : "Dock sidebar"}
+          aria-expanded={isDocked ? true : undefined}
+          aria-controls="library"
+          title={isDocked ? "Collapse sidebar (⌘B)" : "Dock sidebar (⌘B)"}
+          onClick={onToggleSidebar}
+        >
+          <SidebarIcon open={isDocked} className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </div>
+
+      <div className="shrink-0 border-b border-border px-2.5 py-2.5">
+        <label className="flex min-w-0 items-center gap-[7px] rounded-md border border-border-strong bg-background px-2.5 py-[6px] text-muted-foreground focus-within:border-border-focus">
+          <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <input
+            id={activeIds ? "settings-search" : undefined}
+            type="search"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            placeholder="Find settings..."
+            aria-label="Find settings"
+            className="w-full min-w-0 border-0 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+          />
+        </label>
+      </div>
+
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <nav
+          aria-label="Settings sections"
+          className="library-scroll min-h-0 flex-1 overflow-y-auto p-2 pb-[68px]"
+        >
+          {filteredGroups.length === 0 ? (
+            <p className="m-0 px-3 py-8 text-center text-[12px] text-muted-foreground">
+              No matching settings.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {filteredGroups.map((group) => (
+                <div key={group.id} className="flex flex-col gap-0.5">
+                  {group.label ? (
+                    <div className="px-2.5 pt-1 pb-1 text-[10.5px] font-semibold tracking-[0.7px] text-muted-foreground uppercase">
+                      {group.label}
+                    </div>
+                  ) : null}
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = settingsSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        id={
+                          activeIds ? `settings-nav-${item.id}` : undefined
+                        }
+                        type="button"
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => onSelectSettingsSection(item.id)}
+                        className={cn(
+                          "flex w-full cursor-pointer items-center gap-2.5 rounded-[7px] border px-2.5 py-2 text-left text-[13px] font-medium transition-colors",
+                          active
+                            ? "border-border-strong bg-surface-active text-foreground"
+                            : "border-transparent bg-transparent text-secondary hover:bg-surface-elevated hover:text-foreground",
+                        )}
+                      >
+                        <Icon
+                          className={cn(
+                            "h-4 w-4 shrink-0",
+                            active
+                              ? "text-foreground"
+                              : "text-muted-foreground",
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+        </nav>
+
+        <AccountMenu
+          activeIdPrefix={activeIds}
+          isVisible={isVisible}
+          session={session}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onOpenPlanBilling={onOpenPlanBilling}
+          onOpenAccountSettings={onOpenAccountSettings}
+          onSignOut={onSignOut}
+          onOpenChange={onAccountMenuOpenChange}
+        />
+      </div>
+    </>
+  );
+}
+
 function SidebarContent({
+  mode,
   variant,
   activeIds,
   isVisible,
   documents,
   selectedId,
   insightsOpen,
+  settingsSection,
   search,
   onSearchChange,
   hasNextPage,
@@ -80,6 +253,8 @@ function SidebarContent({
   onGoHome,
   onOpenPlanBilling,
   onOpenAccountSettings,
+  onSelectSettingsSection,
+  onExitSettings,
   onSignOut,
   onAccountMenuOpenChange,
 }: SidebarContentProps) {
@@ -88,6 +263,7 @@ function SidebarContent({
   const isDocked = variant === "docked";
 
   useEffect(() => {
+    if (mode !== "library") return;
     const sentinel = sentinelRef.current;
     const root = scrollRef.current;
     if (!sentinel || !root || !hasNextPage || isFetchingNextPage) {
@@ -104,7 +280,28 @@ function SidebarContent({
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, onLoadMore]);
+  }, [mode, hasNextPage, isFetchingNextPage, onLoadMore]);
+
+  if (mode === "settings") {
+    return (
+      <SettingsSidebarContent
+        variant={variant}
+        activeIds={activeIds}
+        isVisible={isVisible}
+        settingsSection={settingsSection}
+        session={session}
+        theme={theme}
+        onToggleSidebar={onToggleSidebar}
+        onToggleTheme={onToggleTheme}
+        onOpenPlanBilling={onOpenPlanBilling}
+        onOpenAccountSettings={onOpenAccountSettings}
+        onSelectSettingsSection={onSelectSettingsSection}
+        onExitSettings={onExitSettings}
+        onSignOut={onSignOut}
+        onAccountMenuOpenChange={onAccountMenuOpenChange}
+      />
+    );
+  }
 
   const countLabel = documents.length
     ? `${documents.length}${hasNextPage ? "+" : ""}`
@@ -504,9 +701,17 @@ export function DocumentSidebar({
                   setPeeking(false);
                   props.onOpenPlanBilling();
                 }}
-                onOpenAccountSettings={(tab) => {
+                onOpenAccountSettings={(section) => {
                   setPeeking(false);
-                  props.onOpenAccountSettings(tab);
+                  props.onOpenAccountSettings(section);
+                }}
+                onSelectSettingsSection={(section) => {
+                  setPeeking(false);
+                  props.onSelectSettingsSection(section);
+                }}
+                onExitSettings={() => {
+                  setPeeking(false);
+                  props.onExitSettings();
                 }}
                 onOpenInsights={() => {
                   setPeeking(false);
