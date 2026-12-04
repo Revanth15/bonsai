@@ -863,7 +863,7 @@ export async function getGrowthSummary(
       : 0;
 
   const trajectory: AttemptTrajectoryPoint[] = verifiedAttempts
-    .slice(0, 12)
+    .slice(0, 60)
     .reverse()
     .map((a) => ({
       attemptId: a.id,

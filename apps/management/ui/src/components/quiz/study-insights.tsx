@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowUpRight,
   BarChart3,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -316,11 +317,84 @@ export function StudyInsights({
     [visibleMistakes],
   );
 
-  const hasAnyFilter = Boolean(
-    selectedSubject || selectedTag || selectedTopic || normalizedSearch,
+  const hasScopeFilter = Boolean(
+    selectedSubject || selectedTag || selectedTopic,
   );
+  const hasAnyFilter = Boolean(hasScopeFilter || normalizedSearch);
+
+  const scopeLabel = selectedTopic
+    ? selectedTopic
+    : selectedSubject && selectedTag
+      ? `${selectedSubject} · #${selectedTag}`
+      : selectedSubject
+        ? selectedSubject
+        : selectedTag
+          ? `#${selectedTag}`
+          : null;
 
   const totalMistakes = mistakesQuery.data?.totalCount ?? 0;
+
+  // Compute KPI metrics scoped to the selected subject / #tag / topic (or global when unfiltered)
+  const kpiMetrics = useMemo(() => {
+    if (!hasScopeFilter) {
+      return {
+        attemptCount: growth?.totals.attemptCount ?? 0,
+        avgScorePercent: growth ? growth.totals.avgScorePercent : null,
+        scoreDeltaPercent: growth?.totals.scoreDeltaPercent ?? null,
+        accuracyPercent: growth ? growth.totals.accuracyPercent : null,
+        answeredCount: growth?.totals.totalQuestionsAnswered ?? 0,
+        toReviewCount: totalMistakes,
+      };
+    }
+
+    // Attempts & average score from matching trajectory (newest-first for delta split)
+    const matchingAttempts = [...visibleTrajectory].reverse();
+    const attemptCount = matchingAttempts.length;
+    let avgScorePercent: number | null = null;
+    let scoreDeltaPercent: number | null = null;
+    if (attemptCount > 0) {
+      const pcts = matchingAttempts.map((a) => a.scorePercent);
+      avgScorePercent =
+        Math.round((pcts.reduce((acc, v) => acc + v, 0) / pcts.length) * 10) /
+        10;
+      if (pcts.length >= 2) {
+        const split = Math.max(1, Math.floor(pcts.length / 2));
+        const recent = pcts.slice(0, split);
+        const prior = pcts.slice(split);
+        const recentAvg = recent.reduce((acc, v) => acc + v, 0) / recent.length;
+        const priorAvg = prior.reduce((acc, v) => acc + v, 0) / prior.length;
+        scoreDeltaPercent = Math.round((recentAvg - priorAvg) * 10) / 10;
+      }
+    }
+
+    // Accuracy & answered count from active topic or filtered subject/tag topics
+    const topicSource = activeTopicSummary
+      ? [activeTopicSummary]
+      : visibleTopics;
+    const answeredCount = topicSource.reduce((sum, t) => sum + t.answered, 0);
+    const correctCount = topicSource.reduce((sum, t) => sum + t.correct, 0);
+    const accuracyPercent =
+      answeredCount > 0
+        ? Math.round((correctCount / answeredCount) * 1000) / 10
+        : null;
+
+    return {
+      attemptCount,
+      avgScorePercent,
+      scoreDeltaPercent,
+      accuracyPercent,
+      answeredCount,
+      toReviewCount: visibleMistakes.length,
+    };
+  }, [
+    hasScopeFilter,
+    growth,
+    totalMistakes,
+    visibleTrajectory,
+    activeTopicSummary,
+    visibleTopics,
+    visibleMistakes.length,
+  ]);
 
   const scrollSubjects = (direction: "left" | "right") => {
     const el = subjectStripRef.current;
@@ -529,7 +603,7 @@ export function StudyInsights({
           </div>
         ) : null}
 
-        {/* Intrapersonal KPI Strip */}
+        {/* Intrapersonal KPI Strip (reflects selected subject / #tag / topic) */}
         <section
           aria-label="Summary metrics"
           className="grid grid-cols-2 gap-3 sm:grid-cols-4"
@@ -542,10 +616,10 @@ export function StudyInsights({
               data-testid="growth-attempt-count"
               className="mt-1.5 text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums"
             >
-              {growth?.totals.attemptCount ?? 0}
+              {kpiMetrics.attemptCount}
             </div>
-            <div className="mt-2 text-[11.5px] text-muted-foreground">
-              Last {days} days
+            <div className="mt-2 truncate text-[11.5px] text-muted-foreground">
+              {scopeLabel ? `${scopeLabel} · ${days}d` : `Last ${days} days`}
             </div>
           </div>
 
@@ -558,30 +632,31 @@ export function StudyInsights({
                 data-testid="growth-avg-score"
                 className="text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums"
               >
-                {growth ? `${growth.totals.avgScorePercent}%` : "—"}
+                {kpiMetrics.avgScorePercent !== null
+                  ? `${kpiMetrics.avgScorePercent}%`
+                  : "—"}
               </span>
-              {growth?.totals.scoreDeltaPercent !== null &&
-              growth?.totals.scoreDeltaPercent !== undefined ? (
+              {kpiMetrics.scoreDeltaPercent !== null ? (
                 <span
                   className={cn(
                     "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums",
-                    growth.totals.scoreDeltaPercent >= 0
+                    kpiMetrics.scoreDeltaPercent >= 0
                       ? "bg-primary-soft text-primary-text"
                       : "bg-destructive-bg text-destructive",
                   )}
                 >
-                  {growth.totals.scoreDeltaPercent >= 0 ? (
+                  {kpiMetrics.scoreDeltaPercent >= 0 ? (
                     <TrendingUp className="h-3 w-3" aria-hidden="true" />
                   ) : (
                     <TrendingDown className="h-3 w-3" aria-hidden="true" />
                   )}
-                  {growth.totals.scoreDeltaPercent >= 0 ? "+" : ""}
-                  {growth.totals.scoreDeltaPercent}%
+                  {kpiMetrics.scoreDeltaPercent >= 0 ? "+" : ""}
+                  {kpiMetrics.scoreDeltaPercent}%
                 </span>
               ) : null}
             </div>
-            <div className="mt-2 text-[11.5px] text-muted-foreground">
-              Personal trend
+            <div className="mt-2 truncate text-[11.5px] text-muted-foreground">
+              {scopeLabel ? `${scopeLabel} trend` : "Personal trend"}
             </div>
           </div>
 
@@ -590,10 +665,14 @@ export function StudyInsights({
               Accuracy
             </div>
             <div className="mt-1.5 text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums">
-              {growth ? `${growth.totals.accuracyPercent}%` : "—"}
+              {kpiMetrics.accuracyPercent !== null
+                ? `${kpiMetrics.accuracyPercent}%`
+                : "—"}
             </div>
             <div className="mt-2 text-[11.5px] text-muted-foreground tabular-nums">
-              {growth?.totals.totalQuestionsAnswered ?? 0} questions answered
+              {kpiMetrics.answeredCount}{" "}
+              {kpiMetrics.answeredCount === 1 ? "question" : "questions"}{" "}
+              answered
             </div>
           </div>
 
@@ -605,14 +684,14 @@ export function StudyInsights({
               data-testid="mistake-bank-count"
               className="mt-1.5 text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums"
             >
-              {totalMistakes}
+              {kpiMetrics.toReviewCount}
             </div>
             <div className="mt-2 text-[11.5px] text-muted-foreground">
               {spacedDueCount > 0
                 ? `${spacedDueCount} ready for spaced review`
-                : growth?.pendingReviewCount
+                : !hasScopeFilter && growth?.pendingReviewCount
                   ? `${growth.pendingReviewCount} awaiting review`
-                  : totalMistakes > 0
+                  : kpiMetrics.toReviewCount > 0
                     ? "Missed questions"
                     : "All caught up"}
             </div>
@@ -1310,7 +1389,7 @@ export function StudyInsights({
               </div>
             ) : (
               <div className="divide-y divide-border">
-                {visibleTrajectory.map((pt) => (
+                {visibleTrajectory.slice(-12).map((pt) => (
                   <button
                     key={pt.attemptId}
                     type="button"
@@ -1367,14 +1446,13 @@ function MissedReviewCard({
   revealed,
   onToggleReveal,
   onOpenAttempt,
-  onSelectTag,
 }: {
   item: MissedQuestionItem;
   selfTestMode: boolean;
   revealed: boolean;
   onToggleReveal: () => void;
   onOpenAttempt: (documentId: string, attemptId: string) => void;
-  onSelectTag: (tag: string) => void;
+  onSelectTag?: (tag: string) => void;
 }) {
   const spacedReady = isReadyForSpacedReview(m.answeredAt);
   const hasGuidance = Boolean(
@@ -1384,167 +1462,163 @@ function MissedReviewCard({
   return (
     <article
       data-testid={`mistake-${m.questionId}`}
-      className="rounded-2xl border border-border bg-surface p-4 sm:p-5"
+      className="rounded-xl border border-border bg-surface px-4 py-3.5"
     >
-      {/* Top Meta Row */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => onOpenAttempt(m.documentId, m.attemptId)}
-            className="inline-flex cursor-pointer items-center gap-1 font-semibold text-foreground hover:text-primary-text hover:underline"
+            className="inline-flex cursor-pointer items-center gap-1 font-medium text-secondary transition-colors hover:text-foreground"
           >
-            <span>{m.documentTitle}</span>
+            <span className="truncate">{m.documentTitle}</span>
             <ArrowUpRight className="h-3 w-3 opacity-70" aria-hidden="true" />
           </button>
           {m.topic ? (
-            <span className="rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-secondary">
-              {m.topic}
-            </span>
+            <>
+              <span className="text-muted-foreground/50">·</span>
+              <span className="font-medium text-foreground/85">{m.topic}</span>
+            </>
           ) : null}
-          {m.tags.slice(0, 3).map((tg) => (
-            <button
-              key={tg}
-              type="button"
-              onClick={() => onSelectTag(tg)}
-              className="cursor-pointer text-[11px] text-muted-foreground hover:text-primary-text"
-            >
-              #{tg}
-            </button>
-          ))}
           {m.difficulty ? (
-            <span className="text-[11px] text-muted-foreground capitalize">
-              · {m.difficulty}
-            </span>
+            <>
+              <span className="text-muted-foreground/50">·</span>
+              <span className="text-muted-foreground capitalize">
+                {m.difficulty}
+              </span>
+            </>
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 tabular-nums">
+        <div className="flex shrink-0 items-center gap-2 text-[11px] tabular-nums">
           {spacedReady ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-medium text-primary-text">
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-medium text-primary-text">
               <Clock className="h-2.5 w-2.5" aria-hidden="true" />
-              Ready for spaced review
+              Spaced review
             </span>
           ) : null}
           <span className="font-medium text-destructive">
             {m.pointsAwarded}/{m.maxPoints} pts
           </span>
           <span className="text-muted-foreground">
-            · {formatDate(m.answeredAt)}
+            {formatDate(m.answeredAt)}
           </span>
         </div>
       </div>
 
       {/* Question Prompt */}
       {m.prompt ? (
-        <div className="text-[14px] leading-[1.6] font-medium text-foreground">
+        <div className="mt-1.5 text-[13.5px] leading-[1.45] font-medium text-foreground">
           <RichMarkdown text={m.prompt} />
         </div>
       ) : null}
 
-      {/* Contrastive Comparison: What you picked vs. Correct answer */}
-      <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      {/* Unified Compact Answer Comparison Strip */}
+      <div className="mt-2.5 grid grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-background/60 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
         {/* What You Picked */}
         <div
           data-testid={`mistake-picked-${m.questionId}`}
-          className="rounded-xl border border-destructive-border/70 bg-destructive-bg/60 p-3.5"
+          className="px-3 py-2"
         >
-          <div className="mb-1 text-[10.5px] font-semibold tracking-wider text-destructive uppercase">
-            What you picked
+          <div className="flex items-start gap-2">
+            <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-destructive-bg text-destructive">
+              <X className="h-2.5 w-2.5 stroke-[2.5]" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1 text-[12.5px] leading-[1.45]">
+              <span className="mr-1.5 text-[11px] font-medium text-muted-foreground">
+                Picked
+              </span>
+              {m.userAnswerText ? (
+                <span className="text-foreground">
+                  <RichMarkdown text={m.userAnswerText} />
+                </span>
+              ) : (
+                <span className="text-muted-foreground italic">Left blank</span>
+              )}
+            </div>
           </div>
-          {m.userAnswerText ? (
-            <div className="text-[13px] leading-[1.5] text-foreground">
-              <RichMarkdown text={m.userAnswerText} />
-            </div>
-          ) : (
-            <div className="text-[13px] text-secondary italic">Left blank</div>
-          )}
           {revealed && m.selectedOptionExplanation ? (
-            <div className="mt-2 border-t border-destructive-border/40 pt-2 text-[12px] leading-[1.5] text-secondary">
+            <p className="mt-1.5 mb-0 pl-6 text-[11.5px] leading-[1.45] text-secondary">
               {m.selectedOptionExplanation}
-            </div>
+            </p>
           ) : null}
         </div>
 
-        {/* Correct Answer (with optional Self-Test blur) */}
+        {/* Correct Answer */}
         <div
           data-testid={`mistake-correct-${m.questionId}`}
-          className="rounded-xl border border-primary-border/70 bg-primary-soft/50 p-3.5"
+          className="bg-primary-soft/20 px-3 py-2"
         >
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-semibold tracking-wider text-primary-text uppercase">
-              Correct answer
-            </span>
-            {selfTestMode ? (
-              <button
-                type="button"
-                onClick={onToggleReveal}
-                className="cursor-pointer text-[11px] font-medium text-primary-text hover:underline"
-              >
-                {revealed ? "Hide" : "Reveal"}
-              </button>
-            ) : null}
-          </div>
           {revealed ? (
-            m.correctAnswerText ? (
-              <div className="text-[13px] leading-[1.5] text-foreground">
-                <RichMarkdown text={m.correctAnswerText} />
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 items-start gap-2">
+                <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary-text">
+                  <Check
+                    className="h-2.5 w-2.5 stroke-[2.5]"
+                    aria-hidden="true"
+                  />
+                </span>
+                <div className="min-w-0 flex-1 text-[12.5px] leading-[1.45]">
+                  <span className="mr-1.5 text-[11px] font-medium text-primary-text">
+                    Answer
+                  </span>
+                  {m.correctAnswerText ? (
+                    <span className="text-foreground">
+                      <RichMarkdown text={m.correctAnswerText} />
+                    </span>
+                  ) : (
+                    <span className="text-secondary">
+                      Open attempt for full solution
+                    </span>
+                  )}
+                </div>
               </div>
-            ) : (
-              <div className="text-[13px] text-secondary">
-                Open the attempt to review the full solution.
-              </div>
-            )
+              {selfTestMode ? (
+                <button
+                  type="button"
+                  onClick={onToggleReveal}
+                  className="shrink-0 cursor-pointer text-[11px] font-medium text-primary-text hover:underline"
+                >
+                  Hide
+                </button>
+              ) : null}
+            </div>
           ) : (
             <button
               type="button"
               onClick={onToggleReveal}
-              className="mt-1 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-primary-border/60 bg-background/70 px-3 py-2 text-[12px] font-medium text-primary-text transition-colors hover:bg-background"
+              className="inline-flex w-full cursor-pointer items-center gap-1.5 text-left text-[12px] font-medium text-primary-text hover:underline"
             >
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Recall the answer, then click to reveal</span>
+              <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Recall answer, then click to reveal</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Elaborated Explanation & How to Improve */}
+      {/* Inline Explanation Footer (no nested box) */}
       {revealed && hasGuidance ? (
-        <div className="mt-3 rounded-xl border border-border bg-background p-3.5">
-          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-foreground uppercase">
-            <Lightbulb
-              className="h-3.5 w-3.5 text-primary-text"
-              aria-hidden="true"
-            />
-            <span>Why &amp; how to improve</span>
-          </div>
-          <div className="space-y-2 text-[12.5px] leading-[1.6] text-secondary">
+        <div className="mt-2.5 flex items-start gap-2 text-[12.5px] leading-[1.5] text-secondary">
+          <Lightbulb
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-text/85"
+            aria-hidden="true"
+          />
+          <div className="min-w-0 flex-1 space-y-1.5">
             {m.explanation ? <RichMarkdown text={m.explanation} /> : null}
+            {!m.explanation && m.hint ? <span>{m.hint}</span> : null}
             {m.feedback ? (
-              <div className="rounded-lg border border-primary-border/50 bg-primary-soft/40 px-3 py-2 text-foreground">
-                <span className="font-medium text-primary-text">
-                  Review note:{" "}
-                </span>
+              <div className="text-foreground">
+                <span className="font-medium text-primary-text">Note: </span>
                 {m.feedback}
               </div>
             ) : null}
-            {!m.explanation && m.hint ? (
-              <div>
-                <span className="font-medium text-foreground">Key hint: </span>
-                {m.hint}
-              </div>
-            ) : null}
             {m.rubric.length > 0 ? (
-              <div>
-                <div className="mb-1 font-medium text-foreground">
-                  What a complete answer covers:
-                </div>
-                <ul className="m-0 list-disc space-y-0.5 pl-4">
-                  {m.rubric.map((point, idx) => (
-                    <li key={idx}>{point}</li>
-                  ))}
-                </ul>
-              </div>
+              <ul className="m-0 list-disc space-y-0.5 pl-4 text-[12px]">
+                {m.rubric.map((point, idx) => (
+                  <li key={idx}>{point}</li>
+                ))}
+              </ul>
             ) : null}
           </div>
         </div>
