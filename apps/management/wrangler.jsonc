@@ -39,7 +39,7 @@
   "assets": {
     "directory": "dist",
     "binding": "ASSETS",
-    "run_worker_first": true,
+    "run_worker_first": ["/*", "!/assets/*", "!/favicon.svg", "!/theme-init.js"],
   },
   "env": {
     "production": {

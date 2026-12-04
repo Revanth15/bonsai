@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -38,7 +38,11 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { PreviewStage } from "@/components/preview-stage";
-import { QuizPlayer } from "@/components/quiz/quiz-player";
+const QuizPlayer = lazy(() =>
+  import("@/components/quiz/quiz-player").then((m) => ({
+    default: m.QuizPlayer,
+  })),
+);
 import { useDismissable } from "@/hooks/use-dismissable";
 import {
   clampPreviewZoom,
@@ -946,14 +950,22 @@ export function DocumentDetail({
 
       <div className="flex min-h-0 flex-1 p-0 md:px-2.5 md:pb-2.5">
         {isQuiz ? (
-          <QuizPlayer
-            document={doc}
-            entitlements={entitlements}
-            featureUsage={featureUsage}
-            attemptId={attemptId ?? null}
-            onChangeAttemptId={onChangeAttemptId}
-            onOpenUpgrade={onOpenUpgrade}
-          />
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
+                Loading quiz…
+              </div>
+            }
+          >
+            <QuizPlayer
+              document={doc}
+              entitlements={entitlements}
+              featureUsage={featureUsage}
+              attemptId={attemptId ?? null}
+              onChangeAttemptId={onChangeAttemptId}
+              onOpenUpgrade={onOpenUpgrade}
+            />
+          </Suspense>
         ) : (
           <PreviewStage
             document={doc}

@@ -1560,8 +1560,36 @@ export default {
     ctx?: ExecutionContext,
   ): Promise<Response> {
     const requestId = crypto.randomUUID();
-    const requestPath = new URL(request.url).pathname;
-    const isMutation = !["GET", "HEAD"].includes(request.method);
+    const requestUrl = new URL(request.url);
+    const requestPath = requestUrl.pathname;
+    const isReadMethod = ["GET", "HEAD"].includes(request.method);
+
+    // Fast path for static assets if they reach the Worker directly (no D1 session needed).
+    if (
+      isReadMethod &&
+      (requestPath.startsWith("/assets/") ||
+        requestPath === "/favicon.svg" ||
+        requestPath === "/theme-init.js")
+    ) {
+      const asset = await env.ASSETS.fetch(request);
+      const wrapped = new Response(asset.body, asset);
+      wrapped.headers.set("X-Request-Id", requestId);
+      wrapped.headers.set("X-Content-Type-Options", "nosniff");
+      wrapped.headers.set("Referrer-Policy", "no-referrer");
+      wrapped.headers.set(
+        "Cache-Control",
+        requestPath.startsWith("/assets/") && wrapped.status === 200
+          ? "public, max-age=31536000, immutable"
+          : requestPath === "/favicon.svg" && wrapped.status === 200
+            ? "public, max-age=86400"
+            : requestPath === "/theme-init.js" && wrapped.status === 200
+              ? "public, max-age=3600, stale-while-revalidate=86400"
+              : "no-store, no-transform",
+      );
+      return wrapped;
+    }
+
+    const isMutation = !isReadMethod;
     const preferPrimary =
       isMutation ||
       requestPath.startsWith("/api/auth/") ||

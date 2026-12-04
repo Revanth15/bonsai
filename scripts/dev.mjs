@@ -93,7 +93,7 @@ for (const app of ["management", "content"]) {
           assets: {
             directory: "apps/management/dist",
             binding: "ASSETS",
-            run_worker_first: true,
+            run_worker_first: config.assets?.run_worker_first ?? true,
             routerConfig: { has_user_worker: true },
           },
         }

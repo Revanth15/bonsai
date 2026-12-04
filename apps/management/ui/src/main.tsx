@@ -1,4 +1,4 @@
-import { StrictMode, useCallback } from "react";
+import { StrictMode, Suspense, lazy, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import {
   QueryClient,
@@ -7,14 +7,48 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import "sonner/dist/styles.css";
-import { AuthScreen } from "@/components/auth-screen";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
-import { OAuthConsentScreen } from "@/components/oauth-consent-screen";
-import { LibraryPage } from "@/pages/library-page";
-import { PublicQuizPage } from "@/pages/public-quiz-page";
 import { documentKeys, getSession, signOut } from "@/lib/api";
 import { parsePublicQuizId, useAppRoute } from "@/lib/router";
 import "./index.css";
+
+const loadLibraryPage = () =>
+  import("@/pages/library-page").then((m) => ({ default: m.LibraryPage }));
+const LibraryPage = lazy(loadLibraryPage);
+const AuthScreen = lazy(() =>
+  import("@/components/auth-screen").then((m) => ({ default: m.AuthScreen })),
+);
+const OAuthConsentScreen = lazy(() =>
+  import("@/components/oauth-consent-screen").then((m) => ({
+    default: m.OAuthConsentScreen,
+  })),
+);
+const PublicQuizPage = lazy(() =>
+  import("@/pages/public-quiz-page").then((m) => ({
+    default: m.PublicQuizPage,
+  })),
+);
+
+// Start fetching the main workspace chunk in parallel with /v1/session on app routes.
+if (
+  typeof window !== "undefined" &&
+  !parsePublicQuizId(window.location.pathname) &&
+  window.location.pathname !== "/login" &&
+  window.location.pathname !== "/signup" &&
+  window.location.pathname !== "/oauth/authorize"
+) {
+  void loadLibraryPage();
+}
+
+function BootSplash() {
+  return (
+    <div className="flex h-dvh w-full items-center justify-center bg-background text-muted-foreground">
+      <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white">
+        <BonsaiMark className="h-4 w-4" />
+      </span>
+    </div>
+  );
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -62,21 +96,17 @@ function App() {
   const publicQuizId = parsePublicQuizId(window.location.pathname);
   if (publicQuizId) {
     return (
-      <PublicQuizPage
-        documentId={publicQuizId}
-        authenticated={Boolean(sessionQuery.data?.authenticated)}
-      />
+      <Suspense fallback={<BootSplash />}>
+        <PublicQuizPage
+          documentId={publicQuizId}
+          authenticated={Boolean(sessionQuery.data?.authenticated)}
+        />
+      </Suspense>
     );
   }
 
   if (sessionQuery.isPending) {
-    return (
-      <div className="flex h-dvh w-full items-center justify-center bg-background text-muted-foreground">
-        <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white">
-          <BonsaiMark className="h-4 w-4" />
-        </span>
-      </div>
-    );
+    return <BootSplash />;
   }
 
   const session = sessionQuery.data;
@@ -84,25 +114,35 @@ function App() {
     const initialMode =
       window.location.pathname === "/signup" ? "signup" : "signin";
     return (
-      <AuthScreen
-        providers={session?.providers ?? { emailPassword: true, google: false }}
-        initialMode={initialMode}
-        onAuthenticated={handleAuthenticated}
-      />
+      <Suspense fallback={<BootSplash />}>
+        <AuthScreen
+          providers={
+            session?.providers ?? { emailPassword: true, google: false }
+          }
+          initialMode={initialMode}
+          onAuthenticated={handleAuthenticated}
+        />
+      </Suspense>
     );
   }
 
   if (window.location.pathname === "/oauth/authorize") {
-    return <OAuthConsentScreen session={session} />;
+    return (
+      <Suspense fallback={<BootSplash />}>
+        <OAuthConsentScreen session={session} />
+      </Suspense>
+    );
   }
 
   return (
-    <LibraryPage
-      session={session}
-      route={route}
-      onNavigate={navigate}
-      onSignOut={handleSignOut}
-    />
+    <Suspense fallback={<BootSplash />}>
+      <LibraryPage
+        session={session}
+        route={route}
+        onNavigate={navigate}
+        onSignOut={handleSignOut}
+      />
+    </Suspense>
   );
 }
 

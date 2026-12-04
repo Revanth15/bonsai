@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -16,23 +24,40 @@ import type {
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
-import {
-  AccountSettingsDialog,
-  type AccountDialogTab,
-} from "@/components/account-settings-dialog";
+import type { AccountDialogTab } from "@/components/account-settings-dialog";
 import { CommandMenu } from "@/components/command-menu";
 import { NotFoundState } from "@/components/not-found-state";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { DocumentDetail } from "@/components/document-detail";
-import { PlanBillingDialog } from "@/components/plan-billing-dialog";
-import { ShareDialog } from "@/components/share-dialog";
-import { VersionHistoryDialog } from "@/components/version-history-dialog";
-import { StudyInsights } from "@/components/quiz/study-insights";
 import {
   DeleteDialog,
   DeleteStateDialog,
   RenameDialog,
 } from "@/components/document-dialogs";
+
+const AccountSettingsDialog = lazy(() =>
+  import("@/components/account-settings-dialog").then((m) => ({
+    default: m.AccountSettingsDialog,
+  })),
+);
+const PlanBillingDialog = lazy(() =>
+  import("@/components/plan-billing-dialog").then((m) => ({
+    default: m.PlanBillingDialog,
+  })),
+);
+const ShareDialog = lazy(() =>
+  import("@/components/share-dialog").then((m) => ({ default: m.ShareDialog })),
+);
+const VersionHistoryDialog = lazy(() =>
+  import("@/components/version-history-dialog").then((m) => ({
+    default: m.VersionHistoryDialog,
+  })),
+);
+const StudyInsights = lazy(() =>
+  import("@/components/quiz/study-insights").then((m) => ({
+    default: m.StudyInsights,
+  })),
+);
 import { usePreviewZoom } from "@/hooks/use-preview-zoom";
 import { useSidebar } from "@/hooks/use-sidebar";
 import { useTheme } from "@/hooks/use-theme";
@@ -887,16 +912,24 @@ export function LibraryPage({
                     </div>
                   )
                 ) : insightsOpen ? (
-                  <StudyInsights
-                    days={studyDays}
-                    selectedTopic={studyTopic}
-                    entitlements={session.entitlements}
-                    featureUsage={session.featureUsage}
-                    onChangeFilters={handleChangeStudyFilters}
-                    onOpenQuiz={handleSelect}
-                    onOpenAttempt={handleOpenAttempt}
-                    onOpenUpgrade={handleOpenUpgrade}
-                  />
+                  <Suspense
+                    fallback={
+                      <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
+                        Loading insights…
+                      </div>
+                    }
+                  >
+                    <StudyInsights
+                      days={studyDays}
+                      selectedTopic={studyTopic}
+                      entitlements={session.entitlements}
+                      featureUsage={session.featureUsage}
+                      onChangeFilters={handleChangeStudyFilters}
+                      onOpenQuiz={handleSelect}
+                      onOpenAttempt={handleOpenAttempt}
+                      onOpenUpgrade={handleOpenUpgrade}
+                    />
+                  </Suspense>
                 ) : (
                   <div
                     id="welcome"
@@ -1010,48 +1043,64 @@ export function LibraryPage({
         }}
       />
 
-      <VersionHistoryDialog
-        open={versionHistoryOpen}
-        document={selected}
-        entitlements={session.entitlements}
-        onOpenChange={setVersionHistoryOpen}
-        onRestored={() => {
-          setReloadNonce((n) => n + 1);
-          setVersionHistoryOpen(false);
-        }}
-        onOpenUpgrade={handleOpenUpgrade}
-      />
+      {versionHistoryOpen ? (
+        <Suspense fallback={null}>
+          <VersionHistoryDialog
+            open={versionHistoryOpen}
+            document={selected}
+            entitlements={session.entitlements}
+            onOpenChange={setVersionHistoryOpen}
+            onRestored={() => {
+              setReloadNonce((n) => n + 1);
+              setVersionHistoryOpen(false);
+            }}
+            onOpenUpgrade={handleOpenUpgrade}
+          />
+        </Suspense>
+      ) : null}
 
-      <ShareDialog
-        open={shareOpen}
-        document={selected}
-        entitlements={session.entitlements}
-        shareUrl={
-          selected
-            ? selected.kind === "quiz"
-              ? `${window.location.origin}/q/${encodeURIComponent(selected.id)}`
-              : selected.viewUrl
-            : ""
-        }
-        onOpenChange={setShareOpen}
-        onUpdated={() => undefined}
-        onOpenUpgrade={handleOpenUpgrade}
-      />
+      {shareOpen ? (
+        <Suspense fallback={null}>
+          <ShareDialog
+            open={shareOpen}
+            document={selected}
+            entitlements={session.entitlements}
+            shareUrl={
+              selected
+                ? selected.kind === "quiz"
+                  ? `${window.location.origin}/q/${encodeURIComponent(selected.id)}`
+                  : selected.viewUrl
+                : ""
+            }
+            onOpenChange={setShareOpen}
+            onUpdated={() => undefined}
+            onOpenUpgrade={handleOpenUpgrade}
+          />
+        </Suspense>
+      ) : null}
 
-      <PlanBillingDialog
-        open={planBillingOpen}
-        session={session}
-        onOpenChange={setPlanBillingOpen}
-      />
+      {planBillingOpen ? (
+        <Suspense fallback={null}>
+          <PlanBillingDialog
+            open={planBillingOpen}
+            session={session}
+            onOpenChange={setPlanBillingOpen}
+          />
+        </Suspense>
+      ) : null}
 
-      <AccountSettingsDialog
-        open={accountDialogOpen}
-        initialTab={accountDialogTab}
-        session={session}
-        selectedDocumentId={selected?.id}
-        onOpenChange={setAccountDialogOpen}
-        onSwitchWorkspace={handleSwitchWorkspace}
-      />
+      {accountDialogOpen ? (
+        <Suspense fallback={null}>
+          <AccountSettingsDialog
+            open={accountDialogOpen}
+            initialTab={accountDialogTab}
+            session={session}
+            selectedDocumentId={selected?.id}
+            onOpenChange={setAccountDialogOpen}
+            onSwitchWorkspace={handleSwitchWorkspace}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
