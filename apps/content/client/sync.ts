@@ -912,6 +912,9 @@ export function createStorageRuntime(
   async function enableCloudSync(initialData?: unknown) {
     if (mode === "cloud" && cloudAuth) {
       await flush();
+      if (syncState === "error" || syncState === "conflict") {
+        throw new Error(error ?? "Failed to sync to cloud.");
+      }
       return {
         shareUrl: getShareUrl() ?? "",
         token: cloudAuth.kind === "viewer" ? "" : cloudAuth.value,
@@ -930,6 +933,12 @@ export function createStorageRuntime(
       hydrateCloudMap(items);
       hasPending = true;
       await drainCloudQueue();
+      if (syncState === "error" || syncState === "conflict") {
+        cloudAuth = null;
+        mode = "local";
+        hasPending = false;
+        throw new Error(error ?? "Failed to sync to cloud.");
+      }
       return {
         shareUrl: "",
         token: "",
