@@ -39,7 +39,16 @@
   "assets": {
     "directory": "dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/*", "!/assets/*", "!/favicon.svg", "!/theme-init.js"],
+    "run_worker_first": [
+      "/*",
+      "!/assets/*",
+      "!/favicon.svg",
+      "!/apple-touch-icon.png",
+      "!/icon-192.png",
+      "!/icon-512.png",
+      "!/manifest.webmanifest",
+      "!/theme-init.js",
+    ],
   },
   "env": {
     "production": {
