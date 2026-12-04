@@ -8,13 +8,11 @@ import {
 } from "@tanstack/react-query";
 import "sonner/dist/styles.css";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
+import { LibraryPage } from "@/pages/library-page";
 import { documentKeys, getSession, signOut } from "@/lib/api";
 import { parsePublicQuizId, useAppRoute } from "@/lib/router";
 import "./index.css";
 
-const loadLibraryPage = () =>
-  import("@/pages/library-page").then((m) => ({ default: m.LibraryPage }));
-const LibraryPage = lazy(loadLibraryPage);
 const AuthScreen = lazy(() =>
   import("@/components/auth-screen").then((m) => ({ default: m.AuthScreen })),
 );
@@ -29,17 +27,6 @@ const PublicQuizPage = lazy(() =>
   })),
 );
 
-// Start fetching the main workspace chunk in parallel with /v1/session on app routes.
-if (
-  typeof window !== "undefined" &&
-  !parsePublicQuizId(window.location.pathname) &&
-  window.location.pathname !== "/login" &&
-  window.location.pathname !== "/signup" &&
-  window.location.pathname !== "/oauth/authorize"
-) {
-  void loadLibraryPage();
-}
-
 function BootSplash() {
   return (
     <div className="flex h-dvh w-full items-center justify-center bg-background text-muted-foreground">
@@ -53,7 +40,7 @@ function BootSplash() {
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 10_000,
+      staleTime: 60_000,
       retry: false,
       refetchOnWindowFocus: false,
     },
@@ -135,14 +122,12 @@ function App() {
   }
 
   return (
-    <Suspense fallback={<BootSplash />}>
-      <LibraryPage
-        session={session}
-        route={route}
-        onNavigate={navigate}
-        onSignOut={handleSignOut}
-      />
-    </Suspense>
+    <LibraryPage
+      session={session}
+      route={route}
+      onNavigate={navigate}
+      onSignOut={handleSignOut}
+    />
   );
 }
 

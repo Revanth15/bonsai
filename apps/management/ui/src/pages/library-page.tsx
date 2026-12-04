@@ -559,6 +559,26 @@ export function LibraryPage({
     [queryClient, onNavigate, isMobile, setCollapsed],
   );
 
+  const handlePrefetch = useCallback(
+    (doc: DocumentMetadata) => {
+      queryClient.setQueryData(documentKeys.detail(doc.id), doc);
+      if (doc.kind === "html") {
+        void queryClient.prefetchQuery({
+          queryKey: documentKeys.viewerToken(doc.id),
+          queryFn: ({ signal }) =>
+            mintDocumentViewerToken(doc.id, { mode: "view" }, signal),
+          staleTime: 15 * 60 * 1000,
+        });
+        void queryClient.prefetchQuery({
+          queryKey: documentKeys.states(doc.id),
+          queryFn: ({ signal }) => listDocumentStates(doc.id, signal),
+          staleTime: 60_000,
+        });
+      }
+    },
+    [queryClient],
+  );
+
   const handleOpenInsights = useCallback(() => {
     onNavigate({ kind: "study", days: studyDays, topic: studyTopic });
     if (isMobile) setCollapsed(true);
@@ -736,6 +756,7 @@ export function LibraryPage({
           theme={theme}
           onRefresh={handleRefresh}
           onSelect={handleSelect}
+          onPrefetch={handlePrefetch}
           onOpenInsights={handleOpenInsights}
           onLoadMore={handleLoadMore}
           onOpenCommandMenu={() => setCommandOpen(true)}

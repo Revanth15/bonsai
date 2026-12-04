@@ -30,6 +30,7 @@ interface DocumentSidebarProps {
   theme: Theme;
   onRefresh: () => void;
   onSelect: (doc: DocumentMetadata) => void;
+  onPrefetch?: (doc: DocumentMetadata) => void;
   onOpenInsights: () => void;
   onLoadMore: () => void;
   onOpenCommandMenu: () => void;
@@ -69,6 +70,7 @@ function SidebarContent({
   theme,
   onRefresh,
   onSelect,
+  onPrefetch,
   onOpenInsights,
   onLoadMore,
   onOpenCommandMenu,
@@ -264,6 +266,8 @@ function SidebarContent({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onSelect(item)}
+                    onMouseEnter={() => onPrefetch?.(item)}
+                    onFocus={() => onPrefetch?.(item)}
                     className={cn(
                       "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[9px] text-left whitespace-normal transition-colors",
                       active

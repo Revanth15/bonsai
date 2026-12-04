@@ -1590,8 +1590,11 @@ export default {
     }
 
     const isMutation = !isReadMethod;
+    const isReadOnlyPost =
+      request.method === "POST" &&
+      /^\/v1\/documents\/[^/]+\/viewer-token$/.test(requestPath);
     const preferPrimary =
-      isMutation ||
+      (isMutation && !isReadOnlyPost) ||
       requestPath.startsWith("/api/auth/") ||
       requestPath.startsWith("/oauth/") ||
       requestPath === "/mcp" ||
@@ -1653,13 +1656,24 @@ export default {
     );
     response.headers.set("Referrer-Policy", "no-referrer");
     if (!response.headers.has("Content-Security-Policy")) {
-      const contentOrigin = new URL(
+      const exactContentOrigin = new URL(
         viewUrl(env.CONTENT_BASE_URL, "example"),
-      ).origin.replace("example.", "*.");
+      ).origin;
+      const contentOrigin = exactContentOrigin.replace("example.", "*.");
       response.headers.set(
         "Content-Security-Policy",
         `default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https://lh3.googleusercontent.com; connect-src 'self'; frame-src ${contentOrigin} blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
       );
+      if (
+        response.status === 200 &&
+        (response.headers.get("content-type") ?? "").includes("text/html") &&
+        !exactContentOrigin.includes("example.")
+      ) {
+        response.headers.append(
+          "Link",
+          `<${exactContentOrigin}>; rel=preconnect`,
+        );
+      }
     }
     return response;
   },
