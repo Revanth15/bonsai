@@ -59,6 +59,7 @@ interface DocumentDetailProps {
   attemptId?: string;
   states: DocumentStateSummary[];
   isLoadingStates: boolean;
+  isSyncing: boolean;
   selectedStateId: string | null;
   previewUrl: string | null;
   openUrl: string;
@@ -75,6 +76,7 @@ interface DocumentDetailProps {
   theme: Theme;
   onSelectState: (stateId: string | null) => void;
   onRefreshStates: () => void;
+  onSyncNow: () => void;
   onRequestDeleteState: (state: DocumentStateSummary) => void;
   onToggleVisibility: () => void;
   onOpenShare: () => void;
@@ -103,6 +105,7 @@ export function DocumentDetail({
   attemptId,
   states,
   isLoadingStates,
+  isSyncing,
   selectedStateId,
   previewUrl,
   openUrl,
@@ -119,6 +122,7 @@ export function DocumentDetail({
   theme,
   onSelectState,
   onRefreshStates,
+  onSyncNow,
   onRequestDeleteState,
   onToggleVisibility,
   onOpenShare,
@@ -531,9 +535,9 @@ export function DocumentDetail({
                   Loading synced versions…
                 </div>
               ) : states.length === 0 ? (
-                <div className="px-2.5 py-4 text-center text-[11.5px] leading-[1.5] whitespace-normal text-muted-foreground">
-                  No cloud-synced versions yet. Use the Bonsai badge on the
-                  page to sync progress.
+                <div className="px-2.5 py-3 text-center text-[11.5px] leading-[1.5] whitespace-normal text-muted-foreground">
+                  No cloud-synced versions yet. Sync now to save your progress
+                  to the cloud.
                 </div>
               ) : (
                 states.map((item) => {
@@ -621,6 +625,31 @@ export function DocumentDetail({
                   );
                 })
               )}
+            </div>
+
+            <DropdownMenuSeparator />
+
+            <div className="p-1.5">
+              <Button
+                id="sync-now-btn"
+                type="button"
+                variant="primary"
+                disabled={isSyncing || !previewUrl}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSyncNow();
+                }}
+                className="h-8 w-full justify-center gap-1.5 text-xs"
+              >
+                <Cloud className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {isSyncing
+                    ? "Syncing…"
+                    : selectedState
+                      ? "Sync now"
+                      : "Sync to cloud"}
+                </span>
+              </Button>
             </div>
           </DropdownMenu>
 

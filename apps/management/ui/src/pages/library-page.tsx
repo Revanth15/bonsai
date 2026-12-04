@@ -113,6 +113,8 @@ export function LibraryPage({
   const studyDays: StudyDaysWindow = route.kind === "study" ? route.days : 30;
   const studyTopic = route.kind === "study" ? route.topic : undefined;
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [manualLocalDocId, setManualLocalDocId] = useState<string | null>(null);
+  const [isSyncingState, setIsSyncingState] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
@@ -211,18 +213,56 @@ export function LibraryPage({
   );
 
   useEffect(() => {
+    if (manualLocalDocId && manualLocalDocId !== selectedId) {
+      setManualLocalDocId(null);
+    }
+  }, [manualLocalDocId, selectedId]);
+
+  useEffect(() => {
+    if (!selectedId || !isHtmlSelected || !statesQuery.data) return;
+    const states = statesQuery.data.states;
     if (
-      selectedId &&
       selectedStateId &&
-      statesQuery.data &&
-      !statesQuery.data.states.some((item) => item.id === selectedStateId)
+      !states.some((item) => item.id === selectedStateId)
     ) {
+      const fallback =
+        states.find((item) => item.mode === "account") ?? states[0];
       onNavigate(
-        { kind: "document", documentId: selectedId },
+        {
+          kind: "document",
+          documentId: selectedId,
+          ...(fallback && manualLocalDocId !== selectedId
+            ? { stateId: fallback.id }
+            : {}),
+        },
+        { replace: true },
+      );
+      return;
+    }
+    if (
+      !selectedStateId &&
+      manualLocalDocId !== selectedId &&
+      states.length > 0
+    ) {
+      const preferred =
+        states.find((item) => item.mode === "account") ?? states[0];
+      onNavigate(
+        {
+          kind: "document",
+          documentId: selectedId,
+          stateId: preferred.id,
+        },
         { replace: true },
       );
     }
-  }, [selectedId, selectedStateId, statesQuery.data, onNavigate]);
+  }, [
+    selectedId,
+    isHtmlSelected,
+    selectedStateId,
+    manualLocalDocId,
+    statesQuery.data,
+    onNavigate,
+  ]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -302,12 +342,28 @@ export function LibraryPage({
   const viewerUrl = viewerTokenQuery.data?.viewerUrl ?? null;
   const activePreviewUrl = useMemo<string | null>(() => {
     if (!selected) return null;
+    if (
+      isHtmlSelected &&
+      !selectedStateId &&
+      manualLocalDocId !== selected.id &&
+      statesQuery.isPending
+    ) {
+      return null;
+    }
     if (selectedState && selectedState.mode === "link") {
       if (viewerUrl) return `${viewerUrl}#sid=${selectedState.id}`;
       return selected.visibility === "unlisted" ? selectedState.viewUrl : null;
     }
     return viewerUrl;
-  }, [selected, selectedState, viewerUrl]);
+  }, [
+    selected,
+    isHtmlSelected,
+    selectedStateId,
+    manualLocalDocId,
+    statesQuery.isPending,
+    selectedState,
+    viewerUrl,
+  ]);
 
   const activeOpenUrl = useMemo<string>(() => {
     if (!selected) return "";
@@ -597,6 +653,7 @@ export function LibraryPage({
   const handleSelectState = useCallback(
     (stateId: string | null) => {
       if (!selectedId) return;
+      setManualLocalDocId(stateId === null ? selectedId : null);
       onNavigate(
         {
           kind: "document",
@@ -608,6 +665,85 @@ export function LibraryPage({
     },
     [selectedId, onNavigate],
   );
+
+  const handleSyncNow = useCallback(() => {
+    if (!selectedId || isSyncingState) return;
+    const preview = document.getElementById("preview");
+    if (!(preview instanceof HTMLIFrameElement) || !preview.contentWindow) {
+      toast.error("Preview is still loading. Try again in a moment.");
+      return;
+    }
+    const targetWindow = preview.contentWindow;
+    const requestId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    setIsSyncingState(true);
+    let settled = false;
+
+    const cleanup = () => {
+      window.removeEventListener("message", onMessage);
+      window.clearTimeout(timeoutId);
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== targetWindow) return;
+      if (
+        !event.data ||
+        typeof event.data !== "object" ||
+        (event.data as { type?: unknown }).type !==
+          "html-daemon:trigger-sync-result"
+      ) {
+        return;
+      }
+      const data = event.data as {
+        requestId?: unknown;
+        ok?: unknown;
+        error?: unknown;
+      };
+      if (data.requestId !== requestId) return;
+      if (settled) return;
+      settled = true;
+      cleanup();
+      setIsSyncingState(false);
+
+      if (data.ok) {
+        setManualLocalDocId(null);
+        void queryClient.invalidateQueries({
+          queryKey: documentKeys.states(selectedId),
+        });
+        toast.success("Synced to cloud.");
+      } else {
+        toast.error(
+          typeof data.error === "string" && data.error
+            ? data.error
+            : "Failed to sync to cloud.",
+        );
+      }
+    };
+
+    const timeoutId = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      setIsSyncingState(false);
+      toast.error("Cloud sync timed out. Try again in a moment.");
+    }, 15000);
+
+    window.addEventListener("message", onMessage);
+    try {
+      targetWindow.postMessage(
+        { type: "html-daemon:trigger-sync", requestId },
+        "*",
+      );
+    } catch {
+      settled = true;
+      cleanup();
+      setIsSyncingState(false);
+      toast.error("Unable to communicate with preview.");
+    }
+  }, [selectedId, isSyncingState, queryClient]);
 
   const handleChangeAttemptId = useCallback(
     (attemptId: string | null) => {
@@ -778,6 +914,7 @@ export function LibraryPage({
               attemptId={activeAttemptId}
               states={documentStates}
               isLoadingStates={statesQuery.isFetching}
+              isSyncing={isSyncingState}
               selectedStateId={selectedStateId}
               previewUrl={activePreviewUrl}
               openUrl={activeOpenUrl}
@@ -794,6 +931,7 @@ export function LibraryPage({
               theme={theme}
               onSelectState={handleSelectState}
               onRefreshStates={handleRefreshStates}
+              onSyncNow={handleSyncNow}
               onRequestDeleteState={setDeleteStateTarget}
               onToggleVisibility={() => visibilityMutation.mutate(selected)}
               onOpenShare={() => setShareOpen(true)}

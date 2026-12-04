@@ -1115,6 +1115,54 @@ export function createStorageRuntime(
         : null;
     if (!sameCloudAuth(nextAuth, cloudAuth)) location.reload();
   });
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent || window.parent === window) return;
+    if (
+      !event.data ||
+      typeof event.data !== "object" ||
+      (event.data as { type?: unknown }).type !== "html-daemon:trigger-sync"
+    ) {
+      return;
+    }
+    const requestId =
+      typeof (event.data as { requestId?: unknown }).requestId === "string"
+        ? (event.data as { requestId: string }).requestId
+        : undefined;
+    void enableCloudSync()
+      .then((result) => {
+        notifyParentStateChanged();
+        try {
+          window.parent.postMessage(
+            {
+              type: "html-daemon:trigger-sync-result",
+              requestId,
+              ok: true,
+              version: result.version,
+            },
+            "*",
+          );
+        } catch {
+          // Ignore postMessage failures in restricted contexts.
+        }
+      })
+      .catch((error: unknown) => {
+        const message =
+          error instanceof Error ? error.message : "Failed to sync to cloud.";
+        try {
+          window.parent.postMessage(
+            {
+              type: "html-daemon:trigger-sync-result",
+              requestId,
+              ok: false,
+              error: message,
+            },
+            "*",
+          );
+        } catch {
+          // Ignore postMessage failures in restricted contexts.
+        }
+      });
+  });
 
   const runtime: StorageRuntime = {
     getMode: () => mode,
