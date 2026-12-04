@@ -238,8 +238,9 @@ export function PreviewStage({
             sandbox="allow-scripts allow-same-origin allow-downloads allow-modals"
             referrerPolicy="no-referrer"
             aria-hidden={!isActive}
+            data-active={isActive ? "true" : "false"}
             tabIndex={isActive ? undefined : -1}
-            style={isActive ? activeZoomStyle : { display: "none" }}
+            style={activeZoomStyle}
             onLoad={() => handleIframeLoad(entry.key)}
           />
         );
