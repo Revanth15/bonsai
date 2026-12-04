@@ -79,12 +79,12 @@ const FREE_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
     detail: "128 KB saved state",
   },
   {
-    title: "Practice & insights",
-    detail: "Weak topics & mistake counts",
+    title: "Practice & Exam Mode",
+    detail: "Unlimited practice & timed exams",
   },
   {
     title: "Free study samples",
-    detail: "2 exam runs · 1 retry drill · 2 PDFs",
+    detail: "1 retry drill · 2 PDF exports",
   },
   {
     title: "5-version history",
@@ -106,8 +106,8 @@ const BLOOM_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
     detail: "Plus MCP growth tools",
   },
   {
-    title: "Unlimited Exam Mode",
-    detail: "Plus unbranded Print & PDF",
+    title: "Unbranded Print & PDF",
+    detail: "Unlimited clean worksheet exports",
   },
   {
     title: "30-version history",
@@ -145,9 +145,13 @@ const PLAN_COMPARISON: ReadonlyArray<ComparisonSection> = [
     category: "Study & quizzes",
     rows: [
       { label: "Interactive practice mode", free: true, bloom: true },
-      { label: "Exam Simulation Mode", free: "2 free runs", bloom: "Unlimited" },
+      { label: "Exam Mode", free: true, bloom: true },
       { label: "Weak-topic & mistake insights", free: true, bloom: true },
-      { label: "Retry Missed drills", free: "1 free drill", bloom: "Unlimited" },
+      {
+        label: "Retry Missed drills",
+        free: "1 free drill",
+        bloom: "Unlimited",
+      },
       { label: "MCP growth & mistake tools", free: false, bloom: true },
       {
         label: "Print & PDF worksheet export",
@@ -452,11 +456,7 @@ function ComparisonCell({
   );
 }
 
-export function BillingTabPanel({
-  open,
-}: {
-  open: boolean;
-}) {
+export function BillingTabPanel({ open }: { open: boolean }) {
   const [selectedPlan, setSelectedPlan] =
     useState<CheckoutPlanId>("bloom_annual");
 
@@ -478,9 +478,7 @@ export function BillingTabPanel({
     },
     onError: (err) => {
       toast.error(
-        err instanceof Error
-          ? err.message
-          : "Unable to start Stripe Checkout.",
+        err instanceof Error ? err.message : "Unable to start Stripe Checkout.",
       );
     },
   });
@@ -533,10 +531,7 @@ export function BillingTabPanel({
                 className="flex flex-col gap-2.5 px-4 py-3"
               >
                 {Array.from({ length: 4 }).map((_, index) => (
-                  <div
-                    key={index}
-                    className="skeleton-block h-6 rounded-md"
-                  />
+                  <div key={index} className="skeleton-block h-6 rounded-md" />
                 ))}
               </div>
             </>
@@ -646,7 +641,9 @@ export function BillingTabPanel({
                     type="button"
                     variant="default"
                     size="sm"
-                    disabled={portalMutation.isPending || !data.stripeConfigured}
+                    disabled={
+                      portalMutation.isPending || !data.stripeConfigured
+                    }
                     onClick={() => portalMutation.mutate()}
                     className="w-full justify-center"
                   >
@@ -675,286 +672,292 @@ export function BillingTabPanel({
           open={open}
         />
 
-      {/* Side-by-Side Plan Cards: Free vs Bloom */}
-      <div className="grid grid-cols-1 items-stretch gap-3.5 md:grid-cols-2">
-        {/* Free Plan Card */}
-        <div className="flex flex-col rounded-2xl border border-border bg-background/75 p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="m-0 text-[16px] font-semibold tracking-tight text-foreground">
-              Free
-            </h3>
-            {data && !isPaid ? (
-              <span className="rounded-full border border-border-strong bg-surface px-2.5 py-0.5 text-[10.5px] font-medium text-secondary">
-                Current plan
-              </span>
-            ) : null}
-          </div>
-          <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-muted-foreground">
-            Essential HTML hosting, practice quizzes, and MCP tools to get
-            started.
-          </p>
-
-          <div className="mt-4 mb-4">
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-[32px] leading-none font-bold tracking-tight text-foreground tabular-nums">
-                $0
-              </span>
-              <span className="text-[12.5px] font-medium text-muted-foreground">
-                / forever
-              </span>
-            </div>
-            <p className="mt-1.5 mb-0 text-[11.5px] text-muted-foreground">
-              No credit card required
-            </p>
-          </div>
-
-          <div className="mb-5">
-            <div className="flex h-9 w-full items-center justify-center rounded-lg border border-border bg-surface text-[12px] font-medium text-muted-foreground select-none">
-              {!data ? "Free plan" : !isPaid ? "Current plan" : "Included in Bloom"}
-            </div>
-          </div>
-
-          <div className="border-t border-border/80 pt-4">
-            <div className="mb-2.5 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-              Includes
-            </div>
-            <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-              {FREE_HIGHLIGHTS.map((item) => (
-                <li
-                  key={item.title}
-                  className="flex items-start gap-2.5 text-[12px] leading-snug"
-                >
-                  <Check
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                    strokeWidth={2.25}
-                    aria-hidden="true"
-                  />
-                  <span className="text-secondary">
-                    <strong className="font-medium text-foreground">
-                      {item.title}
-                    </strong>{" "}
-                    <span className="text-muted-foreground">
-                      · {item.detail}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-
-        {/* Bloom Plan Card (Recommended Hero) */}
-        <div
-          data-testid="bloom-upgrade-card"
-          className="billing-hero-card relative flex flex-col rounded-2xl border p-5"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <Sparkles
-                className="h-4 w-4 text-primary-text"
-                aria-hidden="true"
-              />
+        {/* Side-by-Side Plan Cards: Free vs Bloom */}
+        <div className="grid grid-cols-1 items-stretch gap-3.5 md:grid-cols-2">
+          {/* Free Plan Card */}
+          <div className="flex flex-col rounded-2xl border border-border bg-background/75 p-5">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="m-0 text-[16px] font-semibold tracking-tight text-foreground">
-                Bloom
+                Free
               </h3>
-            </div>
-            <span className="rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[10.5px] font-semibold text-primary-text">
-              {isPaid && !isSemesterPass
-                ? "Active plan"
-                : activeOption.cardBadge}
-            </span>
-          </div>
-          <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-secondary">
-            Built for serious study, exam simulation, and virtually unlimited
-            scale.
-          </p>
-
-          <div className="mt-4 mb-4">
-            <div className="flex items-baseline gap-1.5">
-              <NumericText
-                value={activeOption.heroPrice}
-                className="text-[32px] leading-none font-bold tracking-tight text-foreground"
-              />
-              <span
-                key={activeOption.heroUnit}
-                className="billing-price-meta-enter text-[12.5px] font-medium text-secondary"
-              >
-                {activeOption.heroUnit}
-              </span>
-              {activeOption.strikePrice ? (
-                <span
-                  key={activeOption.strikePrice}
-                  className="billing-price-meta-enter ml-1 text-[13px] font-medium text-muted-foreground line-through tabular-nums"
-                >
-                  {activeOption.strikePrice}
+              {data && !isPaid ? (
+                <span className="rounded-full border border-border-strong bg-surface px-2.5 py-0.5 text-[10.5px] font-medium text-secondary">
+                  Current plan
                 </span>
               ) : null}
             </div>
-            <p
-              key={activeOption.billingCaption}
-              className="billing-price-meta-enter mt-1.5 mb-0 text-[11.5px] text-secondary"
-            >
-              {activeOption.billingCaption}
+            <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-muted-foreground">
+              Essential HTML hosting, practice quizzes, and MCP tools to get
+              started.
             </p>
+
+            <div className="mt-4 mb-4">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[32px] leading-none font-bold tracking-tight text-foreground tabular-nums">
+                  $0
+                </span>
+                <span className="text-[12.5px] font-medium text-muted-foreground">
+                  / forever
+                </span>
+              </div>
+              <p className="mt-1.5 mb-0 text-[11.5px] text-muted-foreground">
+                No credit card required
+              </p>
+            </div>
+
+            <div className="mb-5">
+              <div className="flex h-9 w-full items-center justify-center rounded-lg border border-border bg-surface text-[12px] font-medium text-muted-foreground select-none">
+                {!data
+                  ? "Free plan"
+                  : !isPaid
+                    ? "Current plan"
+                    : "Included in Bloom"}
+              </div>
+            </div>
+
+            <div className="border-t border-border/80 pt-4">
+              <div className="mb-2.5 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                Includes
+              </div>
+              <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+                {FREE_HIGHLIGHTS.map((item) => (
+                  <li
+                    key={item.title}
+                    className="flex items-start gap-2.5 text-[12px] leading-snug"
+                  >
+                    <Check
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                      strokeWidth={2.25}
+                      aria-hidden="true"
+                    />
+                    <span className="text-secondary">
+                      <strong className="font-medium text-foreground">
+                        {item.title}
+                      </strong>{" "}
+                      <span className="text-muted-foreground">
+                        · {item.detail}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
 
-          <div className="mb-5">
-            {!data ? (
-              <button
-                id="upgrade-bloom-btn"
-                type="button"
-                disabled
-                className="billing-cta-btn inline-flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold opacity-65"
+          {/* Bloom Plan Card (Recommended Hero) */}
+          <div
+            data-testid="bloom-upgrade-card"
+            className="billing-hero-card relative flex flex-col rounded-2xl border p-5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Sparkles
+                  className="h-4 w-4 text-primary-text"
+                  aria-hidden="true"
+                />
+                <h3 className="m-0 text-[16px] font-semibold tracking-tight text-foreground">
+                  Bloom
+                </h3>
+              </div>
+              <span className="rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[10.5px] font-semibold text-primary-text">
+                {isPaid && !isSemesterPass
+                  ? "Active plan"
+                  : activeOption.cardBadge}
+              </span>
+            </div>
+            <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-secondary">
+              Built for serious study, exam simulation, and virtually unlimited
+              scale.
+            </p>
+
+            <div className="mt-4 mb-4">
+              <div className="flex items-baseline gap-1.5">
+                <NumericText
+                  value={activeOption.heroPrice}
+                  className="text-[32px] leading-none font-bold tracking-tight text-foreground"
+                />
+                <span
+                  key={activeOption.heroUnit}
+                  className="billing-price-meta-enter text-[12.5px] font-medium text-secondary"
+                >
+                  {activeOption.heroUnit}
+                </span>
+                {activeOption.strikePrice ? (
+                  <span
+                    key={activeOption.strikePrice}
+                    className="billing-price-meta-enter ml-1 text-[13px] font-medium text-muted-foreground line-through tabular-nums"
+                  >
+                    {activeOption.strikePrice}
+                  </span>
+                ) : null}
+              </div>
+              <p
+                key={activeOption.billingCaption}
+                className="billing-price-meta-enter mt-1.5 mb-0 text-[11.5px] text-secondary"
               >
-                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{activeOption.ctaLabel}</span>
-              </button>
-            ) : !isPaid || isSemesterPass ? (
-              data.canManageBilling ? (
+                {activeOption.billingCaption}
+              </p>
+            </div>
+
+            <div className="mb-5">
+              {!data ? (
                 <button
                   id="upgrade-bloom-btn"
                   type="button"
-                  disabled={checkoutMutation.isPending || !data.stripeConfigured}
-                  onClick={() => checkoutMutation.mutate(selectedPlan)}
-                  className="billing-cta-btn inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-65"
+                  disabled
+                  className="billing-cta-btn inline-flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold opacity-65"
                 >
                   <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    {checkoutMutation.isPending
-                      ? "Redirecting to Stripe…"
-                      : activeOption.ctaLabel}
-                  </span>
+                  <span>{activeOption.ctaLabel}</span>
                 </button>
-              ) : (
-                <div className="flex h-9 w-full items-center justify-center rounded-lg border border-border bg-surface px-3 text-center text-[11.5px] text-muted-foreground">
-                  Workspace owners &amp; admins manage upgrades
-                </div>
-              )
-            ) : hasStripeCustomer && data.canManageBilling ? (
-              <Button
-                type="button"
-                variant="default"
-                disabled={portalMutation.isPending || !data.stripeConfigured}
-                onClick={() => portalMutation.mutate()}
-                className="h-9 w-full justify-center rounded-lg text-[12.5px]"
-              >
-                <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {portalMutation.isPending
-                    ? "Opening Stripe…"
-                    : "Manage subscription"}
-                </span>
-                <ExternalLink
-                  className="h-3 w-3 opacity-70"
-                  aria-hidden="true"
-                />
-              </Button>
-            ) : (
-              <div className="flex h-9 w-full items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-[12px] font-semibold text-primary-text select-none">
-                Current active plan
-              </div>
-            )}
-          </div>
-
-          <div className="border-t border-primary-border/40 pt-4">
-            <div className="mb-2.5 text-[10.5px] font-semibold tracking-wider text-primary-text uppercase">
-              Everything in Free, plus
-            </div>
-            <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-              {BLOOM_HIGHLIGHTS.map((item) => (
-                <li
-                  key={item.title}
-                  className="flex items-start gap-2.5 text-[12px] leading-snug"
+              ) : !isPaid || isSemesterPass ? (
+                data.canManageBilling ? (
+                  <button
+                    id="upgrade-bloom-btn"
+                    type="button"
+                    disabled={
+                      checkoutMutation.isPending || !data.stripeConfigured
+                    }
+                    onClick={() => checkoutMutation.mutate(selectedPlan)}
+                    className="billing-cta-btn inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-65"
+                  >
+                    <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {checkoutMutation.isPending
+                        ? "Redirecting to Stripe…"
+                        : activeOption.ctaLabel}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="flex h-9 w-full items-center justify-center rounded-lg border border-border bg-surface px-3 text-center text-[11.5px] text-muted-foreground">
+                    Workspace owners &amp; admins manage upgrades
+                  </div>
+                )
+              ) : hasStripeCustomer && data.canManageBilling ? (
+                <Button
+                  type="button"
+                  variant="default"
+                  disabled={portalMutation.isPending || !data.stripeConfigured}
+                  onClick={() => portalMutation.mutate()}
+                  className="h-9 w-full justify-center rounded-lg text-[12.5px]"
                 >
-                  <Check
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-text"
-                    strokeWidth={2.5}
+                  <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {portalMutation.isPending
+                      ? "Opening Stripe…"
+                      : "Manage subscription"}
+                  </span>
+                  <ExternalLink
+                    className="h-3 w-3 opacity-70"
                     aria-hidden="true"
                   />
-                  <span className="text-secondary">
-                    <strong className="font-medium text-foreground">
-                      {item.title}
-                    </strong>{" "}
-                    <span className="text-muted-foreground">
-                      · {item.detail}
+                </Button>
+              ) : (
+                <div className="flex h-9 w-full items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-[12px] font-semibold text-primary-text select-none">
+                  Current active plan
+                </div>
+              )}
+            </div>
+
+            <div className="border-t border-primary-border/40 pt-4">
+              <div className="mb-2.5 text-[10.5px] font-semibold tracking-wider text-primary-text uppercase">
+                Everything in Free, plus
+              </div>
+              <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+                {BLOOM_HIGHLIGHTS.map((item) => (
+                  <li
+                    key={item.title}
+                    className="flex items-start gap-2.5 text-[12px] leading-snug"
+                  >
+                    <Check
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-text"
+                      strokeWidth={2.5}
+                      aria-hidden="true"
+                    />
+                    <span className="text-secondary">
+                      <strong className="font-medium text-foreground">
+                        {item.title}
+                      </strong>{" "}
+                      <span className="text-muted-foreground">
+                        · {item.detail}
+                      </span>
                     </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Detailed Feature Comparison Matrix */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-background/65">
-        <div className="flex items-center justify-between border-b border-border bg-surface-sub px-4 py-2.5">
-          <span className="text-[12px] font-semibold text-foreground">
-            Compare plans
-          </span>
-          <span className="text-[11px] text-muted-foreground">
-            Side-by-side limits &amp; study tools
-          </span>
-        </div>
+        {/* Detailed Feature Comparison Matrix */}
+        <div className="overflow-hidden rounded-2xl border border-border bg-background/65">
+          <div className="flex items-center justify-between border-b border-border bg-surface-sub px-4 py-2.5">
+            <span className="text-[12px] font-semibold text-foreground">
+              Compare plans
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              Side-by-side limits &amp; study tools
+            </span>
+          </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="border-b border-border text-[11px] font-semibold text-muted-foreground">
-                <th className="py-2.5 pr-3 pl-4 font-medium">Feature</th>
-                <th className="w-[96px] px-3 py-2.5 text-center font-semibold text-secondary sm:w-[120px]">
-                  Free
-                </th>
-                <th className="w-[104px] bg-primary-soft/45 px-3 py-2.5 text-center font-semibold text-primary-text sm:w-[130px]">
-                  Bloom
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60 text-[12px]">
-              {PLAN_COMPARISON.map((section) => (
-                <Fragment key={section.category}>
-                  <tr className="bg-surface-sub/60">
-                    <td
-                      colSpan={3}
-                      className="px-4 py-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
-                    >
-                      {section.category}
-                    </td>
-                  </tr>
-                  {section.rows.map((row) => (
-                    <tr
-                      key={row.label}
-                      className="transition-colors hover:bg-surface-hover/40"
-                    >
-                      <td className="py-2 pr-3 pl-4 text-secondary">
-                        {row.label}
-                      </td>
-                      <td className="px-3 py-2 text-center">
-                        <ComparisonCell value={row.free} />
-                      </td>
-                      <td className="bg-primary-soft/20 px-3 py-2 text-center">
-                        <ComparisonCell value={row.bloom} highlight />
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-border text-[11px] font-semibold text-muted-foreground">
+                  <th className="py-2.5 pr-3 pl-4 font-medium">Feature</th>
+                  <th className="w-[96px] px-3 py-2.5 text-center font-semibold text-secondary sm:w-[120px]">
+                    Free
+                  </th>
+                  <th className="w-[104px] bg-primary-soft/45 px-3 py-2.5 text-center font-semibold text-primary-text sm:w-[130px]">
+                    Bloom
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60 text-[12px]">
+                {PLAN_COMPARISON.map((section) => (
+                  <Fragment key={section.category}>
+                    <tr className="bg-surface-sub/60">
+                      <td
+                        colSpan={3}
+                        className="px-4 py-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                      >
+                        {section.category}
                       </td>
                     </tr>
-                  ))}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
+                    {section.rows.map((row) => (
+                      <tr
+                        key={row.label}
+                        className="transition-colors hover:bg-surface-hover/40"
+                      >
+                        <td className="py-2 pr-3 pl-4 text-secondary">
+                          {row.label}
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          <ComparisonCell value={row.free} />
+                        </td>
+                        <td className="bg-primary-soft/20 px-3 py-2 text-center">
+                          <ComparisonCell value={row.bloom} highlight />
+                        </td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
 
-      {/* Trust Footer */}
-      <div className="flex flex-wrap items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
-        <ShieldCheck
-          className="h-3.5 w-3.5 text-primary-text"
-          aria-hidden="true"
-        />
-        <span>
-          Secured by Stripe · Switch or cancel anytime · Instant workspace
-          activation
-        </span>
-      </div>
+        {/* Trust Footer */}
+        <div className="flex flex-wrap items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
+          <ShieldCheck
+            className="h-3.5 w-3.5 text-primary-text"
+            aria-hidden="true"
+          />
+          <span>
+            Secured by Stripe · Switch or cancel anytime · Instant workspace
+            activation
+          </span>
+        </div>
       </div>
     </div>
   );

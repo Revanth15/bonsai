@@ -776,7 +776,10 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
     const aliasChk = await core.createWorkspaceCheckoutSession(
       coreCtx,
       { planId: "bloom_annual" },
-      { STRIPE_SECRET: "sk_test_alias_1234567890", STRIPE_PRICE_BLOOM_ANNUAL: "price_bloom_yr" },
+      {
+        STRIPE_SECRET: "sk_test_alias_1234567890",
+        STRIPE_PRICE_BLOOM_ANNUAL: "price_bloom_yr",
+      },
       origin,
       { userEmail: alice.user.email, provider: aliasProvider },
     );
@@ -834,7 +837,10 @@ describe("Stage 4: Stripe Webhook Security, Idempotency & Complete Billing Lifec
                 quantity: 1,
                 current_period_start: basilPeriodStart,
                 current_period_end: basilPeriodEnd,
-                price: { id: "price_bloom_yr", recurring: { interval: "year" } },
+                price: {
+                  id: "price_bloom_yr",
+                  recurring: { interval: "year" },
+                },
               },
             ],
           },
@@ -921,8 +927,7 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
     ).toBe("API_KEY_QUOTA_EXCEEDED");
 
     // 3. Create a quiz on Free:
-    //    - Practice mode is unlimited
-    //    - Exam Simulation Mode allows 2 free timed runs (with server-side anti-cheat); 3rd run -> 403 PLAN_UPGRADE_REQUIRED
+    //    - Practice mode and Exam mode are both unlimited on Free (with server-side anti-cheat)
     const quizRes = await mgmtFetch("/v1/quizzes", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: alice.cookie },
@@ -976,18 +981,13 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
     });
     expect(examRun2Res.status).toBe(201);
 
-    // Exam run #3 on Free -> 403 PLAN_UPGRADE_REQUIRED prompting Bloom / $9.99 Semester Pass!
+    // Exam run #3 on Free also succeeds (Exam Mode is unlimited on Free & Paid tiers)
     const examRun3Free = await mgmtFetch(`/v1/quizzes/${quizDoc.id}/attempts`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: alice.cookie },
       body: JSON.stringify({ mode: "exam" }),
     });
-    expect(examRun3Free.status).toBe(403);
-    const examRun3Err = (await examRun3Free.json()) as {
-      error: { code: string; message: string };
-    };
-    expect(examRun3Err.error.code).toBe("PLAN_UPGRADE_REQUIRED");
-    expect(examRun3Err.error.message).toContain("$9.99");
+    expect(examRun3Free.status).toBe(201);
 
     // 4. Mistake Bank & Topic Mastery on Free:
     //    - Free users SEE their real weak-topic breakdown and missed-question count via REST
@@ -1017,11 +1017,14 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
     expect(growthFree.weakTopics).toContain("Arithmetic");
 
     // 1st Retry Missed drill succeeds on Free!
-    const retryDrill1Res = await mgmtFetch("/v1/analytics/mistakes/retry-quiz", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
-      body: JSON.stringify({}),
-    });
+    const retryDrill1Res = await mgmtFetch(
+      "/v1/analytics/mistakes/retry-quiz",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+        body: JSON.stringify({}),
+      },
+    );
     expect(retryDrill1Res.status).toBe(201);
 
     // 2nd Retry Missed drill on Free -> 403 PLAN_UPGRADE_REQUIRED!
@@ -1035,7 +1038,8 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
     );
     expect(retryDrill2Free.status).toBe(403);
     expect(
-      ((await retryDrill2Free.json()) as { error: { code: string } }).error.code,
+      ((await retryDrill2Free.json()) as { error: { code: string } }).error
+        .code,
     ).toBe("PLAN_UPGRADE_REQUIRED");
 
     // PDF Export on Free: 2 free exports (with Bonsai watermark), 3rd -> 403 PLAN_UPGRADE_REQUIRED!
@@ -1079,7 +1083,7 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
       await mgmtFetch("/v1/session", { headers: { Cookie: alice.cookie } })
     ).json()) as SessionResponse;
     expect(sessionWithUsage.featureUsage).toEqual({
-      examRunsUsed: 2,
+      examRunsUsed: 0,
       retryDrillsUsed: 1,
       pdfExportsUsed: 2,
     });
@@ -1087,7 +1091,7 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
     const billingWithUsage = (await (
       await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
     ).json()) as BillingStatusResponse;
-    expect(billingWithUsage.usage.examRunsUsed).toBe(2);
+    expect(billingWithUsage.usage.examRunsUsed).toBe(0);
     expect(billingWithUsage.usage.retryDrillsUsed).toBe(1);
     expect(billingWithUsage.usage.pdfExportsUsed).toBe(2);
 
@@ -1365,7 +1369,9 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data: "z".repeat(MAX_BLOOM_STATE_BYTES + 100) }),
+          body: JSON.stringify({
+            data: "z".repeat(MAX_BLOOM_STATE_BYTES + 100),
+          }),
         },
       ),
       contentEnv,

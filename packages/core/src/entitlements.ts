@@ -35,74 +35,75 @@ export interface WorkspaceEntitlements extends WorkspaceEntitlementsSummary {
   enforceQuotas: boolean;
 }
 
-export const PLAN_ENTITLEMENTS: Record<PlanTier, WorkspaceEntitlementsSummary> = {
-  free: {
-    tier: "free",
-    maxDocuments: 20,
-    maxHtmlBytes: MAX_HTML_BYTES, // 1 MiB
-    maxStorageBytes: 25 * 1024 * 1024, // 25 MiB
-    maxStateBytes: MAX_FREE_STATE_BYTES, // 128 KiB
-    maxCloudSyncedDocs: 3,
-    maxVersionHistory: 5,
-    canRestoreVersions: false,
-    canUsePasscodeLinks: false,
-    canUseExamMode: true,
-    maxExamRuns: 2,
-    canUseMistakeBank: true,
-    maxRetryDrills: 1,
-    canUseGrowthAnalytics: true,
-    canUseMcpGrowthTools: false,
-    canExportPdf: true,
-    maxPdfExports: 2,
-    pdfExportWatermark: true,
-    maxApiKeys: 1,
-    seatLimit: 1,
-  },
-  bloom: {
-    tier: "bloom",
-    maxDocuments: 2000,
-    maxHtmlBytes: MAX_BLOOM_HTML_BYTES, // 10 MiB
-    maxStorageBytes: 5 * 1024 * 1024 * 1024, // 5 GiB
-    maxStateBytes: MAX_BLOOM_STATE_BYTES, // 1 MiB
-    maxCloudSyncedDocs: null,
-    maxVersionHistory: 30,
-    canRestoreVersions: true,
-    canUsePasscodeLinks: true,
-    canUseExamMode: true,
-    maxExamRuns: null,
-    canUseMistakeBank: true,
-    maxRetryDrills: null,
-    canUseGrowthAnalytics: true,
-    canUseMcpGrowthTools: true,
-    canExportPdf: true,
-    maxPdfExports: null,
-    pdfExportWatermark: false,
-    maxApiKeys: 10,
-    seatLimit: 1,
-  },
-  centre: {
-    tier: "centre",
-    maxDocuments: 10000,
-    maxHtmlBytes: MAX_BLOOM_HTML_BYTES, // 10 MiB
-    maxStorageBytes: 50 * 1024 * 1024 * 1024, // 50 GiB
-    maxStateBytes: MAX_BLOOM_STATE_BYTES, // 1 MiB
-    maxCloudSyncedDocs: null,
-    maxVersionHistory: 100,
-    canRestoreVersions: true,
-    canUsePasscodeLinks: true,
-    canUseExamMode: true,
-    maxExamRuns: null,
-    canUseMistakeBank: true,
-    maxRetryDrills: null,
-    canUseGrowthAnalytics: true,
-    canUseMcpGrowthTools: true,
-    canExportPdf: true,
-    maxPdfExports: null,
-    pdfExportWatermark: false,
-    maxApiKeys: 50,
-    seatLimit: 25,
-  },
-};
+export const PLAN_ENTITLEMENTS: Record<PlanTier, WorkspaceEntitlementsSummary> =
+  {
+    free: {
+      tier: "free",
+      maxDocuments: 20,
+      maxHtmlBytes: MAX_HTML_BYTES, // 1 MiB
+      maxStorageBytes: 25 * 1024 * 1024, // 25 MiB
+      maxStateBytes: MAX_FREE_STATE_BYTES, // 128 KiB
+      maxCloudSyncedDocs: 3,
+      maxVersionHistory: 5,
+      canRestoreVersions: false,
+      canUsePasscodeLinks: false,
+      canUseExamMode: true,
+      maxExamRuns: null,
+      canUseMistakeBank: true,
+      maxRetryDrills: 1,
+      canUseGrowthAnalytics: true,
+      canUseMcpGrowthTools: false,
+      canExportPdf: true,
+      maxPdfExports: 2,
+      pdfExportWatermark: true,
+      maxApiKeys: 1,
+      seatLimit: 1,
+    },
+    bloom: {
+      tier: "bloom",
+      maxDocuments: 2000,
+      maxHtmlBytes: MAX_BLOOM_HTML_BYTES, // 10 MiB
+      maxStorageBytes: 5 * 1024 * 1024 * 1024, // 5 GiB
+      maxStateBytes: MAX_BLOOM_STATE_BYTES, // 1 MiB
+      maxCloudSyncedDocs: null,
+      maxVersionHistory: 30,
+      canRestoreVersions: true,
+      canUsePasscodeLinks: true,
+      canUseExamMode: true,
+      maxExamRuns: null,
+      canUseMistakeBank: true,
+      maxRetryDrills: null,
+      canUseGrowthAnalytics: true,
+      canUseMcpGrowthTools: true,
+      canExportPdf: true,
+      maxPdfExports: null,
+      pdfExportWatermark: false,
+      maxApiKeys: 10,
+      seatLimit: 1,
+    },
+    centre: {
+      tier: "centre",
+      maxDocuments: 10000,
+      maxHtmlBytes: MAX_BLOOM_HTML_BYTES, // 10 MiB
+      maxStorageBytes: 50 * 1024 * 1024 * 1024, // 50 GiB
+      maxStateBytes: MAX_BLOOM_STATE_BYTES, // 1 MiB
+      maxCloudSyncedDocs: null,
+      maxVersionHistory: 100,
+      canRestoreVersions: true,
+      canUsePasscodeLinks: true,
+      canUseExamMode: true,
+      maxExamRuns: null,
+      canUseMistakeBank: true,
+      maxRetryDrills: null,
+      canUseGrowthAnalytics: true,
+      canUseMcpGrowthTools: true,
+      canExportPdf: true,
+      maxPdfExports: null,
+      pdfExportWatermark: false,
+      maxApiKeys: 50,
+      seatLimit: 25,
+    },
+  };
 
 export function resolveEntitlements(
   tier: PlanTier,
@@ -225,7 +226,10 @@ export function evaluateSubscriptionState(
   };
 }
 
-function isCachedPlanExpired(cached: CachedWorkspacePlan, nowMs: number): boolean {
+function isCachedPlanExpired(
+  cached: CachedWorkspacePlan,
+  nowMs: number,
+): boolean {
   if (!cached.effectiveUntil) return false;
   const endMs = Date.parse(cached.effectiveUntil);
   return Number.isFinite(endMs) && endMs <= nowMs;

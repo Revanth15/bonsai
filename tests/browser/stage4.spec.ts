@@ -33,7 +33,10 @@ const sampleQuizJson = {
         { id: "a", text: "Newton's Second Law" },
         { id: "b", text: "Ohm's Law" },
       ],
-      solution: { optionId: "a", explanation: "Force equals mass times acceleration." },
+      solution: {
+        optionId: "a",
+        explanation: "Force equals mass times acceleration.",
+      },
     },
   ],
 };
@@ -70,14 +73,18 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
 
   // 2. Open Account Menu -> Plan & billing page (full-page settings with adaptive sidebar)
   await page.locator("#account-menu-trigger").click();
-  await expect(page.locator("#account-billing-btn")).toHaveText("Plan & billing");
+  await expect(page.locator("#account-billing-btn")).toHaveText(
+    "Plan & billing",
+  );
   await page.locator("#account-billing-btn").click();
   await expect(page.locator("#settings-page")).toBeVisible();
   await expect(page.locator("#billing-panel")).toBeVisible();
   await expect(page.locator('[data-testid="billing-current-tier"]')).toHaveText(
     "free",
   );
-  await expect(page.locator('[data-testid="billing-usage-meters"]')).toBeVisible();
+  await expect(
+    page.locator('[data-testid="billing-usage-meters"]'),
+  ).toBeVisible();
   await expect(
     page.locator('[data-testid="plan-option-bloom_annual"]'),
   ).toBeVisible();
@@ -97,11 +104,11 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
     "data-open",
     "true",
   );
-  await page
-    .locator('#sidebar-peek button[aria-label="Account menu"]')
-    .click();
+  await page.locator('#sidebar-peek button[aria-label="Account menu"]').click();
   await expect(
-    page.locator('div[role="menu"][aria-label="Account options"][data-open="true"]'),
+    page.locator(
+      'div[role="menu"][aria-label="Account options"][data-open="true"]',
+    ),
   ).toBeVisible();
   await page
     .locator(
@@ -119,12 +126,12 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   await expect(
     page.locator('[data-testid="study-insights-free-banner"]'),
   ).toBeVisible();
-  await expect(
-    page.locator('[data-testid="growth-attempt-count"]'),
-  ).toHaveText("0");
-  await expect(
-    page.locator('[data-testid="mistake-bank-count"]'),
-  ).toHaveText("0");
+  await expect(page.locator('[data-testid="growth-attempt-count"]')).toHaveText(
+    "0",
+  );
+  await expect(page.locator('[data-testid="mistake-bank-count"]')).toHaveText(
+    "0",
+  );
 
   // 4. Create an HTML document (v1 + v2) and a Quiz via API in the same browser session
   const createdHtml = (await page.evaluate(async () => {
@@ -170,9 +177,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   await expect(
     page.locator('[data-testid="version-restore-upgrade-banner"]'),
   ).toBeVisible();
-  await expect(
-    page.locator('[data-testid="restore-locked-v1"]'),
-  ).toBeVisible();
+  await expect(page.locator('[data-testid="restore-locked-v1"]')).toBeVisible();
   await page.keyboard.press("Escape");
 
   await page.locator("#more-actions").click();
@@ -183,13 +188,16 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   await page.keyboard.press("Escape");
 
   // 6. Verify Action-Based Free "Taste" on Quiz:
-  //    - 2 free timed Exam Simulation runs -> 3rd prompts Bloom / $9.99 Semester Pass
+  //    - Exam Mode is unlimited on both Free and Paid tiers (no lock or free-run cap)
   //    - 2 free PDF exports with subtle "Made with Bonsai" print footer -> 3rd prompts Bloom
   //    - Real weak-topic breakdown + missed-question count + 1 free Retry Missed drill -> 2nd prompts Bloom
   await page.goto(`/documents/${createdQuiz.id}`);
   await expect(
     page.locator('[data-testid="exam-mode-free-badge"]'),
-  ).toHaveText("2 free left");
+  ).toHaveCount(0);
+  await expect(
+    page.locator('[data-testid="exam-mode-bloom-badge"]'),
+  ).toHaveCount(0);
   await expect(
     page.locator('[data-testid="pdf-export-free-badge"]'),
   ).toHaveText("2 free");
@@ -231,7 +239,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   await expect(page.locator("#billing-panel")).toBeVisible();
   await page.locator("#settings-back-btn").click();
 
-  // Exam Simulation Run #1 (answer wrong on purpose to accumulate real Mistake Bank & weak-topic data!)
+  // Exam Mode Run #1 (answer wrong on purpose to accumulate real Mistake Bank & weak-topic data!)
   await page.locator('[data-testid="mode-exam"]').click();
   await page.locator("#start-quiz-btn").click();
   await expect(page).toHaveURL(/\/documents\/[^/]+\/attempts\/att_[0-9a-f]+$/);
@@ -242,38 +250,35 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   ).toBeVisible();
   await expect(
     page.locator('[data-testid="exam-results-free-nudge"]'),
-  ).toContainText("1 free Exam Simulation run remaining");
+  ).toHaveCount(0);
 
-  // Retake -> badge shows "1 free left" -> Exam Simulation Run #2
+  // Retake -> Exam Mode Run #2 succeeds with no lock or cap
   await page.getByRole("button", { name: "Retake" }).click();
   await expect(
     page.locator('[data-testid="exam-mode-free-badge"]'),
-  ).toHaveText("1 free left");
+  ).toHaveCount(0);
   await page.locator('[data-testid="mode-exam"]').click();
   await page.locator("#start-quiz-btn").click();
   await page.locator('[data-testid="q-q1-opt-b"]').click();
   await page.locator("#submit-quiz-btn").click();
   await expect(
-    page.locator('[data-testid="exam-results-free-nudge"]'),
-  ).toContainText("$9.99 Semester Pass");
+    page.locator('[data-testid="quiz-results-summary"]'),
+  ).toBeVisible();
 
-  // Retake -> Exam Mode now shows Bloom lock badge, and clicking it opens Billing!
+  // Retake -> Exam Mode remains unlocked (unlimited on Free)
   await page.getByRole("button", { name: "Retake" }).click();
   await expect(
     page.locator('[data-testid="exam-mode-bloom-badge"]'),
-  ).toBeVisible();
-  await page.locator('[data-testid="mode-exam"]').click();
-  await expect(page.locator("#billing-panel")).toBeVisible();
-  await page.locator("#settings-back-btn").click();
+  ).toHaveCount(0);
 
   // 6b. Open Study Insights on Free -> sees real accumulated weak topic (Mechanics) & 1 mistake, runs 1 free Retry Missed drill -> 2nd locks to Bloom!
   await page.locator("#nav-study-insights").click();
-  await expect(
-    page.locator('[data-testid="growth-attempt-count"]'),
-  ).toHaveText("2");
-  await expect(
-    page.locator('[data-testid="mistake-bank-count"]'),
-  ).toHaveText("1");
+  await expect(page.locator('[data-testid="growth-attempt-count"]')).toHaveText(
+    "2",
+  );
+  await expect(page.locator('[data-testid="mistake-bank-count"]')).toHaveText(
+    "1",
+  );
   await expect(page.locator("#study-insights")).toContainText("Mechanics");
   await expect(page.locator('[data-testid="mistake-q1"]')).toBeVisible();
   await expect(
@@ -337,9 +342,9 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   await expect(
     page.locator('[data-testid="pdf-export-bloom-badge"]'),
   ).toHaveCount(0);
-  await expect(
-    page.locator('[data-testid="print-bonsai-footer"]'),
-  ).toHaveCount(0);
+  await expect(page.locator('[data-testid="print-bonsai-footer"]')).toHaveCount(
+    0,
+  );
 
   // Billing section shows Bloom tier
   await page.locator("#account-menu-trigger").click();
@@ -357,9 +362,9 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   await expect(
     page.locator('[data-testid="retry-drill-bloom-badge"]'),
   ).toHaveCount(0);
-  await expect(
-    page.locator('[data-testid="growth-attempt-count"]'),
-  ).toHaveText("2");
+  await expect(page.locator('[data-testid="growth-attempt-count"]')).toHaveText(
+    "2",
+  );
 
   // 8. Bloom Version History Restore UI: restore v1 -> becomes v3!
   await page.goto(`/documents/${createdHtml.id}`);
@@ -461,9 +466,9 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
     page.locator('[data-testid="retry-drill-bloom-badge"]'),
   ).toBeVisible();
   // Real accumulated study data remains visible after downgrade!
-  await expect(
-    page.locator('[data-testid="mistake-bank-count"]'),
-  ).toHaveText("1");
+  await expect(page.locator('[data-testid="mistake-bank-count"]')).toHaveText(
+    "1",
+  );
 
   expect(pageErrors).toEqual([]);
 });
