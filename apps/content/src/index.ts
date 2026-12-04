@@ -722,6 +722,8 @@ export default {
         viewerClaims,
         unlockCookieToken,
         passcode: headerPasscode,
+        ifNoneMatch: request.headers.get("if-none-match"),
+        streamCacheHit: request.method === "GET" && !viewerClaims,
       });
       if (!result) {
         if (await isUnlistedQuiz(coreCtx, id)) {
@@ -743,6 +745,35 @@ export default {
           method: request.method,
         });
       }
+
+      const isPublicCacheable =
+        result.visibility === "unlisted" && !result.hasPasscode && !viewerClaims;
+      const responseHeaders = new Headers({
+        ...headers,
+        "Cache-Control": isPublicCacheable
+          ? "public, no-cache, no-transform"
+          : "private, no-cache, no-transform",
+        ETag: result.etag,
+        "X-Content-Source": result.source,
+      });
+      if (!isPublicCacheable) {
+        responseHeaders.set("Vary", "Authorization, Cookie");
+      }
+      applyResponseBookmark(responseHeaders, session);
+
+      if (result.notModified) {
+        return new Response(null, {
+          status: 304,
+          headers: responseHeaders,
+        });
+      }
+
+      if (result.htmlStream && request.method !== "HEAD") {
+        return new Response(result.htmlStream, {
+          headers: responseHeaders,
+        });
+      }
+
       let html = result.html;
       if (viewerClaims && request.method !== "HEAD") {
         const edgePayload: EdgeInitialStatePayload = {
@@ -755,12 +786,6 @@ export default {
         };
         html = injectInitialAccountState(html, edgePayload);
       }
-      const responseHeaders = new Headers({
-        ...headers,
-        ETag: `"${result.version}"`,
-        "X-Content-Source": result.source,
-      });
-      applyResponseBookmark(responseHeaders, session);
       return new Response(request.method === "HEAD" ? null : html, {
         headers: responseHeaders,
       });

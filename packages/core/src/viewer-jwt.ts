@@ -181,6 +181,7 @@ export interface SignViewerJwtInput {
   workspaceId: string;
   docId: string;
   version: number;
+  r2Key?: string | null;
   mode?: ViewerMode;
   canWriteState?: boolean;
   ttlSeconds?: number;
@@ -203,6 +204,7 @@ export async function signViewerJwt(
     workspaceId: input.workspaceId,
     docId: input.docId,
     version: input.version,
+    ...(input.r2Key ? { r2Key: input.r2Key } : {}),
     mode: input.mode ?? "view",
     canWriteState: input.canWriteState ?? true,
     iat: nowSec,
@@ -309,6 +311,8 @@ export async function verifyViewerJwt(
     typeof payload.version !== "number" ||
     !Number.isSafeInteger(payload.version) ||
     payload.version < 1 ||
+    (payload.r2Key !== undefined &&
+      (typeof payload.r2Key !== "string" || payload.r2Key.length === 0)) ||
     (payload.mode !== "view" &&
       payload.mode !== "preview" &&
       payload.mode !== "exam") ||

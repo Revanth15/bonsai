@@ -105,6 +105,7 @@ export interface ViewerTokenClaims {
   workspaceId: string;
   docId: string;
   version: number;
+  r2Key?: string;
   mode: ViewerMode;
   canWriteState: boolean;
   iat: number;

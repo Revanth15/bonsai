@@ -810,4 +810,129 @@ describe("Stage 1: Multi-workspace isolation, RBAC & entitlements hooks", () => 
     expect(docSchema?.sql).toContain("workspace_id");
     expect(docSchema?.sql).toContain("r2_key");
   });
+
+  it("supports security-preserving conditional 304 caching on public and private HTML documents", async () => {
+    const createRes = await api("/v1/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Cacheable Doc",
+        filename: "cacheable.html",
+        html: "<!doctype html><html><body><h1>V1</h1></body></html>",
+        visibility: "unlisted",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const doc = (await createRes.json()) as DocumentMetadata;
+
+    // 1. Public unlisted doc without passcode -> public, no-cache, no-transform + strong ETag
+    const first = await content.fetch(new Request(doc.viewUrl), contentEnv);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("cache-control")).toBe(
+      "public, no-cache, no-transform",
+    );
+    const etagV1 = first.headers.get("etag");
+    expect(etagV1).toBeTruthy();
+    expect(await first.text()).toContain("<h1>V1</h1>");
+
+    // Conditional revalidation returns 304 with zero body.
+    const revalidated = await content.fetch(
+      new Request(doc.viewUrl, { headers: { "If-None-Match": etagV1! } }),
+      contentEnv,
+    );
+    expect(revalidated.status).toBe(304);
+    expect(await revalidated.text()).toBe("");
+    expect(revalidated.headers.get("etag")).toBe(etagV1);
+
+    // Updating content changes ETag and serves 200 with fresh HTML.
+    const replaceRes = await api(`/v1/documents/${doc.id}/content`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "If-Match": '"1"',
+      },
+      body: "<!doctype html><html><body><h1>V2</h1></body></html>",
+    });
+    expect(replaceRes.status).toBe(200);
+
+    const afterReplace = await content.fetch(
+      new Request(doc.viewUrl, { headers: { "If-None-Match": etagV1! } }),
+      contentEnv,
+    );
+    expect(afterReplace.status).toBe(200);
+    const etagV2 = afterReplace.headers.get("etag");
+    expect(etagV2).toBeTruthy();
+    expect(etagV2).not.toBe(etagV1);
+    expect(await afterReplace.text()).toContain("<h1>V2</h1>");
+
+    // 2. Revoking unlisted access (switching to private) NEVER returns 304 even with matching ETag.
+    const makePrivateRes = await api(`/v1/documents/${doc.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": '"2"',
+      },
+      body: JSON.stringify({ visibility: "private" }),
+    });
+    expect(makePrivateRes.status).toBe(200);
+
+    const deniedWithOldEtag = await content.fetch(
+      new Request(doc.viewUrl, { headers: { "If-None-Match": etagV2! } }),
+      contentEnv,
+    );
+    expect(deniedWithOldEtag.status).toBe(404);
+
+    // 3. Authenticated Viewer JWT gets private, no-cache, no-transform + Vary + account-scoped ETag.
+    const vtRes = await api(`/v1/documents/${doc.id}/viewer-token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "view" }),
+    });
+    expect(vtRes.status).toBe(200);
+    const { token, viewerUrl } = (await vtRes.json()) as {
+      token: string;
+      viewerUrl: string;
+    };
+
+    const authedFirst = await content.fetch(new Request(viewerUrl), contentEnv);
+    expect(authedFirst.status).toBe(200);
+    expect(authedFirst.headers.get("cache-control")).toBe(
+      "private, no-cache, no-transform",
+    );
+    expect(authedFirst.headers.get("vary")).toContain("Authorization");
+    const authedEtag1 = authedFirst.headers.get("etag");
+    expect(authedEtag1).toBeTruthy();
+    expect(authedEtag1).not.toBe(etagV2);
+
+    const authed304 = await content.fetch(
+      new Request(viewerUrl, { headers: { "If-None-Match": authedEtag1! } }),
+      contentEnv,
+    );
+    expect(authed304.status).toBe(304);
+    expect(await authed304.text()).toBe("");
+
+    // Mutating account state invalidates the account-scoped ETag -> 200 with updated injected state.
+    const stateSaveRes = await content.fetch(
+      new Request(`http://localhost:8788/api/v1/documents/${doc.id}/state`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:8788",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ data: { score: 99 } }),
+      }),
+      contentEnv,
+    );
+    expect(stateSaveRes.status).toBe(201);
+
+    const authedAfterState = await content.fetch(
+      new Request(viewerUrl, { headers: { "If-None-Match": authedEtag1! } }),
+      contentEnv,
+    );
+    expect(authedAfterState.status).toBe(200);
+    const authedEtag2 = authedAfterState.headers.get("etag");
+    expect(authedEtag2).not.toBe(authedEtag1);
+    expect(await authedAfterState.text()).toContain('"score":99');
+  });
 });

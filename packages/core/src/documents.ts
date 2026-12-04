@@ -440,6 +440,10 @@ export async function getDocumentContent(
 
 export interface PublicContentResult {
   html: string;
+  htmlStream?: ReadableStream<Uint8Array> | null;
+  notModified?: boolean;
+  etag: string;
+  hasPasscode: boolean;
   version: number;
   contentSha256: string;
   filename: string;
@@ -449,10 +453,37 @@ export interface PublicContentResult {
   accountState: store.DocumentStateRow | null;
 }
 
+function matchesEtagHeader(header: string | null | undefined, etag: string): boolean {
+  if (!header) return false;
+  if (header.trim() === "*") return true;
+  return header.split(",").some((candidate) => {
+    const trimmed = candidate.trim();
+    return trimmed === etag || trimmed === `W/${etag}`;
+  });
+}
+
+export function computePublicHtmlEtag(params: {
+  contentSha256: string;
+  sdkHash: string;
+  viewerClaims: ViewerTokenClaims | null;
+  accountState: store.DocumentStateRow | null;
+}): string {
+  const base = `${params.contentSha256.slice(0, 16)}-${params.sdkHash}`;
+  if (!params.viewerClaims) {
+    return `"${base}"`;
+  }
+  const statePart = params.accountState
+    ? `${params.accountState.id.slice(0, 8)}v${params.accountState.version}`
+    : "0";
+  const writeFlag = params.viewerClaims.canWriteState ? "1" : "0";
+  return `"${base}-u${params.viewerClaims.sub.slice(0, 8)}-w${writeFlag}-s${statePart}"`;
+}
+
 /**
  * Serves rendered HTML for `apps/content` with visibility enforcement,
  * dual-read fallback (R2 -> legacy D1), immutable edge caching keyed on
- * (r2_key, sdkHash), and optional parallel account-state fetch for edge injection.
+ * (r2_key, sdkHash), conditional ETag/304 short-circuiting, zero-copy streaming
+ * on anonymous edge cache hits, and parallel account-state + cache fetch.
  */
 export async function getPublicDocumentHtml(
   ctx: CoreContext,
@@ -464,13 +495,21 @@ export async function getPublicDocumentHtml(
     enforceVisibility?: boolean;
     unlockCookieToken?: string | null;
     passcode?: string | null;
+    ifNoneMatch?: string | null;
+    streamCacheHit?: boolean;
   },
 ): Promise<PublicContentResult | null> {
   const id = validateUuid(documentIdInput);
   const viewerClaims = options.viewerClaims ?? null;
   const enforceVisibility = options.enforceVisibility ?? true;
 
-  const [row, accountState] = await Promise.all([
+  // Overlap local PoP edge-cache lookup with D1 pointer + state read when a signed Viewer JWT hints r2Key.
+  const canPrefetchCache = Boolean(
+    viewerClaims?.r2Key && !options.ifNoneMatch && ctx.cache,
+  );
+  const prefetchedKey = canPrefetchCache ? viewerClaims!.r2Key! : null;
+
+  const [row, accountState, prefetchedCache] = await Promise.all([
     store.getDocumentContentPointer(ctx.db, id),
     viewerClaims
       ? store.getDocumentState(ctx.db, id, {
@@ -478,8 +517,23 @@ export async function getPublicDocumentHtml(
           ownerId: viewerClaims.sub,
         })
       : Promise.resolve(null),
+    prefetchedKey
+      ? ctx.cache!.match(store.renderedHtmlCacheKey(prefetchedKey, options.sdkHash))
+      : Promise.resolve(undefined),
   ]);
-  if (!row || row.kind !== "html") return null;
+
+  const cancelPrefetched = () => {
+    try {
+      void prefetchedCache?.body?.cancel();
+    } catch {
+      // Ignore already-closed stream errors.
+    }
+  };
+
+  if (!row || row.kind !== "html") {
+    cancelPrefetched();
+    return null;
+  }
 
   const hasValidOwnerToken = Boolean(
     viewerClaims &&
@@ -492,6 +546,7 @@ export async function getPublicDocumentHtml(
     row.expires_at &&
     Date.parse(row.expires_at) <= Date.now()
   ) {
+    cancelPrefetched();
     throw new ApiError(
       410,
       "DOCUMENT_EXPIRED",
@@ -501,6 +556,7 @@ export async function getPublicDocumentHtml(
 
   if (enforceVisibility && row.visibility !== "unlisted") {
     if (!hasValidOwnerToken) {
+      cancelPrefetched();
       return null;
     }
   }
@@ -519,6 +575,7 @@ export async function getPublicDocumentHtml(
       );
     }
     if (!unlocked) {
+      cancelPrefetched();
       throw new ApiError(
         401,
         "PASSCODE_REQUIRED",
@@ -528,16 +585,65 @@ export async function getPublicDocumentHtml(
     }
   }
 
+  const etag = computePublicHtmlEtag({
+    contentSha256: row.content_sha256,
+    sdkHash: options.sdkHash,
+    viewerClaims: hasValidOwnerToken ? viewerClaims : null,
+    accountState,
+  });
+  const hasPasscode = Boolean(row.passcode_hash);
+
+  // Conditional 304 short-circuit strictly AFTER auth, visibility, expiry, and passcode checks succeed.
+  if (matchesEtagHeader(options.ifNoneMatch, etag)) {
+    cancelPrefetched();
+    return {
+      html: "",
+      notModified: true,
+      etag,
+      hasPasscode,
+      version: row.version,
+      contentSha256: row.content_sha256,
+      filename: row.filename,
+      visibility: row.visibility,
+      workspaceId: row.workspace_id,
+      source: "cache",
+      accountState,
+    };
+  }
+
   if (row.r2_key) {
     const cacheKey = store.renderedHtmlCacheKey(row.r2_key, options.sdkHash);
-    const cached = await ctx.cache?.match(cacheKey);
+    let cached: Response | undefined;
+    if (prefetchedCache && prefetchedKey === row.r2_key) {
+      cached = prefetchedCache;
+    } else {
+      cancelPrefetched();
+      cached = await ctx.cache?.match(cacheKey);
+    }
     if (cached) {
+      if (options.streamCacheHit && !viewerClaims && cached.body) {
+        return {
+          html: "",
+          htmlStream: cached.body,
+          etag,
+          hasPasscode,
+          version: row.version,
+          contentSha256: row.content_sha256,
+          filename: row.filename,
+          visibility: row.visibility,
+          workspaceId: row.workspace_id,
+          source: "cache",
+          accountState,
+        };
+      }
       const cachedBytes = new Uint8Array(await cached.arrayBuffer());
       return {
         html: new TextDecoder("utf-8", {
           fatal: false,
           ignoreBOM: true,
         }).decode(cachedBytes),
+        etag,
+        hasPasscode,
         version: row.version,
         contentSha256: row.content_sha256,
         filename: row.filename,
@@ -562,6 +668,8 @@ export async function getPublicDocumentHtml(
       );
       return {
         html: rendered,
+        etag,
+        hasPasscode,
         version: row.version,
         contentSha256: row.content_sha256,
         filename: row.filename,
@@ -571,6 +679,8 @@ export async function getPublicDocumentHtml(
         accountState,
       };
     }
+  } else {
+    cancelPrefetched();
   }
 
   // Dual-read fallback for legacy documents not yet backfilled into R2.
@@ -584,6 +694,8 @@ export async function getPublicDocumentHtml(
   }
   return {
     html: options.injectRuntime(legacyHtml),
+    etag,
+    hasPasscode,
     version: row.version,
     contentSha256: row.content_sha256,
     filename: row.filename,
@@ -723,6 +835,7 @@ export async function mintDocumentViewerToken(
       workspaceId: doc.workspace_id,
       docId: doc.id,
       version: doc.version,
+      r2Key: doc.r2_key,
       mode,
       canWriteState,
       ttlSeconds: input.ttlSeconds,
