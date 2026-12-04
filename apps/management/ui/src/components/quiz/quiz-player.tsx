@@ -10,15 +10,19 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
   ArrowUp,
+  Award,
+  Ban,
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronRight,
   Clock,
   Copy,
   ExternalLink,
   Flag,
   HelpCircle,
   LayoutGrid,
+  Lightbulb,
   Lock,
   Play,
   Printer,
@@ -27,6 +31,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Timer,
   X,
   XCircle,
 } from "lucide-react";
@@ -1366,7 +1371,10 @@ export function QuizPlayer({
       toast.error(
         err instanceof Error ? err.message : "Could not start quiz attempt.",
       );
-      if (err instanceof ApiClientError && err.code === "PLAN_UPGRADE_REQUIRED") {
+      if (
+        err instanceof ApiClientError &&
+        err.code === "PLAN_UPGRADE_REQUIRED"
+      ) {
         onOpenUpgrade?.();
       }
     },
@@ -1382,10 +1390,11 @@ export function QuizPlayer({
       window.print();
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Unable to export PDF.",
-      );
-      if (err instanceof ApiClientError && err.code === "PLAN_UPGRADE_REQUIRED") {
+      toast.error(err instanceof Error ? err.message : "Unable to export PDF.");
+      if (
+        err instanceof ApiClientError &&
+        err.code === "PLAN_UPGRADE_REQUIRED"
+      ) {
         onOpenUpgrade?.();
       }
     },
@@ -1842,6 +1851,16 @@ export function QuizPlayer({
     timeLimitSec !== null && activeAttempt?.mode === "exam"
       ? Math.max(0, timeLimitSec - elapsedSec)
       : null;
+  const totalPoints = flatQuestions.reduce(
+    (sum, entry) => sum + (entry.question.points ?? 1),
+    0,
+  );
+  const attempts = attemptsQuery.data?.attempts ?? [];
+  const completedAttempts = attempts.filter((a) => a.status !== "in_progress");
+  const bestScorePercent =
+    completedAttempts.length > 0
+      ? Math.max(...completedAttempts.map((a) => a.scorePercent))
+      : null;
 
   const renderItems = (items: PublicQuizItem[]) => {
     let top = 0;
@@ -1945,115 +1964,330 @@ export function QuizPlayer({
     >
       <div
         className={cn(
-          "mx-auto w-full p-4 sm:p-6 print:block print:max-w-none print:p-0",
+          "mx-auto w-full print:block print:max-w-none print:p-0",
           activeAttempt
-            ? "max-w-[1080px] lg:grid lg:grid-cols-[minmax(0,1fr)_224px] lg:items-start lg:gap-5"
-            : "max-w-[820px]",
+            ? "max-w-[1080px] p-4 sm:p-6 lg:grid lg:grid-cols-[minmax(0,1fr)_224px] lg:items-start lg:gap-5"
+            : "max-w-[780px] px-4 py-6 sm:px-8 sm:py-10",
         )}
       >
-        <div className="flex min-w-0 flex-col gap-5">
-          {/* Quiz Header Card */}
-          <div className="rounded-xl border border-border bg-surface p-4 sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-text">
-                    <BookOpen className="h-3 w-3" aria-hidden="true" />
-                    Quiz · {flatQuestions.length}{" "}
-                    {flatQuestions.length === 1 ? "question" : "questions"}
-                  </span>
-                  {doc.subject ? (
-                    <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-secondary">
-                      {doc.subject}
+        <div
+          className={cn(
+            "flex min-w-0 flex-col",
+            activeAttempt ? "gap-5" : "gap-7",
+          )}
+        >
+          {activeAttempt ? (
+            /* Compact Header Card while taking / reviewing a quiz */
+            <div className="rounded-xl border border-border bg-surface p-4 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-text">
+                      <BookOpen className="h-3 w-3" aria-hidden="true" />
+                      Quiz · {flatQuestions.length}{" "}
+                      {flatQuestions.length === 1 ? "question" : "questions"}
                     </span>
-                  ) : null}
-                  {doc.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-muted-foreground"
-                    >
-                      #{tag}
-                    </span>
-                  ))}
-                </div>
-                <h1 className="m-0 text-[18px] font-semibold tracking-[-0.3px] text-foreground">
-                  {quizData.title}
-                </h1>
-                {quizData.description ? (
-                  <div className="mt-1.5 text-[13px] text-secondary">
-                    <RichMarkdown text={quizData.description} />
+                    {doc.subject ? (
+                      <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-secondary">
+                        {doc.subject}
+                      </span>
+                    ) : null}
+                    {doc.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-muted-foreground"
+                      >
+                        #{tag}
+                      </span>
+                    ))}
                   </div>
-                ) : null}
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1.5 print:hidden">
-                <Button
-                  id="print-pdf-btn"
-                  type="button"
-                  variant="default"
-                  disabled={pdfExportMutation.isPending}
-                  title={
-                    pdfExportLocked
-                      ? "Free PDF exports used — upgrade to Bloom for unlimited unbranded exports"
-                      : pdfExportsRemaining !== null
-                        ? `Print or save as PDF (${pdfExportsRemaining} free left)`
-                        : "Print or save as PDF"
-                  }
-                  onClick={handlePrintPdf}
-                >
-                  {pdfExportLocked ? (
-                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>
-                    {pdfExportMutation.isPending ? "Preparing…" : "Print / PDF"}
-                  </span>
-                  {pdfExportLocked ? (
-                    <span
-                      data-testid="pdf-export-bloom-badge"
-                      className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
-                    >
-                      Bloom
-                    </span>
-                  ) : pdfExportsRemaining !== null ? (
-                    <span
-                      data-testid="pdf-export-free-badge"
-                      className="ml-0.5 inline-flex items-center rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] leading-none font-medium text-secondary tabular-nums"
-                    >
-                      {pdfExportsRemaining} free
-                    </span>
+                  <h1 className="m-0 text-[18px] font-semibold tracking-[-0.3px] text-foreground">
+                    {quizData.title}
+                  </h1>
+                  {quizData.description ? (
+                    <div className="mt-1.5 text-[13px] text-secondary">
+                      <RichMarkdown text={quizData.description} />
+                    </div>
                   ) : null}
-                </Button>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5 print:hidden">
+                  <Button
+                    id="print-pdf-btn"
+                    type="button"
+                    variant="default"
+                    disabled={pdfExportMutation.isPending}
+                    title={
+                      pdfExportLocked
+                        ? "Free PDF exports used — upgrade to Bloom for unlimited unbranded exports"
+                        : pdfExportsRemaining !== null
+                          ? `Print or save as PDF (${pdfExportsRemaining} free left)`
+                          : "Print or save as PDF"
+                    }
+                    onClick={handlePrintPdf}
+                  >
+                    {pdfExportLocked ? (
+                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {pdfExportMutation.isPending
+                        ? "Preparing…"
+                        : "Print / PDF"}
+                    </span>
+                    {pdfExportLocked ? (
+                      <span
+                        data-testid="pdf-export-bloom-badge"
+                        className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
+                      >
+                        Bloom
+                      </span>
+                    ) : pdfExportsRemaining !== null ? (
+                      <span
+                        data-testid="pdf-export-free-badge"
+                        className="ml-0.5 inline-flex items-center rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] leading-none font-medium text-secondary tabular-nums"
+                      >
+                        {pdfExportsRemaining} free
+                      </span>
+                    ) : null}
+                  </Button>
+                </div>
               </div>
             </div>
+          ) : (
+            /* Pre-Start Quiz Overview */
+            <>
+              {/* Hero Section */}
+              <header className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-medium text-primary-text">
+                      <BookOpen className="h-3 w-3" aria-hidden="true" />
+                      Quiz
+                    </span>
+                    {doc.subject ? (
+                      <span className="font-medium text-secondary">
+                        {doc.subject}
+                      </span>
+                    ) : null}
+                    {doc.tags.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {doc.subject ? (
+                          <span
+                            className="text-muted-foreground/60"
+                            aria-hidden="true"
+                          >
+                            /
+                          </span>
+                        ) : null}
+                        {doc.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="text-[11.5px] text-muted-foreground"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
 
-            {/* Pre-Start Mode Selector & Attempt Launcher */}
-            {!activeAttempt ? (
-              <div className="mt-4 flex flex-col gap-4 border-t border-border pt-4 print:hidden">
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="flex shrink-0 items-center gap-1.5 print:hidden">
+                    <Button
+                      id="print-pdf-btn"
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      className="rounded-lg border-border bg-surface hover:bg-surface-hover"
+                      disabled={pdfExportMutation.isPending}
+                      title={
+                        pdfExportLocked
+                          ? "Free PDF exports used — upgrade to Bloom for unlimited unbranded exports"
+                          : pdfExportsRemaining !== null
+                            ? `Print or save as PDF (${pdfExportsRemaining} free left)`
+                            : "Print or save as PDF"
+                      }
+                      onClick={handlePrintPdf}
+                    >
+                      {pdfExportLocked ? (
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {pdfExportMutation.isPending
+                          ? "Preparing…"
+                          : "Print / PDF"}
+                      </span>
+                      {pdfExportLocked ? (
+                        <span
+                          data-testid="pdf-export-bloom-badge"
+                          className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
+                        >
+                          Bloom
+                        </span>
+                      ) : pdfExportsRemaining !== null ? (
+                        <span
+                          data-testid="pdf-export-free-badge"
+                          className="ml-0.5 inline-flex items-center rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] leading-none font-medium text-secondary tabular-nums"
+                        >
+                          {pdfExportsRemaining} free
+                        </span>
+                      ) : null}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <h1 className="m-0 text-[26px] leading-[1.18] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px]">
+                    {quizData.title}
+                  </h1>
+                  {quizData.description ? (
+                    <div className="max-w-[62ch] text-[14.5px] leading-[1.6] text-secondary">
+                      <RichMarkdown text={quizData.description} />
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Quick Meta Strip */}
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-[12.5px] text-secondary">
+                  <span className="inline-flex items-center gap-1.5 tabular-nums">
+                    <LayoutGrid
+                      className="h-3.5 w-3.5 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span className="font-medium text-foreground">
+                      {flatQuestions.length}
+                    </span>
+                    <span>
+                      {flatQuestions.length === 1 ? "question" : "questions"}
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 tabular-nums">
+                    <Sparkles
+                      className="h-3.5 w-3.5 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span className="font-medium text-foreground">
+                      {totalPoints}
+                    </span>
+                    <span>{totalPoints === 1 ? "point" : "points"}</span>
+                  </span>
+                  {timeLimitSec ? (
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <Clock
+                        className="h-3.5 w-3.5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <span className="font-medium text-foreground">
+                        {Math.round(timeLimitSec / 60)} min
+                      </span>
+                      <span>limit</span>
+                    </span>
+                  ) : null}
+                  {bestScorePercent !== null ? (
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <Award
+                        className="h-3.5 w-3.5 text-primary-text"
+                        aria-hidden="true"
+                      />
+                      <span>Best</span>
+                      <span className="font-medium text-primary-text">
+                        {bestScorePercent}%
+                      </span>
+                    </span>
+                  ) : null}
+                </div>
+              </header>
+
+              {/* Mode Selection & Launch */}
+              <section className="space-y-4 print:hidden">
+                <div className="text-[12px] font-medium text-muted-foreground">
+                  Choose a mode
+                </div>
+
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  {/* Practice Mode Card */}
                   <button
                     type="button"
                     data-testid="mode-practice"
+                    aria-pressed={selectedMode === "practice"}
                     onClick={() => setSelectedMode("practice")}
                     className={cn(
-                      "cursor-pointer rounded-lg border p-3 text-left transition-colors",
+                      "group relative flex cursor-pointer flex-col rounded-2xl border p-5 text-left transition-all duration-150",
                       selectedMode === "practice"
-                        ? "border-primary-border bg-primary-soft"
-                        : "border-border bg-background hover:bg-surface-hover",
+                        ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
+                        : "border-border bg-surface hover:border-border-hover hover:bg-surface-elevated/60",
                     )}
                   >
-                    <div className="text-[13px] font-semibold text-foreground">
-                      Practice Mode
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className={cn(
+                            "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors",
+                            selectedMode === "practice"
+                              ? "border-primary-border bg-primary-soft text-primary-text"
+                              : "border-border bg-background text-secondary group-hover:text-foreground",
+                          )}
+                        >
+                          <BookOpen className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <div>
+                          <div className="text-[14.5px] font-semibold tracking-[-0.01em] text-foreground">
+                            Practice Mode
+                          </div>
+                          <div className="text-[12px] text-secondary">
+                            Learn at your own pace
+                          </div>
+                        </div>
+                      </div>
+
+                      <span
+                        className={cn(
+                          "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors",
+                          selectedMode === "practice"
+                            ? "border-primary bg-primary text-white"
+                            : "border-border-strong bg-background",
+                        )}
+                        aria-hidden="true"
+                      >
+                        {selectedMode === "practice" ? (
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        ) : null}
+                      </span>
                     </div>
-                    <div className="mt-0.5 text-[11.5px] text-secondary">
-                      Hints available, self-grade open-ended questions, instant
-                      rubric &amp; AI tutor review.
-                    </div>
+
+                    <ul className="mt-4 space-y-2 border-t border-border/70 pt-3.5 text-[12.5px] text-secondary">
+                      <li className="flex items-center gap-2">
+                        <Lightbulb
+                          className="h-3.5 w-3.5 shrink-0 text-primary-text/80"
+                          aria-hidden="true"
+                        />
+                        <span>Hints available anytime</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <Sparkles
+                          className="h-3.5 w-3.5 shrink-0 text-primary-text/80"
+                          aria-hidden="true"
+                        />
+                        <span>Instant explanations &amp; AI review</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <RotateCcw
+                          className="h-3.5 w-3.5 shrink-0 text-primary-text/80"
+                          aria-hidden="true"
+                        />
+                        <span>Unlimited retries</span>
+                      </li>
+                    </ul>
                   </button>
+
+                  {/* Exam Mode Card */}
                   <button
                     type="button"
                     data-testid="mode-exam"
+                    aria-pressed={selectedMode === "exam" && !examModeLocked}
                     onClick={() => {
                       if (examModeLocked) {
                         if (onOpenUpgrade) {
@@ -2068,54 +2302,122 @@ export function QuizPlayer({
                       setSelectedMode("exam");
                     }}
                     className={cn(
-                      "cursor-pointer rounded-lg border p-3 text-left transition-colors",
+                      "group relative flex cursor-pointer flex-col rounded-2xl border p-5 text-left transition-all duration-150",
                       selectedMode === "exam" && !examModeLocked
-                        ? "border-primary-border bg-primary-soft"
-                        : "border-border bg-background hover:bg-surface-hover",
+                        ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
+                        : "border-border bg-surface hover:border-border-hover hover:bg-surface-elevated/60",
                     )}
                   >
-                    <div className="flex items-center justify-between gap-1.5 text-[13px] font-semibold text-foreground">
-                      <span className="flex items-center gap-1.5">
-                        <ShieldCheck
-                          className="h-3.5 w-3.5 text-primary-text"
-                          aria-hidden="true"
-                        />
-                        <span>Exam Mode</span>
-                      </span>
-                      {examModeLocked ? (
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
                         <span
-                          data-testid="exam-mode-bloom-badge"
-                          className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-text"
+                          className={cn(
+                            "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors",
+                            selectedMode === "exam" && !examModeLocked
+                              ? "border-primary-border bg-primary-soft text-primary-text"
+                              : "border-border bg-background text-secondary group-hover:text-foreground",
+                          )}
                         >
-                          <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                          Bloom
+                          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                         </span>
-                      ) : examRunsRemaining !== null ? (
-                        <span
-                          data-testid="exam-mode-free-badge"
-                          className="inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary-text tabular-nums"
-                        >
-                          {examRunsRemaining} free left
-                        </span>
-                      ) : null}
+                        <div>
+                          <div className="text-[14.5px] font-semibold tracking-[-0.01em] text-foreground">
+                            Exam Mode
+                          </div>
+                          <div className="text-[12px] text-secondary">
+                            Real test conditions
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        {examModeLocked ? (
+                          <span
+                            data-testid="exam-mode-bloom-badge"
+                            className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold text-primary-text"
+                          >
+                            <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                            Bloom
+                          </span>
+                        ) : examRunsRemaining !== null ? (
+                          <span
+                            data-testid="exam-mode-free-badge"
+                            className="inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold text-primary-text tabular-nums"
+                          >
+                            {examRunsRemaining} free left
+                          </span>
+                        ) : null}
+
+                        {!examModeLocked ? (
+                          <span
+                            className={cn(
+                              "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors",
+                              selectedMode === "exam"
+                                ? "border-primary bg-primary text-white"
+                                : "border-border-strong bg-background",
+                            )}
+                            aria-hidden="true"
+                          >
+                            {selectedMode === "exam" ? (
+                              <Check className="h-2.5 w-2.5 stroke-[3]" />
+                            ) : null}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
-                    <div className="mt-0.5 text-[11.5px] text-secondary">
-                      {examModeLocked && maxExamRuns !== null
-                        ? `All ${maxExamRuns} free timed exam runs used. Upgrade to Bloom or grab a $9.99 Semester Pass.`
-                        : "Solutions stripped server-side, hints hidden, timed attempt locked on submit."}
-                    </div>
+
+                    {examModeLocked && maxExamRuns !== null ? (
+                      <p className="mt-4 border-t border-border/70 pt-3.5 text-[12.5px] leading-relaxed text-secondary">
+                        All {maxExamRuns} free timed exam runs used. Upgrade to
+                        Bloom or grab a $9.99 Semester Pass for unlimited exam
+                        runs.
+                      </p>
+                    ) : (
+                      <ul className="mt-4 space-y-2 border-t border-border/70 pt-3.5 text-[12.5px] text-secondary">
+                        <li className="flex items-center gap-2">
+                          <Ban
+                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span>No hints or answer peeks</span>
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <Timer
+                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {timeLimitSec
+                              ? `${Math.round(timeLimitSec / 60)}-minute countdown timer`
+                              : "Timed session"}
+                          </span>
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <Lock
+                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span>One final submission, no retries</span>
+                        </li>
+                      </ul>
+                    )}
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* Primary CTA Row */}
+                <div className="flex flex-wrap items-center gap-3.5 pt-1">
                   <Button
                     id="start-quiz-btn"
                     type="button"
                     variant="primary"
+                    className="h-10 rounded-xl px-5 text-[13.5px] font-medium shadow-sm"
                     disabled={startMutation.isPending}
                     onClick={() => startMutation.mutate(selectedMode)}
                   >
-                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Play
+                      className="h-3.5 w-3.5 fill-current"
+                      aria-hidden="true"
+                    />
                     <span>
                       {startMutation.isPending
                         ? "Starting…"
@@ -2124,50 +2426,110 @@ export function QuizPlayer({
                           : "Start Practice"}
                     </span>
                   </Button>
-                  {timeLimitSec ? (
-                    <span className="text-[12px] text-muted-foreground">
-                      Suggested time limit: {Math.round(timeLimitSec / 60)} min
-                    </span>
-                  ) : null}
+                  <span className="text-[12.5px] text-muted-foreground">
+                    {selectedMode === "exam"
+                      ? timeLimitSec
+                        ? `Timer starts immediately (${Math.round(timeLimitSec / 60)} min).`
+                        : "Timer starts when you begin."
+                      : "Progress saves automatically as you go."}
+                  </span>
                 </div>
+              </section>
 
-                {(attemptsQuery.data?.attempts.length ?? 0) > 0 ? (
-                  <div className="border-t border-border pt-3">
-                    <div className="mb-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                      Previous Attempts
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      {attemptsQuery.data!.attempts.slice(0, 6).map((att) => (
+              {/* Recent Attempts */}
+              {attempts.length > 0 ? (
+                <section className="space-y-2.5 print:hidden">
+                  <div className="flex items-center justify-between">
+                    <h2 className="m-0 text-[12px] font-medium text-muted-foreground">
+                      Recent attempts
+                    </h2>
+                    <span className="text-[11.5px] text-muted-foreground tabular-nums">
+                      {attempts.length}{" "}
+                      {attempts.length === 1 ? "attempt" : "attempts"}
+                    </span>
+                  </div>
+
+                  <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+                    {attempts.slice(0, 6).map((att) => {
+                      const isInProgress = att.status === "in_progress";
+                      const scoreTone =
+                        att.scorePercent >= 80
+                          ? "border-primary-border bg-primary-soft text-primary-text"
+                          : att.scorePercent >= 50
+                            ? "border-border-strong bg-surface-elevated text-foreground"
+                            : "border-border bg-background text-secondary";
+                      return (
                         <button
                           key={att.id}
                           type="button"
                           onClick={() => setActiveAttemptId(att.id)}
-                          className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-left transition-colors hover:bg-surface-hover"
+                          className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover/70"
                         >
-                          <div className="flex items-center gap-2 text-[12.5px]">
-                            <span className="font-mono text-[11px] text-muted-foreground">
-                              {att.id.slice(0, 12)}
-                            </span>
-                            <span className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10.5px] capitalize">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium capitalize",
+                                att.mode === "exam"
+                                  ? "border-primary-border/60 bg-primary-soft/50 text-primary-text"
+                                  : "border-border bg-background text-secondary",
+                              )}
+                            >
+                              {att.mode === "exam" ? (
+                                <ShieldCheck
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <BookOpen
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                />
+                              )}
                               {att.mode}
                             </span>
-                            <span className="text-secondary">
+                            <span className="text-[13px] text-foreground">
                               {formatDateTime(att.startedAt)}
                             </span>
+                            {!isInProgress && att.durationSec ? (
+                              <span className="text-[12px] text-muted-foreground tabular-nums">
+                                · {formatDuration(att.durationSec)}
+                              </span>
+                            ) : null}
                           </div>
-                          <span className="font-mono text-[12px] font-medium text-foreground">
-                            {att.status === "in_progress"
-                              ? "Resume →"
-                              : `${att.finalScore}/${att.maxScore} (${att.scorePercent}%)`}
-                          </span>
+
+                          <div className="flex shrink-0 items-center gap-2.5">
+                            {isInProgress ? (
+                              <span className="inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11.5px] font-medium text-primary-text">
+                                Resume
+                              </span>
+                            ) : (
+                              <div className="flex items-center gap-2 tabular-nums">
+                                <span className="text-[12.5px] text-secondary">
+                                  {att.finalScore}/{att.maxScore}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "inline-flex min-w-[48px] justify-center rounded-full border px-2 py-0.5 text-[11.5px] font-medium",
+                                    scoreTone,
+                                  )}
+                                >
+                                  {att.scorePercent}%
+                                </span>
+                              </div>
+                            )}
+                            <ChevronRight
+                              className="h-4 w-4 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+                              aria-hidden="true"
+                            />
+                          </div>
                         </button>
-                      ))}
-                    </div>
+                      );
+                    })}
                   </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+                </section>
+              ) : null}
+            </>
+          )}
 
           {/* Active Attempt Sticky Status Bar (Mobile / Tablet only; desktop uses the right rail) */}
           {activeAttempt && !submitted ? (
@@ -2309,18 +2671,16 @@ export function QuizPlayer({
                   <span className="text-foreground">
                     {examRunsRemaining === 0 ? (
                       <>
-                        You&apos;ve used all{" "}
-                        <strong>{maxExamRuns} free</strong> Exam Simulation
-                        runs. Unlock unlimited timed exams with{" "}
+                        You&apos;ve used all <strong>{maxExamRuns} free</strong>{" "}
+                        Exam Simulation runs. Unlock unlimited timed exams with{" "}
                         <strong>Bloom</strong> or the{" "}
                         <strong>$9.99 Semester Pass</strong>.
                       </>
                     ) : (
                       <>
                         <strong>{examRunsRemaining}</strong> free Exam
-                        Simulation{" "}
-                        {examRunsRemaining === 1 ? "run" : "runs"} remaining on
-                        Free.
+                        Simulation {examRunsRemaining === 1 ? "run" : "runs"}{" "}
+                        remaining on Free.
                       </>
                     )}
                   </span>
