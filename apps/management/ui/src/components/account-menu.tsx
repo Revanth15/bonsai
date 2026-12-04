@@ -284,8 +284,13 @@ export function AccountMenu({
           )}
         >
           {renderAvatar("bar")}
-          <span className="truncate text-[13px] leading-tight font-medium text-foreground">
-            {displayName}
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-[13px] leading-tight font-medium text-foreground">
+              {displayName}
+            </span>
+            <span className="truncate text-[11px] leading-tight text-muted-foreground capitalize">
+              {planTier}
+            </span>
           </span>
           <ChevronDown
             className={cn(
