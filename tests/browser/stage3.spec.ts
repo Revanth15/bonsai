@@ -375,6 +375,10 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
     await anonPage.locator('[data-testid="q-q_mcq1-opt-a"]').click();
     await anonPage.locator("#submit-quiz-btn").click();
     await expect(
+      anonPage.locator("#confirm-blank-submit-dialog"),
+    ).toBeVisible();
+    await anonPage.locator("#confirm-submit-quiz-btn").click();
+    await expect(
       anonPage.locator('[data-testid="quiz-results-summary"]'),
     ).toBeVisible();
     await expect(

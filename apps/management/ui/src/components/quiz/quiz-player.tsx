@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Award,
@@ -51,6 +52,7 @@ import type {
   WorkspaceFeatureUsageSummary,
 } from "../../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import {
   CodeBlock,
   RichMarkdown,
@@ -1205,6 +1207,7 @@ export function QuizPlayer({
   );
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
   const [mobileMapOpen, setMobileMapOpen] = useState(false);
+  const [confirmBlankOpen, setConfirmBlankOpen] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -1636,13 +1639,23 @@ export function QuizPlayer({
     () => (quizData ? flattenAnyQuiz(quizData) : []),
     [quizData],
   );
-  const answeredCount = useMemo(
+  const unansweredQuestions = useMemo(
     () =>
-      flatQuestions.filter((entry) =>
-        isAnswered(entry.question, answers[entry.question.id]),
-      ).length,
+      flatQuestions.filter(
+        (entry) => !isAnswered(entry.question, answers[entry.question.id]),
+      ),
     [flatQuestions, answers],
   );
+  const answeredCount = flatQuestions.length - unansweredQuestions.length;
+
+  const handleRequestSubmit = useCallback(() => {
+    if (submitMutation.isPending) return;
+    if (unansweredQuestions.length > 0) {
+      setConfirmBlankOpen(true);
+      return;
+    }
+    submitMutation.mutate();
+  }, [submitMutation, unansweredQuestions.length]);
 
   const itemsByQuestionId = useMemo(() => {
     const map = new Map<string, QuizAttemptItemRecord>();
@@ -2567,7 +2580,7 @@ export function QuizPlayer({
                   type="button"
                   variant="primary"
                   disabled={submitMutation.isPending}
-                  onClick={() => submitMutation.mutate()}
+                  onClick={handleRequestSubmit}
                 >
                   <Send className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
@@ -2784,7 +2797,7 @@ export function QuizPlayer({
                   type="button"
                   variant="primary"
                   disabled={submitMutation.isPending}
-                  onClick={() => submitMutation.mutate()}
+                  onClick={handleRequestSubmit}
                 >
                   <Send className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
@@ -2912,7 +2925,7 @@ export function QuizPlayer({
                 variant="primary"
                 className="mt-3 w-full"
                 disabled={submitMutation.isPending}
-                onClick={() => submitMutation.mutate()}
+                onClick={handleRequestSubmit}
               >
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
@@ -2937,6 +2950,98 @@ export function QuizPlayer({
           </aside>
         ) : null}
       </div>
+
+      {/* Confirm Submission with Blank Questions */}
+      <Dialog
+        id="confirm-blank-submit-dialog"
+        open={confirmBlankOpen}
+        onOpenChange={setConfirmBlankOpen}
+        className="max-w-[460px] rounded-2xl p-5 sm:p-6"
+      >
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-destructive-border bg-destructive-bg text-destructive">
+            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-foreground">
+              Submit with {unansweredQuestions.length} blank{" "}
+              {unansweredQuestions.length === 1 ? "question" : "questions"}?
+            </h2>
+            <p className="mt-1 mb-0 text-[13px] leading-[1.5] text-secondary">
+              {activeAttempt?.mode === "exam"
+                ? "You won't be able to change your answers after submitting in Exam Mode."
+                : "Blank questions will be marked as unanswered. Click any question below to jump to it."}
+            </p>
+          </div>
+        </div>
+
+        <div
+          data-testid="blank-questions-list"
+          className="library-scroll mt-4 max-h-[220px] divide-y divide-border overflow-y-auto rounded-xl border border-border bg-surface"
+        >
+          {unansweredQuestions.map((entry) => {
+            const plainPrompt = entry.question.prompt
+              .replace(/[#*_`~$>[\]()]/g, " ")
+              .replace(/\s+/g, " ")
+              .trim();
+            return (
+              <button
+                key={entry.question.id}
+                type="button"
+                onClick={() => {
+                  setConfirmBlankOpen(false);
+                  handleJumpToQuestion(entry.question.id);
+                }}
+                className="group flex w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-hover/70"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] font-medium text-secondary">
+                    Q{entry.displayNumber}
+                  </span>
+                  <span className="truncate text-[12.5px] text-foreground">
+                    {plainPrompt || "Unanswered question"}
+                  </span>
+                </div>
+                <ChevronRight
+                  className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+                  aria-hidden="true"
+                />
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+          <Button
+            type="button"
+            variant="default"
+            data-autofocus
+            className="rounded-lg"
+            onClick={() => {
+              setConfirmBlankOpen(false);
+              const first = unansweredQuestions[0];
+              if (first) handleJumpToQuestion(first.question.id);
+            }}
+          >
+            Review blank{" "}
+            {unansweredQuestions.length === 1 ? "question" : "questions"}
+          </Button>
+          <Button
+            id="confirm-submit-quiz-btn"
+            type="button"
+            variant="primary"
+            className="rounded-lg"
+            disabled={submitMutation.isPending}
+            onClick={() => {
+              setConfirmBlankOpen(false);
+              submitMutation.mutate();
+            }}
+          >
+            <Send className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Submit anyway</span>
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 }
