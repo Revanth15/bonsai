@@ -3,7 +3,17 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
 
-/favicon.svg
+/favicon.ico
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+
+/favicon-32x32.png
+  Cache-Control: public, max-age=86400
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+
+/favicon-64x64.png
   Cache-Control: public, max-age=86400
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer

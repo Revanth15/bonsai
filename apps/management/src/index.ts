@@ -1554,7 +1554,9 @@ async function route(
 }
 
 const STATIC_PUBLIC_CACHE_CONTROL = new Map<string, string>([
-  ["/favicon.svg", "public, max-age=86400"],
+  ["/favicon.ico", "public, max-age=86400"],
+  ["/favicon-32x32.png", "public, max-age=86400"],
+  ["/favicon-64x64.png", "public, max-age=86400"],
   ["/apple-touch-icon.png", "public, max-age=86400"],
   ["/icon-192.png", "public, max-age=86400"],
   ["/icon-512.png", "public, max-age=86400"],
