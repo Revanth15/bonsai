@@ -111,17 +111,7 @@ function SettingsSidebarContent({
 
   return (
     <>
-      <div className="flex h-[50px] shrink-0 items-center justify-between border-b border-border pr-2.5 pl-2.5">
-        <button
-          id={activeIds ? "settings-back-btn" : undefined}
-          type="button"
-          onClick={onExitSettings}
-          className="flex cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 py-1.5 text-[13px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
-        >
-          <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Back</span>
-        </button>
-
+      <div className="flex h-[50px] shrink-0 items-center gap-1.5 border-b border-border px-2.5">
         <Button
           id={activeIds ? "toggle-sidebar" : undefined}
           type="button"
@@ -132,9 +122,20 @@ function SettingsSidebarContent({
           aria-controls="library"
           title={isDocked ? "Collapse sidebar (⌘B)" : "Dock sidebar (⌘B)"}
           onClick={onToggleSidebar}
+          className="shrink-0"
         >
           <SidebarIcon open={isDocked} className="h-4 w-4" aria-hidden="true" />
         </Button>
+
+        <button
+          id={activeIds ? "settings-back-btn" : undefined}
+          type="button"
+          onClick={onExitSettings}
+          className="flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-1.5 text-[13px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Back</span>
+        </button>
       </div>
 
       <div className="shrink-0 border-b border-border px-2.5 py-2.5">
@@ -309,7 +310,22 @@ function SidebarContent({
 
   return (
     <>
-      <div className="flex h-[50px] shrink-0 items-center justify-between border-b border-border pr-2.5 pl-3">
+      <div className="flex h-[50px] shrink-0 items-center gap-2 border-b border-border px-2.5">
+        <Button
+          id={activeIds ? "toggle-sidebar" : undefined}
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={isDocked ? "Collapse sidebar" : "Dock sidebar"}
+          aria-expanded={isDocked ? true : undefined}
+          aria-controls="library"
+          title={isDocked ? "Collapse sidebar (⌘B)" : "Dock sidebar (⌘B)"}
+          onClick={onToggleSidebar}
+          className="shrink-0"
+        >
+          <SidebarIcon open={isDocked} className="h-4 w-4" aria-hidden="true" />
+        </Button>
+
         <a
           href="/"
           aria-label="Bonsai home"
@@ -324,27 +340,13 @@ function SidebarContent({
               onGoHome();
             }
           }}
-          className="flex items-center gap-2 rounded-md py-1 pr-1.5 pl-0.5 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline transition-colors hover:bg-surface-hover"
+          className="flex items-center gap-2 rounded-md py-1 pr-2 pl-1 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline transition-colors hover:bg-surface-hover"
         >
           <span className="flex h-6 w-6 items-center justify-center rounded-md bg-primary text-white">
             <BonsaiMark className="h-3.5 w-3.5" />
           </span>
           <span>Bonsai</span>
         </a>
-
-        <Button
-          id={activeIds ? "toggle-sidebar" : undefined}
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={isDocked ? "Collapse sidebar" : "Dock sidebar"}
-          aria-expanded={isDocked ? true : undefined}
-          aria-controls="library"
-          title={isDocked ? "Collapse sidebar (⌘B)" : "Dock sidebar (⌘B)"}
-          onClick={onToggleSidebar}
-        >
-          <SidebarIcon open={isDocked} className="h-4 w-4" aria-hidden="true" />
-        </Button>
       </div>
 
       <div className="flex shrink-0 flex-col gap-2 border-b border-border px-2.5 pt-2.5 pb-2.5">

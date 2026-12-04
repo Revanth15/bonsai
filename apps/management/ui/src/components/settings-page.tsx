@@ -337,7 +337,12 @@ export function SettingsPage({
 
       <div className="flex min-h-0 flex-1 px-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:pb-2.5">
         <div className="library-scroll min-h-0 flex-1 overflow-y-auto rounded-xl border border-border bg-background">
-          <div className="mx-auto flex w-full max-w-[820px] flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8">
+          <div
+            className={cn(
+              "mx-auto flex w-full flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8",
+              section === "billing" ? "max-w-[1060px]" : "max-w-[820px]",
+            )}
+          >
             <div className="border-b border-border pb-4">
               <h1 className="m-0 text-[20px] leading-tight font-semibold tracking-tight text-foreground">
                 {activeNav.title}

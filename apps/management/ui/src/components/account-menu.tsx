@@ -342,6 +342,7 @@ export function AccountMenu({
               <button
                 type="button"
                 role="menuitem"
+                aria-label="Settings"
                 onClick={() => {
                   setMenuOpen(false);
                   onOpenAccountSettings("profile");
@@ -357,6 +358,10 @@ export function AccountMenu({
                     {planTier}
                   </span>
                 </span>
+                <Settings
+                  className="h-4 w-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
               </button>
 
               <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />
@@ -376,24 +381,6 @@ export function AccountMenu({
                   aria-hidden="true"
                 />
                 <span className="flex-1">Plan &amp; billing</span>
-              </button>
-
-              <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenAccountSettings("workspace");
-                }}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
-              >
-                <Settings
-                  className="h-4 w-4 shrink-0 text-secondary"
-                  aria-hidden="true"
-                />
-                <span className="flex-1">Settings</span>
               </button>
 
               <button

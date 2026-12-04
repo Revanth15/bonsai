@@ -347,43 +347,63 @@ function UsageMeter({
   limitLabel: string;
   ratio: number | null;
 }) {
-  const pct = ratio === null ? 0 : Math.min(100, Math.round(ratio * 100));
+  const clamped = ratio === null ? 0 : Math.min(1, Math.max(0, ratio));
   const nearLimit = ratio !== null && ratio >= 0.85;
   const elevated = ratio !== null && ratio >= 0.65 && !nearLimit;
+  const radius = 6;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset =
+    ratio === null
+      ? circumference * 0.75
+      : circumference * (1 - (clamped > 0 ? Math.max(clamped, 0.06) : 0));
+
   return (
-    <div className="flex flex-col justify-between rounded-lg border border-border/80 bg-background/85 px-3 py-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-[11px] font-medium text-muted-foreground">
+    <div className="flex items-center justify-between gap-3 py-2">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          className="shrink-0 -rotate-90"
+          aria-hidden="true"
+        >
+          <circle
+            cx="8"
+            cy="8"
+            r={radius}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            className="text-border-strong"
+          />
+          {ratio === null || clamped > 0 ? (
+            <circle
+              cx="8"
+              cy="8"
+              r={radius}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={dashOffset}
+              className={cn(
+                nearLimit
+                  ? "text-destructive"
+                  : elevated
+                    ? "text-amber-500"
+                    : "text-primary",
+              )}
+            />
+          ) : null}
+        </svg>
+        <span className="truncate text-[12.5px] font-medium text-foreground">
           {label}
         </span>
-        {ratio === null ? (
-          <span className="shrink-0 rounded-full bg-primary-soft px-1.5 py-0.5 text-[9.5px] leading-none font-semibold text-primary-text">
-            Unlimited
-          </span>
-        ) : null}
       </div>
-      <div className="mt-1 flex items-baseline gap-1 font-mono text-[12px] tabular-nums">
-        <span className="font-semibold text-foreground">{currentLabel}</span>
-        <span className="text-[11px] text-muted-foreground">
-          / {limitLabel}
-        </span>
-      </div>
-      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-surface-hover">
-        {ratio !== null ? (
-          <div
-            className={cn(
-              "h-full rounded-full transition-all",
-              nearLimit
-                ? "bg-destructive"
-                : elevated
-                  ? "bg-amber-500"
-                  : "bg-primary",
-            )}
-            style={{ width: `${Math.max(pct, pct > 0 ? 4 : 0)}%` }}
-          />
-        ) : (
-          <div className="h-full w-full rounded-full bg-primary/25" />
-        )}
+      <div className="shrink-0 font-mono text-[12px] tabular-nums">
+        <span className="font-medium text-foreground">{currentLabel}</span>
+        <span className="text-muted-foreground"> / {limitLabel}</span>
       </div>
     </div>
   );
@@ -492,48 +512,51 @@ export function BillingTabPanel({
     BLOOM_CYCLE_OPTIONS[0];
 
   return (
-    <div id="billing-panel" className="flex flex-col gap-5">
-      {/* Workspace Current Plan & Live Usage Strip */}
-      <div className="rounded-xl border border-border bg-surface-sub p-3.5 sm:p-4">
-        {isLoading ? (
-          <>
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <div className="skeleton-block h-4 w-36 rounded-md" />
-                <div className="skeleton-block h-4 w-12 rounded-full" />
+    <div
+      id="billing-panel"
+      className="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-6"
+    >
+      {/* Sticky Left Usage Card (Vercel-style) */}
+      <aside className="w-full shrink-0 lg:sticky lg:top-6 lg:w-[276px]">
+        <div className="overflow-hidden rounded-xl border border-border bg-surface-sub">
+          {isLoading ? (
+            <>
+              <div className="flex flex-col gap-2 border-b border-border px-4 py-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="skeleton-block h-4 w-32 rounded-md" />
+                  <div className="skeleton-block h-4 w-12 rounded-full" />
+                </div>
+                <div className="skeleton-block h-3 w-44 rounded-md" />
               </div>
-              <div className="skeleton-block h-3.5 w-64 max-w-full rounded-md" />
-            </div>
-            <div
-              data-testid="billing-usage-meters"
-              className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
-            >
-              {Array.from({ length: 4 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="skeleton-block h-[54px] rounded-lg"
-                />
-              ))}
-            </div>
-          </>
-        ) : billingQuery.error && !data ? (
-          <p className="m-0 py-2 text-center text-[12.5px] text-destructive">
-            {billingQuery.error instanceof Error
-              ? billingQuery.error.message
-              : "Unable to load billing status."}
-          </p>
-        ) : data && entitlements && usage ? (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
+              <div
+                data-testid="billing-usage-meters"
+                className="flex flex-col gap-2.5 px-4 py-3"
+              >
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <div
+                    key={index}
+                    className="skeleton-block h-6 rounded-md"
+                  />
+                ))}
+              </div>
+            </>
+          ) : billingQuery.error && !data ? (
+            <p className="m-0 p-4 text-center text-[12.5px] text-destructive">
+              {billingQuery.error instanceof Error
+                ? billingQuery.error.message
+                : "Unable to load billing status."}
+            </p>
+          ) : data && entitlements && usage ? (
+            <>
+              <div className="border-b border-border px-4 py-3.5">
+                <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-[13.5px] font-semibold text-foreground">
                     {data.workspaceName}
                   </span>
                   <span
                     data-testid="billing-current-tier"
                     className={cn(
-                      "rounded-full border px-2 py-0.5 text-[10px] leading-none font-semibold uppercase tracking-wider",
+                      "shrink-0 rounded-full border px-2 py-0.5 text-[10px] leading-none font-semibold uppercase tracking-wider",
                       isPaid
                         ? "border-primary-border bg-primary-soft text-primary-text"
                         : "border-border-strong bg-surface text-secondary",
@@ -541,24 +564,19 @@ export function BillingTabPanel({
                   >
                     {data.planTier}
                   </span>
-                  {subscription ? (
-                    <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] leading-none font-medium text-muted-foreground capitalize">
-                      {subscription.status.replace("_", " ")}
-                    </span>
-                  ) : null}
                 </div>
-                <p className="mt-1 mb-0 text-[11.5px] text-muted-foreground">
+                <p className="mt-1 mb-0 text-[11.5px] leading-snug text-muted-foreground">
                   {subscription ? (
                     isSemesterPass ? (
                       <>
-                        4-Month Semester Pass · Active until{" "}
+                        Semester Pass · Until{" "}
                         <strong className="font-medium text-foreground">
                           {formatDate(subscription.currentPeriodEnd)}
                         </strong>
                       </>
                     ) : subscription.cancelAtPeriodEnd ? (
                       <>
-                        Cancels at period end on{" "}
+                        Cancels{" "}
                         <strong className="font-medium text-foreground">
                           {formatDate(subscription.currentPeriodEnd)}
                         </strong>
@@ -566,8 +584,8 @@ export function BillingTabPanel({
                     ) : (
                       <>
                         {subscription.billingCycle === "annual"
-                          ? "Annual billing"
-                          : "Monthly billing"}{" "}
+                          ? "Annual"
+                          : "Monthly"}{" "}
                         · Renews{" "}
                         <strong className="font-medium text-foreground">
                           {formatDate(subscription.currentPeriodEnd)}
@@ -575,83 +593,87 @@ export function BillingTabPanel({
                       </>
                     )
                   ) : isPaid ? (
-                    "Active paid plan enabled on this workspace."
+                    "Active paid plan"
                   ) : (
-                    "You’re on the Free plan. Upgrade anytime for unlimited study tools."
+                    "Workspace usage"
                   )}
                 </p>
               </div>
 
+              <div
+                data-testid="billing-usage-meters"
+                className="divide-y divide-border/60 px-4 py-1.5"
+              >
+                <UsageMeter
+                  label="Documents"
+                  currentLabel={String(usage.documentCount)}
+                  limitLabel={entitlements.maxDocuments.toLocaleString()}
+                  ratio={usage.documentCount / entitlements.maxDocuments}
+                />
+                <UsageMeter
+                  label="Storage"
+                  currentLabel={formatBytes(usage.storageUsedBytes)}
+                  limitLabel={formatBytes(entitlements.maxStorageBytes)}
+                  ratio={usage.storageUsedBytes / entitlements.maxStorageBytes}
+                />
+                <UsageMeter
+                  label="Cloud sync"
+                  currentLabel={String(usage.cloudSyncedDocCount)}
+                  limitLabel={
+                    entitlements.maxCloudSyncedDocs === null
+                      ? "∞"
+                      : String(entitlements.maxCloudSyncedDocs)
+                  }
+                  ratio={
+                    entitlements.maxCloudSyncedDocs === null
+                      ? null
+                      : usage.cloudSyncedDocCount /
+                        entitlements.maxCloudSyncedDocs
+                  }
+                />
+                <UsageMeter
+                  label="API keys"
+                  currentLabel={String(usage.activeApiKeyCount)}
+                  limitLabel={String(entitlements.maxApiKeys)}
+                  ratio={usage.activeApiKeyCount / entitlements.maxApiKeys}
+                />
+              </div>
+
               {hasStripeCustomer && data.canManageBilling && !isSemesterPass ? (
-                <Button
-                  id="manage-billing-btn"
-                  type="button"
-                  variant="default"
-                  size="sm"
-                  disabled={portalMutation.isPending || !data.stripeConfigured}
-                  onClick={() => portalMutation.mutate()}
-                  className="shrink-0"
-                >
-                  <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    {portalMutation.isPending ? "Opening…" : "Manage billing"}
-                  </span>
-                  <ExternalLink
-                    className="h-3 w-3 opacity-70"
-                    aria-hidden="true"
-                  />
-                </Button>
+                <div className="border-t border-border p-3">
+                  <Button
+                    id="manage-billing-btn"
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    disabled={portalMutation.isPending || !data.stripeConfigured}
+                    onClick={() => portalMutation.mutate()}
+                    className="w-full justify-center"
+                  >
+                    <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {portalMutation.isPending ? "Opening…" : "Manage billing"}
+                    </span>
+                    <ExternalLink
+                      className="h-3 w-3 opacity-70"
+                      aria-hidden="true"
+                    />
+                  </Button>
+                </div>
               ) : null}
-            </div>
+            </>
+          ) : null}
+        </div>
+      </aside>
 
-            <div
-              data-testid="billing-usage-meters"
-              className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
-            >
-              <UsageMeter
-                label="Documents"
-                currentLabel={String(usage.documentCount)}
-                limitLabel={entitlements.maxDocuments.toLocaleString()}
-                ratio={usage.documentCount / entitlements.maxDocuments}
-              />
-              <UsageMeter
-                label="Storage"
-                currentLabel={formatBytes(usage.storageUsedBytes)}
-                limitLabel={formatBytes(entitlements.maxStorageBytes)}
-                ratio={usage.storageUsedBytes / entitlements.maxStorageBytes}
-              />
-              <UsageMeter
-                label="Cloud sync"
-                currentLabel={String(usage.cloudSyncedDocCount)}
-                limitLabel={
-                  entitlements.maxCloudSyncedDocs === null
-                    ? "∞"
-                    : String(entitlements.maxCloudSyncedDocs)
-                }
-                ratio={
-                  entitlements.maxCloudSyncedDocs === null
-                    ? null
-                    : usage.cloudSyncedDocCount /
-                      entitlements.maxCloudSyncedDocs
-                }
-              />
-              <UsageMeter
-                label="API keys"
-                currentLabel={String(usage.activeApiKeyCount)}
-                limitLabel={String(entitlements.maxApiKeys)}
-                ratio={usage.activeApiKeyCount / entitlements.maxApiKeys}
-              />
-            </div>
-          </>
-        ) : null}
-      </div>
-
-      {/* Billing Cycle Segmented Switcher */}
-      <BillingCycleSwitcher
-        selectedPlan={selectedPlan}
-        onSelect={setSelectedPlan}
-        open={open}
-      />
+      {/* Right Column: Plans & Comparison */}
+      <div className="flex min-w-0 flex-1 flex-col gap-5">
+        {/* Billing Cycle Segmented Switcher */}
+        <BillingCycleSwitcher
+          selectedPlan={selectedPlan}
+          onSelect={setSelectedPlan}
+          open={open}
+        />
 
       {/* Side-by-Side Plan Cards: Free vs Bloom */}
       <div className="grid grid-cols-1 items-stretch gap-3.5 md:grid-cols-2">
@@ -932,6 +954,7 @@ export function BillingTabPanel({
           Secured by Stripe · Switch or cancel anytime · Instant workspace
           activation
         </span>
+      </div>
       </div>
     </div>
   );
