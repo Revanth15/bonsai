@@ -70,6 +70,13 @@ export function registerPreviewShortcuts(): void {
       }
       return;
     }
+    if (key === "r" && isEmbeddedPreview) {
+      event.preventDefault();
+      if (!event.repeat) {
+        postToParent("html-daemon:reload-preview");
+      }
+      return;
+    }
     if (key === "b" && isEmbeddedPreview) {
       const target = event.target as HTMLElement | null;
       const isEditable =

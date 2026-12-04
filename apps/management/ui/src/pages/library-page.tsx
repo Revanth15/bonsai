@@ -388,23 +388,47 @@ export function LibraryPage({
       if (!activeViewUrl) return;
       window.open(activeViewUrl, "_blank", "noopener,noreferrer");
     };
+    const reloadActiveDocument = () => {
+      if (!selected) return;
+      setReloadNonce((n) => n + 1);
+      void queryClient.invalidateQueries({
+        queryKey: documentKeys.detail(selected.id),
+      });
+      if (selected.kind !== "quiz") {
+        void queryClient.invalidateQueries({
+          queryKey: documentKeys.states(selected.id),
+        });
+      }
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === "m"
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.shiftKey
       ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "m") {
         if (!activeViewUrl) return;
         event.preventDefault();
         openActivePage();
+      } else if (key === "r") {
+        if (!selected) return;
+        event.preventDefault();
+        if (!event.repeat) {
+          reloadActiveDocument();
+        }
       }
     };
     const onMessage = (event: MessageEvent) => {
+      if (!event.data || typeof event.data !== "object") {
+        return;
+      }
+      const type = (event.data as { type?: unknown }).type;
       if (
-        !event.data ||
-        typeof event.data !== "object" ||
-        (event.data as { type?: unknown }).type !== "html-daemon:open-page"
+        type !== "html-daemon:open-page" &&
+        type !== "html-daemon:reload-preview"
       ) {
         return;
       }
@@ -415,7 +439,11 @@ export function LibraryPage({
       ) {
         return;
       }
-      openActivePage();
+      if (type === "html-daemon:open-page") {
+        openActivePage();
+      } else {
+        reloadActiveDocument();
+      }
     };
     document.addEventListener("keydown", onKeyDown);
     window.addEventListener("message", onMessage);
@@ -423,7 +451,7 @@ export function LibraryPage({
       document.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("message", onMessage);
     };
-  }, [activeViewUrl]);
+  }, [activeViewUrl, selected, queryClient]);
 
   const uploadMutation = useMutation({
     mutationFn: async (file: File): Promise<DocumentMetadata> => {

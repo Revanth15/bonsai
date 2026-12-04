@@ -987,6 +987,7 @@ export function DocumentDetail({
             }
           >
             <QuizPlayer
+              key={`${doc.id}:${reloadNonce}`}
               document={doc}
               entitlements={entitlements}
               featureUsage={featureUsage}
