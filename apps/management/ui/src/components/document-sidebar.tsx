@@ -29,6 +29,7 @@ interface DocumentSidebarProps {
   search: string;
   onSearchChange: (value: string) => void;
   hasNextPage: boolean;
+  isLoadingDocuments: boolean;
   isFetchingNextPage: boolean;
   isRefreshing: boolean;
   isUploading: boolean;
@@ -237,6 +238,7 @@ function SidebarContent({
   search,
   onSearchChange,
   hasNextPage,
+  isLoadingDocuments,
   isFetchingNextPage,
   isRefreshing,
   isUploading,
@@ -449,7 +451,29 @@ function SidebarContent({
             id={activeIds ? "documents" : undefined}
             className="flex flex-col gap-0.5"
           >
-            {documents.length === 0 ? (
+            {isLoadingDocuments && documents.length === 0 ? (
+              <div
+                aria-busy="true"
+                aria-label="Loading documents"
+                className="flex flex-col gap-1.5 px-1 py-1"
+              >
+                {Array.from({ length: 6 }).map((_, index) => (
+                  <div
+                    key={index}
+                    className="flex flex-col gap-1.5 rounded-[7px] border border-transparent px-2 py-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <div className="skeleton-block h-5 w-6 shrink-0 rounded-[4px]" />
+                      <div
+                        className="skeleton-block h-3.5 rounded-md"
+                        style={{ width: `${62 + ((index * 17) % 28)}%` }}
+                      />
+                    </div>
+                    <div className="skeleton-block ml-8 h-2.5 w-24 rounded-md" />
+                  </div>
+                ))}
+              </div>
+            ) : documents.length === 0 ? (
               <p className="m-0 px-3 py-8 text-center text-[12.5px] leading-[1.6] text-muted-foreground">
                 {search
                   ? "No matching documents."

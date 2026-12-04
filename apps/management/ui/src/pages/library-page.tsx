@@ -942,6 +942,7 @@ export function LibraryPage({
           search={searchInput}
           onSearchChange={setSearchInput}
           hasNextPage={Boolean(listQuery.hasNextPage)}
+          isLoadingDocuments={listQuery.isPending}
           isFetchingNextPage={listQuery.isFetchingNextPage}
           isRefreshing={listQuery.isRefetching}
           isUploading={uploadMutation.isPending}
