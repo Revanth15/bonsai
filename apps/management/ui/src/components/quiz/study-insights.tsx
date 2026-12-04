@@ -4,7 +4,6 @@ import {
   AlertCircle,
   ArrowUpRight,
   BarChart3,
-  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -1514,84 +1513,67 @@ function MissedReviewCard({
         </div>
       ) : null}
 
-      {/* Unified Compact Answer Comparison Strip */}
-      <div className="mt-2.5 grid grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-background/60 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+      {/* Contrastive Comparison: What you picked vs. Correct answer */}
+      <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {/* What You Picked */}
         <div
           data-testid={`mistake-picked-${m.questionId}`}
-          className="px-3 py-2"
+          className="rounded-xl border border-destructive-border/70 bg-destructive-bg/60 px-3 py-2.5"
         >
-          <div className="flex items-start gap-2">
-            <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-destructive-bg text-destructive">
-              <X className="h-2.5 w-2.5 stroke-[2.5]" aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1 text-[12.5px] leading-[1.45]">
-              <span className="mr-1.5 text-[11px] font-medium text-muted-foreground">
-                Picked
-              </span>
-              {m.userAnswerText ? (
-                <span className="text-foreground">
-                  <RichMarkdown text={m.userAnswerText} />
-                </span>
-              ) : (
-                <span className="text-muted-foreground italic">Left blank</span>
-              )}
-            </div>
+          <div className="mb-1 text-[10.5px] font-semibold tracking-wider text-destructive uppercase">
+            What you picked
           </div>
+          {m.userAnswerText ? (
+            <div className="text-[13px] leading-[1.45] text-foreground">
+              <RichMarkdown text={m.userAnswerText} />
+            </div>
+          ) : (
+            <div className="text-[13px] text-secondary italic">Left blank</div>
+          )}
           {revealed && m.selectedOptionExplanation ? (
-            <p className="mt-1.5 mb-0 pl-6 text-[11.5px] leading-[1.45] text-secondary">
+            <div className="mt-1.5 border-t border-destructive-border/40 pt-1.5 text-[12px] leading-[1.45] text-secondary">
               {m.selectedOptionExplanation}
-            </p>
+            </div>
           ) : null}
         </div>
 
-        {/* Correct Answer */}
+        {/* Correct Answer (with optional Self-Test blur) */}
         <div
           data-testid={`mistake-correct-${m.questionId}`}
-          className="bg-primary-soft/20 px-3 py-2"
+          className="rounded-xl border border-primary-border/70 bg-primary-soft/50 px-3 py-2.5"
         >
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-semibold tracking-wider text-primary-text uppercase">
+              Correct answer
+            </span>
+            {selfTestMode ? (
+              <button
+                type="button"
+                onClick={onToggleReveal}
+                className="cursor-pointer text-[11px] font-medium text-primary-text hover:underline"
+              >
+                {revealed ? "Hide" : "Reveal"}
+              </button>
+            ) : null}
+          </div>
           {revealed ? (
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex min-w-0 items-start gap-2">
-                <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary-text">
-                  <Check
-                    className="h-2.5 w-2.5 stroke-[2.5]"
-                    aria-hidden="true"
-                  />
-                </span>
-                <div className="min-w-0 flex-1 text-[12.5px] leading-[1.45]">
-                  <span className="mr-1.5 text-[11px] font-medium text-primary-text">
-                    Answer
-                  </span>
-                  {m.correctAnswerText ? (
-                    <span className="text-foreground">
-                      <RichMarkdown text={m.correctAnswerText} />
-                    </span>
-                  ) : (
-                    <span className="text-secondary">
-                      Open attempt for full solution
-                    </span>
-                  )}
-                </div>
+            m.correctAnswerText ? (
+              <div className="text-[13px] leading-[1.45] text-foreground">
+                <RichMarkdown text={m.correctAnswerText} />
               </div>
-              {selfTestMode ? (
-                <button
-                  type="button"
-                  onClick={onToggleReveal}
-                  className="shrink-0 cursor-pointer text-[11px] font-medium text-primary-text hover:underline"
-                >
-                  Hide
-                </button>
-              ) : null}
-            </div>
+            ) : (
+              <div className="text-[13px] text-secondary">
+                Open the attempt to review the full solution.
+              </div>
+            )
           ) : (
             <button
               type="button"
               onClick={onToggleReveal}
-              className="inline-flex w-full cursor-pointer items-center gap-1.5 text-left text-[12px] font-medium text-primary-text hover:underline"
+              className="mt-0.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-primary-border/60 bg-background/70 px-3 py-1.5 text-[12px] font-medium text-primary-text transition-colors hover:bg-background"
             >
-              <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Recall answer, then click to reveal</span>
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Recall the answer, then click to reveal</span>
             </button>
           )}
         </div>
