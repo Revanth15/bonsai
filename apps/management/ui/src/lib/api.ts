@@ -120,9 +120,19 @@ export const documentKeys = {
     documentId
       ? (["attempts", "doc", documentId] as const)
       : (["attempts"] as const),
-  attemptDetail: (attemptId: string) => ["attempts", "detail", attemptId] as const,
+  attemptDetail: (attemptId: string) =>
+    ["attempts", "detail", attemptId] as const,
   growth: (days = 30) => ["analytics", "growth", days] as const,
-  mistakes: (topic?: string) => ["analytics", "mistakes", topic ?? "all"] as const,
+  mistakes: (filters?: { topic?: string; subject?: string; tag?: string }) =>
+    filters
+      ? ([
+          "analytics",
+          "mistakes",
+          filters.subject ?? "all",
+          filters.tag ?? "all",
+          filters.topic ?? "all",
+        ] as const)
+      : (["analytics", "mistakes"] as const),
   viewerToken: (id: string) =>
     [...documentKeys.detail(id), "viewer-token"] as const,
   states: (id: string) => [...documentKeys.detail(id), "states"] as const,
@@ -533,22 +543,19 @@ export function submitQuizAttempt(input: {
   answers: Record<string, unknown>;
   durationSec?: number;
 }): Promise<QuizAttemptDetail> {
-  return apiFetch<QuizAttemptDetail>(
-    `/v1/attempts/${input.attemptId}/submit`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "If-Match": `"${input.version}"`,
-      },
-      body: JSON.stringify({
-        answers: input.answers,
-        ...(input.durationSec !== undefined
-          ? { durationSec: input.durationSec }
-          : {}),
-      }),
+  return apiFetch<QuizAttemptDetail>(`/v1/attempts/${input.attemptId}/submit`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "If-Match": `"${input.version}"`,
     },
-  );
+    body: JSON.stringify({
+      answers: input.answers,
+      ...(input.durationSec !== undefined
+        ? { durationSec: input.durationSec }
+        : {}),
+    }),
+  });
 }
 
 export function selfGradeAttemptItem(input: {
@@ -585,11 +592,13 @@ export function getGrowthSummary(
 }
 
 export function getMistakeBank(
-  topic?: string,
+  filters?: { topic?: string; subject?: string; tag?: string },
   signal?: AbortSignal,
 ): Promise<MistakeBankResponse> {
-  const params = new URLSearchParams({ limit: "50" });
-  if (topic) params.set("topic", topic);
+  const params = new URLSearchParams({ limit: "60" });
+  if (filters?.topic) params.set("topic", filters.topic);
+  if (filters?.subject) params.set("subject", filters.subject);
+  if (filters?.tag) params.set("tag", filters.tag);
   return apiFetch<MistakeBankResponse>(`/v1/analytics/mistakes?${params}`, {
     signal,
   });
@@ -597,6 +606,8 @@ export function getMistakeBank(
 
 export function createRetryMissedQuiz(input: {
   topic?: string;
+  subject?: string;
+  tag?: string;
   limit?: number;
 }): Promise<QuizDocumentResponse> {
   return apiFetch<QuizDocumentResponse>("/v1/analytics/mistakes/retry-quiz", {
@@ -668,9 +679,11 @@ export function createBillingCheckout(input: {
   });
 }
 
-export function createBillingPortal(input: {
-  returnPath?: string;
-} = {}): Promise<PortalSessionResponse> {
+export function createBillingPortal(
+  input: {
+    returnPath?: string;
+  } = {},
+): Promise<PortalSessionResponse> {
   return apiFetch<PortalSessionResponse>("/v1/billing/portal", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

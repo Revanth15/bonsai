@@ -113,6 +113,8 @@ export function LibraryPage({
   const settingsSection: SettingsSectionId =
     route.kind === "settings" ? route.section : DEFAULT_SETTINGS_SECTION;
   const studyDays: StudyDaysWindow = route.kind === "study" ? route.days : 30;
+  const studySubject = route.kind === "study" ? route.subject : undefined;
+  const studyTag = route.kind === "study" ? route.tag : undefined;
   const studyTopic = route.kind === "study" ? route.topic : undefined;
   const lastNonSettingsRouteRef = useRef<AppRoute>({ kind: "home" });
   if (route.kind !== "settings") {
@@ -142,7 +144,9 @@ export function LibraryPage({
     window.history.replaceState(null, "", cleanedUrl);
 
     if (billingStatus === "success") {
-      toast.success("Welcome to Bloom! Refreshing your workspace entitlements…");
+      toast.success(
+        "Welcome to Bloom! Refreshing your workspace entitlements…",
+      );
       void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
       void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
     } else if (billingStatus === "canceled") {
@@ -403,11 +407,7 @@ export function LibraryPage({
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        !(event.metaKey || event.ctrlKey) ||
-        event.altKey ||
-        event.shiftKey
-      ) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
         return;
       }
       const key = event.key.toLowerCase();
@@ -666,14 +666,39 @@ export function LibraryPage({
   );
 
   const handleOpenInsights = useCallback(() => {
-    onNavigate({ kind: "study", days: studyDays, topic: studyTopic });
+    onNavigate({
+      kind: "study",
+      days: studyDays,
+      subject: studySubject,
+      tag: studyTag,
+      topic: studyTopic,
+    });
     if (isMobile) setCollapsed(true);
-  }, [onNavigate, studyDays, studyTopic, isMobile, setCollapsed]);
+  }, [
+    onNavigate,
+    studyDays,
+    studySubject,
+    studyTag,
+    studyTopic,
+    isMobile,
+    setCollapsed,
+  ]);
 
   const handleChangeStudyFilters = useCallback(
-    (next: { days: StudyDaysWindow; topic?: string }) => {
+    (next: {
+      days: StudyDaysWindow;
+      subject?: string;
+      tag?: string;
+      topic?: string;
+    }) => {
       onNavigate(
-        { kind: "study", days: next.days, topic: next.topic },
+        {
+          kind: "study",
+          days: next.days,
+          subject: next.subject,
+          tag: next.tag,
+          topic: next.topic,
+        },
         { replace: true },
       );
     },
@@ -1163,6 +1188,8 @@ export function LibraryPage({
                   >
                     <StudyInsights
                       days={studyDays}
+                      selectedSubject={studySubject}
+                      selectedTag={studyTag}
                       selectedTopic={studyTopic}
                       entitlements={session.entitlements}
                       featureUsage={session.featureUsage}

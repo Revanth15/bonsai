@@ -9,7 +9,13 @@ export type StudyDaysWindow = 7 | 30 | 90;
 
 export type AppRoute =
   | { kind: "home" }
-  | { kind: "study"; days: StudyDaysWindow; topic?: string }
+  | {
+      kind: "study";
+      days: StudyDaysWindow;
+      subject?: string;
+      tag?: string;
+      topic?: string;
+    }
   | { kind: "settings"; section: SettingsSectionId }
   | {
       kind: "document";
@@ -40,15 +46,20 @@ function parseStudyDays(raw: string | null): StudyDaysWindow {
 }
 
 export function parseAppRoute(pathname: string, search: string): AppRoute {
-  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const normalized =
+    pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
 
   if (normalized === "/study") {
     const params = new URLSearchParams(search);
     const days = parseStudyDays(params.get("days"));
+    const rawSubject = params.get("subject")?.trim();
+    const rawTag = params.get("tag")?.trim().replace(/^#+/, "");
     const rawTopic = params.get("topic")?.trim();
     return {
       kind: "study",
       days,
+      ...(rawSubject ? { subject: rawSubject } : {}),
+      ...(rawTag ? { tag: rawTag } : {}),
       ...(rawTopic ? { topic: rawTopic } : {}),
     };
   }
@@ -102,6 +113,12 @@ export function buildAppUrl(route: AppRoute): string {
       if (route.days !== 30) {
         params.set("days", String(route.days));
       }
+      if (route.subject) {
+        params.set("subject", route.subject);
+      }
+      if (route.tag) {
+        params.set("tag", route.tag);
+      }
       if (route.topic) {
         params.set("topic", route.topic);
       }
@@ -128,7 +145,12 @@ export function routesEqual(a: AppRoute, b: AppRoute): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "home") return true;
   if (a.kind === "study" && b.kind === "study") {
-    return a.days === b.days && (a.topic ?? undefined) === (b.topic ?? undefined);
+    return (
+      a.days === b.days &&
+      (a.subject ?? undefined) === (b.subject ?? undefined) &&
+      (a.tag ?? undefined) === (b.tag ?? undefined) &&
+      (a.topic ?? undefined) === (b.topic ?? undefined)
+    );
   }
   if (a.kind === "settings" && b.kind === "settings") {
     return a.section === b.section;

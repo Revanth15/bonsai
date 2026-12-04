@@ -280,7 +280,17 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
     "1",
   );
   await expect(page.locator("#study-insights")).toContainText("Mechanics");
+  await expect(
+    page.locator('[data-testid="subject-horizontal-strip"]'),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="topic-segment-Mechanics"]'),
+  ).toBeVisible();
   await expect(page.locator('[data-testid="mistake-q1"]')).toBeVisible();
+  await expect(page.locator('[data-testid="mistake-picked-q1"]')).toBeVisible();
+  await expect(
+    page.locator('[data-testid="mistake-correct-q1"]'),
+  ).toBeVisible();
   await expect(
     page.locator('[data-testid="retry-drill-free-badge"]'),
   ).toHaveText("1 free");
