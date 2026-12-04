@@ -796,6 +796,34 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
     });
     expect(rebindRes.status).toBe(403);
 
+    // Trusted Gemini origins pass Origin check & receive CORS headers
+    for (const trustedOrigin of [
+      "https://gemini.google.com",
+      "https://aistudio.google.com",
+    ]) {
+      const preflight = await mgmtFetch("/mcp", {
+        method: "OPTIONS",
+        headers: { Origin: trustedOrigin },
+      });
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get("access-control-allow-origin")).toBe(
+        trustedOrigin,
+      );
+
+      const trustedPost = await mgmtFetch("/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: trustedOrigin,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      });
+      expect(trustedPost.status).toBe(401);
+      expect(trustedPost.headers.get("access-control-allow-origin")).toBe(
+        trustedOrigin,
+      );
+    }
+
     // Reject PKCE plain
     const validReg = (await (
       await mgmtFetch("/oauth/register", {

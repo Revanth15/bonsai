@@ -37,6 +37,8 @@ const TRUSTED_MCP_ORIGINS = new Set([
   "https://claude.ai",
   "https://chatgpt.com",
   "https://chat.openai.com",
+  "https://gemini.google.com",
+  "https://aistudio.google.com",
 ]);
 
 function isTrustedMcpOrigin(originHeader: string, selfOrigin: string): boolean {
