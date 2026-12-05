@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -24,13 +25,14 @@ import { cn } from "@/lib/utils";
 interface AccountMenuProps {
   activeIdPrefix?: boolean;
   isVisible?: boolean;
-  session: SessionResponse;
+  session: SessionResponse | null;
   theme: Theme;
   onToggleTheme: () => void;
   onOpenPlanBilling: () => void;
   onOpenAccountSettings: (section: SettingsSectionId) => void;
   onSignOut: () => void;
   onOpenChange?: (open: boolean) => void;
+  header?: ReactNode;
 }
 
 interface MenuPosition {
@@ -66,6 +68,7 @@ export function AccountMenu({
   onOpenAccountSettings,
   onSignOut,
   onOpenChange,
+  header,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -229,14 +232,21 @@ export function AccountMenu({
   const isDark = theme === "dark";
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
-  const displayName = session.user?.name || session.user?.email || "Account";
-  const workspaceLabel = session.activeWorkspace?.name ?? "Personal Library";
-  const planTier = session.activeWorkspace?.planTier ?? "free";
-  const initials = getInitials(session.user?.name, session.user?.email);
+  const displayName = session?.user?.name || session?.user?.email || "Account";
+  const workspaceLabel = session?.activeWorkspace?.name ?? "Personal Library";
+  const planTier = session?.activeWorkspace?.planTier ?? "free";
+  const initials = getInitials(session?.user?.name, session?.user?.email);
 
   const renderAvatar = (variant: "bar" | "menu") => {
     const sizeClass =
       variant === "bar" ? "h-7 w-7 rounded-[7px]" : "h-8 w-8 rounded-lg";
+    if (!session) {
+      return (
+        <span
+          className={cn(sizeClass, "shrink-0 animate-pulse bg-surface-hover")}
+        />
+      );
+    }
     if (session.user?.image) {
       return (
         <img
@@ -263,39 +273,51 @@ export function AccountMenu({
   };
 
   return (
-    <div className="account-footer-bar absolute inset-x-0 bottom-0 z-10 px-2.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+    <div className="account-footer-bar absolute inset-x-0 bottom-0 z-10 px-2.5 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
       <div
         className="account-footer-fade pointer-events-none absolute inset-x-0 -top-5 h-5"
         aria-hidden="true"
       />
+      {header ? <div className="mb-1.5">{header}</div> : null}
       <div className="relative flex items-center justify-between gap-2">
         <button
           ref={triggerRef}
           id={activeIdPrefix ? "account-menu-trigger" : undefined}
           type="button"
+          disabled={!session}
           aria-label="Account menu"
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={activeIdPrefix ? "account-menu" : undefined}
-          onClick={() => setMenuOpen(!open)}
+          onClick={() => {
+            if (session) setMenuOpen(!open);
+          }}
           className={cn(
-            "flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-1.5 py-1 text-left transition-colors hover:bg-surface-hover/80",
+            "flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-1.5 py-1 text-left transition-colors hover:bg-surface-hover/80 disabled:cursor-default disabled:hover:bg-transparent",
             open && "bg-surface-hover/80",
           )}
         >
           {renderAvatar("bar")}
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate text-[13px] leading-tight font-medium text-foreground">
-              {displayName}
+          {session ? (
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-[13px] leading-tight font-medium text-foreground">
+                {displayName}
+              </span>
+              <span className="truncate text-[11px] leading-tight text-muted-foreground capitalize">
+                {planTier}
+              </span>
             </span>
-            <span className="truncate text-[11px] leading-tight text-muted-foreground capitalize">
-              {planTier}
+          ) : (
+            <span className="flex min-w-0 flex-col gap-1" aria-hidden="true">
+              <span className="h-3 w-20 animate-pulse rounded bg-surface-hover" />
+              <span className="h-2.5 w-10 animate-pulse rounded bg-surface-hover/70" />
             </span>
-          </span>
+          )}
           <ChevronDown
             className={cn(
               "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150",
               open && "rotate-180",
+              !session && "opacity-40",
             )}
             aria-hidden="true"
           />

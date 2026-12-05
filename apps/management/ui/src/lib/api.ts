@@ -14,6 +14,7 @@ import {
   type DocumentVersionList,
   type DocumentVisibility,
   type FolderList,
+  type FolderRecord,
   type GrowthSummaryResponse,
   type MistakeBankResponse,
   type OAuthAuthorizeInfoResponse,
@@ -111,7 +112,8 @@ export const documentKeys = {
   oauthTokens: () => ["oauth-tokens"] as const,
   folders: () => ["folders"] as const,
   lists: () => [...documentKeys.all, "list"] as const,
-  list: (search: string) => [...documentKeys.lists(), search] as const,
+  list: (search: string, folderId?: string | null) =>
+    [...documentKeys.lists(), search, folderId ?? "all"] as const,
   details: () => [...documentKeys.all, "detail"] as const,
   detail: (id: string) => [...documentKeys.details(), id] as const,
   quiz: (id: string) => [...documentKeys.detail(id), "quiz"] as const,
@@ -123,13 +125,15 @@ export const documentKeys = {
   attemptDetail: (attemptId: string) =>
     ["attempts", "detail", attemptId] as const,
   growth: (days = 30) => ["analytics", "growth", days] as const,
-  mistakes: (filters?: { topic?: string; subject?: string; tag?: string }) =>
+  mistakes: (filters?: { topic?: string; subject?: string; tags?: string[] }) =>
     filters
       ? ([
           "analytics",
           "mistakes",
           filters.subject ?? "all",
-          filters.tag ?? "all",
+          filters.tags && filters.tags.length > 0
+            ? [...filters.tags].sort().join(",")
+            : "all",
           filters.topic ?? "all",
         ] as const)
       : (["analytics", "mistakes"] as const),
@@ -244,6 +248,41 @@ export function listFolders(signal?: AbortSignal): Promise<FolderList> {
   return apiFetch<FolderList>("/v1/folders", { signal });
 }
 
+export function createFolder(input: {
+  name: string;
+  parentId?: string | null;
+  icon?: string | null;
+}): Promise<FolderRecord> {
+  return apiFetch<FolderRecord>("/v1/folders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateFolder(input: {
+  id: string;
+  name?: string;
+  parentId?: string | null;
+  icon?: string | null;
+}): Promise<FolderRecord> {
+  const payload: Record<string, unknown> = {};
+  if (input.name !== undefined) payload.name = input.name;
+  if ("parentId" in input) payload.parentId = input.parentId;
+  if ("icon" in input) payload.icon = input.icon;
+  return apiFetch<FolderRecord>(`/v1/folders/${input.id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteFolder(id: string): Promise<void> {
+  return apiFetch<void>(`/v1/folders/${id}`, {
+    method: "DELETE",
+  });
+}
+
 export function listDocumentVersions(
   id: string,
   signal?: AbortSignal,
@@ -278,12 +317,14 @@ export function listDocuments(
   search: string,
   cursor?: string | null,
   signal?: AbortSignal,
+  folderId?: string | null,
 ): Promise<DocumentList> {
   const params = new URLSearchParams({
     limit: "25",
     search,
   });
   if (cursor) params.set("cursor", cursor);
+  if (folderId) params.set("folderId", folderId);
   return apiFetch<DocumentList>(`/v1/documents?${params}`, { signal });
 }
 
@@ -339,6 +380,7 @@ export function createDocument(input: {
   filename: string;
   html: string;
   visibility?: DocumentVisibility;
+  folderId?: string | null;
 }): Promise<DocumentMetadata> {
   return apiFetch<DocumentMetadata>("/v1/documents", {
     method: "POST",
@@ -370,6 +412,7 @@ export function updateDocumentDetails(input: {
   visibility?: DocumentVisibility;
   passcode?: string | null;
   expiresAt?: string | null;
+  folderId?: string | null;
 }): Promise<DocumentMetadata> {
   const payload: Record<string, unknown> = {};
   if (input.title !== undefined) payload.title = input.title;
@@ -377,6 +420,7 @@ export function updateDocumentDetails(input: {
   if (input.visibility !== undefined) payload.visibility = input.visibility;
   if ("passcode" in input) payload.passcode = input.passcode;
   if ("expiresAt" in input) payload.expiresAt = input.expiresAt;
+  if ("folderId" in input) payload.folderId = input.folderId;
   return apiFetch<DocumentMetadata>(`/v1/documents/${input.id}`, {
     method: "PATCH",
     headers: {
@@ -428,6 +472,7 @@ export function createQuiz(input: {
   quiz: unknown;
   title?: string;
   filename?: string;
+  folderId?: string | null;
 }): Promise<QuizDocumentResponse> {
   return apiFetch<QuizDocumentResponse>("/v1/quizzes", {
     method: "POST",
@@ -592,13 +637,15 @@ export function getGrowthSummary(
 }
 
 export function getMistakeBank(
-  filters?: { topic?: string; subject?: string; tag?: string },
+  filters?: { topic?: string; subject?: string; tags?: string[] },
   signal?: AbortSignal,
 ): Promise<MistakeBankResponse> {
   const params = new URLSearchParams({ limit: "60" });
   if (filters?.topic) params.set("topic", filters.topic);
   if (filters?.subject) params.set("subject", filters.subject);
-  if (filters?.tag) params.set("tag", filters.tag);
+  if (filters?.tags && filters.tags.length > 0) {
+    params.set("tag", filters.tags.join(","));
+  }
   return apiFetch<MistakeBankResponse>(`/v1/analytics/mistakes?${params}`, {
     signal,
   });
@@ -607,7 +654,7 @@ export function getMistakeBank(
 export function createRetryMissedQuiz(input: {
   topic?: string;
   subject?: string;
-  tag?: string;
+  tags?: string[];
   limit?: number;
 }): Promise<QuizDocumentResponse> {
   return apiFetch<QuizDocumentResponse>("/v1/analytics/mistakes/retry-quiz", {

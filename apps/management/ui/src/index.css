@@ -197,6 +197,36 @@
   );
 }
 
+@keyframes space-slide-from-right {
+  from {
+    opacity: 0.45;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes space-slide-from-left {
+  from {
+    opacity: 0.45;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.space-enter-right {
+  animation: space-slide-from-right 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.space-enter-left {
+  animation: space-slide-from-left 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .sidebar-icon-fill {
   opacity: 0;
   transform: scaleX(0);

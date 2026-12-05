@@ -18,6 +18,7 @@ import { Toaster, toast } from "sonner";
 import type {
   DocumentMetadata,
   DocumentStateSummary,
+  FolderRecord,
   SessionResponse,
   WorkspaceMembershipSummary,
 } from "../../../../../packages/contracts/src/index";
@@ -33,6 +34,12 @@ import {
   DeleteStateDialog,
   RenameDialog,
 } from "@/components/document-dialogs";
+import {
+  CreateSpaceDialog,
+  DeleteSpaceDialog,
+  MoveToSpaceDialog,
+  RenameSpaceDialog,
+} from "@/components/space-dialogs";
 
 const SettingsPage = lazy(() =>
   import("@/components/settings-page").then((m) => ({
@@ -58,17 +65,21 @@ import { useTheme } from "@/hooks/use-theme";
 import {
   ApiClientError,
   createDocument,
+  createFolder,
   createQuiz,
   deleteDocument,
   deleteDocumentState,
+  deleteFolder,
   documentKeys,
   getDocument,
   listDocumentStates,
   listDocuments,
+  listFolders,
   mintDocumentViewerToken,
   replaceDocumentContent,
   setActiveWorkspaceId,
   updateDocumentDetails,
+  updateFolder,
 } from "@/lib/api";
 import type { AppRoute, StudyDaysWindow } from "@/lib/router";
 import {
@@ -79,7 +90,8 @@ import {
 import { cn, readHtmlFile } from "@/lib/utils";
 
 interface LibraryPageProps {
-  session: SessionResponse;
+  session: SessionResponse | null;
+  canFetch?: boolean;
   route: AppRoute;
   onNavigate: (route: AppRoute, options?: { replace?: boolean }) => void;
   onSignOut: () => Promise<void>;
@@ -87,6 +99,7 @@ interface LibraryPageProps {
 
 export function LibraryPage({
   session,
+  canFetch = Boolean(session?.authenticated),
   route,
   onNavigate,
   onSignOut,
@@ -114,7 +127,10 @@ export function LibraryPage({
     route.kind === "settings" ? route.section : DEFAULT_SETTINGS_SECTION;
   const studyDays: StudyDaysWindow = route.kind === "study" ? route.days : 30;
   const studySubject = route.kind === "study" ? route.subject : undefined;
-  const studyTag = route.kind === "study" ? route.tag : undefined;
+  const studyTags = useMemo(
+    () => (route.kind === "study" ? (route.tags ?? []) : []),
+    [route],
+  );
   const studyTopic = route.kind === "study" ? route.topic : undefined;
   const lastNonSettingsRouteRef = useRef<AppRoute>({ kind: "home" });
   if (route.kind !== "settings") {
@@ -130,6 +146,15 @@ export function LibraryPage({
   const [deleteStateTarget, setDeleteStateTarget] =
     useState<DocumentStateSummary | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
+  const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
+  const [renameSpaceTarget, setRenameSpaceTarget] =
+    useState<FolderRecord | null>(null);
+  const [deleteSpaceTarget, setDeleteSpaceTarget] =
+    useState<FolderRecord | null>(null);
+  const [moveDocTarget, setMoveDocTarget] = useState<DocumentMetadata | null>(
+    null,
+  );
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
 
@@ -165,10 +190,67 @@ export function LibraryPage({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  const workspaceId = session?.activeWorkspace?.id ?? null;
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    try {
+      const saved = window.localStorage.getItem(
+        `bonsai:active-space:${workspaceId}`,
+      );
+      setActiveSpaceId(saved || null);
+    } catch {
+      setActiveSpaceId(null);
+    }
+  }, [workspaceId]);
+
+  const handleSelectSpace = useCallback(
+    (spaceId: string | null) => {
+      setActiveSpaceId(spaceId);
+      if (workspaceId) {
+        try {
+          if (spaceId) {
+            window.localStorage.setItem(
+              `bonsai:active-space:${workspaceId}`,
+              spaceId,
+            );
+          } else {
+            window.localStorage.removeItem(
+              `bonsai:active-space:${workspaceId}`,
+            );
+          }
+        } catch {
+          // Ignore storage errors.
+        }
+      }
+    },
+    [workspaceId],
+  );
+
+  const foldersQuery = useQuery({
+    queryKey: documentKeys.folders(),
+    queryFn: ({ signal }) => listFolders(signal),
+    enabled: canFetch,
+  });
+
+  const spaces = useMemo<FolderRecord[]>(
+    () =>
+      (foldersQuery.data?.folders ?? []).filter((f) => f.parentId === null),
+    [foldersQuery.data],
+  );
+
+  useEffect(() => {
+    if (!foldersQuery.data || !activeSpaceId) return;
+    if (!spaces.some((s) => s.id === activeSpaceId)) {
+      handleSelectSpace(null);
+    }
+  }, [foldersQuery.data, spaces, activeSpaceId, handleSelectSpace]);
+
   const listQuery = useInfiniteQuery({
-    queryKey: documentKeys.list(debouncedSearch),
+    queryKey: documentKeys.list(debouncedSearch, activeSpaceId),
     queryFn: ({ pageParam, signal }) =>
-      listDocuments(debouncedSearch, pageParam, signal),
+      listDocuments(debouncedSearch, pageParam, signal, activeSpaceId),
+    enabled: canFetch,
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
@@ -185,7 +267,7 @@ export function LibraryPage({
   const detailQuery = useQuery({
     queryKey: documentKeys.detail(selectedId ?? ""),
     queryFn: ({ signal }) => getDocument(selectedId!, signal),
-    enabled: Boolean(selectedId),
+    enabled: canFetch && Boolean(selectedId),
     initialData: () => documents.find((doc) => doc.id === selectedId),
     initialDataUpdatedAt: () => listQuery.dataUpdatedAt,
   });
@@ -201,14 +283,14 @@ export function LibraryPage({
   const statesQuery = useQuery({
     queryKey: documentKeys.states(selectedId ?? ""),
     queryFn: ({ signal }) => listDocumentStates(selectedId!, signal),
-    enabled: isHtmlSelected,
+    enabled: canFetch && isHtmlSelected,
   });
 
   const viewerTokenQuery = useQuery({
     queryKey: documentKeys.viewerToken(selectedId ?? ""),
     queryFn: ({ signal }) =>
       mintDocumentViewerToken(selectedId!, { mode: "view" }, signal),
-    enabled: isHtmlSelected,
+    enabled: canFetch && isHtmlSelected,
     staleTime: 15 * 60 * 1000,
     refetchInterval: 20 * 60 * 1000,
   });
@@ -296,7 +378,13 @@ export function LibraryPage({
   }, [queryClient, selectedId]);
 
   useEffect(() => {
-    if (listQuery.error) {
+    if (
+      listQuery.error &&
+      !(
+        listQuery.error instanceof ApiClientError &&
+        listQuery.error.status === 401
+      )
+    ) {
       toast.error(
         listQuery.error instanceof Error
           ? listQuery.error.message
@@ -310,7 +398,7 @@ export function LibraryPage({
       detailQuery.error &&
       !(
         detailQuery.error instanceof ApiClientError &&
-        detailQuery.error.status === 404
+        (detailQuery.error.status === 404 || detailQuery.error.status === 401)
       )
     ) {
       toast.error(
@@ -468,6 +556,7 @@ export function LibraryPage({
         const created = await createQuiz({
           quiz: parsed,
           filename: file.name,
+          ...(activeSpaceId ? { folderId: activeSpaceId } : {}),
         });
         return created.document;
       }
@@ -476,6 +565,7 @@ export function LibraryPage({
         title: file.name.replace(/\.html$/i, ""),
         filename: file.name,
         html,
+        ...(activeSpaceId ? { folderId: activeSpaceId } : {}),
       });
     },
     onSuccess: async (item) => {
@@ -489,6 +579,102 @@ export function LibraryPage({
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
+
+  const createSpaceMutation = useMutation({
+    mutationFn: ({ name, icon }: { name: string; icon: string | null }) =>
+      createFolder({ name, icon }),
+    onSuccess: async (folder) => {
+      setCreateSpaceOpen(false);
+      await queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+      handleSelectSpace(folder.id);
+      toast.success(`Space "${folder.name}" created.`);
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
+    },
+  });
+
+  const renameSpaceMutation = useMutation({
+    mutationFn: ({
+      id,
+      name,
+      icon,
+    }: {
+      id: string;
+      name: string;
+      icon: string | null;
+    }) => updateFolder({ id, name, icon }),
+    onSuccess: async (folder) => {
+      setRenameSpaceTarget(null);
+      await queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+      toast.success(`Updated Space "${folder.name}".`);
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
+    },
+  });
+
+  const deleteSpaceMutation = useMutation({
+    mutationFn: (id: string) => deleteFolder(id),
+    onSuccess: async (_data, deletedId) => {
+      setDeleteSpaceTarget(null);
+      if (activeSpaceId === deletedId) {
+        handleSelectSpace(null);
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: documentKeys.folders() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.lists() }),
+      ]);
+      toast.success("Space deleted.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
+    },
+  });
+
+  const moveToSpaceMutation = useMutation({
+    mutationFn: ({
+      doc,
+      folderId,
+    }: {
+      doc: DocumentMetadata;
+      folderId: string | null;
+    }) =>
+      updateDocumentDetails({
+        id: doc.id,
+        version: doc.version,
+        folderId,
+      }),
+    onSuccess: async (updated, { folderId }) => {
+      setMoveDocTarget(null);
+      queryClient.setQueryData(documentKeys.detail(updated.id), updated);
+      await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      if (folderId) {
+        const targetName =
+          spaces.find((s) => s.id === folderId)?.name ?? "Space";
+        toast.success(`Moved to ${targetName}.`);
+      } else {
+        toast.success("Removed from Space.");
+      }
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
+    },
+  });
+
+  const handlePrefetchSpace = useCallback(
+    (spaceId: string | null) => {
+      if (!canFetch) return;
+      void queryClient.prefetchInfiniteQuery({
+        queryKey: documentKeys.list(debouncedSearch, spaceId),
+        queryFn: ({ pageParam, signal }) =>
+          listDocuments(debouncedSearch, pageParam, signal, spaceId),
+        initialPageParam: null as string | null,
+        getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      });
+    },
+    [canFetch, debouncedSearch, queryClient],
+  );
 
   const replaceMutation = useMutation({
     onMutate: async ({ target }) => {
@@ -670,7 +856,7 @@ export function LibraryPage({
       kind: "study",
       days: studyDays,
       subject: studySubject,
-      tag: studyTag,
+      tags: studyTags.length > 0 ? studyTags : undefined,
       topic: studyTopic,
     });
     if (isMobile) setCollapsed(true);
@@ -678,7 +864,7 @@ export function LibraryPage({
     onNavigate,
     studyDays,
     studySubject,
-    studyTag,
+    studyTags,
     studyTopic,
     isMobile,
     setCollapsed,
@@ -688,7 +874,7 @@ export function LibraryPage({
     (next: {
       days: StudyDaysWindow;
       subject?: string;
-      tag?: string;
+      tags?: string[];
       topic?: string;
     }) => {
       onNavigate(
@@ -696,7 +882,7 @@ export function LibraryPage({
           kind: "study",
           days: next.days,
           subject: next.subject,
-          tag: next.tag,
+          tags: next.tags && next.tags.length > 0 ? next.tags : undefined,
           topic: next.topic,
         },
         { replace: true },
@@ -834,7 +1020,8 @@ export function LibraryPage({
 
   const handleRefresh = useCallback(() => {
     void refetchList();
-  }, [refetchList]);
+    void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+  }, [refetchList, queryClient]);
 
   const handleRefreshStates = useCallback(() => {
     if (selectedId) {
@@ -910,6 +1097,7 @@ export function LibraryPage({
   const handleSwitchWorkspace = useCallback(
     (workspace: WorkspaceMembershipSummary) => {
       setActiveWorkspaceId(workspace.id);
+      setActiveSpaceId(null);
       if (lastNonSettingsRouteRef.current.kind === "document") {
         lastNonSettingsRouteRef.current = { kind: "home" };
       }
@@ -918,6 +1106,7 @@ export function LibraryPage({
       }
       void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
       void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
       void queryClient.invalidateQueries({ queryKey: documentKeys.all });
       void queryClient.invalidateQueries({ queryKey: documentKeys.apiKeys() });
       toast.success(`Switched to ${workspace.name}.`);
@@ -961,6 +1150,8 @@ export function LibraryPage({
           isMobile={isMobile}
           animate={animateLayout}
           documents={documents}
+          spaces={spaces}
+          activeSpaceId={activeSpaceId}
           selectedId={selectedId ?? undefined}
           insightsOpen={insightsOpen}
           settingsSection={settingsSection}
@@ -987,6 +1178,15 @@ export function LibraryPage({
           onOpenAccountSettings={handleOpenAccountSettings}
           onSelectSettingsSection={handleSelectSettingsSection}
           onExitSettings={handleExitSettings}
+          onSelectSpace={handleSelectSpace}
+          onPrefetchSpace={handlePrefetchSpace}
+          onCreateSpace={() => setCreateSpaceOpen(true)}
+          onRenameSpace={(space) => setRenameSpaceTarget(space)}
+          onDeleteSpace={(space) => setDeleteSpaceTarget(space)}
+          onMoveDocumentToSpace={(doc, targetSpaceId) =>
+            moveToSpaceMutation.mutate({ doc, folderId: targetSpaceId })
+          }
+          onOpenMoveDocumentDialog={(doc) => setMoveDocTarget(doc)}
           onSignOut={() => void onSignOut()}
         />
 
@@ -1017,8 +1217,8 @@ export function LibraryPage({
           ) : selected ? (
             <DocumentDetail
               document={selected}
-              entitlements={session.entitlements}
-              featureUsage={session.featureUsage}
+              entitlements={session?.entitlements}
+              featureUsage={session?.featureUsage}
               attemptId={activeAttemptId}
               states={documentStates}
               isLoadingStates={statesQuery.isFetching}
@@ -1054,6 +1254,7 @@ export function LibraryPage({
               onSetZoom={setZoom}
               onResetZoom={resetZoom}
               onOpenRename={() => setRenameOpen(true)}
+              onOpenMoveToSpace={() => setMoveDocTarget(selected)}
               onTriggerReplace={() => replaceInputRef.current?.click()}
               onCopyUrl={() => void handleCopy("viewUrl")}
               onCopyId={() => void handleCopy("id")}
@@ -1189,10 +1390,11 @@ export function LibraryPage({
                     <StudyInsights
                       days={studyDays}
                       selectedSubject={studySubject}
-                      selectedTag={studyTag}
+                      selectedTags={studyTags}
                       selectedTopic={studyTopic}
-                      entitlements={session.entitlements}
-                      featureUsage={session.featureUsage}
+                      entitlements={session?.entitlements}
+                      featureUsage={session?.featureUsage}
+                      canFetch={canFetch}
                       onChangeFilters={handleChangeStudyFilters}
                       onOpenQuiz={handleSelect}
                       onOpenAttempt={handleOpenAttempt}
@@ -1255,6 +1457,8 @@ export function LibraryPage({
         open={commandOpen}
         onOpenChange={setCommandOpen}
         documents={documents}
+        spaces={spaces}
+        activeSpaceId={activeSpaceId}
         selected={selected}
         activeViewUrl={activeViewUrl}
         previewZoom={previewZoom}
@@ -1263,6 +1467,11 @@ export function LibraryPage({
         theme={theme}
         sidebarCollapsed={collapsed}
         onSelectDocument={handleSelect}
+        onSelectSpace={handleSelectSpace}
+        onCreateSpace={() => setCreateSpaceOpen(true)}
+        onOpenMoveToSpace={
+          selected ? () => setMoveDocTarget(selected) : undefined
+        }
         onUpload={handleTriggerUpload}
         onRefresh={handleRefresh}
         onToggleSidebar={toggleSidebar}
@@ -1312,12 +1521,67 @@ export function LibraryPage({
         }}
       />
 
+      <CreateSpaceDialog
+        open={createSpaceOpen}
+        isPending={createSpaceMutation.isPending}
+        onOpenChange={setCreateSpaceOpen}
+        onSubmit={(values) => createSpaceMutation.mutate(values)}
+      />
+
+      <RenameSpaceDialog
+        open={Boolean(renameSpaceTarget)}
+        space={renameSpaceTarget ?? undefined}
+        isPending={renameSpaceMutation.isPending}
+        onOpenChange={(open) => {
+          if (!open) setRenameSpaceTarget(null);
+        }}
+        onSubmit={(values) => {
+          if (renameSpaceTarget) {
+            renameSpaceMutation.mutate({
+              id: renameSpaceTarget.id,
+              name: values.name,
+              icon: values.icon,
+            });
+          }
+        }}
+      />
+
+      <DeleteSpaceDialog
+        open={Boolean(deleteSpaceTarget)}
+        space={deleteSpaceTarget ?? undefined}
+        isPending={deleteSpaceMutation.isPending}
+        onOpenChange={(open) => {
+          if (!open) setDeleteSpaceTarget(null);
+        }}
+        onConfirm={() => {
+          if (deleteSpaceTarget) {
+            deleteSpaceMutation.mutate(deleteSpaceTarget.id);
+          }
+        }}
+      />
+
+      <MoveToSpaceDialog
+        open={Boolean(moveDocTarget)}
+        document={moveDocTarget ?? undefined}
+        spaces={spaces}
+        isPending={moveToSpaceMutation.isPending}
+        onOpenChange={(open) => {
+          if (!open) setMoveDocTarget(null);
+        }}
+        onSelectSpace={(folderId) => {
+          if (moveDocTarget) {
+            moveToSpaceMutation.mutate({ doc: moveDocTarget, folderId });
+          }
+        }}
+        onCreateSpace={() => setCreateSpaceOpen(true)}
+      />
+
       {versionHistoryOpen ? (
         <Suspense fallback={null}>
           <VersionHistoryDialog
             open={versionHistoryOpen}
             document={selected}
-            entitlements={session.entitlements}
+            entitlements={session?.entitlements}
             onOpenChange={setVersionHistoryOpen}
             onRestored={() => {
               setReloadNonce((n) => n + 1);
@@ -1333,7 +1597,7 @@ export function LibraryPage({
           <ShareDialog
             open={shareOpen}
             document={selected}
-            entitlements={session.entitlements}
+            entitlements={session?.entitlements}
             shareUrl={
               selected
                 ? selected.kind === "quiz"

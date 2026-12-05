@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FolderInput,
   Globe,
   History,
   KeyRound,
@@ -91,6 +92,7 @@ interface DocumentDetailProps {
   onSetZoom: (zoom: number) => void;
   onResetZoom: () => void;
   onOpenRename: () => void;
+  onOpenMoveToSpace?: () => void;
   onTriggerReplace: () => void;
   onCopyUrl: () => void;
   onCopyId: () => void;
@@ -137,6 +139,7 @@ export function DocumentDetail({
   onSetZoom,
   onResetZoom,
   onOpenRename,
+  onOpenMoveToSpace,
   onTriggerReplace,
   onCopyUrl,
   onCopyId,
@@ -863,6 +866,21 @@ export function DocumentDetail({
                 Share &amp; passcode{doc.hasPasscode ? " (On)" : "…"}
               </span>
             </DropdownMenuItem>
+            {onOpenMoveToSpace ? (
+              <DropdownMenuItem
+                id="move-to-space"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenMoveToSpace();
+                }}
+              >
+                <FolderInput
+                  className="h-3.5 w-3.5 text-secondary"
+                  aria-hidden="true"
+                />
+                <span>Move to Space…</span>
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem
               id="version-history"
               onClick={() => {

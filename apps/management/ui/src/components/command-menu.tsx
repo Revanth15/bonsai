@@ -10,10 +10,14 @@ import {
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Check,
   Copy,
   Download,
   ExternalLink,
+  Folder,
+  FolderInput,
   Home,
+  Layers,
   Link2,
   Moon,
   Pencil,
@@ -27,8 +31,12 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
+import type {
+  DocumentMetadata,
+  FolderRecord,
+} from "../../../../../packages/contracts/src/index";
 import { Dialog } from "@/components/ui/dialog";
+import { SpaceIcon } from "@/components/space-icon";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import type { Theme } from "@/hooks/use-theme";
 import { documentKeys, listDocuments } from "@/lib/api";
@@ -38,6 +46,8 @@ interface CommandMenuProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   documents: DocumentMetadata[];
+  spaces: FolderRecord[];
+  activeSpaceId: string | null;
   selected?: DocumentMetadata;
   activeViewUrl?: string;
   previewZoom: number;
@@ -46,6 +56,9 @@ interface CommandMenuProps {
   theme: Theme;
   sidebarCollapsed: boolean;
   onSelectDocument: (doc: DocumentMetadata) => void;
+  onSelectSpace: (spaceId: string | null) => void;
+  onCreateSpace: () => void;
+  onOpenMoveToSpace?: () => void;
   onUpload: () => void;
   onRefresh: () => void;
   onToggleSidebar: () => void;
@@ -63,7 +76,7 @@ interface CommandMenuProps {
 
 interface PaletteItem {
   id: string;
-  group: "Current document" | "Actions" | "Documents";
+  group: "Current document" | "Spaces" | "Actions" | "Documents";
   searchText: string;
   destructive?: boolean;
   onSelect: () => void;
@@ -82,6 +95,8 @@ export function CommandMenu({
   open,
   onOpenChange,
   documents,
+  spaces,
+  activeSpaceId,
   selected,
   activeViewUrl,
   previewZoom,
@@ -90,6 +105,9 @@ export function CommandMenu({
   theme,
   sidebarCollapsed,
   onSelectDocument,
+  onSelectSpace,
+  onCreateSpace,
+  onOpenMoveToSpace,
   onUpload,
   onRefresh,
   onToggleSidebar,
@@ -230,6 +248,25 @@ export function CommandMenu({
             </>
           ),
         },
+        ...(onOpenMoveToSpace
+          ? [
+              {
+                id: "doc-move-space",
+                group: "Current document" as const,
+                searchText: "move to space folder organize assign",
+                onSelect: () => run(onOpenMoveToSpace),
+                render: () => (
+                  <>
+                    <FolderInput
+                      className="h-3.5 w-3.5 text-secondary"
+                      aria-hidden="true"
+                    />
+                    <span>Move to Space…</span>
+                  </>
+                ),
+              },
+            ]
+          : []),
         {
           id: "doc-replace",
           group: "Current document",
@@ -461,6 +498,72 @@ export function CommandMenu({
       });
     }
 
+    allItems.push({
+      id: "space:__all__",
+      group: "Spaces",
+      searchText: "all documents space folder switch home library",
+      onSelect: () => run(() => onSelectSpace(null)),
+      render: () => (
+        <>
+          <Layers className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
+          <span>All Documents</span>
+          {activeSpaceId === null ? (
+            <Check
+              className="ml-auto h-3.5 w-3.5 text-primary-text"
+              aria-hidden="true"
+            />
+          ) : null}
+        </>
+      ),
+    });
+
+    for (const space of spaces) {
+      const isCurrent = activeSpaceId === space.id;
+      allItems.push({
+        id: `space:${space.id}`,
+        group: "Spaces",
+        searchText: `space folder switch ${space.name}`,
+        onSelect: () => run(() => onSelectSpace(space.id)),
+        render: () => (
+          <>
+            <span
+              className={cn(
+                "inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center",
+                isCurrent ? "text-primary-text" : "text-secondary",
+              )}
+            >
+              <SpaceIcon
+                icon={space.icon}
+                className="h-3.5 w-3.5"
+                emojiClassName="text-[13px] leading-none"
+                showFallbackFolder
+              />
+            </span>
+            <span className="truncate">{space.name}</span>
+            {isCurrent ? (
+              <Check
+                className="ml-auto h-3.5 w-3.5 shrink-0 text-primary-text"
+                aria-hidden="true"
+              />
+            ) : null}
+          </>
+        ),
+      });
+    }
+
+    allItems.push({
+      id: "space:__create__",
+      group: "Spaces",
+      searchText: "new space create folder add space organize",
+      onSelect: () => run(onCreateSpace),
+      render: () => (
+        <>
+          <Plus className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
+          <span>New Space…</span>
+        </>
+      ),
+    });
+
     for (const doc of mergedDocuments) {
       allItems.push({
         id: `doc:${doc.id}`,
@@ -507,12 +610,15 @@ export function CommandMenu({
     sidebarCollapsed,
     theme,
     mergedDocuments,
+    spaces,
+    activeSpaceId,
     query,
     onOpenChange,
     onZoomIn,
     onZoomOut,
     onResetZoom,
     onOpenRename,
+    onOpenMoveToSpace,
     onReplaceFile,
     onCopyUrl,
     onCopyId,
@@ -523,6 +629,8 @@ export function CommandMenu({
     onToggleTheme,
     onGoHome,
     onSelectDocument,
+    onSelectSpace,
+    onCreateSpace,
   ]);
 
   const clampedActiveIndex =

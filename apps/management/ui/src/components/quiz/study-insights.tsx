@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -46,19 +46,20 @@ import { cn, formatDate } from "@/lib/utils";
 interface StudyInsightsProps {
   days: StudyDaysWindow;
   selectedSubject?: string;
-  selectedTag?: string;
+  selectedTags?: string[];
   selectedTopic?: string;
   entitlements?: WorkspaceEntitlementsSummary;
   featureUsage?: WorkspaceFeatureUsageSummary;
   onChangeFilters: (next: {
     days: StudyDaysWindow;
     subject?: string;
-    tag?: string;
+    tags?: string[];
     topic?: string;
   }) => void;
   onOpenQuiz: (doc: DocumentMetadata) => void;
   onOpenAttempt: (documentId: string, attemptId: string) => void;
   onOpenUpgrade?: () => void;
+  canFetch?: boolean;
 }
 
 const TOPIC_STATUS_META: Record<
@@ -110,7 +111,7 @@ function getImprovementGuidance(
 export function StudyInsights({
   days,
   selectedSubject,
-  selectedTag,
+  selectedTags = [],
   selectedTopic,
   entitlements,
   featureUsage,
@@ -118,6 +119,7 @@ export function StudyInsights({
   onOpenQuiz,
   onOpenAttempt,
   onOpenUpgrade,
+  canFetch = true,
 }: StudyInsightsProps) {
   const queryClient = useQueryClient();
   const subjectStripRef = useRef<HTMLDivElement>(null);
@@ -143,29 +145,29 @@ export function StudyInsights({
   const growthQuery = useQuery({
     queryKey: documentKeys.growth(days),
     queryFn: ({ signal }) => getGrowthSummary(days, signal),
-    enabled: canViewGrowth,
+    enabled: canFetch && canViewGrowth,
   });
 
   const mistakeFilters = useMemo(
     () => ({
       subject: selectedSubject,
-      tag: selectedTag,
+      tags: selectedTags.length > 0 ? selectedTags : undefined,
       topic: selectedTopic,
     }),
-    [selectedSubject, selectedTag, selectedTopic],
+    [selectedSubject, selectedTags, selectedTopic],
   );
 
   const mistakesQuery = useQuery({
     queryKey: documentKeys.mistakes(mistakeFilters),
     queryFn: ({ signal }) => getMistakeBank(mistakeFilters, signal),
-    enabled: canViewMistakes,
+    enabled: canFetch && canViewMistakes,
   });
 
   const retryDrillMutation = useMutation({
     mutationFn: () =>
       createRetryMissedQuiz({
         subject: selectedSubject,
-        tag: selectedTag,
+        tags: selectedTags.length > 0 ? selectedTags : undefined,
         topic: selectedTopic,
         limit: 15,
       }),
@@ -204,13 +206,36 @@ export function StudyInsights({
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const normalizedSearchTag = normalizedSearch.replace(/^#+/, "");
 
-  // Filter subjects shown in horizontal scroll strip by active #tag & search query
+  const selectedTagSet = useMemo(
+    () => new Set(selectedTags.map((t) => t.toLowerCase())),
+    [selectedTags],
+  );
+
+  const matchesSelectedTags = useCallback(
+    (itemTags: string[]) =>
+      selectedTagSet.size === 0 ||
+      itemTags.some((tg) => selectedTagSet.has(tg.toLowerCase())),
+    [selectedTagSet],
+  );
+
+  const toggleTag = (tag: string) => {
+    const lower = tag.toLowerCase();
+    const exists = selectedTags.some((t) => t.toLowerCase() === lower);
+    const nextTags = exists
+      ? selectedTags.filter((t) => t.toLowerCase() !== lower)
+      : [...selectedTags, tag];
+    onChangeFilters({
+      days,
+      subject: selectedSubject,
+      tags: nextTags.length > 0 ? nextTags : undefined,
+      topic: undefined,
+    });
+  };
+
+  // Filter subjects shown in horizontal scroll strip by active #tags & search query
   const visibleSubjects = useMemo(() => {
     return allSubjects.filter((s) => {
-      if (
-        selectedTag &&
-        !s.tags.some((tg) => tg.toLowerCase() === selectedTag.toLowerCase())
-      ) {
+      if (!matchesSelectedTags(s.tags)) {
         return false;
       }
       if (!normalizedSearch) return true;
@@ -227,12 +252,12 @@ export function StudyInsights({
   }, [
     allSubjects,
     allTopics,
-    selectedTag,
+    matchesSelectedTags,
     normalizedSearch,
     normalizedSearchTag,
   ]);
 
-  // Filter topic segments by selected subject, active #tag, and search query
+  // Filter topic segments by selected subject, active #tags, and search query
   const visibleTopics = useMemo(() => {
     return allTopics.filter((t) => {
       if (
@@ -241,10 +266,7 @@ export function StudyInsights({
       ) {
         return false;
       }
-      if (
-        selectedTag &&
-        !t.tags.some((tg) => tg.toLowerCase() === selectedTag.toLowerCase())
-      ) {
+      if (!matchesSelectedTags(t.tags)) {
         return false;
       }
       if (!normalizedSearch) return true;
@@ -257,7 +279,7 @@ export function StudyInsights({
   }, [
     allTopics,
     selectedSubject,
-    selectedTag,
+    matchesSelectedTags,
     normalizedSearch,
     normalizedSearchTag,
   ]);
@@ -276,7 +298,7 @@ export function StudyInsights({
     });
   }, [rawMistakes, normalizedSearch, normalizedSearchTag]);
 
-  // Filter recent scores by active subject / tag for coherence
+  // Filter recent scores by active subject / tags for coherence
   const visibleTrajectory = useMemo(() => {
     const list = growth?.trajectory ?? [];
     return list.filter((pt) => {
@@ -287,15 +309,12 @@ export function StudyInsights({
       ) {
         return false;
       }
-      if (
-        selectedTag &&
-        !pt.tags.some((tg) => tg.toLowerCase() === selectedTag.toLowerCase())
-      ) {
+      if (!matchesSelectedTags(pt.tags)) {
         return false;
       }
       return true;
     });
-  }, [growth?.trajectory, selectedSubject, selectedTag]);
+  }, [growth?.trajectory, selectedSubject, matchesSelectedTags]);
 
   const activeTopicSummary = useMemo(() => {
     if (!selectedTopic) return null;
@@ -317,19 +336,24 @@ export function StudyInsights({
   );
 
   const hasScopeFilter = Boolean(
-    selectedSubject || selectedTag || selectedTopic,
+    selectedSubject || selectedTags.length > 0 || selectedTopic,
   );
   const hasAnyFilter = Boolean(hasScopeFilter || normalizedSearch);
 
+  const tagsSummaryLabel =
+    selectedTags.length === 0
+      ? null
+      : selectedTags.length <= 2
+        ? selectedTags.map((t) => `#${t}`).join(", ")
+        : `${selectedTags.length} tags`;
+
   const scopeLabel = selectedTopic
     ? selectedTopic
-    : selectedSubject && selectedTag
-      ? `${selectedSubject} · #${selectedTag}`
+    : selectedSubject && tagsSummaryLabel
+      ? `${selectedSubject} · ${tagsSummaryLabel}`
       : selectedSubject
         ? selectedSubject
-        : selectedTag
-          ? `#${selectedTag}`
-          : null;
+        : tagsSummaryLabel;
 
   const totalMistakes = mistakesQuery.data?.totalCount ?? 0;
 
@@ -425,7 +449,7 @@ export function StudyInsights({
     onChangeFilters({
       days,
       subject: selectedSubject ?? topic.subject,
-      tag: selectedTag,
+      tags: selectedTags.length > 0 ? selectedTags : undefined,
       topic: isSame ? undefined : topic.topic,
     });
   };
@@ -434,8 +458,8 @@ export function StudyInsights({
     ? "Building drill…"
     : selectedTopic
       ? `Retry ${selectedTopic}`
-      : selectedTag
-        ? `Retry #${selectedTag}`
+      : tagsSummaryLabel
+        ? `Retry ${tagsSummaryLabel}`
         : selectedSubject
           ? `Retry ${selectedSubject}`
           : "Retry Missed Questions";
@@ -488,10 +512,6 @@ export function StudyInsights({
         {/* Hero Header */}
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-medium text-primary-text">
-              <TrendingUp className="h-3 w-3" aria-hidden="true" />
-              Study Hub
-            </span>
             <h1 className="m-0 text-[26px] leading-[1.18] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px]">
               Study &amp; Growth
             </h1>
@@ -516,7 +536,7 @@ export function StudyInsights({
                     onChangeFilters({
                       days: windowVal,
                       subject: selectedSubject,
-                      tag: selectedTag,
+                      tags: selectedTags.length > 0 ? selectedTags : undefined,
                       topic: selectedTopic,
                     })
                   }
@@ -800,7 +820,7 @@ export function StudyInsights({
                     onChangeFilters({
                       days,
                       subject: undefined,
-                      tag: selectedTag,
+                      tags: selectedTags.length > 0 ? selectedTags : undefined,
                       topic: undefined,
                     })
                   }
@@ -854,7 +874,8 @@ export function StudyInsights({
                         onChangeFilters({
                           days,
                           subject: isSelected ? undefined : subj.subject,
-                          tag: selectedTag,
+                          tags:
+                            selectedTags.length > 0 ? selectedTags : undefined,
                           topic: undefined,
                         })
                       }
@@ -923,21 +944,13 @@ export function StudyInsights({
                 Tags
               </span>
               {availableTags.map(({ tag }) => {
-                const isSelected =
-                  selectedTag?.toLowerCase() === tag.toLowerCase();
+                const isSelected = selectedTagSet.has(tag.toLowerCase());
                 return (
                   <button
                     key={tag}
                     type="button"
                     aria-pressed={isSelected}
-                    onClick={() =>
-                      onChangeFilters({
-                        days,
-                        subject: selectedSubject,
-                        tag: isSelected ? undefined : tag,
-                        topic: undefined,
-                      })
-                    }
+                    onClick={() => toggleTag(tag)}
                     className={cn(
                       "shrink-0 cursor-pointer rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors",
                       isSelected
@@ -973,7 +986,7 @@ export function StudyInsights({
                     onChangeFilters({
                       days,
                       subject: undefined,
-                      tag: undefined,
+                      tags: undefined,
                       topic: undefined,
                     });
                   }}
@@ -1170,7 +1183,8 @@ export function StudyInsights({
                       onChangeFilters({
                         days,
                         subject: undefined,
-                        tag: selectedTag,
+                        tags:
+                          selectedTags.length > 0 ? selectedTags : undefined,
                         topic: undefined,
                       })
                     }
@@ -1180,23 +1194,17 @@ export function StudyInsights({
                     <X className="h-3 w-3 text-muted-foreground" />
                   </button>
                 ) : null}
-                {selectedTag ? (
+                {selectedTags.map((tag) => (
                   <button
+                    key={tag}
                     type="button"
-                    onClick={() =>
-                      onChangeFilters({
-                        days,
-                        subject: selectedSubject,
-                        tag: undefined,
-                        topic: selectedTopic,
-                      })
-                    }
+                    onClick={() => toggleTag(tag)}
                     className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11.5px] font-medium text-foreground hover:bg-surface-hover"
                   >
-                    <span>#{selectedTag}</span>
+                    <span>#{tag}</span>
                     <X className="h-3 w-3 text-muted-foreground" />
                   </button>
-                ) : null}
+                ))}
                 {selectedTopic ? (
                   <button
                     type="button"
@@ -1204,7 +1212,8 @@ export function StudyInsights({
                       onChangeFilters({
                         days,
                         subject: selectedSubject,
-                        tag: selectedTag,
+                        tags:
+                          selectedTags.length > 0 ? selectedTags : undefined,
                         topic: undefined,
                       })
                     }
@@ -1322,8 +1331,8 @@ export function StudyInsights({
                   ? ` in ${selectedTopic}`
                   : selectedSubject
                     ? ` in ${selectedSubject}`
-                    : selectedTag
-                      ? ` for #${selectedTag}`
+                    : tagsSummaryLabel
+                      ? ` for ${tagsSummaryLabel}`
                       : ""}
               </p>
               <p className="mt-1 mb-0 text-[12.5px] text-secondary">
@@ -1345,14 +1354,7 @@ export function StudyInsights({
                     toggleRevealCard(`${m.attemptId}-${m.questionId}`)
                   }
                   onOpenAttempt={onOpenAttempt}
-                  onSelectTag={(tg) =>
-                    onChangeFilters({
-                      days,
-                      subject: selectedSubject,
-                      tag: tg,
-                      topic: undefined,
-                    })
-                  }
+                  onSelectTag={(tg) => toggleTag(tg)}
                 />
               ))}
             </div>

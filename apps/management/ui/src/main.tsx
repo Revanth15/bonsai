@@ -1,4 +1,4 @@
-import { StrictMode, Suspense, lazy, useCallback } from "react";
+import { StrictMode, Suspense, lazy, useCallback, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   QueryClient,
@@ -7,7 +7,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import "sonner/dist/styles.css";
-import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { LibraryPage } from "@/pages/library-page";
 import { documentKeys, getSession, signOut } from "@/lib/api";
 import { parsePublicQuizId, useAppRoute } from "@/lib/router";
@@ -27,14 +26,26 @@ const PublicQuizPage = lazy(() =>
   })),
 );
 
-function BootSplash() {
-  return (
-    <div className="flex h-dvh w-full items-center justify-center bg-background text-muted-foreground">
-      <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white">
-        <BonsaiMark className="h-4 w-4" />
-      </span>
-    </div>
-  );
+const AUTH_HINT_KEY = "bonsai:auth-hint";
+
+function readAuthHint(): boolean {
+  try {
+    return window.localStorage.getItem(AUTH_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeAuthHint(authenticated: boolean): void {
+  try {
+    if (authenticated) {
+      window.localStorage.setItem(AUTH_HINT_KEY, "1");
+    } else {
+      window.localStorage.removeItem(AUTH_HINT_KEY);
+    }
+  } catch {
+    // Ignore storage errors (private browsing / restricted storage).
+  }
 }
 
 const queryClient = new QueryClient({
@@ -57,7 +68,14 @@ function App() {
     staleTime: 30_000,
   });
 
+  useEffect(() => {
+    if (sessionQuery.data) {
+      writeAuthHint(Boolean(sessionQuery.data.authenticated));
+    }
+  }, [sessionQuery.data]);
+
   const handleAuthenticated = useCallback(async () => {
+    writeAuthHint(true);
     if (
       window.location.pathname === "/login" ||
       window.location.pathname === "/signup"
@@ -72,6 +90,7 @@ function App() {
   }, [qc, navigate]);
 
   const handleSignOut = useCallback(async () => {
+    writeAuthHint(false);
     await signOut();
     qc.removeQueries({
       predicate: (query) => query.queryKey[0] !== "session",
@@ -83,7 +102,7 @@ function App() {
   const publicQuizId = parsePublicQuizId(window.location.pathname);
   if (publicQuizId) {
     return (
-      <Suspense fallback={<BootSplash />}>
+      <Suspense fallback={null}>
         <PublicQuizPage
           documentId={publicQuizId}
           authenticated={Boolean(sessionQuery.data?.authenticated)}
@@ -92,16 +111,19 @@ function App() {
     );
   }
 
-  if (sessionQuery.isPending) {
-    return <BootSplash />;
-  }
+  const isAuthRoute =
+    window.location.pathname === "/login" ||
+    window.location.pathname === "/signup";
+  const session = sessionQuery.data ?? null;
 
-  const session = sessionQuery.data;
-  if (!session || !session.authenticated) {
+  if (
+    (!sessionQuery.isPending && (!session || !session.authenticated)) ||
+    (sessionQuery.isPending && isAuthRoute)
+  ) {
     const initialMode =
       window.location.pathname === "/signup" ? "signup" : "signin";
     return (
-      <Suspense fallback={<BootSplash />}>
+      <Suspense fallback={null}>
         <AuthScreen
           providers={
             session?.providers ?? { emailPassword: true, google: false }
@@ -114,16 +136,20 @@ function App() {
   }
 
   if (window.location.pathname === "/oauth/authorize") {
+    if (!session) return null;
     return (
-      <Suspense fallback={<BootSplash />}>
+      <Suspense fallback={null}>
         <OAuthConsentScreen session={session} />
       </Suspense>
     );
   }
 
+  const canFetch = Boolean(session?.authenticated) || readAuthHint();
+
   return (
     <LibraryPage
       session={session}
+      canFetch={canFetch}
       route={route}
       onNavigate={navigate}
       onSignOut={handleSignOut}

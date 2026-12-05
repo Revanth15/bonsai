@@ -17,13 +17,15 @@ export interface FolderRow {
   workspace_id: string;
   parent_id: string | null;
   name: string;
+  icon: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const workspaceColumns =
   "id,type,name,slug,plan_tier,storage_used_bytes,created_at,updated_at";
-const folderColumns = "id,workspace_id,parent_id,name,created_at,updated_at";
+const folderColumns =
+  "id,workspace_id,parent_id,name,icon,created_at,updated_at";
 
 export function getWorkspace(db: D1Queryable, id: string) {
   return db
@@ -126,13 +128,14 @@ export async function folderExists(
 export async function insertFolder(db: D1Queryable, row: FolderRow) {
   await db
     .prepare(
-      "INSERT INTO folders (id,workspace_id,parent_id,name,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+      "INSERT INTO folders (id,workspace_id,parent_id,name,icon,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
     )
     .bind(
       row.id,
       row.workspace_id,
       row.parent_id,
       row.name,
+      row.icon,
       row.created_at,
       row.updated_at,
     )
@@ -143,7 +146,13 @@ export function updateFolder(
   db: D1Queryable,
   workspaceId: string,
   folderId: string,
-  updates: { name?: string; parentId?: string | null; hasParentId?: boolean },
+  updates: {
+    name?: string;
+    parentId?: string | null;
+    hasParentId?: boolean;
+    icon?: string | null;
+    hasIcon?: boolean;
+  },
   now: string,
 ) {
   return db
@@ -151,6 +160,7 @@ export function updateFolder(
       `UPDATE folders
        SET name = COALESCE(?, name),
            parent_id = CASE WHEN ? THEN ? ELSE parent_id END,
+           icon = CASE WHEN ? THEN ? ELSE icon END,
            updated_at = ?
        WHERE id = ? AND workspace_id = ?
        RETURNING ${folderColumns}`,
@@ -159,6 +169,8 @@ export function updateFolder(
       updates.name ?? null,
       updates.hasParentId ? 1 : 0,
       updates.parentId ?? null,
+      updates.hasIcon ? 1 : 0,
+      updates.icon ?? null,
       now,
       folderId,
       workspaceId,

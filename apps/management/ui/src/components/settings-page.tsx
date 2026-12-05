@@ -96,7 +96,7 @@ function parseLegacyLinkOrToken(
 
 interface SettingsPageProps {
   section: SettingsSectionId;
-  session: SessionResponse;
+  session: SessionResponse | null;
   selectedDocumentId?: string;
   sidebarCollapsed: boolean;
   isMobile: boolean;
@@ -265,7 +265,7 @@ export function SettingsPage({
   };
 
   const handleCopyUserId = async () => {
-    if (!session.user?.id) return;
+    if (!session?.user?.id) return;
     try {
       await navigator.clipboard.writeText(session.user.id);
       setCopiedUserId(true);
@@ -276,7 +276,7 @@ export function SettingsPage({
     }
   };
 
-  const activeWs = session.activeWorkspace;
+  const activeWs = session?.activeWorkspace;
   const activeNav = getSettingsNavItem(section);
   const showHeaderControls = sidebarCollapsed || isMobile;
 
@@ -366,7 +366,7 @@ export function SettingsPage({
                         Managed through your sign-in provider.
                       </p>
                     </div>
-                    {session.user?.image ? (
+                    {session?.user?.image ? (
                       <img
                         src={session.user.image}
                         alt=""
@@ -376,8 +376,8 @@ export function SettingsPage({
                     ) : (
                       <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-primary-border bg-primary-soft text-[16px] font-semibold tracking-tight text-primary-text">
                         {getInitials(
-                          session.user?.name,
-                          session.user?.email,
+                          session?.user?.name,
+                          session?.user?.email,
                         ) || <User className="h-5 w-5" aria-hidden="true" />}
                       </span>
                     )}
@@ -385,7 +385,7 @@ export function SettingsPage({
                   <div className="border-t border-border bg-surface/60 px-5 py-2.5 text-[11.5px] text-muted-foreground">
                     Signed in as{" "}
                     <span className="font-medium text-secondary">
-                      {session.user?.email || "—"}
+                      {session?.user?.email || "—"}
                     </span>
                   </div>
                 </div>
@@ -400,16 +400,16 @@ export function SettingsPage({
                     <div className="flex items-center justify-between gap-4 px-5 py-3.5">
                       <dt className="shrink-0 text-muted-foreground">Name</dt>
                       <dd className="m-0 truncate text-right font-medium text-foreground">
-                        {session.user?.name || "—"}
+                        {session?.user?.name || "—"}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 px-5 py-3.5">
                       <dt className="shrink-0 text-muted-foreground">Email</dt>
                       <dd className="m-0 flex min-w-0 items-center justify-end gap-2 font-medium text-foreground">
                         <span className="truncate">
-                          {session.user?.email || "—"}
+                          {session?.user?.email || "—"}
                         </span>
-                        {session.user?.emailVerified ? (
+                        {session?.user?.emailVerified ? (
                           <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] leading-none font-medium text-primary-text">
                             <Check className="h-2.5 w-2.5" aria-hidden="true" />
                             Verified
@@ -431,7 +431,7 @@ export function SettingsPage({
                         {activeWs?.planTier ?? "free"}
                       </dd>
                     </div>
-                    {session.user?.id ? (
+                    {session?.user?.id ? (
                       <div className="flex items-center justify-between gap-4 px-5 py-3.5">
                         <dt className="shrink-0 text-muted-foreground">
                           Account ID
@@ -482,7 +482,7 @@ export function SettingsPage({
                     </p>
                   </div>
                   <div className="flex flex-col gap-2 p-4">
-                    {session.workspaces.map((ws) => {
+                    {(session?.workspaces ?? []).map((ws) => {
                       const isActive = ws.id === activeWs?.id;
                       return (
                         <button

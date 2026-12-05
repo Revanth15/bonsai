@@ -192,9 +192,31 @@ function toFolderRecord(row: store.FolderRow): FolderRecord {
     workspaceId: row.workspace_id,
     parentId: row.parent_id,
     name: row.name,
+    icon: row.icon ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function validateFolderIcon(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== "string") {
+    throw new ApiError(
+      400,
+      "INVALID_FOLDER_ICON",
+      "Folder icon must be a string or null.",
+    );
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 32) {
+    throw new ApiError(
+      400,
+      "INVALID_FOLDER_ICON",
+      "Folder icon must be at most 32 characters.",
+    );
+  }
+  return trimmed;
 }
 
 export async function getWorkspace(
@@ -219,6 +241,7 @@ export async function listFolders(ctx: CoreContext): Promise<FolderList> {
 export interface CreateFolderInput {
   name: unknown;
   parentId?: unknown;
+  icon?: unknown;
 }
 
 export async function createFolder(
@@ -227,6 +250,7 @@ export async function createFolder(
 ): Promise<FolderRecord> {
   assertPermission(ctx.actor, "folders:write");
   const name = validateFolderName(input.name);
+  const icon = validateFolderIcon(input.icon);
   let parentId: string | null = null;
   if (input.parentId !== undefined && input.parentId !== null) {
     parentId = validateUuid(input.parentId, "INVALID_FOLDER_ID", "folder ID");
@@ -246,6 +270,7 @@ export async function createFolder(
     workspace_id: ctx.actor.workspaceId,
     parent_id: parentId,
     name,
+    icon,
     created_at: now,
     updated_at: now,
   };
@@ -258,6 +283,8 @@ export interface UpdateFolderInput {
   name?: unknown;
   parentId?: unknown;
   hasParentId?: boolean;
+  icon?: unknown;
+  hasIcon?: boolean;
 }
 
 export async function updateFolder(
@@ -272,6 +299,7 @@ export async function updateFolder(
   );
   const name =
     input.name !== undefined ? validateFolderName(input.name) : undefined;
+  const icon = input.hasIcon ? validateFolderIcon(input.icon) : undefined;
   let parentId: string | null | undefined = undefined;
 
   if (input.hasParentId) {
@@ -314,11 +342,11 @@ export async function updateFolder(
     }
   }
 
-  if (name === undefined && !input.hasParentId) {
+  if (name === undefined && !input.hasParentId && !input.hasIcon) {
     throw new ApiError(
       400,
       "INVALID_FIELD",
-      "Provide name or parentId to update a folder.",
+      "Provide name, icon, or parentId to update a folder.",
     );
   }
 
@@ -330,6 +358,8 @@ export async function updateFolder(
       name,
       parentId,
       hasParentId: input.hasParentId,
+      icon,
+      hasIcon: input.hasIcon,
     },
     currentTimestamp(ctx),
   );

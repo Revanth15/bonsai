@@ -828,10 +828,11 @@ async function route(
     }
     if (method === "POST") {
       const body = await readJson(request);
-      checkFields(body, ["name", "parentId"]);
+      checkFields(body, ["name", "parentId", "icon"]);
       const folder = await core.createFolder(coreCtx, {
         name: body.name,
         parentId: body.parentId,
+        icon: body.icon,
       });
       return json(folder, 201, { Location: `/v1/folders/${folder.id}` });
     }
@@ -843,12 +844,14 @@ async function route(
     const [, folderId] = folderMatch;
     if (method === "PATCH") {
       const body = await readJson(request);
-      checkFields(body, ["name", "parentId"]);
+      checkFields(body, ["name", "parentId", "icon"]);
       const folder = await core.updateFolder(coreCtx, {
         folderId,
         name: body.name,
         parentId: body.parentId,
         hasParentId: "parentId" in body,
+        icon: body.icon,
+        hasIcon: "icon" in body,
       });
       return json(folder);
     }
@@ -1502,10 +1505,15 @@ async function route(
       if (!/^\d+$/.test(rawLimit)) {
         throw new ApiError(400, "INVALID_QUERY", "limit must be an integer.");
       }
+      const rawTags = url.searchParams
+        .getAll("tag")
+        .flatMap((v) => v.split(","))
+        .map((v) => v.trim())
+        .filter(Boolean);
       const mistakes = await core.getMissedQuestions(coreCtx, {
         topic: url.searchParams.get("topic"),
         subject: url.searchParams.get("subject"),
-        tag: url.searchParams.get("tag"),
+        tags: rawTags.length > 0 ? rawTags : null,
         documentId: url.searchParams.get("documentId"),
         includeResolved: url.searchParams.get("includeResolved") === "true",
         limit: Number(rawLimit),
@@ -1524,15 +1532,20 @@ async function route(
           "topic",
           "subject",
           "tag",
+          "tags",
           "documentId",
           "title",
           "limit",
         ]);
       }
+      const tags = Array.isArray(body.tags)
+        ? body.tags.filter((t): t is string => typeof t === "string")
+        : null;
       const created = await core.createRetryMissedQuiz(coreCtx, {
         topic: typeof body.topic === "string" ? body.topic : null,
         subject: typeof body.subject === "string" ? body.subject : null,
         tag: typeof body.tag === "string" ? body.tag : null,
+        tags,
         documentId:
           typeof body.documentId === "string" ? body.documentId : null,
         title: typeof body.title === "string" ? body.title : undefined,

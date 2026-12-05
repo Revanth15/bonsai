@@ -168,6 +168,7 @@ export interface FolderRecord {
   workspaceId: string;
   parentId: string | null;
   name: string;
+  icon: string | null;
   createdAt: string;
   updatedAt: string;
 }

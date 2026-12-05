@@ -282,12 +282,35 @@ function masteryStatus(
       : "strong";
 }
 
+function normalizeTagFilters(
+  tag?: string | null,
+  tags?: string[] | null,
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const rawList = [
+    ...(tags ?? []),
+    ...(tag ? tag.split(",") : []),
+  ];
+  for (const raw of rawList) {
+    const normalized = normalizeTagFilter(raw);
+    if (!normalized) continue;
+    const lower = normalized.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      out.push(normalized);
+    }
+  }
+  return out;
+}
+
 export async function getMissedQuestions(
   ctx: CoreContext,
   input: {
     topic?: string | null;
     subject?: string | null;
     tag?: string | null;
+    tags?: string[] | null;
     documentId?: string | null;
     includeResolved?: boolean;
     limit?: number;
@@ -320,14 +343,14 @@ export async function getMissedQuestions(
   const topic = input.topic?.trim()
     ? input.topic.trim().slice(0, 80)
     : undefined;
-  const tag = normalizeTagFilter(input.tag);
+  const normalizedTags = normalizeTagFilters(input.tag, input.tags);
 
   const rows = await store.queryMissedQuestions(ctx.db, {
     workspaceId: ctx.actor.workspaceId,
     userId,
     topic,
     subject,
-    tag,
+    tag: normalizedTags.length === 1 ? normalizedTags[0] : undefined,
     documentId,
     includeResolved: Boolean(input.includeResolved),
     limit,
@@ -373,7 +396,12 @@ export async function getMissedQuestions(
   const mistakes: MissedQuestionItem[] = [];
   for (const row of rows) {
     const tags = parseTagsJson(row.tags_json);
-    if (tag && !tags.some((t) => t.toLowerCase() === tag.toLowerCase())) {
+    if (
+      normalizedTags.length > 0 &&
+      !normalizedTags.some((selected) =>
+        tags.some((t) => t.toLowerCase() === selected.toLowerCase()),
+      )
+    ) {
       continue;
     }
     const q = await resolveQuestion(
@@ -423,6 +451,7 @@ export async function createRetryMissedQuiz(
     topic?: string | null;
     subject?: string | null;
     tag?: string | null;
+    tags?: string[] | null;
     documentId?: string | null;
     title?: string;
     limit?: number;
@@ -439,25 +468,27 @@ export async function createRetryMissedQuiz(
   const userId = requireUserId(ctx);
 
   const limit = Math.min(input.limit ?? 15, 30);
-  const tag = normalizeTagFilter(input.tag);
+  const normalizedTags = normalizeTagFilters(input.tag, input.tags);
   const rows = await store.queryMissedQuestions(ctx.db, {
     workspaceId: ctx.actor.workspaceId,
     userId,
     topic: input.topic?.trim() || undefined,
     subject: input.subject?.trim() || undefined,
-    tag,
+    tag: normalizedTags.length === 1 ? normalizedTags[0] : undefined,
     documentId: input.documentId ? validateUuid(input.documentId) : undefined,
     includeResolved: false,
     limit,
   });
 
-  const filteredRows = tag
-    ? rows.filter((row) =>
-        parseTagsJson(row.tags_json).some(
-          (t) => t.toLowerCase() === tag.toLowerCase(),
-        ),
-      )
-    : rows;
+  const filteredRows =
+    normalizedTags.length > 0
+      ? rows.filter((row) => {
+          const rowTags = parseTagsJson(row.tags_json);
+          return normalizedTags.some((selected) =>
+            rowTags.some((t) => t.toLowerCase() === selected.toLowerCase()),
+          );
+        })
+      : rows;
 
   if (filteredRows.length === 0) {
     throw new ApiError(
@@ -510,13 +541,17 @@ export async function createRetryMissedQuiz(
     );
   }
 
+  const tagLabel =
+    normalizedTags.length > 0
+      ? normalizedTags.map((t) => `#${t}`).join(", ")
+      : null;
   const label =
     input.topic?.trim() ||
-    (tag ? `#${tag}` : null) ||
+    tagLabel ||
     input.subject?.trim() ||
     "Mistake Bank";
   const drillTags = Array.from(
-    new Set(["mistake-bank", "retry-drill", ...(tag ? [tag] : [])]),
+    new Set(["mistake-bank", "retry-drill", ...normalizedTags]),
   );
   const quiz: QuizDocumentV1 = {
     schemaVersion: QUIZ_SCHEMA_VERSION,

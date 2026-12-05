@@ -13,7 +13,7 @@ export type AppRoute =
       kind: "study";
       days: StudyDaysWindow;
       subject?: string;
-      tag?: string;
+      tags?: string[];
       topic?: string;
     }
   | { kind: "settings"; section: SettingsSectionId }
@@ -53,13 +53,21 @@ export function parseAppRoute(pathname: string, search: string): AppRoute {
     const params = new URLSearchParams(search);
     const days = parseStudyDays(params.get("days"));
     const rawSubject = params.get("subject")?.trim();
-    const rawTag = params.get("tag")?.trim().replace(/^#+/, "");
+    const rawTags = Array.from(
+      new Set(
+        params
+          .getAll("tag")
+          .flatMap((value) => value.split(","))
+          .map((value) => value.trim().replace(/^#+/, ""))
+          .filter(Boolean),
+      ),
+    );
     const rawTopic = params.get("topic")?.trim();
     return {
       kind: "study",
       days,
       ...(rawSubject ? { subject: rawSubject } : {}),
-      ...(rawTag ? { tag: rawTag } : {}),
+      ...(rawTags.length > 0 ? { tags: rawTags } : {}),
       ...(rawTopic ? { topic: rawTopic } : {}),
     };
   }
@@ -116,8 +124,8 @@ export function buildAppUrl(route: AppRoute): string {
       if (route.subject) {
         params.set("subject", route.subject);
       }
-      if (route.tag) {
-        params.set("tag", route.tag);
+      if (route.tags && route.tags.length > 0) {
+        params.set("tag", route.tags.join(","));
       }
       if (route.topic) {
         params.set("topic", route.topic);
@@ -145,10 +153,15 @@ export function routesEqual(a: AppRoute, b: AppRoute): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "home") return true;
   if (a.kind === "study" && b.kind === "study") {
+    const aTags = a.tags ?? [];
+    const bTags = b.tags ?? [];
+    const tagsEqual =
+      aTags.length === bTags.length &&
+      aTags.every((tag, idx) => tag === bTags[idx]);
     return (
       a.days === b.days &&
       (a.subject ?? undefined) === (b.subject ?? undefined) &&
-      (a.tag ?? undefined) === (b.tag ?? undefined) &&
+      tagsEqual &&
       (a.topic ?? undefined) === (b.topic ?? undefined)
     );
   }
