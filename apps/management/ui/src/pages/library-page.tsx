@@ -17,7 +17,9 @@ import { Moon, Plus, Sun } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import type {
   DocumentMetadata,
+  DocumentStateList,
   DocumentStateSummary,
+  FolderList,
   FolderRecord,
   SessionResponse,
   WorkspaceMembershipSummary,
@@ -87,7 +89,35 @@ import {
   getSettingsNavItem,
   type SettingsSectionId,
 } from "@/lib/sidebar-config";
+import {
+  applyDocumentPatchToCache,
+  clearFolderFromDocumentsInCache,
+  DocumentMutationQueue,
+  insertOptimisticFolderInCache,
+  reconcileServerDocumentInCache,
+  removeDocumentFromCache,
+  removeDocumentStateFromCache,
+  removeFolderFromCache,
+  replaceTempFolderIdInCache,
+  restoreDocumentLists,
+  snapshotDocumentLists,
+  updateFolderInCache,
+} from "@/lib/optimistic-cache";
 import { cn, readHtmlFile } from "@/lib/utils";
+
+const TEMP_SPACE_PREFIX = "__optimistic_space_:";
+
+function isTempSpaceId(spaceId: string | null | undefined): boolean {
+  return Boolean(spaceId && spaceId.startsWith(TEMP_SPACE_PREFIX));
+}
+
+function makeTempSpaceId(): string {
+  const rand =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${TEMP_SPACE_PREFIX}${rand}`;
+}
 
 interface LibraryPageProps {
   session: SessionResponse | null;
@@ -157,6 +187,38 @@ export function LibraryPage({
   );
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
+  const docMutationQueueRef = useRef<DocumentMutationQueue | null>(null);
+  if (!docMutationQueueRef.current) {
+    docMutationQueueRef.current = new DocumentMutationQueue();
+  }
+  const activeSpaceIdRef = useRef<string | null>(activeSpaceId);
+  activeSpaceIdRef.current = activeSpaceId;
+  const tempSpaceResolversRef = useRef(
+    new Map<
+      string,
+      {
+        promise: Promise<FolderRecord>;
+        resolve: (folder: FolderRecord) => void;
+        reject: (err: unknown) => void;
+      }
+    >(),
+  );
+  const tempSpaceIdMapRef = useRef(new Map<string, string>());
+
+  const resolveFolderId = useCallback(
+    async (folderId: string | null): Promise<string | null> => {
+      if (!folderId) return null;
+      const mapped = tempSpaceIdMapRef.current.get(folderId);
+      if (mapped) return mapped;
+      const pending = tempSpaceResolversRef.current.get(folderId);
+      if (pending) {
+        const real = await pending.promise;
+        return real.id;
+      }
+      return folderId;
+    },
+    [],
+  );
 
   // Handle return query parameters from Stripe Checkout / Billing Portal.
   useEffect(() => {
@@ -207,7 +269,7 @@ export function LibraryPage({
   const handleSelectSpace = useCallback(
     (spaceId: string | null) => {
       setActiveSpaceId(spaceId);
-      if (workspaceId) {
+      if (workspaceId && !isTempSpaceId(spaceId)) {
         try {
           if (spaceId) {
             window.localStorage.setItem(
@@ -234,8 +296,7 @@ export function LibraryPage({
   });
 
   const spaces = useMemo<FolderRecord[]>(
-    () =>
-      (foldersQuery.data?.folders ?? []).filter((f) => f.parentId === null),
+    () => (foldersQuery.data?.folders ?? []).filter((f) => f.parentId === null),
     [foldersQuery.data],
   );
 
@@ -250,10 +311,28 @@ export function LibraryPage({
     queryKey: documentKeys.list(debouncedSearch, activeSpaceId),
     queryFn: ({ pageParam, signal }) =>
       listDocuments(debouncedSearch, pageParam, signal, activeSpaceId),
-    enabled: canFetch,
+    enabled: canFetch && !isTempSpaceId(activeSpaceId),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
+
+  // Warm the first few Spaces in the background so switching or dropping into a
+  // Space feels instant on touch devices (where hover prefetch doesn't fire).
+  useEffect(() => {
+    if (!canFetch || debouncedSearch || spaces.length === 0) return;
+    const warmIds = [null, ...spaces.slice(0, 6).map((s) => s.id)];
+    for (const spaceId of warmIds) {
+      if (spaceId === activeSpaceId || isTempSpaceId(spaceId)) continue;
+      void queryClient.prefetchInfiniteQuery({
+        queryKey: documentKeys.list("", spaceId),
+        queryFn: ({ pageParam, signal }) =>
+          listDocuments("", pageParam, signal, spaceId),
+        initialPageParam: null as string | null,
+        getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+        staleTime: 60_000,
+      });
+    }
+  }, [canFetch, debouncedSearch, spaces, activeSpaceId, queryClient]);
 
   const documents = useMemo(
     () => listQuery.data?.pages.flatMap((page) => page.documents) ?? [],
@@ -545,6 +624,7 @@ export function LibraryPage({
 
   const uploadMutation = useMutation({
     mutationFn: async (file: File): Promise<DocumentMetadata> => {
+      const targetFolderId = await resolveFolderId(activeSpaceIdRef.current);
       if (file.name.toLowerCase().endsWith(".json")) {
         const text = await file.text();
         let parsed: unknown;
@@ -556,7 +636,7 @@ export function LibraryPage({
         const created = await createQuiz({
           quiz: parsed,
           filename: file.name,
-          ...(activeSpaceId ? { folderId: activeSpaceId } : {}),
+          ...(targetFolderId ? { folderId: targetFolderId } : {}),
         });
         return created.document;
       }
@@ -565,14 +645,15 @@ export function LibraryPage({
         title: file.name.replace(/\.html$/i, ""),
         filename: file.name,
         html,
-        ...(activeSpaceId ? { folderId: activeSpaceId } : {}),
+        ...(targetFolderId ? { folderId: targetFolderId } : {}),
       });
     },
-    onSuccess: async (item) => {
+    onSuccess: (item) => {
+      docMutationQueueRef.current!.recordVersion(item.id, item.version);
       queryClient.setQueryData(documentKeys.detail(item.id), item);
       onNavigate({ kind: "document", documentId: item.id });
       if (isMobile) setCollapsed(true);
-      await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       toast.success(item.kind === "quiz" ? "Quiz saved." : "Document saved.");
     },
     onError: (err) => {
@@ -581,21 +662,82 @@ export function LibraryPage({
   });
 
   const createSpaceMutation = useMutation({
+    onMutate: ({ name, icon }: { name: string; icon: string | null }) => {
+      void queryClient.cancelQueries({ queryKey: documentKeys.folders() });
+      const prevFolders = queryClient.getQueryData<FolderList>(
+        documentKeys.folders(),
+      );
+      const prevActiveSpaceId = activeSpaceIdRef.current;
+      const tempId = makeTempSpaceId();
+      const now = new Date().toISOString();
+      const tempFolder: FolderRecord = {
+        id: tempId,
+        workspaceId: workspaceId ?? "",
+        parentId: null,
+        name,
+        icon,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      let resolvePromise!: (folder: FolderRecord) => void;
+      let rejectPromise!: (err: unknown) => void;
+      const promise = new Promise<FolderRecord>((resolve, reject) => {
+        resolvePromise = resolve;
+        rejectPromise = reject;
+      });
+      // Prevent unhandled rejection warnings if no dependent mutation awaits it.
+      void promise.catch(() => {});
+      tempSpaceResolversRef.current.set(tempId, {
+        promise,
+        resolve: resolvePromise,
+        reject: rejectPromise,
+      });
+
+      setCreateSpaceOpen(false);
+      insertOptimisticFolderInCache(queryClient, tempFolder);
+      handleSelectSpace(tempId);
+      const toastId = toast.success(`Space "${name}" created.`);
+
+      return { tempId, prevFolders, prevActiveSpaceId, toastId };
+    },
     mutationFn: ({ name, icon }: { name: string; icon: string | null }) =>
       createFolder({ name, icon }),
-    onSuccess: async (folder) => {
-      setCreateSpaceOpen(false);
-      await queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
-      handleSelectSpace(folder.id);
-      toast.success(`Space "${folder.name}" created.`);
+    onSuccess: (folder, _vars, ctx) => {
+      if (ctx) {
+        tempSpaceIdMapRef.current.set(ctx.tempId, folder.id);
+        const resolver = tempSpaceResolversRef.current.get(ctx.tempId);
+        resolver?.resolve(folder);
+        tempSpaceResolversRef.current.delete(ctx.tempId);
+        replaceTempFolderIdInCache(queryClient, ctx.tempId, folder);
+        if (activeSpaceIdRef.current === ctx.tempId) {
+          handleSelectSpace(folder.id);
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
     },
-    onError: (err) => {
+    onError: (err, _vars, ctx) => {
+      if (ctx) {
+        const resolver = tempSpaceResolversRef.current.get(ctx.tempId);
+        resolver?.reject(err);
+        tempSpaceResolversRef.current.delete(ctx.tempId);
+        toast.dismiss(ctx.toastId);
+        queryClient.setQueryData(documentKeys.folders(), ctx.prevFolders);
+        queryClient.removeQueries({
+          queryKey: documentKeys.list("", ctx.tempId),
+          exact: true,
+        });
+        if (activeSpaceIdRef.current === ctx.tempId) {
+          handleSelectSpace(ctx.prevActiveSpaceId);
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
   const renameSpaceMutation = useMutation({
-    mutationFn: ({
+    onMutate: ({
       id,
       name,
       icon,
@@ -603,68 +745,166 @@ export function LibraryPage({
       id: string;
       name: string;
       icon: string | null;
-    }) => updateFolder({ id, name, icon }),
-    onSuccess: async (folder) => {
+    }) => {
+      void queryClient.cancelQueries({ queryKey: documentKeys.folders() });
+      const prevFolders = queryClient.getQueryData<FolderList>(
+        documentKeys.folders(),
+      );
       setRenameSpaceTarget(null);
-      await queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
-      toast.success(`Updated Space "${folder.name}".`);
+      updateFolderInCache(queryClient, id, {
+        name,
+        icon,
+        updatedAt: new Date().toISOString(),
+      });
+      const toastId = toast.success(`Updated Space "${name}".`);
+      return { prevFolders, toastId };
     },
-    onError: (err) => {
+    mutationFn: async ({
+      id,
+      name,
+      icon,
+    }: {
+      id: string;
+      name: string;
+      icon: string | null;
+    }) => {
+      const resolvedId = await resolveFolderId(id);
+      if (!resolvedId) throw new Error("Space not found.");
+      return updateFolder({ id: resolvedId, name, icon });
+    },
+    onSuccess: (folder) => {
+      updateFolderInCache(queryClient, folder.id, folder);
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx) {
+        toast.dismiss(ctx.toastId);
+        queryClient.setQueryData(documentKeys.folders(), ctx.prevFolders);
+      }
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
   const deleteSpaceMutation = useMutation({
-    mutationFn: (id: string) => deleteFolder(id),
-    onSuccess: async (_data, deletedId) => {
+    onMutate: (id: string) => {
+      void queryClient.cancelQueries({ queryKey: documentKeys.folders() });
+      void queryClient.cancelQueries({ queryKey: documentKeys.lists() });
+      const prevFolders = queryClient.getQueryData<FolderList>(
+        documentKeys.folders(),
+      );
+      const listsSnapshot = snapshotDocumentLists(queryClient);
+      const prevActiveSpaceId = activeSpaceIdRef.current;
+
       setDeleteSpaceTarget(null);
-      if (activeSpaceId === deletedId) {
+      if (activeSpaceIdRef.current === id) {
         handleSelectSpace(null);
       }
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: documentKeys.folders() }),
-        queryClient.invalidateQueries({ queryKey: documentKeys.lists() }),
-      ]);
-      toast.success("Space deleted.");
+      removeFolderFromCache(queryClient, id);
+      clearFolderFromDocumentsInCache(queryClient, id);
+      const toastId = toast.success("Space deleted.");
+
+      return { prevFolders, listsSnapshot, prevActiveSpaceId, toastId };
     },
-    onError: (err) => {
+    mutationFn: async (id: string) => {
+      const resolvedId = await resolveFolderId(id);
+      if (!resolvedId) return;
+      return deleteFolder(resolvedId);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+    },
+    onError: (err, _id, ctx) => {
+      if (ctx) {
+        toast.dismiss(ctx.toastId);
+        queryClient.setQueryData(documentKeys.folders(), ctx.prevFolders);
+        restoreDocumentLists(queryClient, ctx.listsSnapshot);
+        handleSelectSpace(ctx.prevActiveSpaceId);
+      }
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
   const moveToSpaceMutation = useMutation({
-    mutationFn: ({
+    onMutate: ({
       doc,
       folderId,
     }: {
       doc: DocumentMetadata;
       folderId: string | null;
-    }) =>
-      updateDocumentDetails({
-        id: doc.id,
-        version: doc.version,
-        folderId,
-      }),
-    onSuccess: async (updated, { folderId }) => {
+    }) => {
       setMoveDocTarget(null);
-      queryClient.setQueryData(documentKeys.detail(updated.id), updated);
-      await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
-      if (folderId) {
-        const targetName =
-          spaces.find((s) => s.id === folderId)?.name ?? "Space";
-        toast.success(`Moved to ${targetName}.`);
-      } else {
-        toast.success("Removed from Space.");
+      void queryClient.cancelQueries({ queryKey: documentKeys.lists() });
+      void queryClient.cancelQueries({ queryKey: documentKeys.detail(doc.id) });
+
+      const listsSnapshot = snapshotDocumentLists(queryClient);
+      const prevDetail = queryClient.getQueryData<DocumentMetadata>(
+        documentKeys.detail(doc.id),
+      );
+      applyDocumentPatchToCache(queryClient, doc.id, { folderId }, doc);
+
+      const targetName = folderId
+        ? (spaces.find((s) => s.id === folderId)?.name ?? "Space")
+        : null;
+      const toastId = toast.success(
+        targetName ? `Moved to ${targetName}.` : "Removed from Space.",
+      );
+      return { listsSnapshot, prevDetail, toastId };
+    },
+    mutationFn: async ({
+      doc,
+      folderId,
+    }: {
+      doc: DocumentMetadata;
+      folderId: string | null;
+    }) => {
+      const resolvedFolderId = await resolveFolderId(folderId);
+      return docMutationQueueRef.current!.enqueue(
+        doc.id,
+        doc.version,
+        (expectedVersion) =>
+          updateDocumentDetails({
+            id: doc.id,
+            version: expectedVersion,
+            folderId: resolvedFolderId,
+          }),
+        (updated) => updated.version,
+      );
+    },
+    onSuccess: (updated) => {
+      const hasMore = docMutationQueueRef.current!.hasPending(updated.id);
+      reconcileServerDocumentInCache(queryClient, updated, hasMore);
+      if (!hasMore) {
+        void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       }
     },
-    onError: (err) => {
+    onError: (err, { doc }, ctx) => {
+      if (ctx) {
+        toast.dismiss(ctx.toastId);
+        if (!docMutationQueueRef.current!.hasPending(doc.id)) {
+          restoreDocumentLists(queryClient, ctx.listsSnapshot);
+          if (ctx.prevDetail !== undefined) {
+            queryClient.setQueryData(
+              documentKeys.detail(doc.id),
+              ctx.prevDetail,
+            );
+          }
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      void queryClient.invalidateQueries({
+        queryKey: documentKeys.detail(doc.id),
+      });
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
   const handlePrefetchSpace = useCallback(
     (spaceId: string | null) => {
-      if (!canFetch) return;
+      if (!canFetch || isTempSpaceId(spaceId)) return;
       void queryClient.prefetchInfiniteQuery({
         queryKey: documentKeys.list(debouncedSearch, spaceId),
         queryFn: ({ pageParam, signal }) =>
@@ -677,8 +917,8 @@ export function LibraryPage({
   );
 
   const replaceMutation = useMutation({
-    onMutate: async ({ target }) => {
-      await queryClient.cancelQueries({
+    onMutate: ({ target }) => {
+      void queryClient.cancelQueries({
         queryKey: documentKeys.detail(target.id),
       });
     },
@@ -690,14 +930,21 @@ export function LibraryPage({
       target: DocumentMetadata;
     }) => {
       const html = await readHtmlFile(file);
-      return replaceDocumentContent({
-        id: target.id,
-        version: target.version,
-        html,
-      });
+      return docMutationQueueRef.current!.enqueue(
+        target.id,
+        target.version,
+        (expectedVersion) =>
+          replaceDocumentContent({
+            id: target.id,
+            version: expectedVersion,
+            html,
+          }),
+        (updated) => updated.version,
+      );
     },
-    onSuccess: async (item) => {
-      queryClient.setQueryData(documentKeys.detail(item.id), item);
+    onSuccess: (item) => {
+      const hasMore = docMutationQueueRef.current!.hasPending(item.id);
+      reconcileServerDocumentInCache(queryClient, item, hasMore);
       onNavigate(
         {
           kind: "document",
@@ -707,7 +954,9 @@ export function LibraryPage({
         { replace: true },
       );
       setReloadNonce((n) => n + 1);
-      await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      if (!hasMore) {
+        void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      }
       toast.success("Document replaced.");
     },
     onError: (err) => {
@@ -716,12 +965,35 @@ export function LibraryPage({
   });
 
   const renameMutation = useMutation({
-    onMutate: async ({ target }) => {
-      await queryClient.cancelQueries({
+    onMutate: ({
+      target,
+      title,
+      filename,
+    }: {
+      target: DocumentMetadata;
+      title: string;
+      filename: string;
+    }) => {
+      setRenameOpen(false);
+      void queryClient.cancelQueries({
         queryKey: documentKeys.detail(target.id),
       });
+      void queryClient.cancelQueries({ queryKey: documentKeys.lists() });
+
+      const listsSnapshot = snapshotDocumentLists(queryClient);
+      const prevDetail = queryClient.getQueryData<DocumentMetadata>(
+        documentKeys.detail(target.id),
+      );
+      applyDocumentPatchToCache(
+        queryClient,
+        target.id,
+        { title, filename },
+        target,
+      );
+      const toastId = toast.success("Document details saved.");
+      return { listsSnapshot, prevDetail, toastId };
     },
-    mutationFn: async ({
+    mutationFn: ({
       target,
       title,
       filename,
@@ -730,96 +1002,218 @@ export function LibraryPage({
       title: string;
       filename: string;
     }) =>
-      updateDocumentDetails({
-        id: target.id,
-        version: target.version,
-        title,
-        filename,
-      }),
-    onSuccess: async (item) => {
-      setRenameOpen(false);
-      queryClient.setQueryData(documentKeys.detail(item.id), item);
-      await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
-      toast.success("Document details saved.");
+      docMutationQueueRef.current!.enqueue(
+        target.id,
+        target.version,
+        (expectedVersion) =>
+          updateDocumentDetails({
+            id: target.id,
+            version: expectedVersion,
+            title,
+            filename,
+          }),
+        (updated) => updated.version,
+      ),
+    onSuccess: (item) => {
+      const hasMore = docMutationQueueRef.current!.hasPending(item.id);
+      reconcileServerDocumentInCache(queryClient, item, hasMore);
+      if (!hasMore) {
+        void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      }
     },
-    onError: (err) => {
+    onError: (err, { target }, ctx) => {
+      if (ctx) {
+        toast.dismiss(ctx.toastId);
+        if (!docMutationQueueRef.current!.hasPending(target.id)) {
+          restoreDocumentLists(queryClient, ctx.listsSnapshot);
+          if (ctx.prevDetail !== undefined) {
+            queryClient.setQueryData(
+              documentKeys.detail(target.id),
+              ctx.prevDetail,
+            );
+          }
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      void queryClient.invalidateQueries({
+        queryKey: documentKeys.detail(target.id),
+      });
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
   const visibilityMutation = useMutation({
-    mutationFn: (target: DocumentMetadata) =>
-      updateDocumentDetails({
-        id: target.id,
-        version: target.version,
-        visibility: target.visibility === "unlisted" ? "private" : "unlisted",
-      }),
-    onSuccess: async (item) => {
-      queryClient.setQueryData(documentKeys.detail(item.id), item);
-      await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
-      toast.success(
-        item.visibility === "unlisted"
+    onMutate: (target: DocumentMetadata) => {
+      void queryClient.cancelQueries({
+        queryKey: documentKeys.detail(target.id),
+      });
+      void queryClient.cancelQueries({ queryKey: documentKeys.lists() });
+
+      const nextVisibility =
+        target.visibility === "unlisted" ? "private" : "unlisted";
+      const listsSnapshot = snapshotDocumentLists(queryClient);
+      const prevDetail = queryClient.getQueryData<DocumentMetadata>(
+        documentKeys.detail(target.id),
+      );
+      applyDocumentPatchToCache(
+        queryClient,
+        target.id,
+        { visibility: nextVisibility },
+        target,
+      );
+      const toastId = toast.success(
+        nextVisibility === "unlisted"
           ? "Unlisted share link enabled."
           : "Document set to private.",
       );
+      return { listsSnapshot, prevDetail, toastId };
     },
-    onError: (err) => {
+    mutationFn: (target: DocumentMetadata) =>
+      docMutationQueueRef.current!.enqueue(
+        target.id,
+        target.version,
+        (expectedVersion) =>
+          updateDocumentDetails({
+            id: target.id,
+            version: expectedVersion,
+            visibility:
+              target.visibility === "unlisted" ? "private" : "unlisted",
+          }),
+        (updated) => updated.version,
+      ),
+    onSuccess: (item) => {
+      const hasMore = docMutationQueueRef.current!.hasPending(item.id);
+      reconcileServerDocumentInCache(queryClient, item, hasMore);
+      if (!hasMore) {
+        void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      }
+    },
+    onError: (err, target, ctx) => {
+      if (ctx) {
+        toast.dismiss(ctx.toastId);
+        if (!docMutationQueueRef.current!.hasPending(target.id)) {
+          restoreDocumentLists(queryClient, ctx.listsSnapshot);
+          if (ctx.prevDetail !== undefined) {
+            queryClient.setQueryData(
+              documentKeys.detail(target.id),
+              ctx.prevDetail,
+            );
+          }
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      void queryClient.invalidateQueries({
+        queryKey: documentKeys.detail(target.id),
+      });
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
   const deleteMutation = useMutation({
-    onMutate: async (target) => {
-      await queryClient.cancelQueries({
+    onMutate: (target: DocumentMetadata) => {
+      setDeleteOpen(false);
+      void queryClient.cancelQueries({
         queryKey: documentKeys.detail(target.id),
       });
+      void queryClient.cancelQueries({ queryKey: documentKeys.lists() });
+
+      const listsSnapshot = snapshotDocumentLists(queryClient);
+      const prevDetail = queryClient.getQueryData<DocumentMetadata>(
+        documentKeys.detail(target.id),
+      );
+      const prevRoute = route;
+      const wasSelected = selectedId === target.id;
+
+      removeDocumentFromCache(queryClient, target.id);
+      clearDocumentZoom(target.id);
+      if (wasSelected) {
+        onNavigate({ kind: "home" }, { replace: true });
+      }
+      return { listsSnapshot, prevDetail, prevRoute, wasSelected };
     },
     mutationFn: (target: DocumentMetadata) =>
-      deleteDocument({ id: target.id, version: target.version }),
-    onSuccess: async (_, target) => {
-      setDeleteOpen(false);
-      onNavigate({ kind: "home" }, { replace: true });
-      clearDocumentZoom(target.id);
-      queryClient.removeQueries({ queryKey: documentKeys.detail(target.id) });
-      await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      docMutationQueueRef.current!.enqueue(
+        target.id,
+        target.version,
+        (expectedVersion) =>
+          deleteDocument({ id: target.id, version: expectedVersion }),
+      ),
+    onSuccess: (_, target) => {
+      docMutationQueueRef.current!.clear(target.id);
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       toast.success("Document deleted.");
     },
-    onError: (err) => {
+    onError: (err, target, ctx) => {
+      if (ctx) {
+        restoreDocumentLists(queryClient, ctx.listsSnapshot);
+        if (ctx.prevDetail !== undefined) {
+          queryClient.setQueryData(
+            documentKeys.detail(target.id),
+            ctx.prevDetail,
+          );
+        }
+        if (ctx.wasSelected) {
+          onNavigate(ctx.prevRoute, { replace: true });
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
   const deleteStateMutation = useMutation({
+    onMutate: (target: DocumentStateSummary) => {
+      setDeleteStateTarget(null);
+      void queryClient.cancelQueries({
+        queryKey: documentKeys.states(target.documentId),
+      });
+      const prevStates = queryClient.getQueryData<DocumentStateList>(
+        documentKeys.states(target.documentId),
+      );
+      const prevRoute = route;
+      const wasSelectedState =
+        selectedStateId === target.id && selectedId === target.documentId;
+
+      removeDocumentStateFromCache(queryClient, target.documentId, target.id);
+      if (wasSelectedState && selectedId) {
+        onNavigate(
+          { kind: "document", documentId: selectedId },
+          { replace: true },
+        );
+      }
+      return { prevStates, prevRoute, wasSelectedState };
+    },
     mutationFn: (target: DocumentStateSummary) =>
       deleteDocumentState({
         documentId: target.documentId,
         stateId: target.id,
         version: target.version,
       }),
-    onSuccess: async (_, target) => {
-      setDeleteStateTarget(null);
-      if (selectedStateId === target.id && selectedId) {
-        onNavigate(
-          { kind: "document", documentId: selectedId },
-          { replace: true },
-        );
-      }
-      await queryClient.invalidateQueries({
+    onSuccess: (_, target) => {
+      void queryClient.invalidateQueries({
         queryKey: documentKeys.states(target.documentId),
       });
       toast.success("Cloud synced version deleted.");
     },
-    onError: (err) => {
+    onError: (err, target, ctx) => {
+      if (ctx) {
+        if (ctx.prevStates !== undefined) {
+          queryClient.setQueryData(
+            documentKeys.states(target.documentId),
+            ctx.prevStates,
+          );
+        }
+        if (ctx.wasSelectedState) {
+          onNavigate(ctx.prevRoute, { replace: true });
+        }
+      }
+      void queryClient.invalidateQueries({
+        queryKey: documentKeys.states(target.documentId),
+      });
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
 
-  const {
-    hasNextPage,
-    isFetchingNextPage,
-    fetchNextPage,
-    refetch: refetchList,
-  } = listQuery;
   const { refetch: refetchStates } = statesQuery;
 
   const handleSelect = useCallback(
@@ -1019,21 +1413,15 @@ export function LibraryPage({
   }, [settingsOpen, settingsSection, insightsOpen, selected?.title]);
 
   const handleRefresh = useCallback(() => {
-    void refetchList();
+    void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
     void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
-  }, [refetchList, queryClient]);
+  }, [queryClient]);
 
   const handleRefreshStates = useCallback(() => {
     if (selectedId) {
       void refetchStates();
     }
   }, [refetchStates, selectedId]);
-
-  const handleLoadMore = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
-      void fetchNextPage();
-    }
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const handleCopy = useCallback(
     async (field: "viewUrl" | "id") => {
@@ -1149,6 +1537,7 @@ export function LibraryPage({
           collapsed={collapsed}
           isMobile={isMobile}
           animate={animateLayout}
+          canFetch={canFetch}
           documents={documents}
           spaces={spaces}
           activeSpaceId={activeSpaceId}
@@ -1156,10 +1545,8 @@ export function LibraryPage({
           insightsOpen={insightsOpen}
           settingsSection={settingsSection}
           search={searchInput}
+          debouncedSearch={debouncedSearch}
           onSearchChange={setSearchInput}
-          hasNextPage={Boolean(listQuery.hasNextPage)}
-          isLoadingDocuments={listQuery.isPending}
-          isFetchingNextPage={listQuery.isFetchingNextPage}
           isRefreshing={listQuery.isRefetching}
           isUploading={uploadMutation.isPending}
           session={session}
@@ -1168,7 +1555,6 @@ export function LibraryPage({
           onSelect={handleSelect}
           onPrefetch={handlePrefetch}
           onOpenInsights={handleOpenInsights}
-          onLoadMore={handleLoadMore}
           onOpenCommandMenu={() => setCommandOpen(true)}
           onToggleSidebar={toggleSidebar}
           onUpload={handleTriggerUpload}
@@ -1490,7 +1876,7 @@ export function LibraryPage({
       <RenameDialog
         open={renameOpen}
         document={selected}
-        isPending={renameMutation.isPending}
+        isPending={false}
         onOpenChange={setRenameOpen}
         onSubmit={({ title, filename }) => {
           if (selected) {
@@ -1502,7 +1888,7 @@ export function LibraryPage({
       <DeleteDialog
         open={deleteOpen}
         document={selected}
-        isPending={deleteMutation.isPending}
+        isPending={false}
         onOpenChange={setDeleteOpen}
         onConfirm={() => {
           if (selected) deleteMutation.mutate(selected);
@@ -1512,7 +1898,7 @@ export function LibraryPage({
       <DeleteStateDialog
         open={Boolean(deleteStateTarget)}
         state={deleteStateTarget ?? undefined}
-        isPending={deleteStateMutation.isPending}
+        isPending={false}
         onOpenChange={(open) => {
           if (!open) setDeleteStateTarget(null);
         }}
@@ -1523,7 +1909,7 @@ export function LibraryPage({
 
       <CreateSpaceDialog
         open={createSpaceOpen}
-        isPending={createSpaceMutation.isPending}
+        isPending={false}
         onOpenChange={setCreateSpaceOpen}
         onSubmit={(values) => createSpaceMutation.mutate(values)}
       />
@@ -1531,7 +1917,7 @@ export function LibraryPage({
       <RenameSpaceDialog
         open={Boolean(renameSpaceTarget)}
         space={renameSpaceTarget ?? undefined}
-        isPending={renameSpaceMutation.isPending}
+        isPending={false}
         onOpenChange={(open) => {
           if (!open) setRenameSpaceTarget(null);
         }}
@@ -1549,7 +1935,7 @@ export function LibraryPage({
       <DeleteSpaceDialog
         open={Boolean(deleteSpaceTarget)}
         space={deleteSpaceTarget ?? undefined}
-        isPending={deleteSpaceMutation.isPending}
+        isPending={false}
         onOpenChange={(open) => {
           if (!open) setDeleteSpaceTarget(null);
         }}
@@ -1564,12 +1950,16 @@ export function LibraryPage({
         open={Boolean(moveDocTarget)}
         document={moveDocTarget ?? undefined}
         spaces={spaces}
-        isPending={moveToSpaceMutation.isPending}
+        isPending={false}
         onOpenChange={(open) => {
           if (!open) setMoveDocTarget(null);
         }}
         onSelectSpace={(folderId) => {
           if (moveDocTarget) {
+            if (moveDocTarget.folderId === folderId) {
+              setMoveDocTarget(null);
+              return;
+            }
             moveToSpaceMutation.mutate({ doc: moveDocTarget, folderId });
           }
         }}
@@ -1606,7 +1996,12 @@ export function LibraryPage({
                 : ""
             }
             onOpenChange={setShareOpen}
-            onUpdated={() => undefined}
+            onUpdated={(updated) => {
+              docMutationQueueRef.current!.recordVersion(
+                updated.id,
+                updated.version,
+              );
+            }}
             onOpenUpgrade={handleOpenUpgrade}
           />
         </Suspense>

@@ -19,7 +19,10 @@ interface SpaceSwitcherProps {
   onSelectSpace: (spaceId: string | null) => void;
   onPrefetchSpace?: (spaceId: string | null) => void;
   onCreateSpace: () => void;
-  onDropDocumentOnSpace?: (documentId: string, targetSpaceId: string | null) => void;
+  onDropDocumentOnSpace?: (
+    documentId: string,
+    targetSpaceId: string | null,
+  ) => void;
 }
 
 interface TooltipState {
@@ -128,9 +131,7 @@ export function SpaceSwitcher({
           const isHighlighted = highlightedKey === itemKey;
           const showIcon = Boolean(item.icon) && !isDragOver && isHighlighted;
           const dropHint =
-            item.id === null
-              ? "Remove from space"
-              : `Move to ${item.name}`;
+            item.id === null ? "Remove from space" : `Move to ${item.name}`;
 
           return (
             <button
@@ -150,6 +151,9 @@ export function SpaceSwitcher({
                   : undefined
               }
               onClick={() => onSelectSpace(item.id)}
+              onPointerDown={() => {
+                if (!isActive) onPrefetchSpace?.(item.id);
+              }}
               onKeyDown={(event) => handleKeyDown(event, index)}
               onMouseEnter={(event) => {
                 setHoveredKey(itemKey);
@@ -202,24 +206,22 @@ export function SpaceSwitcher({
               <span
                 aria-hidden="true"
                 className={cn(
-                  "pointer-events-none block rounded-full transition-all duration-150 ease-out will-change-transform",
+                  "pointer-events-none block h-[9px] w-[9px] rounded-full transition-[transform,opacity,background-color,box-shadow] duration-150 ease-out will-change-transform",
                   isDragOver
-                    ? "h-3 w-3 bg-primary opacity-100 ring-2 ring-primary/35 ring-offset-1 ring-offset-surface"
+                    ? "scale-[1.33] bg-primary opacity-100 ring-2 ring-primary/35 ring-offset-1 ring-offset-surface"
                     : showIcon
-                      ? "h-[5.5px] w-[5.5px] scale-50 bg-muted-foreground/45 opacity-0"
+                      ? "scale-[0.45] bg-muted-foreground/45 opacity-0"
                       : isHighlighted
-                        ? "h-[9px] w-[9px] scale-100 bg-foreground opacity-100 shadow-[0_0_0_1px_color-mix(in_srgb,var(--foreground)_15%,transparent)]"
-                        : "h-[5.5px] w-[5.5px] scale-100 bg-muted-foreground/45 opacity-100",
+                        ? "scale-100 bg-foreground opacity-100 shadow-[0_0_0_1px_color-mix(in_srgb,var(--foreground)_15%,transparent)]"
+                        : "scale-[0.61] bg-muted-foreground/45 opacity-100",
                 )}
               />
               {item.icon ? (
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "pointer-events-none absolute inset-0 flex items-center justify-center text-foreground transition-all duration-150 ease-out will-change-transform",
-                    showIcon
-                      ? "scale-100 opacity-100"
-                      : "scale-50 opacity-0",
+                    "pointer-events-none absolute inset-0 flex items-center justify-center text-foreground transition-[transform,opacity] duration-150 ease-out will-change-transform",
+                    showIcon ? "scale-100 opacity-100" : "scale-50 opacity-0",
                   )}
                 >
                   <SpaceIcon

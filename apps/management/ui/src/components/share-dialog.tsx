@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { documentKeys, updateDocumentDetails } from "@/lib/api";
+import { applyDocumentPatchToCache } from "@/lib/optimistic-cache";
 import { formatDateTime } from "@/lib/utils";
 
 interface ShareDialogProps {
@@ -83,9 +84,9 @@ function ShareDialogForm({
       }
       return updateDocumentDetails(payload);
     },
-    onSuccess: async (updated) => {
-      queryClient.setQueryData(documentKeys.detail(updated.id), updated);
-      await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+    onSuccess: (updated) => {
+      applyDocumentPatchToCache(queryClient, updated.id, updated, updated);
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       onUpdated(updated);
       toast.success("Share settings updated.");
       onClose();

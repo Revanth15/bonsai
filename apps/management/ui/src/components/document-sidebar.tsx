@@ -1,8 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  useInfiniteQuery,
+  useQueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import {
   ArrowLeft,
   BarChart3,
-  Folder,
   FolderInput,
   Pencil,
   Plus,
@@ -11,6 +23,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type {
+  DocumentList,
   DocumentMetadata,
   FolderRecord,
   SessionResponse,
@@ -23,6 +36,7 @@ import { Button } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import { useDismissable } from "@/hooks/use-dismissable";
 import type { Theme } from "@/hooks/use-theme";
+import { documentKeys, listDocuments } from "@/lib/api";
 import {
   SETTINGS_NAV_GROUPS,
   type SettingsSectionId,
@@ -35,6 +49,7 @@ interface DocumentSidebarProps {
   collapsed: boolean;
   isMobile: boolean;
   animate: boolean;
+  canFetch: boolean;
   documents: DocumentMetadata[];
   spaces: FolderRecord[];
   activeSpaceId: string | null;
@@ -42,10 +57,8 @@ interface DocumentSidebarProps {
   insightsOpen?: boolean;
   settingsSection?: SettingsSectionId;
   search: string;
+  debouncedSearch: string;
   onSearchChange: (value: string) => void;
-  hasNextPage: boolean;
-  isLoadingDocuments: boolean;
-  isFetchingNextPage: boolean;
   isRefreshing: boolean;
   isUploading: boolean;
   session: SessionResponse | null;
@@ -54,7 +67,6 @@ interface DocumentSidebarProps {
   onSelect: (doc: DocumentMetadata) => void;
   onPrefetch?: (doc: DocumentMetadata) => void;
   onOpenInsights: () => void;
-  onLoadMore: () => void;
   onOpenCommandMenu: () => void;
   onToggleSidebar: () => void;
   onUpload: () => void;
@@ -203,9 +215,7 @@ function SettingsSidebarContent({
                     return (
                       <button
                         key={item.id}
-                        id={
-                          activeIds ? `settings-nav-${item.id}` : undefined
-                        }
+                        id={activeIds ? `settings-nav-${item.id}` : undefined}
                         type="button"
                         aria-current={active ? "page" : undefined}
                         onClick={() => onSelectSettingsSection(item.id)}
@@ -251,11 +261,349 @@ function SettingsSidebarContent({
   );
 }
 
+function getPaneOffsetLeft(track: HTMLDivElement, index: number): number {
+  const child = track.children[index] as HTMLElement | undefined;
+  if (child) return child.offsetLeft;
+  return index * track.clientWidth;
+}
+
+interface SpacePaneProps {
+  space: FolderRecord | null;
+  canFetch: boolean;
+  shouldFetch: boolean;
+  search: string;
+  debouncedSearch: string;
+  activeIds: boolean;
+  isActiveSpace: boolean;
+  selectedId?: string;
+  insightsOpen?: boolean;
+  spaceById: Map<string, FolderRecord>;
+  onSelect: (doc: DocumentMetadata) => void;
+  onPrefetch?: (doc: DocumentMetadata) => void;
+  onSelectSpace: (spaceId: string | null) => void;
+  onRenameSpace: (space: FolderRecord) => void;
+  onDeleteSpace: (space: FolderRecord) => void;
+  onOpenMoveDocumentDialog: (doc: DocumentMetadata) => void;
+  onDragStartDoc: (doc: DocumentMetadata) => void;
+  onDragEndDoc: () => void;
+}
+
+const SpacePane = memo(function SpacePane({
+  space,
+  canFetch,
+  shouldFetch,
+  search,
+  debouncedSearch,
+  activeIds,
+  isActiveSpace,
+  selectedId,
+  insightsOpen,
+  spaceById,
+  onSelect,
+  onPrefetch,
+  onSelectSpace,
+  onRenameSpace,
+  onDeleteSpace,
+  onOpenMoveDocumentDialog,
+  onDragStartDoc,
+  onDragEndDoc,
+}: SpacePaneProps) {
+  const queryClient = useQueryClient();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const spaceId = space?.id ?? null;
+
+  const listQuery = useInfiniteQuery({
+    queryKey: documentKeys.list(debouncedSearch, spaceId),
+    queryFn: ({ pageParam, signal }) =>
+      listDocuments(debouncedSearch, pageParam, signal, spaceId),
+    enabled: canFetch && shouldFetch,
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
+
+  // Project matching documents from the cached "All Documents" list so adjacent
+  // spaces render their real contents immediately as you swipe with zero flash.
+  const cachedAllData =
+    spaceId !== null && !listQuery.data
+      ? queryClient.getQueryData<InfiniteData<DocumentList>>(
+          documentKeys.list(debouncedSearch, null),
+        )
+      : undefined;
+
+  const fallbackFromAll = useMemo(() => {
+    if (!cachedAllData || spaceId === null) return null;
+    const allDocs = cachedAllData.pages.flatMap((page) => page.documents);
+    const matching = allDocs.filter((doc) => doc.folderId === spaceId);
+    const allComplete =
+      !cachedAllData.pages[cachedAllData.pages.length - 1]?.nextCursor;
+    if (matching.length > 0 || allComplete) {
+      return matching;
+    }
+    return null;
+  }, [cachedAllData, spaceId]);
+
+  const documents = useMemo(() => {
+    if (listQuery.data) {
+      return listQuery.data.pages.flatMap((page) => page.documents);
+    }
+    return fallbackFromAll ?? [];
+  }, [listQuery.data, fallbackFromAll]);
+
+  const hasNextPage = Boolean(listQuery.hasNextPage);
+  const isFetchingNextPage = listQuery.isFetchingNextPage;
+  const { fetchNextPage } = listQuery;
+  const isLoadingDocuments =
+    canFetch &&
+    !listQuery.data &&
+    !listQuery.isError &&
+    fallbackFromAll === null;
+
+  useEffect(() => {
+    if (!isActiveSpace || !hasNextPage || isFetchingNextPage) return;
+    const sentinel = sentinelRef.current;
+    const root = scrollRef.current;
+    if (!sentinel || !root) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void fetchNextPage();
+        }
+      },
+      { root, rootMargin: "160px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [isActiveSpace, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const bindActiveIds = activeIds && isActiveSpace;
+  const countLabel = documents.length
+    ? `${documents.length}${hasNextPage ? "+" : ""}`
+    : "";
+
+  return (
+    <div
+      id={bindActiveIds ? "library-scroll" : undefined}
+      ref={scrollRef}
+      data-space-id={spaceId ?? "__all__"}
+      aria-hidden={!isActiveSpace}
+      inert={!isActiveSpace}
+      className="space-carousel-pane library-scroll px-2 pt-0.5 pb-[108px]"
+    >
+      <div className="group/space-hdr flex items-center justify-between gap-1.5 px-2 pt-0.5 pb-1.5">
+        <span className="flex min-w-0 items-center gap-1.5">
+          {space ? (
+            <span className="inline-flex shrink-0 items-center justify-center text-primary-text">
+              <SpaceIcon
+                icon={space.icon}
+                className="h-3 w-3"
+                emojiClassName="text-[12px] leading-none"
+                showFallbackFolder
+              />
+            </span>
+          ) : null}
+          <span
+            data-testid={bindActiveIds ? "active-space-name" : undefined}
+            className="truncate text-[10.5px] font-semibold tracking-[0.7px] text-muted-foreground uppercase"
+          >
+            {space ? space.name : "Documents"}
+          </span>
+        </span>
+
+        <div className="flex shrink-0 items-center gap-1">
+          {space ? (
+            <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/space-hdr:opacity-100 focus-within:opacity-100">
+              <button
+                type="button"
+                aria-label={`Edit ${space.name}`}
+                title="Edit Space name & icon"
+                onClick={() => onRenameSpace(space)}
+                className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+              >
+                <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete ${space.name}`}
+                title="Delete Space"
+                onClick={() => onDeleteSpace(space)}
+                className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-bg hover:text-destructive"
+              >
+                <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
+          <span
+            id={bindActiveIds ? "count" : undefined}
+            className="text-[10.5px] font-medium text-muted-foreground tabular-nums"
+          >
+            {countLabel}
+          </span>
+        </div>
+      </div>
+
+      <div
+        id={bindActiveIds ? "documents" : undefined}
+        className="flex flex-col gap-0.5"
+      >
+        {isLoadingDocuments ? (
+          <div
+            aria-busy="true"
+            aria-label="Loading documents"
+            className="flex flex-col gap-1.5 px-1 py-1"
+          >
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div
+                key={index}
+                className="flex flex-col gap-1.5 rounded-[7px] border border-transparent px-2 py-2"
+              >
+                <div className="flex items-center gap-2">
+                  <div className="skeleton-block h-5 w-6 shrink-0 rounded-[4px]" />
+                  <div
+                    className="skeleton-block h-3.5 rounded-md"
+                    style={{ width: `${62 + ((index * 17) % 28)}%` }}
+                  />
+                </div>
+                <div className="skeleton-block ml-8 h-2.5 w-24 rounded-md" />
+              </div>
+            ))}
+          </div>
+        ) : documents.length === 0 ? (
+          <div className="px-3 py-8 text-center">
+            <p className="m-0 text-[12.5px] leading-[1.6] text-muted-foreground">
+              {search
+                ? space
+                  ? `No matching files in ${space.name}.`
+                  : "No matching documents."
+                : space
+                  ? `No files in ${space.name} yet. Upload here or drag a file onto this Space dot.`
+                  : "Your library is ready. Upload an HTML or quiz JSON file to get started."}
+            </p>
+            {space && search ? (
+              <button
+                type="button"
+                onClick={() => onSelectSpace(null)}
+                className="mt-2 cursor-pointer border-0 bg-transparent text-[12px] font-medium text-primary-text hover:underline"
+              >
+                Search all spaces
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          documents.map((item) => {
+            const active = item.id === selectedId && !insightsOpen;
+            const isQuiz = item.kind === "quiz";
+            const itemSpace =
+              !space && item.folderId
+                ? spaceById.get(item.folderId)
+                : undefined;
+            return (
+              <div
+                key={item.id}
+                draggable
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(
+                    "application/x-bonsai-doc-id",
+                    item.id,
+                  );
+                  event.dataTransfer.setData("text/plain", item.id);
+                  event.dataTransfer.effectAllowed = "move";
+                  onDragStartDoc(item);
+                }}
+                onDragEnd={onDragEndDoc}
+                className="group/doc relative"
+              >
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelect(item)}
+                  onMouseEnter={() => onPrefetch?.(item)}
+                  onFocus={() => onPrefetch?.(item)}
+                  className={cn(
+                    "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[9px] pr-8 text-left whitespace-normal transition-colors",
+                    active
+                      ? "border-border-strong bg-surface-active"
+                      : "border-transparent bg-transparent hover:bg-surface-elevated",
+                  )}
+                >
+                  <span className="flex items-center gap-[9px] text-[12.5px] leading-[1.35] font-medium [overflow-wrap:anywhere] text-foreground">
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[10px] leading-none",
+                        active || isQuiz
+                          ? "border-primary-border bg-primary-soft text-primary-text"
+                          : "border-border bg-surface-elevated text-secondary",
+                      )}
+                    >
+                      {isQuiz ? "Q" : "</>"}
+                    </span>
+                    <span>{item.title}</span>
+                  </span>
+                  <div className="mt-1 ml-[34px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground">
+                    <span>
+                      {isQuiz && item.questionCount !== null
+                        ? `${item.questionCount} Qs`
+                        : formatBytes(item.sizeBytes)}{" "}
+                      · {formatDate(item.updatedAt)}
+                    </span>
+                    {itemSpace ? (
+                      <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
+                        <SpaceIcon
+                          icon={itemSpace.icon}
+                          className="h-2.5 w-2.5 shrink-0 opacity-75"
+                          emojiClassName="text-[10px] leading-none"
+                          showFallbackFolder
+                        />
+                        <span className="truncate">{itemSpace.name}</span>
+                      </span>
+                    ) : null}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  aria-label={`Move ${item.title} to a Space`}
+                  title="Move to Space"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenMoveDocumentDialog(item);
+                  }}
+                  className="absolute top-2 right-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity group-hover/doc:opacity-100 hover:bg-surface-hover hover:text-foreground focus:opacity-100"
+                >
+                  <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <Button
+        id={bindActiveIds ? "more" : undefined}
+        type="button"
+        hidden={!hasNextPage}
+        disabled={isFetchingNextPage}
+        onClick={() => void fetchNextPage()}
+        className="mt-2 w-full text-[11.5px]! text-secondary!"
+      >
+        {isFetchingNextPage ? "Loading…" : "Load more"}
+      </Button>
+      <div
+        id={bindActiveIds ? "sentinel" : undefined}
+        ref={sentinelRef}
+        className="h-px w-full"
+      />
+    </div>
+  );
+});
+
 function SidebarContent({
   mode,
   variant,
   activeIds,
   isVisible,
+  canFetch,
   documents,
   spaces,
   activeSpaceId,
@@ -263,10 +611,8 @@ function SidebarContent({
   insightsOpen,
   settingsSection,
   search,
+  debouncedSearch,
   onSearchChange,
-  hasNextPage,
-  isLoadingDocuments,
-  isFetchingNextPage,
   isRefreshing,
   isUploading,
   session,
@@ -275,7 +621,6 @@ function SidebarContent({
   onSelect,
   onPrefetch,
   onOpenInsights,
-  onLoadMore,
   onOpenCommandMenu,
   onToggleSidebar,
   onUpload,
@@ -295,49 +640,40 @@ function SidebarContent({
   onSignOut,
   onAccountMenuOpenChange,
 }: SidebarContentProps) {
-  const swipeAreaRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const draggedDocRef = useRef<DocumentMetadata | null>(null);
   const isDocked = variant === "docked";
 
-  const spaceOrder = useMemo<Array<string | null>>(
-    () => [null, ...spaces.map((f) => f.id)],
+  const spacePanes = useMemo<Array<FolderRecord | null>>(
+    () => [null, ...spaces],
     [spaces],
+  );
+  const spaceOrder = useMemo<Array<string | null>>(
+    () => spacePanes.map((s) => s?.id ?? null),
+    [spacePanes],
   );
   const activeSpaceIndex = useMemo(() => {
     const idx = spaceOrder.indexOf(activeSpaceId);
     return idx === -1 ? 0 : idx;
   }, [spaceOrder, activeSpaceId]);
-  const activeSpace = useMemo(
-    () =>
-      activeSpaceId
-        ? (spaces.find((f) => f.id === activeSpaceId) ?? null)
-        : null,
-    [spaces, activeSpaceId],
-  );
   const spaceById = useMemo(
     () => new Map(spaces.map((f) => [f.id, f])),
     [spaces],
   );
 
-  // Track directional slide animation when switching Spaces (via swipe or dot click).
-  const prevSpaceIndexRef = useRef(activeSpaceIndex);
-  const [slideDir, setSlideDir] = useState<"left" | "right" | null>(null);
-  const [swipeDragX, setSwipeDragX] = useState(0);
+  // Visual active space updates live as you swipe past the 50% midpoint,
+  // giving instant Arc-like dot feedback before scroll momentum settles.
+  const [visualSpaceId, setVisualSpaceId] = useState<string | null>(
+    activeSpaceId,
+  );
   const [isDraggingDoc, setIsDraggingDoc] = useState(false);
 
-  useEffect(() => {
-    if (prevSpaceIndexRef.current !== activeSpaceIndex) {
-      setSlideDir(
-        activeSpaceIndex > prevSpaceIndexRef.current ? "right" : "left",
-      );
-      prevSpaceIndexRef.current = activeSpaceIndex;
-      const timer = setTimeout(() => setSlideDir(null), 220);
-      return () => clearTimeout(timer);
-    }
-  }, [activeSpaceIndex]);
+  const visualIndex = useMemo(() => {
+    const idx = spaceOrder.indexOf(visualSpaceId);
+    return idx === -1 ? activeSpaceIndex : idx;
+  }, [spaceOrder, visualSpaceId, activeSpaceIndex]);
+  const resolvedVisualSpaceId = spaceOrder[visualIndex] ?? null;
 
-  // Two-finger horizontal trackpad swipe & touch swipe between Spaces.
   const spaceOrderRef = useRef(spaceOrder);
   const activeSpaceIndexRef = useRef(activeSpaceIndex);
   const onSelectSpaceRef = useRef(onSelectSpace);
@@ -345,193 +681,248 @@ function SidebarContent({
   activeSpaceIndexRef.current = activeSpaceIndex;
   onSelectSpaceRef.current = onSelectSpace;
 
-  useEffect(() => {
-    if (mode !== "library") return;
-    const el = swipeAreaRef.current;
-    if (!el) return;
+  const syncedIndexRef = useRef(activeSpaceIndex);
+  const prevActiveSpaceIdRef = useRef(activeSpaceId);
+  const hasMountedCarouselRef = useRef(false);
+  const animFrameRef = useRef<number | null>(null);
+  const isProgrammaticRef = useRef(false);
 
-    let accumX = 0;
-    let locked = false;
-    let lastSwitchAt = 0;
-    let lastAbsDeltaX = 0;
-    let unlockTimer: ReturnType<typeof setTimeout> | null = null;
-    let resetAccumTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const clearTimers = () => {
-      if (unlockTimer) {
-        clearTimeout(unlockTimer);
-        unlockTimer = null;
+  const cancelProgrammaticScroll = useCallback(() => {
+    if (animFrameRef.current !== null) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    if (isProgrammaticRef.current) {
+      isProgrammaticRef.current = false;
+      const track = carouselRef.current;
+      if (track) {
+        track.style.scrollSnapType = "";
       }
-      if (resetAccumTimer) {
-        clearTimeout(resetAccumTimer);
-        resetAccumTimer = null;
+    }
+  }, []);
+
+  const scrollToIndex = useCallback(
+    (index: number, behavior: "instant" | "smooth") => {
+      const track = carouselRef.current;
+      if (!track) return;
+      const width = track.clientWidth;
+      if (width <= 0) return;
+
+      cancelProgrammaticScroll();
+
+      const targetLeft = getPaneOffsetLeft(track, index);
+      syncedIndexRef.current = index;
+
+      if (
+        behavior === "instant" ||
+        Math.abs(track.scrollLeft - targetLeft) < 1 ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        track.scrollLeft = targetLeft;
+        return;
       }
-    };
 
-    const scheduleUnlock = () => {
-      if (unlockTimer) clearTimeout(unlockTimer);
-      unlockTimer = setTimeout(() => {
-        locked = false;
-        accumX = 0;
-        lastAbsDeltaX = 0;
-        setSwipeDragX(0);
-      }, 160);
-    };
+      const startLeft = track.scrollLeft;
+      const delta = targetLeft - startLeft;
+      const paneSteps = Math.max(1, Math.abs(delta) / width);
+      const duration = Math.min(340, 210 + (paneSteps - 1) * 55);
+      const startTime = performance.now();
 
-    const handleWheel = (event: WheelEvent) => {
-      const order = spaceOrderRef.current;
-      if (order.length <= 1) return;
+      isProgrammaticRef.current = true;
+      track.style.scrollSnapType = "none";
 
-      const absX = Math.abs(event.deltaX);
-      const absY = Math.abs(event.deltaY);
-      // Only intercept clearly horizontal 2-finger trackpad gestures.
-      if (absX <= absY || absX < 2) return;
+      const tick = (now: number) => {
+        const elapsed = now - startTime;
+        const progress = Math.min(1, elapsed / duration);
+        const eased = 1 - Math.pow(1 - progress, 4);
+        track.scrollLeft = startLeft + delta * eased;
 
-      // Prevent macOS Chrome/Safari browser back/forward history swipe.
-      event.preventDefault();
-
-      if (locked) {
-        const elapsed = Date.now() - lastSwitchAt;
-        // Allow an intentional rapid second swipe if delta spikes clearly after deceleration.
-        if (elapsed > 200 && absX > Math.max(18, lastAbsDeltaX * 1.9)) {
-          locked = false;
-          accumX = 0;
+        if (progress < 1) {
+          animFrameRef.current = requestAnimationFrame(tick);
         } else {
-          lastAbsDeltaX = absX;
-          scheduleUnlock();
-          return;
+          track.scrollLeft = targetLeft;
+          track.style.scrollSnapType = "";
+          isProgrammaticRef.current = false;
+          animFrameRef.current = null;
         }
-      }
+      };
 
-      const currentIdx = activeSpaceIndexRef.current;
-      const nextAccumX = accumX + event.deltaX;
-      const atStart = currentIdx === 0 && nextAccumX < 0;
-      const atEnd = currentIdx === order.length - 1 && nextAccumX > 0;
-      if (atStart || atEnd) {
-        accumX = 0;
-        setSwipeDragX(0);
-        return;
-      }
-
-      lastAbsDeltaX = absX;
-      accumX = nextAccumX;
-
-      const clamped = Math.max(-28, Math.min(28, -accumX * 0.45));
-      setSwipeDragX(clamped);
-
-      if (resetAccumTimer) clearTimeout(resetAccumTimer);
-      resetAccumTimer = setTimeout(() => {
-        accumX = 0;
-        setSwipeDragX(0);
-      }, 150);
-
-      const threshold = 44;
-      if (Math.abs(accumX) >= threshold) {
-        const step = accumX > 0 ? 1 : -1;
-        const targetIdx = currentIdx + step;
-        if (targetIdx >= 0 && targetIdx < order.length) {
-          onSelectSpaceRef.current(order[targetIdx]);
-        }
-        accumX = 0;
-        setSwipeDragX(0);
-        locked = true;
-        lastSwitchAt = Date.now();
-        scheduleUnlock();
-      }
-    };
-
-    let touchStartX = 0;
-    let touchStartY = 0;
-    let touchSwiping: boolean | null = null;
-
-    const handleTouchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1) return;
-      touchStartX = event.touches[0].clientX;
-      touchStartY = event.touches[0].clientY;
-      touchSwiping = null;
-    };
-
-    const handleTouchMove = (event: TouchEvent) => {
-      if (event.touches.length !== 1 || spaceOrderRef.current.length <= 1) {
-        return;
-      }
-      const dx = event.touches[0].clientX - touchStartX;
-      const dy = event.touches[0].clientY - touchStartY;
-      if (touchSwiping === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
-        touchSwiping = Math.abs(dx) > Math.abs(dy);
-      }
-      if (!touchSwiping) return;
-      const currentIdx = activeSpaceIndexRef.current;
-      const order = spaceOrderRef.current;
-      const atStart = currentIdx === 0 && dx > 0;
-      const atEnd = currentIdx === order.length - 1 && dx < 0;
-      if (atStart || atEnd) {
-        setSwipeDragX(0);
-        return;
-      }
-      setSwipeDragX(Math.max(-32, Math.min(32, dx * 0.4)));
-    };
-
-    const handleTouchEnd = (event: TouchEvent) => {
-      if (!touchSwiping) {
-        setSwipeDragX(0);
-        return;
-      }
-      const dx = (event.changedTouches[0]?.clientX ?? touchStartX) - touchStartX;
-      setSwipeDragX(0);
-      touchSwiping = null;
-      if (Math.abs(dx) < 42) return;
-      const order = spaceOrderRef.current;
-      const currentIdx = activeSpaceIndexRef.current;
-      const targetIdx = currentIdx + (dx < 0 ? 1 : -1);
-      if (targetIdx >= 0 && targetIdx < order.length) {
-        onSelectSpaceRef.current(order[targetIdx]);
-      }
-    };
-
-    el.addEventListener("wheel", handleWheel, { passive: false });
-    el.addEventListener("touchstart", handleTouchStart, { passive: true });
-    el.addEventListener("touchmove", handleTouchMove, { passive: true });
-    el.addEventListener("touchend", handleTouchEnd, { passive: true });
-
-    return () => {
-      clearTimers();
-      el.removeEventListener("wheel", handleWheel);
-      el.removeEventListener("touchstart", handleTouchStart);
-      el.removeEventListener("touchmove", handleTouchMove);
-      el.removeEventListener("touchend", handleTouchEnd);
-    };
-  }, [mode]);
-
-  const handleDropDocOnSpace = useCallback(
-    (docId: string, targetSpaceId: string | null) => {
-      setIsDraggingDoc(false);
-      const doc = documents.find((d) => d.id === docId);
-      if (!doc || doc.folderId === targetSpaceId) return;
-      onMoveDocumentToSpace(doc, targetSpaceId);
+      animFrameRef.current = requestAnimationFrame(tick);
     },
-    [documents, onMoveDocumentToSpace],
+    [cancelProgrammaticScroll],
   );
 
-  useEffect(() => {
-    if (mode !== "library") return;
-    const sentinel = sentinelRef.current;
-    const root = scrollRef.current;
-    if (!sentinel || !root || !hasNextPage || isFetchingNextPage) {
+  // Sync carousel position with external activeSpaceId changes (dot click,
+  // keyboard, CommandMenu, Space creation/deletion, initial hydration).
+  useLayoutEffect(() => {
+    if (mode !== "library") {
+      hasMountedCarouselRef.current = false;
       return;
     }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          onLoadMore();
-        }
-      },
-      { root, rootMargin: "160px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [mode, hasNextPage, isFetchingNextPage, onLoadMore]);
+    const prevSpaceId = prevActiveSpaceIdRef.current;
+    prevActiveSpaceIdRef.current = activeSpaceId;
+    setVisualSpaceId(activeSpaceId);
+
+    const track = carouselRef.current;
+    if (!track) return;
+
+    if (!hasMountedCarouselRef.current) {
+      hasMountedCarouselRef.current = true;
+      scrollToIndex(activeSpaceIndex, "instant");
+      return;
+    }
+
+    if (prevSpaceId === activeSpaceId) {
+      const targetLeft = getPaneOffsetLeft(track, activeSpaceIndex);
+      if (
+        !isProgrammaticRef.current &&
+        Math.abs(track.scrollLeft - targetLeft) > 1
+      ) {
+        scrollToIndex(activeSpaceIndex, "instant");
+      } else {
+        syncedIndexRef.current = activeSpaceIndex;
+      }
+      return;
+    }
+
+    if (syncedIndexRef.current === activeSpaceIndex) {
+      return;
+    }
+
+    scrollToIndex(activeSpaceIndex, "smooth");
+  }, [mode, activeSpaceId, activeSpaceIndex, scrollToIndex]);
+
+  // Listen to native compositor horizontal scroll & snap settlement.
+  useEffect(() => {
+    if (mode !== "library") return;
+    const track = carouselRef.current;
+    if (!track) return;
+
+    const supportsScrollEnd = "onscrollend" in window;
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastWidth = track.clientWidth;
+
+    const clearSettleTimer = () => {
+      if (settleTimer !== null) {
+        clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+    };
+
+    const getNearestIndex = (): number => {
+      const width = track.clientWidth;
+      const order = spaceOrderRef.current;
+      if (width <= 0 || order.length <= 1) return 0;
+      const raw = Math.round(track.scrollLeft / width);
+      return Math.max(0, Math.min(order.length - 1, raw));
+    };
+
+    const commitSettled = () => {
+      clearSettleTimer();
+      if (isProgrammaticRef.current) return;
+      const order = spaceOrderRef.current;
+      if (order.length <= 1) return;
+      const settledIndex = getNearestIndex();
+      const targetSpaceId = order[settledIndex] ?? null;
+      setVisualSpaceId((prev) =>
+        prev === targetSpaceId ? prev : targetSpaceId,
+      );
+      syncedIndexRef.current = settledIndex;
+      if (settledIndex !== activeSpaceIndexRef.current) {
+        onSelectSpaceRef.current(targetSpaceId);
+      }
+    };
+
+    const handleScroll = () => {
+      if (isProgrammaticRef.current) return;
+      const order = spaceOrderRef.current;
+      if (order.length <= 1) return;
+
+      const width = track.clientWidth;
+      if (width <= 0) return;
+
+      const nearestIndex = getNearestIndex();
+      const nearestSpaceId = order[nearestIndex] ?? null;
+      setVisualSpaceId((prev) =>
+        prev === nearestSpaceId ? prev : nearestSpaceId,
+      );
+
+      const targetLeft = getPaneOffsetLeft(track, nearestIndex);
+      if (Math.abs(track.scrollLeft - targetLeft) <= 1) {
+        commitSettled();
+        return;
+      }
+
+      if (!supportsScrollEnd) {
+        clearSettleTimer();
+        settleTimer = setTimeout(commitSettled, 130);
+      }
+    };
+
+    const handleUserInterrupt = () => {
+      if (isProgrammaticRef.current) {
+        cancelProgrammaticScroll();
+      }
+    };
+
+    const resizeObserver = new ResizeObserver(() => {
+      const nextWidth = track.clientWidth;
+      if (nextWidth <= 0 || nextWidth === lastWidth) return;
+      lastWidth = nextWidth;
+      if (!isProgrammaticRef.current) {
+        const targetIndex = activeSpaceIndexRef.current;
+        track.scrollLeft = getPaneOffsetLeft(track, targetIndex);
+        syncedIndexRef.current = targetIndex;
+      }
+    });
+    resizeObserver.observe(track);
+
+    track.addEventListener("scroll", handleScroll, { passive: true });
+    track.addEventListener("scrollend", commitSettled, { passive: true });
+    track.addEventListener("wheel", handleUserInterrupt, { passive: true });
+    track.addEventListener("touchstart", handleUserInterrupt, {
+      passive: true,
+    });
+    track.addEventListener("pointerdown", handleUserInterrupt, {
+      passive: true,
+    });
+
+    return () => {
+      clearSettleTimer();
+      resizeObserver.disconnect();
+      cancelProgrammaticScroll();
+      track.removeEventListener("scroll", handleScroll);
+      track.removeEventListener("scrollend", commitSettled);
+      track.removeEventListener("wheel", handleUserInterrupt);
+      track.removeEventListener("touchstart", handleUserInterrupt);
+      track.removeEventListener("pointerdown", handleUserInterrupt);
+    };
+  }, [mode, cancelProgrammaticScroll]);
+
+  const handleDragStartDoc = useCallback((doc: DocumentMetadata) => {
+    draggedDocRef.current = doc;
+    setIsDraggingDoc(true);
+  }, []);
+
+  const handleDragEndDoc = useCallback(() => {
+    draggedDocRef.current = null;
+    setIsDraggingDoc(false);
+  }, []);
+
+  const handleDropDocOnSpace = useCallback(
+    (docId: string, targetSpaceId: string | null) => {
+      const dragged =
+        draggedDocRef.current?.id === docId
+          ? draggedDocRef.current
+          : documents.find((d) => d.id === docId);
+      draggedDocRef.current = null;
+      setIsDraggingDoc(false);
+      if (!dragged || dragged.folderId === targetSpaceId) return;
+      onMoveDocumentToSpace(dragged, targetSpaceId);
+    },
+    [documents, onMoveDocumentToSpace],
+  );
 
   if (mode === "settings") {
     return (
@@ -553,10 +944,6 @@ function SidebarContent({
       />
     );
   }
-
-  const countLabel = documents.length
-    ? `${documents.length}${hasNextPage ? "+" : ""}`
-    : "";
 
   return (
     <>
@@ -659,257 +1046,56 @@ function SidebarContent({
         </div>
       </div>
 
-      <div
-        ref={swipeAreaRef}
-        className="relative flex min-h-0 flex-1 flex-col overscroll-x-contain"
-      >
-        <div
-          id={activeIds ? "library-scroll" : undefined}
-          ref={scrollRef}
-          className="library-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-2 pb-[108px]"
-        >
-          <div className="mb-2">
-            <button
-              id={activeIds ? "nav-study-insights" : undefined}
-              type="button"
-              aria-pressed={Boolean(insightsOpen)}
-              onClick={onOpenInsights}
-              className={cn(
-                "flex w-full cursor-pointer items-center gap-2 rounded-[7px] border px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors",
-                insightsOpen
-                  ? "border-primary-border bg-primary-soft text-primary-text"
-                  : "border-transparent bg-transparent text-secondary hover:bg-surface-elevated hover:text-foreground",
-              )}
-            >
-              <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Study &amp; Growth</span>
-            </button>
-          </div>
-
-          <div
-            key={activeSpaceId ?? "__all__"}
-            style={
-              swipeDragX !== 0
-                ? {
-                    transform: `translateX(${swipeDragX}px)`,
-                    transition: "none",
-                  }
-                : undefined
-            }
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="shrink-0 px-2 pt-2 pb-1.5">
+          <button
+            id={activeIds ? "nav-study-insights" : undefined}
+            type="button"
+            aria-pressed={Boolean(insightsOpen)}
+            onClick={onOpenInsights}
             className={cn(
-              swipeDragX === 0 &&
-                slideDir === "right" &&
-                "space-enter-right",
-              swipeDragX === 0 && slideDir === "left" && "space-enter-left",
+              "flex w-full cursor-pointer items-center gap-2 rounded-[7px] border px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors",
+              insightsOpen
+                ? "border-primary-border bg-primary-soft text-primary-text"
+                : "border-transparent bg-transparent text-secondary hover:bg-surface-elevated hover:text-foreground",
             )}
           >
-            <div className="group/space-hdr flex items-center justify-between gap-1.5 px-2 pt-0.5 pb-1.5">
-              <span className="flex min-w-0 items-center gap-1.5">
-                {activeSpace ? (
-                  <span className="inline-flex shrink-0 items-center justify-center text-primary-text">
-                    <SpaceIcon
-                      icon={activeSpace.icon}
-                      className="h-3 w-3"
-                      emojiClassName="text-[12px] leading-none"
-                      showFallbackFolder
-                    />
-                  </span>
-                ) : null}
-                <span
-                  data-testid={activeIds ? "active-space-name" : undefined}
-                  className="truncate text-[10.5px] font-semibold tracking-[0.7px] text-muted-foreground uppercase"
-                >
-                  {activeSpace ? activeSpace.name : "Documents"}
-                </span>
-              </span>
+            <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Study &amp; Growth</span>
+          </button>
+        </div>
 
-              <div className="flex shrink-0 items-center gap-1">
-                {activeSpace ? (
-                  <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/space-hdr:opacity-100 focus-within:opacity-100">
-                    <button
-                      type="button"
-                      aria-label={`Edit ${activeSpace.name}`}
-                      title="Edit Space name & icon"
-                      onClick={() => onRenameSpace(activeSpace)}
-                      className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-                    >
-                      <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${activeSpace.name}`}
-                      title="Delete Space"
-                      onClick={() => onDeleteSpace(activeSpace)}
-                      className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-bg hover:text-destructive"
-                    >
-                      <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                ) : null}
-                <span
-                  id={activeIds ? "count" : undefined}
-                  className="text-[10.5px] font-medium text-muted-foreground tabular-nums"
-                >
-                  {countLabel}
-                </span>
-              </div>
-            </div>
-
-            <div
-              id={activeIds ? "documents" : undefined}
-              className="flex flex-col gap-0.5"
-            >
-              {isLoadingDocuments && documents.length === 0 ? (
-                <div
-                  aria-busy="true"
-                  aria-label="Loading documents"
-                  className="flex flex-col gap-1.5 px-1 py-1"
-                >
-                  {Array.from({ length: 6 }).map((_, index) => (
-                    <div
-                      key={index}
-                      className="flex flex-col gap-1.5 rounded-[7px] border border-transparent px-2 py-2"
-                    >
-                      <div className="flex items-center gap-2">
-                        <div className="skeleton-block h-5 w-6 shrink-0 rounded-[4px]" />
-                        <div
-                          className="skeleton-block h-3.5 rounded-md"
-                          style={{ width: `${62 + ((index * 17) % 28)}%` }}
-                        />
-                      </div>
-                      <div className="skeleton-block ml-8 h-2.5 w-24 rounded-md" />
-                    </div>
-                  ))}
-                </div>
-              ) : documents.length === 0 ? (
-                <div className="px-3 py-8 text-center">
-                  <p className="m-0 text-[12.5px] leading-[1.6] text-muted-foreground">
-                    {search
-                      ? activeSpace
-                        ? `No matching files in ${activeSpace.name}.`
-                        : "No matching documents."
-                      : activeSpace
-                        ? `No files in ${activeSpace.name} yet. Upload here or drag a file onto this Space dot.`
-                        : "Your library is ready. Upload an HTML or quiz JSON file to get started."}
-                  </p>
-                  {activeSpace && search ? (
-                    <button
-                      type="button"
-                      onClick={() => onSelectSpace(null)}
-                      className="mt-2 cursor-pointer border-0 bg-transparent text-[12px] font-medium text-primary-text hover:underline"
-                    >
-                      Search all spaces
-                    </button>
-                  ) : null}
-                </div>
-              ) : (
-                documents.map((item) => {
-                  const active = item.id === selectedId && !insightsOpen;
-                  const isQuiz = item.kind === "quiz";
-                  const itemSpace =
-                    !activeSpace && item.folderId
-                      ? spaceById.get(item.folderId)
-                      : undefined;
-                  return (
-                    <div
-                      key={item.id}
-                      draggable
-                      onDragStart={(event) => {
-                        event.dataTransfer.setData(
-                          "application/x-bonsai-doc-id",
-                          item.id,
-                        );
-                        event.dataTransfer.setData("text/plain", item.id);
-                        event.dataTransfer.effectAllowed = "move";
-                        setIsDraggingDoc(true);
-                      }}
-                      onDragEnd={() => setIsDraggingDoc(false)}
-                      className="group/doc relative"
-                    >
-                      <button
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => onSelect(item)}
-                        onMouseEnter={() => onPrefetch?.(item)}
-                        onFocus={() => onPrefetch?.(item)}
-                        className={cn(
-                          "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[9px] pr-8 text-left whitespace-normal transition-colors",
-                          active
-                            ? "border-border-strong bg-surface-active"
-                            : "border-transparent bg-transparent hover:bg-surface-elevated",
-                        )}
-                      >
-                        <span className="flex items-center gap-[9px] text-[12.5px] leading-[1.35] font-medium [overflow-wrap:anywhere] text-foreground">
-                          <span
-                            className={cn(
-                              "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[10px] leading-none",
-                              active || isQuiz
-                                ? "border-primary-border bg-primary-soft text-primary-text"
-                                : "border-border bg-surface-elevated text-secondary",
-                            )}
-                          >
-                            {isQuiz ? "Q" : "</>"}
-                          </span>
-                          <span>{item.title}</span>
-                        </span>
-                        <div className="mt-1 ml-[34px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground">
-                          <span>
-                            {isQuiz && item.questionCount !== null
-                              ? `${item.questionCount} Qs`
-                              : formatBytes(item.sizeBytes)}{" "}
-                            · {formatDate(item.updatedAt)}
-                          </span>
-                          {itemSpace ? (
-                            <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
-                              <SpaceIcon
-                                icon={itemSpace.icon}
-                                className="h-2.5 w-2.5 shrink-0 opacity-75"
-                                emojiClassName="text-[10px] leading-none"
-                                showFallbackFolder
-                              />
-                              <span className="truncate">{itemSpace.name}</span>
-                            </span>
-                          ) : null}
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        aria-label={`Move ${item.title} to a Space`}
-                        title="Move to Space"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onOpenMoveDocumentDialog(item);
-                        }}
-                        className="absolute top-2 right-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity group-hover/doc:opacity-100 hover:bg-surface-hover hover:text-foreground focus:opacity-100"
-                      >
-                        <FolderInput
-                          className="h-3.5 w-3.5"
-                          aria-hidden="true"
-                        />
-                      </button>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          <Button
-            id={activeIds ? "more" : undefined}
-            type="button"
-            hidden={!hasNextPage}
-            disabled={isFetchingNextPage}
-            onClick={onLoadMore}
-            className="mt-2 w-full text-[11.5px]! text-secondary!"
-          >
-            {isFetchingNextPage ? "Loading…" : "Load more"}
-          </Button>
-          <div
-            id={activeIds ? "sentinel" : undefined}
-            ref={sentinelRef}
-            className="h-px w-full"
-          />
+        <div
+          ref={carouselRef}
+          data-testid={activeIds ? "space-carousel" : undefined}
+          className="space-carousel-track min-h-0 flex-1"
+        >
+          {spacePanes.map((paneSpace, index) => {
+            const paneId = paneSpace?.id ?? null;
+            return (
+              <SpacePane
+                key={paneId ?? "__all__"}
+                space={paneSpace}
+                canFetch={canFetch}
+                shouldFetch={isVisible && Math.abs(index - visualIndex) <= 1}
+                search={search}
+                debouncedSearch={debouncedSearch}
+                activeIds={activeIds}
+                isActiveSpace={index === activeSpaceIndex}
+                selectedId={selectedId}
+                insightsOpen={insightsOpen}
+                spaceById={spaceById}
+                onSelect={onSelect}
+                onPrefetch={onPrefetch}
+                onSelectSpace={onSelectSpace}
+                onRenameSpace={onRenameSpace}
+                onDeleteSpace={onDeleteSpace}
+                onOpenMoveDocumentDialog={onOpenMoveDocumentDialog}
+                onDragStartDoc={handleDragStartDoc}
+                onDragEndDoc={handleDragEndDoc}
+              />
+            );
+          })}
         </div>
 
         <AccountMenu
@@ -925,7 +1111,7 @@ function SidebarContent({
           header={
             <SpaceSwitcher
               spaces={spaces}
-              activeSpaceId={activeSpaceId}
+              activeSpaceId={resolvedVisualSpaceId}
               activeIds={activeIds}
               isDraggingDocument={isDraggingDoc}
               onSelectSpace={onSelectSpace}
