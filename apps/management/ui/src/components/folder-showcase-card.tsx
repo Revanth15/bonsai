@@ -195,13 +195,10 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
     [documents],
   );
 
-  const countLabel = isLoadingDocs
-    ? "Loading…"
-    : documents.length === 0
-      ? "Empty"
-      : documents.length === 1 && !hasNextPage
-        ? "1 file"
-        : `${documents.length}${hasNextPage ? "+" : ""} files`;
+  const countLabel =
+    !isLoadingDocs && (documents.length > 1 || hasNextPage)
+      ? `${documents.length}${hasNextPage ? "+" : ""} files`
+      : null;
 
   const previewsEnabled = canFetch && hasEnteredViewport && !isTemp;
 
@@ -234,10 +231,20 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
           </defs>
         </svg>
 
+        {/* Quantity badge tucked behind the folder base; slides down on hover when > 1 file */}
+        {countLabel ? (
+          <div
+            aria-hidden="true"
+            className="folder-count-drawer pointer-events-none absolute bottom-[4px] left-1/2 z-0 whitespace-nowrap rounded-full border border-border/80 bg-surface-elevated/95 px-2.5 py-0.5 text-[11px] font-medium text-secondary tabular-nums shadow-sm backdrop-blur-sm"
+          >
+            {countLabel}
+          </div>
+        ) : null}
+
         {/* Layer 0: Clean upright matte obsidian backplate (no top tab) */}
         <div
           aria-hidden="true"
-          className="folder-backplate pointer-events-none absolute bottom-[3px] left-1/2 z-0 h-[154px] w-[192px] -translate-x-1/2 rounded-[18px]"
+          className="folder-backplate pointer-events-none absolute bottom-[3px] left-1/2 z-[1] h-[154px] w-[192px] -translate-x-1/2 rounded-[18px]"
         >
           <div className="folder-pocket-crevice absolute inset-x-[10px] top-[24px] h-[34px] rounded-t-[10px]" />
         </div>
@@ -360,18 +367,6 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
           </button>
         </div>
       </div>
-
-      {/* Footer caption */}
-      <button
-        type="button"
-        onClick={() => onSelectSpace(folder.id)}
-        onMouseEnter={() => onPrefetchSpace?.(folder.id)}
-        className="mt-2.5 flex w-full max-w-[220px] cursor-pointer flex-col items-center gap-0.5 rounded-md border-0 bg-transparent px-2 py-0.5 text-center transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/65 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-      >
-        <span className="text-[11.5px] text-muted-foreground tabular-nums">
-          {countLabel}
-        </span>
-      </button>
     </article>
   );
 });

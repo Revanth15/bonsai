@@ -61,7 +61,7 @@ test.describe("Home Folder Showcase on /", () => {
     const createdCard = showcase.locator('[data-testid^="folder-card-"]');
     await expect(createdCard).toHaveCount(1);
     await expect(createdCard).toContainText("Physics");
-    await expect(createdCard).toContainText("Empty");
+    await expect(createdCard).not.toContainText("Empty");
     await expect(createdCard).not.toHaveAttribute(
       "data-testid",
       /__optimistic_space_/,
@@ -183,9 +183,9 @@ test.describe("Home Folder Showcase on /", () => {
     await expect(biologyCard).toBeVisible();
     await expect(physicsCard).toBeVisible();
 
-    // Biology Lab: Empty with 0 sheets
+    // Biology Lab: Empty with 0 sheets (no "Empty" label)
     await expect(biologyCard).toContainText("Biology Lab");
-    await expect(biologyCard).toContainText("Empty");
+    await expect(biologyCard).not.toContainText("Empty");
     await expect(
       biologyCard.locator('[data-testid^="folder-sheet-"]'),
     ).toHaveCount(0);

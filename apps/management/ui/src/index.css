@@ -1343,6 +1343,21 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   will-change: transform;
 }
 
+.folder-count-drawer {
+  opacity: 0;
+  transform: translate3d(-50%, 0, 0) scale(0.92);
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+  will-change: transform, opacity;
+}
+
+.folder-card:hover .folder-count-drawer,
+.folder-card:focus-within .folder-count-drawer {
+  opacity: 1;
+  transform: translate3d(-50%, calc(100% + 12px), 0) scale(1);
+}
+
 .folder-card:hover .folder-flap-wrap,
 .folder-card:focus-within .folder-flap-wrap {
   transform: scale(1.016, 0.955);
@@ -1738,6 +1753,7 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
 
 @media (prefers-reduced-motion: reduce) {
   .folder-backplate,
+  .folder-count-drawer,
   .folder-flap-wrap,
   .folder-flap-shadow-path,
   .folder-flap-focus-ring,
