@@ -31,6 +31,7 @@ import { CommandMenu } from "@/components/command-menu";
 import { NotFoundState } from "@/components/not-found-state";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { DocumentDetail } from "@/components/document-detail";
+import { HomeFoldersShowcase } from "@/components/home-folders-showcase";
 import {
   DeleteDialog,
   DeleteStateDialog,
@@ -1790,19 +1791,25 @@ export function LibraryPage({
                 ) : (
                   <div
                     id="welcome"
-                    className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border bg-background p-6 text-center sm:p-10"
+                    className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background"
                   >
-                    <div className="mb-5 inline-flex h-16 w-16 items-center justify-center rounded-[14px] border border-primary-border bg-primary-soft text-primary-text">
-                      <BonsaiMark className="h-8 w-8" />
-                    </div>
-                    <h2 className="mt-0 mb-2 text-xl font-medium tracking-[-0.3px]">
-                      Your study buddy
-                    </h2>
-                    <p className="m-0 text-[13px] leading-[1.7] text-secondary">
-                      Select a document or quiz from the sidebar,
-                      <br />
-                      or upload an HTML or quiz JSON file to get started.
-                    </p>
+                    <HomeFoldersShowcase
+                      spaces={spaces}
+                      activeSpaceId={activeSpaceId}
+                      canFetch={canFetch}
+                      isFoldersLoading={foldersQuery.isPending}
+                      userName={session?.user?.name ?? null}
+                      onSelectSpace={(spaceId) => {
+                        handleSelectSpace(spaceId);
+                        if (collapsed) {
+                          setCollapsed(false);
+                        }
+                      }}
+                      onPrefetchSpace={handlePrefetchSpace}
+                      onSelectDocument={handleSelect}
+                      onPrefetchDocument={handlePrefetch}
+                      onCreateSpace={() => setCreateSpaceOpen(true)}
+                    />
                   </div>
                 )}
               </div>

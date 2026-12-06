@@ -1295,6 +1295,465 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   color: var(--hl-meta);
 }
 
+/* Smoked Frosted-Glass Folder Showcase (CSP-safe, dark & light) */
+.folder-backplate {
+  background: linear-gradient(180deg, #25262b 0%, #191a1e 52%, #141518 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -10px 18px rgba(0, 0, 0, 0.35),
+    0 12px 26px -8px rgba(0, 0, 0, 0.72),
+    0 2px 6px rgba(0, 0, 0, 0.45);
+  transition:
+    border-color 220ms ease,
+    box-shadow 260ms ease;
+}
+
+:root[data-theme="light"] .folder-backplate {
+  background: linear-gradient(180deg, #28292e 0%, #1a1b1e 52%, #131416 100%);
+  border-color: rgba(0, 0, 0, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -10px 18px rgba(0, 0, 0, 0.36),
+    0 10px 24px -8px rgba(15, 23, 42, 0.24),
+    0 2px 6px rgba(15, 23, 42, 0.12);
+}
+
+.folder-card[data-active="true"] .folder-backplate {
+  border-color: rgba(46, 160, 106, 0.44);
+}
+
+:root[data-theme="light"] .folder-card[data-active="true"] .folder-backplate {
+  border-color: rgba(31, 138, 88, 0.5);
+}
+
+.folder-pocket-crevice {
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.42) 0%,
+    rgba(0, 0, 0, 0.14) 55%,
+    transparent 100%
+  );
+}
+
+.folder-flap-wrap {
+  transform-origin: bottom center;
+  transform: scale(1, 1);
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.folder-card:hover .folder-flap-wrap,
+.folder-card:focus-within .folder-flap-wrap {
+  transform: scale(1.016, 0.955);
+}
+
+.folder-flap-shadow-path {
+  fill: #000000;
+  filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.6));
+  transition: filter 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme="light"] .folder-flap-shadow-path {
+  filter: drop-shadow(0 10px 16px rgba(15, 23, 42, 0.24))
+    drop-shadow(0 3px 6px rgba(15, 23, 42, 0.12));
+}
+
+.folder-card:hover .folder-flap-shadow-path,
+.folder-card:focus-within .folder-flap-shadow-path {
+  filter: drop-shadow(0 16px 22px rgba(0, 0, 0, 0.68));
+}
+
+:root[data-theme="light"] .folder-card:hover .folder-flap-shadow-path,
+:root[data-theme="light"] .folder-card:focus-within .folder-flap-shadow-path {
+  filter: drop-shadow(0 16px 22px rgba(15, 23, 42, 0.3))
+    drop-shadow(0 4px 8px rgba(15, 23, 42, 0.14));
+}
+
+.folder-flap-focus-ring {
+  stroke: transparent;
+  stroke-width: 0;
+  transition: stroke 160ms ease;
+}
+
+.folder-flap-wrap:has(.folder-front-flap:focus-visible)
+  .folder-flap-focus-ring {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.folder-front-flap {
+  background:
+    radial-gradient(
+      92px 54px at 18% 8%,
+      rgba(255, 255, 255, 0.2),
+      transparent 74%
+    ),
+    radial-gradient(
+      76px 46px at 86% 24%,
+      rgba(255, 255, 255, 0.11),
+      transparent 72%
+    ),
+    linear-gradient(
+      96deg,
+      rgba(16, 16, 20, 0.86) 0%,
+      rgba(20, 20, 24, 0.5) 14%,
+      transparent 35%
+    ),
+    linear-gradient(
+      264deg,
+      rgba(16, 16, 20, 0.86) 0%,
+      rgba(20, 20, 24, 0.5) 14%,
+      transparent 35%
+    ),
+    linear-gradient(
+      0deg,
+      rgba(14, 14, 18, 0.92) 0%,
+      rgba(18, 18, 22, 0.62) 19%,
+      transparent 46%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(50, 52, 58, 0.26) 0%,
+      rgba(32, 34, 38, 0.34) 55%,
+      rgba(20, 21, 25, 0.5) 100%
+    );
+  -webkit-backdrop-filter: blur(8.5px) saturate(125%);
+  backdrop-filter: blur(8.5px) saturate(125%);
+  transition: background 240ms ease;
+}
+
+:root[data-theme="light"] .folder-front-flap {
+  background:
+    radial-gradient(
+      92px 54px at 18% 8%,
+      rgba(255, 255, 255, 0.26),
+      transparent 74%
+    ),
+    radial-gradient(
+      76px 46px at 86% 24%,
+      rgba(255, 255, 255, 0.14),
+      transparent 72%
+    ),
+    linear-gradient(
+      96deg,
+      rgba(16, 16, 19, 0.86) 0%,
+      rgba(20, 20, 24, 0.48) 14%,
+      transparent 35%
+    ),
+    linear-gradient(
+      264deg,
+      rgba(16, 16, 19, 0.86) 0%,
+      rgba(20, 20, 24, 0.48) 14%,
+      transparent 35%
+    ),
+    linear-gradient(
+      0deg,
+      rgba(14, 14, 17, 0.9) 0%,
+      rgba(18, 18, 22, 0.56) 19%,
+      transparent 45%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(48, 48, 54, 0.22) 0%,
+      rgba(34, 34, 38, 0.28) 55%,
+      rgba(22, 22, 26, 0.42) 100%
+    );
+}
+
+.folder-rim-stop-top {
+  stop-color: rgba(255, 255, 255, 0.52);
+}
+
+.folder-rim-stop-mid {
+  stop-color: rgba(255, 255, 255, 0.2);
+}
+
+.folder-rim-stop-lower {
+  stop-color: rgba(255, 255, 255, 0.08);
+}
+
+.folder-rim-stop-bottom {
+  stop-color: rgba(255, 255, 255, 0.14);
+}
+
+.folder-top-rim-stop-start {
+  stop-color: rgba(255, 255, 255, 0.62);
+}
+
+.folder-top-rim-stop-mid {
+  stop-color: rgba(255, 255, 255, 0.34);
+}
+
+.folder-top-rim-stop-end {
+  stop-color: rgba(255, 255, 255, 0.44);
+}
+
+.folder-card[data-active="true"] .folder-rim-stop-top,
+.folder-card[data-active="true"] .folder-top-rim-stop-start,
+.folder-card[data-active="true"] .folder-top-rim-stop-end {
+  stop-color: var(--accent);
+}
+
+.folder-card[data-active="true"] .folder-rim-stop-mid,
+.folder-card[data-active="true"] .folder-top-rim-stop-mid {
+  stop-color: rgba(46, 160, 106, 0.68);
+}
+
+.folder-card[data-active="true"] .folder-rim-stop-lower,
+.folder-card[data-active="true"] .folder-rim-stop-bottom {
+  stop-color: rgba(46, 160, 106, 0.38);
+}
+
+:root[data-theme="light"] .folder-card[data-active="true"] .folder-rim-stop-mid,
+:root[data-theme="light"]
+  .folder-card[data-active="true"]
+  .folder-top-rim-stop-mid {
+  stop-color: rgba(31, 138, 88, 0.72);
+}
+
+:root[data-theme="light"]
+  .folder-card[data-active="true"]
+  .folder-rim-stop-lower,
+:root[data-theme="light"]
+  .folder-card[data-active="true"]
+  .folder-rim-stop-bottom {
+  stop-color: rgba(31, 138, 88, 0.42);
+}
+
+.folder-skeleton-pocket {
+  fill: var(--skeleton-shine);
+  fill-opacity: 0.78;
+  stroke: var(--skeleton-border);
+  stroke-width: 1;
+}
+
+.folder-empty-sheet {
+  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
+}
+
+:root[data-theme="light"] .folder-empty-sheet {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.12);
+}
+
+.folder-empty-pocket {
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.42));
+}
+
+:root[data-theme="light"] .folder-empty-pocket {
+  filter: drop-shadow(0 6px 10px rgba(15, 23, 42, 0.2));
+}
+
+.folder-empty-pocket-path {
+  fill: rgba(26, 27, 32, 0.84);
+  stroke: rgba(255, 255, 255, 0.24);
+  stroke-width: 1.2;
+}
+
+.folder-sheet {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  width: 102px;
+  height: 136px;
+  border-radius: 11px;
+  overflow: hidden;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 5px 15px -3px rgba(0, 0, 0, 0.5),
+    0 1px 4px rgba(0, 0, 0, 0.32);
+  transform-origin: bottom center;
+  transition:
+    transform 400ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms ease,
+    border-color 200ms ease;
+  will-change: transform;
+  cursor: pointer;
+}
+
+:root[data-theme="light"] .folder-sheet {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow:
+    0 5px 14px -3px rgba(0, 0, 0, 0.26),
+    0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+.folder-sheet[data-slot="single"] {
+  z-index: 12;
+  transform: translate3d(calc(-50% - 2px), -5px, 0) rotate(-3deg);
+}
+
+.folder-card:hover .folder-sheet[data-slot="single"],
+.folder-card:focus-within .folder-sheet[data-slot="single"] {
+  transform: translate3d(-50%, -26px, 0) rotate(0deg) scale(1.03);
+  box-shadow:
+    0 12px 24px -6px rgba(0, 0, 0, 0.5),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.folder-card:hover .folder-sheet[data-slot="single"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="single"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="single"]:focus-visible {
+  z-index: 16;
+  transform: translate3d(-50%, -35px, 0) rotate(0deg) scale(1.06);
+}
+
+.folder-sheet[data-slot="duo-front"] {
+  z-index: 12;
+  transform: translate3d(calc(-50% - 21px), -5px, 0) rotate(-7deg);
+}
+
+.folder-card:hover .folder-sheet[data-slot="duo-front"],
+.folder-card:focus-within .folder-sheet[data-slot="duo-front"] {
+  transform: translate3d(calc(-50% - 26px), -25px, 0) rotate(-9deg);
+  box-shadow:
+    0 12px 24px -6px rgba(0, 0, 0, 0.5),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.folder-card:hover .folder-sheet[data-slot="duo-front"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="duo-front"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="duo-front"]:focus-visible {
+  z-index: 16;
+  transform: translate3d(calc(-50% - 28px), -34px, 0) rotate(-9deg) scale(1.05);
+}
+
+.folder-sheet[data-slot="duo-back"] {
+  z-index: 11;
+  transform: translate3d(calc(-50% + 23px), 3px, 0) rotate(5deg);
+}
+
+.folder-card:hover .folder-sheet[data-slot="duo-back"],
+.folder-card:focus-within .folder-sheet[data-slot="duo-back"] {
+  transform: translate3d(calc(-50% + 28px), -20px, 0) rotate(7deg);
+  box-shadow:
+    0 12px 24px -6px rgba(0, 0, 0, 0.5),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.folder-card:hover .folder-sheet[data-slot="duo-back"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="duo-back"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="duo-back"]:focus-visible {
+  z-index: 16;
+  transform: translate3d(calc(-50% + 30px), -29px, 0) rotate(7deg) scale(1.05);
+}
+
+.folder-sheet[data-slot="trio-front"] {
+  z-index: 12;
+  transform: translate3d(calc(-50% - 10px), -5px, 0) rotate(-7.5deg);
+}
+
+.folder-card:hover .folder-sheet[data-slot="trio-front"],
+.folder-card:focus-within .folder-sheet[data-slot="trio-front"] {
+  transform: translate3d(calc(-50% - 17px), -26px, 0) rotate(-10deg);
+  box-shadow:
+    0 14px 28px -6px rgba(0, 0, 0, 0.54),
+    0 3px 8px rgba(0, 0, 0, 0.32);
+}
+
+.folder-card:hover .folder-sheet[data-slot="trio-front"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="trio-front"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="trio-front"]:focus-visible {
+  z-index: 16;
+  transform: translate3d(calc(-50% - 19px), -35px, 0) rotate(-10deg) scale(1.05);
+}
+
+.folder-sheet[data-slot="trio-mid"] {
+  z-index: 11;
+  transform: translate3d(calc(-50% + 4px), 1px, 0) rotate(0deg);
+}
+
+.folder-card:hover .folder-sheet[data-slot="trio-mid"],
+.folder-card:focus-within .folder-sheet[data-slot="trio-mid"] {
+  transform: translate3d(calc(-50% + 5px), -22px, 0) rotate(0deg) scale(1.02);
+  box-shadow:
+    0 12px 24px -6px rgba(0, 0, 0, 0.5),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.folder-card:hover .folder-sheet[data-slot="trio-mid"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="trio-mid"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="trio-mid"]:focus-visible {
+  z-index: 16;
+  transform: translate3d(calc(-50% + 5px), -31px, 0) rotate(0deg) scale(1.05);
+}
+
+.folder-sheet[data-slot="trio-back"] {
+  z-index: 10;
+  transform: translate3d(calc(-50% + 20px), 9px, 0) rotate(6deg);
+}
+
+.folder-card:hover .folder-sheet[data-slot="trio-back"],
+.folder-card:focus-within .folder-sheet[data-slot="trio-back"] {
+  transform: translate3d(calc(-50% + 28px), -14px, 0) rotate(9deg);
+  box-shadow:
+    0 12px 24px -6px rgba(0, 0, 0, 0.5),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.folder-card:hover .folder-sheet[data-slot="trio-back"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="trio-back"]:hover,
+.folder-card:focus-within .folder-sheet[data-slot="trio-back"]:focus-visible {
+  z-index: 16;
+  transform: translate3d(calc(-50% + 30px), -23px, 0) rotate(9deg) scale(1.05);
+}
+
+.folder-card:hover .folder-sheet:hover,
+.folder-card:focus-within .folder-sheet:hover,
+.folder-card:focus-within .folder-sheet:focus-visible {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px var(--accent-soft),
+    0 16px 30px -8px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-theme="light"] .folder-card:hover .folder-sheet,
+:root[data-theme="light"] .folder-card:focus-within .folder-sheet {
+  box-shadow:
+    0 10px 22px -6px rgba(15, 23, 42, 0.2),
+    0 2px 6px rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="light"] .folder-card:hover .folder-sheet:hover,
+:root[data-theme="light"] .folder-card:focus-within .folder-sheet:hover,
+:root[data-theme="light"]
+  .folder-card:focus-within
+  .folder-sheet:focus-visible {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px var(--accent-soft),
+    0 14px 28px -8px rgba(15, 23, 42, 0.24);
+}
+
+.mini-preview-loading .skeleton-block::after {
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folder-backplate,
+  .folder-flap-wrap,
+  .folder-flap-shadow-path,
+  .folder-flap-focus-ring,
+  .folder-front-flap,
+  .folder-sheet {
+    transition: none;
+  }
+  .folder-card:hover .folder-flap-wrap,
+  .folder-card:focus-within .folder-flap-wrap {
+    transform: scale(1, 1);
+  }
+  .mini-preview-loading .skeleton-block::after {
+    animation: none;
+  }
+}
+
 @media print {
   :root,
   :root[data-theme="light"] {

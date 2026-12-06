@@ -125,7 +125,11 @@ export const documentKeys = {
   attemptDetail: (attemptId: string) =>
     ["attempts", "detail", attemptId] as const,
   growth: (days = 30) => ["analytics", "growth", days] as const,
-  mistakes: (filters?: { topic?: string; subject?: string; tags?: string[] }) =>
+  mistakes: (filters?: {
+    topic?: string;
+    subject?: string;
+    tags?: string[];
+  }) =>
     filters
       ? ([
           "analytics",
@@ -139,6 +143,10 @@ export const documentKeys = {
       : (["analytics", "mistakes"] as const),
   viewerToken: (id: string) =>
     [...documentKeys.detail(id), "viewer-token"] as const,
+  previewToken: (id: string, version?: number) =>
+    version !== undefined
+      ? ([...documentKeys.detail(id), "preview-token", version] as const)
+      : ([...documentKeys.detail(id), "preview-token"] as const),
   states: (id: string) => [...documentKeys.detail(id), "states"] as const,
   versions: (id: string) => [...documentKeys.detail(id), "versions"] as const,
 };
