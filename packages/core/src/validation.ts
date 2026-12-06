@@ -1,6 +1,7 @@
 import {
   ApiError,
   MAX_CHANGE_SUMMARY_LENGTH,
+  MAX_DESCRIPTION_LENGTH,
   MAX_FOLDER_NAME_LENGTH,
   MAX_HTML_BYTES,
   MAX_SUBJECT_LENGTH,
@@ -43,16 +44,24 @@ export function validateTextField(
     );
   }
   const trimmed = value.trim();
-  const requiredExt = kind === "quiz" ? ".json" : ".html";
-  if (
-    name === "filename" &&
-    (/[\\/]/.test(trimmed) || !trimmed.toLowerCase().endsWith(requiredExt))
-  ) {
-    throw new ApiError(
-      400,
-      "INVALID_FIELD",
-      `filename must be a plain ${requiredExt} filename.`,
-    );
+  if (name === "filename") {
+    if (/[\\/]/.test(trimmed) || trimmed === "." || trimmed === "..") {
+      throw new ApiError(
+        400,
+        "INVALID_FIELD",
+        "filename must not contain path separators.",
+      );
+    }
+    if (kind !== "file") {
+      const requiredExt = kind === "quiz" ? ".json" : ".html";
+      if (!trimmed.toLowerCase().endsWith(requiredExt)) {
+        throw new ApiError(
+          400,
+          "INVALID_FIELD",
+          `filename must be a plain ${requiredExt} filename.`,
+        );
+      }
+    }
   }
   return trimmed;
 }
@@ -180,13 +189,46 @@ export function validateVisibility(value: unknown): DocumentVisibility {
   return value as DocumentVisibility;
 }
 
-const VALID_KINDS = new Set<DocumentKind>(["html", "quiz"]);
+const VALID_KINDS = new Set<DocumentKind>(["html", "quiz", "file"]);
 
 export function validateDocumentKind(value: unknown): DocumentKind {
   if (typeof value !== "string" || !VALID_KINDS.has(value as DocumentKind)) {
-    throw new ApiError(400, "INVALID_FIELD", "kind must be html or quiz.");
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      "kind must be html, quiz, or file.",
+    );
   }
   return value as DocumentKind;
+}
+
+export function validateDescription(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string" || !value.isWellFormed()) {
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      `description must be at most ${MAX_DESCRIPTION_LENGTH} characters.`,
+    );
+  }
+  // Allow newlines and tabs in descriptions, forbid other control characters.
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      "description contains invalid control characters.",
+    );
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > MAX_DESCRIPTION_LENGTH) {
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      `description must be at most ${MAX_DESCRIPTION_LENGTH} characters.`,
+    );
+  }
+  return trimmed;
 }
 
 export function validateFolderName(value: unknown): string {

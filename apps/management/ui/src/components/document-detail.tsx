@@ -26,6 +26,7 @@ import {
 import type {
   DocumentMetadata,
   DocumentStateSummary,
+  FolderRecord,
   WorkspaceEntitlementsSummary,
   WorkspaceFeatureUsageSummary,
 } from "../../../../../packages/contracts/src/index";
@@ -38,6 +39,7 @@ import {
   DropdownMenuLink,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { FilePreviewStage } from "@/components/file-preview-stage";
 import { PreviewStage } from "@/components/preview-stage";
 const QuizPlayer = lazy(() =>
   import("@/components/quiz/quiz-player").then((m) => ({
@@ -55,6 +57,7 @@ import { cn, formatBytes, formatDate, formatDateTime } from "@/lib/utils";
 
 interface DocumentDetailProps {
   document: DocumentMetadata;
+  allFolders?: FolderRecord[];
   entitlements?: WorkspaceEntitlementsSummary;
   featureUsage?: WorkspaceFeatureUsageSummary;
   attemptId?: string;
@@ -98,10 +101,16 @@ interface DocumentDetailProps {
   onCopyId: () => void;
   onOpenDelete: () => void;
   onChangeAttemptId: (attemptId: string | null) => void;
+  onNavigateFolder?: (spaceId: string, folderId?: string) => void;
+  onUpdateDescription?: (
+    doc: DocumentMetadata,
+    description: string | null,
+  ) => void;
 }
 
 export function DocumentDetail({
   document: doc,
+  allFolders = [],
   entitlements,
   featureUsage,
   attemptId,
@@ -145,6 +154,8 @@ export function DocumentDetail({
   onCopyId,
   onOpenDelete,
   onChangeAttemptId,
+  onNavigateFolder,
+  onUpdateDescription,
 }: DocumentDetailProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
@@ -195,6 +206,7 @@ export function DocumentDetail({
     : undefined;
   const isUnlisted = doc.visibility === "unlisted";
   const isQuiz = doc.kind === "quiz";
+  const isStudyFile = doc.kind === "file";
   const showLeftControls = isMobile || sidebarCollapsed;
   const showRightControls = !isMobile && sidebarCollapsed;
 
@@ -414,7 +426,7 @@ export function DocumentDetail({
             </div>
           </div>
 
-          {!isQuiz ? (
+          {!isQuiz && !isStudyFile ? (
             <>
               <DropdownMenu
                 id="sync-versions-menu-wrap"
@@ -672,6 +684,21 @@ export function DocumentDetail({
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
             </>
+          ) : isStudyFile ? (
+            <a
+              id="download-primary"
+              href={doc.downloadUrl}
+              download={doc.filename}
+              aria-label="Download file"
+              title={`Download ${doc.filename}`}
+              className={cn(
+                buttonVariants({ variant: "primary" }),
+                "h-[30px] gap-1.5 px-2.5 no-underline",
+              )}
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Download</span>
+            </a>
           ) : isUnlisted ? (
             <a
               id="open"
@@ -878,7 +905,7 @@ export function DocumentDetail({
                   className="h-3.5 w-3.5 text-secondary"
                   aria-hidden="true"
                 />
-                <span>Move to Space…</span>
+                <span>Move to Folder…</span>
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuItem
@@ -1014,6 +1041,17 @@ export function DocumentDetail({
               onOpenUpgrade={onOpenUpgrade}
             />
           </Suspense>
+        ) : isStudyFile ? (
+          <FilePreviewStage
+            document={doc}
+            allFolders={allFolders}
+            previewZoom={previewZoom}
+            reloadNonce={reloadNonce}
+            onNavigateFolder={(spaceId, folderId) =>
+              onNavigateFolder?.(spaceId, folderId)
+            }
+            onUpdateDescription={onUpdateDescription}
+          />
         ) : (
           <PreviewStage
             document={doc}

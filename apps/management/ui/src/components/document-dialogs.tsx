@@ -17,12 +17,14 @@ interface RenameDialogProps {
 }
 
 function RenameForm({
+  kind,
   initialTitle,
   initialFilename,
   isPending,
   onCancel,
   onSubmit,
 }: {
+  kind: DocumentMetadata["kind"];
   initialTitle: string;
   initialFilename: string;
   isPending: boolean;
@@ -31,6 +33,12 @@ function RenameForm({
 }) {
   const [title, setTitle] = useState(initialTitle);
   const [filename, setFilename] = useState(initialFilename);
+  const filenamePattern =
+    kind === "html"
+      ? "[^\\/\\\\]+\\.[hH][tT][mM][lL]"
+      : kind === "quiz"
+        ? "[^\\/\\\\]+\\.[jJ][sS][oO][nN]"
+        : "[^\\/\\\\]+";
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -43,7 +51,7 @@ function RenameForm({
         DOCUMENT DETAILS
       </p>
       <h2 className="mt-0 mb-[18px] text-[19px] font-semibold tracking-[-0.3px]">
-        Rename document
+        Rename {kind === "file" ? "file" : kind === "quiz" ? "quiz" : "document"}
       </h2>
       <label className="my-3.5 block text-xs text-secondary">
         Title
@@ -63,7 +71,7 @@ function RenameForm({
           value={filename}
           onChange={(event) => setFilename(event.target.value)}
           maxLength={200}
-          pattern="[^\/\\]+\.[hH][tT][mM][lL]"
+          pattern={filenamePattern}
           required
           className="mt-1.5"
         />
@@ -92,6 +100,7 @@ export function RenameDialog({
       {open && doc ? (
         <RenameForm
           key={doc.id}
+          kind={doc.kind}
           initialTitle={doc.title}
           initialFilename={doc.filename}
           isPending={isPending}
@@ -140,8 +149,11 @@ export function DeleteDialog({
             {doc.title}
           </p>
           <p className="m-0 text-[13px] leading-[1.5] text-secondary">
-            This permanently removes the saved HTML and all of its cloud-synced
-            versions.
+            {doc.kind === "file"
+              ? "This permanently removes the file and all of its saved versions."
+              : doc.kind === "quiz"
+                ? "This permanently removes the quiz and its version history."
+                : "This permanently removes the saved HTML and all of its cloud-synced versions."}
           </p>
           <div className="mt-[22px] flex justify-end gap-2">
             <Button

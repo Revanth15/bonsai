@@ -31,7 +31,9 @@ import { CommandMenu } from "@/components/command-menu";
 import { NotFoundState } from "@/components/not-found-state";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { DocumentDetail } from "@/components/document-detail";
+import { DropUploadOverlay } from "@/components/drop-upload-overlay";
 import { HomeFoldersShowcase } from "@/components/home-folders-showcase";
+import { SpaceDriveView } from "@/components/space-drive-view";
 import {
   DeleteDialog,
   DeleteStateDialog,
@@ -39,7 +41,9 @@ import {
 } from "@/components/document-dialogs";
 import {
   CreateSpaceDialog,
+  CreateSubfolderDialog,
   DeleteSpaceDialog,
+  DeleteSubfolderDialog,
   MoveToSpaceDialog,
   RenameSpaceDialog,
 } from "@/components/space-dialogs";
@@ -80,10 +84,18 @@ import {
   listFolders,
   mintDocumentViewerToken,
   replaceDocumentContent,
+  replaceFileContent,
   setActiveWorkspaceId,
   updateDocumentDetails,
   updateFolder,
+  uploadFile,
 } from "@/lib/api";
+import {
+  buildFolderTreeIndex,
+  DRIVE_FILE_ACCEPT,
+  extractDroppedFiles,
+  type DroppedFileEntry,
+} from "@/lib/folder-tree";
 import type { AppRoute, StudyDaysWindow } from "@/lib/router";
 import {
   DEFAULT_SETTINGS_SECTION,
@@ -154,6 +166,7 @@ export function LibraryPage({
     route.kind === "document" ? (route.stateId ?? null) : null;
   const insightsOpen = route.kind === "study";
   const settingsOpen = route.kind === "settings";
+  const driveRoute = route.kind === "drive" ? route : null;
   const settingsSection: SettingsSectionId =
     route.kind === "settings" ? route.section : DEFAULT_SETTINGS_SECTION;
   const studyDays: StudyDaysWindow = route.kind === "study" ? route.days : 30;
@@ -179,13 +192,27 @@ export function LibraryPage({
   const [commandOpen, setCommandOpen] = useState(false);
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
   const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
+  const [createSubfolderParentId, setCreateSubfolderParentId] = useState<
+    string | null
+  >(null);
   const [renameSpaceTarget, setRenameSpaceTarget] =
     useState<FolderRecord | null>(null);
   const [deleteSpaceTarget, setDeleteSpaceTarget] =
     useState<FolderRecord | null>(null);
+  const [deleteSubfolderTarget, setDeleteSubfolderTarget] =
+    useState<FolderRecord | null>(null);
   const [moveDocTarget, setMoveDocTarget] = useState<DocumentMetadata | null>(
     null,
   );
+  const [deleteDocTarget, setDeleteDocTarget] =
+    useState<DocumentMetadata | null>(null);
+  const [globalFileDragOver, setGlobalFileDragOver] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    completed: number;
+    total: number;
+    currentName: string;
+  } | null>(null);
+  const pendingUploadFolderRef = useRef<string | null | undefined>(undefined);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const docMutationQueueRef = useRef<DocumentMutationQueue | null>(null);
@@ -294,12 +321,43 @@ export function LibraryPage({
     queryKey: documentKeys.folders(),
     queryFn: ({ signal }) => listFolders(signal),
     enabled: canFetch,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
 
-  const spaces = useMemo<FolderRecord[]>(
-    () => (foldersQuery.data?.folders ?? []).filter((f) => f.parentId === null),
+  const allFolders = useMemo<FolderRecord[]>(
+    () => foldersQuery.data?.folders ?? [],
     [foldersQuery.data],
   );
+
+  const folderTree = useMemo(
+    () => buildFolderTreeIndex(allFolders),
+    [allFolders],
+  );
+
+  const spaces = folderTree.spaces;
+
+  const activeDriveSpace = useMemo<FolderRecord | null>(
+    () =>
+      driveRoute
+        ? (folderTree.byId.get(driveRoute.spaceId) ?? null)
+        : null,
+    [driveRoute, folderTree],
+  );
+
+  const activeDriveFolderId = useMemo<string | null>(() => {
+    if (!driveRoute) return null;
+    if (driveRoute.folderId && folderTree.byId.has(driveRoute.folderId)) {
+      return driveRoute.folderId;
+    }
+    return driveRoute.spaceId;
+  }, [driveRoute, folderTree]);
+
+  useEffect(() => {
+    if (driveRoute?.spaceId && driveRoute.spaceId !== activeSpaceId) {
+      handleSelectSpace(driveRoute.spaceId);
+    }
+  }, [driveRoute?.spaceId, activeSpaceId, handleSelectSpace]);
 
   useEffect(() => {
     if (!foldersQuery.data || !activeSpaceId) return;
@@ -309,12 +367,20 @@ export function LibraryPage({
   }, [foldersQuery.data, spaces, activeSpaceId, handleSelectSpace]);
 
   const listQuery = useInfiniteQuery({
-    queryKey: documentKeys.list(debouncedSearch, activeSpaceId),
+    queryKey: documentKeys.list(
+      debouncedSearch,
+      activeSpaceId,
+      Boolean(activeSpaceId),
+    ),
     queryFn: ({ pageParam, signal }) =>
-      listDocuments(debouncedSearch, pageParam, signal, activeSpaceId),
+      listDocuments(debouncedSearch, pageParam, signal, activeSpaceId, {
+        includeSubfolders: Boolean(activeSpaceId),
+      }),
     enabled: canFetch && !isTempSpaceId(activeSpaceId),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
 
   // Warm the first few Spaces in the background so switching or dropping into a
@@ -325,9 +391,11 @@ export function LibraryPage({
     for (const spaceId of warmIds) {
       if (spaceId === activeSpaceId || isTempSpaceId(spaceId)) continue;
       void queryClient.prefetchInfiniteQuery({
-        queryKey: documentKeys.list("", spaceId),
+        queryKey: documentKeys.list("", spaceId, Boolean(spaceId)),
         queryFn: ({ pageParam, signal }) =>
-          listDocuments("", pageParam, signal, spaceId),
+          listDocuments("", pageParam, signal, spaceId, {
+            includeSubfolders: Boolean(spaceId),
+          }),
         initialPageParam: null as string | null,
         getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
         staleTime: 60_000,
@@ -623,41 +691,384 @@ export function LibraryPage({
     };
   }, [activeViewUrl, selected, queryClient]);
 
-  const uploadMutation = useMutation({
-    mutationFn: async (file: File): Promise<DocumentMetadata> => {
-      const targetFolderId = await resolveFolderId(activeSpaceIdRef.current);
-      if (file.name.toLowerCase().endsWith(".json")) {
+  const uploadSingleSmartFile = useCallback(
+    async (
+      file: File,
+      targetFolderId: string | null,
+    ): Promise<DocumentMetadata> => {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+        const html = await readHtmlFile(file);
+        const normalizedFilename = lower.endsWith(".html")
+          ? file.name
+          : file.name.replace(/\.htm$/i, ".html");
+        return createDocument({
+          title: file.name.replace(/\.html?$/i, "") || file.name,
+          filename: normalizedFilename,
+          html,
+          ...(targetFolderId ? { folderId: targetFolderId } : {}),
+        });
+      }
+      if (lower.endsWith(".json")) {
         const text = await file.text();
-        let parsed: unknown;
+        let parsed: unknown = null;
         try {
           parsed = JSON.parse(text);
         } catch {
+          // If it's malformed JSON, still allow uploading or throw clear message for quiz files
           throw new Error("Quiz file must be valid JSON.");
         }
-        const created = await createQuiz({
-          quiz: parsed,
-          filename: file.name,
+        const looksLikeQuiz =
+          Boolean(parsed) &&
+          typeof parsed === "object" &&
+          !Array.isArray(parsed) &&
+          ((parsed as Record<string, unknown>).kind === "quiz" ||
+            Array.isArray((parsed as Record<string, unknown>).items));
+        if (looksLikeQuiz) {
+          const created = await createQuiz({
+            quiz: parsed,
+            filename: file.name,
+            ...(targetFolderId ? { folderId: targetFolderId } : {}),
+          });
+          return created.document;
+        }
+        // Non-quiz JSON (e.g. rubric schema or dataset) uploads cleanly as a Study Drive file
+        return uploadFile({
+          file,
           ...(targetFolderId ? { folderId: targetFolderId } : {}),
         });
-        return created.document;
       }
-      const html = await readHtmlFile(file);
-      return createDocument({
-        title: file.name.replace(/\.html$/i, ""),
-        filename: file.name,
-        html,
+      return uploadFile({
+        file,
         ...(targetFolderId ? { folderId: targetFolderId } : {}),
       });
     },
-    onSuccess: (item) => {
-      docMutationQueueRef.current!.recordVersion(item.id, item.version);
-      queryClient.setQueryData(documentKeys.detail(item.id), item);
-      onNavigate({ kind: "document", documentId: item.id });
-      if (isMobile) setCollapsed(true);
-      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
-      toast.success(item.kind === "quiz" ? "Quiz saved." : "Document saved.");
+    [],
+  );
+
+  const uploadBatchMutation = useMutation({
+    mutationFn: async ({
+      entries,
+      baseFolderId,
+      navigateOnSingle,
+    }: {
+      entries: DroppedFileEntry[];
+      baseFolderId: string | null;
+      navigateOnSingle: boolean;
+    }): Promise<{
+      uploaded: DocumentMetadata[];
+      errors: string[];
+      createdFolderCount: number;
+      navigateOnSingle: boolean;
+    }> => {
+      const resolvedBaseId = await resolveFolderId(baseFolderId);
+      // Local mirror of folders so nested dropped directories reuse existing or just-created folders
+      const knownFolders = [...(queryClient.getQueryData<FolderList>(documentKeys.folders())?.folders ?? [])];
+      const ensureFolderPath = async (
+        parentStart: string | null,
+        segments: string[],
+      ): Promise<{ folderId: string | null; created: number }> => {
+        let currentParent = parentStart;
+        let createdCount = 0;
+        for (const rawSeg of segments) {
+          const seg = rawSeg.trim().slice(0, 100);
+          if (!seg) continue;
+          const existing = knownFolders.find(
+            (f) =>
+              f.parentId === currentParent &&
+              f.name.toLowerCase() === seg.toLowerCase(),
+          );
+          if (existing) {
+            currentParent = existing.id;
+          } else {
+            const created = await createFolder({
+              name: seg,
+              parentId: currentParent,
+            });
+            knownFolders.push(created);
+            currentParent = created.id;
+            createdCount += 1;
+          }
+        }
+        return { folderId: currentParent, created: createdCount };
+      };
+
+      const uploaded: DocumentMetadata[] = [];
+      const errors: string[] = [];
+      let createdFolderCount = 0;
+
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        setUploadProgress({
+          completed: i,
+          total: entries.length,
+          currentName: entry.file.name,
+        });
+        try {
+          const { folderId, created } = await ensureFolderPath(
+            resolvedBaseId,
+            entry.relativeFolderPath,
+          );
+          createdFolderCount += created;
+          const item = await uploadSingleSmartFile(entry.file, folderId);
+          docMutationQueueRef.current!.recordVersion(item.id, item.version);
+          queryClient.setQueryData(documentKeys.detail(item.id), item);
+          uploaded.push(item);
+        } catch (err) {
+          const msg =
+            err instanceof Error ? err.message : "Upload failed.";
+          errors.push(`${entry.file.name}: ${msg}`);
+        }
+      }
+
+      setUploadProgress(null);
+      return { uploaded, errors, createdFolderCount, navigateOnSingle };
+    },
+    onSuccess: ({
+      uploaded,
+      errors,
+      createdFolderCount,
+      navigateOnSingle,
+    }) => {
+      if (createdFolderCount > 0) {
+        void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+      }
+      if (uploaded.length > 0) {
+        void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      }
+      if (uploaded.length === 1 && navigateOnSingle && errors.length === 0) {
+        const item = uploaded[0];
+        onNavigate({ kind: "document", documentId: item.id });
+        if (isMobile) setCollapsed(true);
+        toast.success(
+          item.kind === "quiz"
+            ? "Quiz saved."
+            : item.kind === "file"
+              ? `Uploaded ${item.filename} to Study Drive.`
+              : "Document saved.",
+        );
+      } else if (uploaded.length > 0) {
+        const folderNote =
+          createdFolderCount > 0
+            ? ` and ${createdFolderCount} ${createdFolderCount === 1 ? "folder" : "folders"}`
+            : "";
+        toast.success(
+          `Uploaded ${uploaded.length} ${uploaded.length === 1 ? "file" : "files"}${folderNote} to Study Drive.`,
+        );
+      }
+      if (errors.length > 0) {
+        toast.error(errors[0]);
+      }
     },
     onError: (err) => {
+      setUploadProgress(null);
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
+    },
+  });
+
+  const handleUploadEntries = useCallback(
+    (
+      entries: DroppedFileEntry[],
+      targetFolderId: string | null,
+      navigateOnSingle = false,
+    ) => {
+      if (entries.length === 0) return;
+      uploadBatchMutation.mutate({
+        entries,
+        baseFolderId: targetFolderId,
+        navigateOnSingle,
+      });
+    },
+    [uploadBatchMutation],
+  );
+
+  // Global window OS file drag-and-drop so dropping files anywhere uploads into
+  // the current Drive folder, active Space, or workspace root.
+  const activeDriveFolderIdRef = useRef<string | null>(activeDriveFolderId);
+  activeDriveFolderIdRef.current = activeDriveFolderId;
+  const handleUploadEntriesRef = useRef(handleUploadEntries);
+  handleUploadEntriesRef.current = handleUploadEntries;
+
+  useEffect(() => {
+    if (!canFetch) return;
+    let dragDepth = 0;
+    const isOsFileDrag = (event: DragEvent) =>
+      Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+    const resetDragState = () => {
+      dragDepth = 0;
+      setGlobalFileDragOver(false);
+    };
+
+    const onDragEnter = (event: DragEvent) => {
+      if (!isOsFileDrag(event)) return;
+      event.preventDefault();
+      dragDepth += 1;
+      setGlobalFileDragOver(true);
+    };
+    const onDragOver = (event: DragEvent) => {
+      if (!isOsFileDrag(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    };
+    const onDragLeave = (event: DragEvent) => {
+      if (!isOsFileDrag(event)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) {
+        setGlobalFileDragOver(false);
+      }
+    };
+    // Capture phase ensures global overlay ALWAYS clears even if a child drop target calls stopPropagation().
+    const onDropCapture = () => {
+      resetDragState();
+    };
+    const onDrop = (event: DragEvent) => {
+      if (!isOsFileDrag(event)) return;
+      event.preventDefault();
+      resetDragState();
+      if (!event.dataTransfer) return;
+      void extractDroppedFiles(event.dataTransfer).then((entries) => {
+        if (entries.length === 0) return;
+        const targetId =
+          activeDriveFolderIdRef.current ?? activeSpaceIdRef.current ?? null;
+        handleUploadEntriesRef.current(entries, targetId, false);
+      });
+    };
+
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDropCapture, { capture: true });
+    window.addEventListener("drop", onDrop);
+    window.addEventListener("dragend", resetDragState);
+    window.addEventListener("blur", resetDragState);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDropCapture, { capture: true });
+      window.removeEventListener("drop", onDrop);
+      window.removeEventListener("dragend", resetDragState);
+      window.removeEventListener("blur", resetDragState);
+    };
+  }, [canFetch]);
+
+  const createSubfolderMutation = useMutation({
+    mutationFn: async ({
+      parentId,
+      name,
+      icon,
+    }: {
+      parentId: string;
+      name: string;
+      icon: string | null;
+    }) => {
+      const resolvedParent = await resolveFolderId(parentId);
+      if (!resolvedParent) throw new Error("Parent folder not found.");
+      return createFolder({ name, parentId: resolvedParent, icon });
+    },
+    onSuccess: (folder) => {
+      setCreateSubfolderParentId(null);
+      queryClient.setQueryData<FolderList>(documentKeys.folders(), (prev) => ({
+        folders: [...(prev?.folders ?? []), folder],
+      }));
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+      toast.success(`Folder "${folder.name}" created.`);
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
+    },
+  });
+
+  const deleteSubfolderMutation = useMutation({
+    mutationFn: async (folder: FolderRecord) => {
+      const resolvedId = await resolveFolderId(folder.id);
+      if (!resolvedId) return;
+      await deleteFolder(resolvedId, "reparent");
+    },
+    onMutate: (folder) => {
+      setDeleteSubfolderTarget(null);
+      if (driveRoute?.folderId === folder.id) {
+        const nextFolderId =
+          folder.parentId && folder.parentId !== driveRoute.spaceId
+            ? folder.parentId
+            : undefined;
+        onNavigate(
+          {
+            kind: "drive",
+            spaceId: driveRoute.spaceId,
+            ...(nextFolderId ? { folderId: nextFolderId } : {}),
+          },
+          { replace: true },
+        );
+      }
+      removeFolderFromCache(queryClient, folder.id);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      toast.success("Folder deleted. Contents moved up to parent folder.");
+    },
+    onError: (err) => {
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
+    },
+  });
+
+  const moveFolderMutation = useMutation({
+    mutationFn: async ({
+      folder,
+      parentId,
+    }: {
+      folder: FolderRecord;
+      parentId: string | null;
+    }) => {
+      const resolvedId = await resolveFolderId(folder.id);
+      const resolvedParent = await resolveFolderId(parentId);
+      if (!resolvedId) throw new Error("Folder not found.");
+      return updateFolder({ id: resolvedId, parentId: resolvedParent });
+    },
+    onSuccess: (updated) => {
+      updateFolderInCache(queryClient, updated.id, updated);
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      toast.success(`Moved folder "${updated.name}".`);
+    },
+    onError: (err) => {
+      void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
+    },
+  });
+
+  const updateDescriptionMutation = useMutation({
+    mutationFn: ({
+      doc,
+      description,
+    }: {
+      doc: DocumentMetadata;
+      description: string | null;
+    }) =>
+      docMutationQueueRef.current!.enqueue(
+        doc.id,
+        doc.version,
+        (expectedVersion) =>
+          updateDocumentDetails({
+            id: doc.id,
+            version: expectedVersion,
+            description,
+          }),
+        (updated) => updated.version,
+      ),
+    onMutate: ({ doc, description }) => {
+      applyDocumentPatchToCache(queryClient, doc.id, { description }, doc);
+    },
+    onSuccess: (updated) => {
+      const hasMore = docMutationQueueRef.current!.hasPending(updated.id);
+      reconcileServerDocumentInCache(queryClient, updated, hasMore);
+      toast.success("Notes saved.");
+    },
+    onError: (err) => {
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
@@ -848,10 +1259,10 @@ export function LibraryPage({
       applyDocumentPatchToCache(queryClient, doc.id, { folderId }, doc);
 
       const targetName = folderId
-        ? (spaces.find((s) => s.id === folderId)?.name ?? "Space")
+        ? (folderTree.byId.get(folderId)?.name ?? "Folder")
         : null;
       const toastId = toast.success(
-        targetName ? `Moved to ${targetName}.` : "Removed from Space.",
+        targetName ? `Moved to ${targetName}.` : "Moved to All Documents.",
       );
       return { listsSnapshot, prevDetail, toastId };
     },
@@ -907,14 +1318,29 @@ export function LibraryPage({
     (spaceId: string | null) => {
       if (!canFetch || isTempSpaceId(spaceId)) return;
       void queryClient.prefetchInfiniteQuery({
-        queryKey: documentKeys.list(debouncedSearch, spaceId),
+        queryKey: documentKeys.list(debouncedSearch, spaceId, Boolean(spaceId)),
         queryFn: ({ pageParam, signal }) =>
-          listDocuments(debouncedSearch, pageParam, signal, spaceId),
+          listDocuments(debouncedSearch, pageParam, signal, spaceId, {
+            includeSubfolders: Boolean(spaceId),
+          }),
         initialPageParam: null as string | null,
         getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
       });
     },
     [canFetch, debouncedSearch, queryClient],
+  );
+
+  const handleOpenDrive = useCallback(
+    (spaceId: string, folderId?: string) => {
+      handleSelectSpace(spaceId);
+      onNavigate({
+        kind: "drive",
+        spaceId,
+        ...(folderId && folderId !== spaceId ? { folderId } : {}),
+      });
+      if (isMobile) setCollapsed(true);
+    },
+    [handleSelectSpace, onNavigate, isMobile, setCollapsed],
   );
 
   const replaceMutation = useMutation({
@@ -930,6 +1356,19 @@ export function LibraryPage({
       file: File;
       target: DocumentMetadata;
     }) => {
+      if (target.kind === "file") {
+        return docMutationQueueRef.current!.enqueue(
+          target.id,
+          target.version,
+          (expectedVersion) =>
+            replaceFileContent({
+              id: target.id,
+              version: expectedVersion,
+              file,
+            }),
+          (updated) => updated.version,
+        );
+      }
       const html = await readHtmlFile(file);
       return docMutationQueueRef.current!.enqueue(
         target.id,
@@ -1406,12 +1845,25 @@ export function LibraryPage({
       document.title = `${getSettingsNavItem(settingsSection).title} · Settings · Bonsai`;
     } else if (insightsOpen) {
       document.title = "Study & Growth · Bonsai";
+    } else if (activeDriveSpace) {
+      const folderName =
+        (activeDriveFolderId && folderTree.byId.get(activeDriveFolderId)?.name) ||
+        activeDriveSpace.name;
+      document.title = `${folderName} · Study Drive · Bonsai`;
     } else if (selected?.title) {
       document.title = `${selected.title} · Bonsai`;
     } else {
       document.title = "Bonsai";
     }
-  }, [settingsOpen, settingsSection, insightsOpen, selected?.title]);
+  }, [
+    settingsOpen,
+    settingsSection,
+    insightsOpen,
+    activeDriveSpace,
+    activeDriveFolderId,
+    folderTree,
+    selected?.title,
+  ]);
 
   const handleRefresh = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
@@ -1510,8 +1962,21 @@ export function LibraryPage({
     if (isMobile) setCollapsed(true);
   }, [onNavigate, isMobile, setCollapsed]);
   const handleTriggerUpload = useCallback(() => {
+    pendingUploadFolderRef.current = undefined;
     uploadInputRef.current?.click();
   }, []);
+  const handleTriggerUploadToFolder = useCallback(
+    (targetFolderId: string | null) => {
+      pendingUploadFolderRef.current = targetFolderId;
+      uploadInputRef.current?.click();
+    },
+    [],
+  );
+  const dropTargetLabel = useMemo(() => {
+    const targetId = activeDriveFolderId ?? activeSpaceId;
+    if (!targetId) return "All Documents";
+    return folderTree.getPathLabel(targetId) || "Selected Space";
+  }, [activeDriveFolderId, activeSpaceId, folderTree]);
   const showWelcomeHeader = isMobile || collapsed;
 
   return (
@@ -1541,7 +2006,9 @@ export function LibraryPage({
           canFetch={canFetch}
           documents={documents}
           spaces={spaces}
+          allFolders={allFolders}
           activeSpaceId={activeSpaceId}
+          activeDriveFolderId={activeDriveFolderId}
           selectedId={selectedId ?? undefined}
           insightsOpen={insightsOpen}
           settingsSection={settingsSection}
@@ -1549,7 +2016,7 @@ export function LibraryPage({
           debouncedSearch={debouncedSearch}
           onSearchChange={setSearchInput}
           isRefreshing={listQuery.isRefetching}
-          isUploading={uploadMutation.isPending}
+          isUploading={uploadBatchMutation.isPending}
           session={session}
           theme={theme}
           onRefresh={handleRefresh}
@@ -1566,14 +2033,20 @@ export function LibraryPage({
           onSelectSettingsSection={handleSelectSettingsSection}
           onExitSettings={handleExitSettings}
           onSelectSpace={handleSelectSpace}
+          onOpenDrive={handleOpenDrive}
           onPrefetchSpace={handlePrefetchSpace}
           onCreateSpace={() => setCreateSpaceOpen(true)}
+          onCreateSubfolder={(parentId) => setCreateSubfolderParentId(parentId)}
           onRenameSpace={(space) => setRenameSpaceTarget(space)}
           onDeleteSpace={(space) => setDeleteSpaceTarget(space)}
+          onDeleteSubfolder={(folder) => setDeleteSubfolderTarget(folder)}
           onMoveDocumentToSpace={(doc, targetSpaceId) =>
             moveToSpaceMutation.mutate({ doc, folderId: targetSpaceId })
           }
           onOpenMoveDocumentDialog={(doc) => setMoveDocTarget(doc)}
+          onUploadEntriesToFolder={(entries, targetId) =>
+            handleUploadEntries(entries, targetId, false)
+          }
           onSignOut={() => void onSignOut()}
         />
 
@@ -1604,6 +2077,7 @@ export function LibraryPage({
           ) : selected ? (
             <DocumentDetail
               document={selected}
+              allFolders={allFolders}
               entitlements={session?.entitlements}
               featureUsage={session?.featureUsage}
               attemptId={activeAttemptId}
@@ -1618,7 +2092,7 @@ export function LibraryPage({
               canZoomIn={canZoomIn}
               canZoomOut={canZoomOut}
               isReplacing={replaceMutation.isPending}
-              isUploading={uploadMutation.isPending}
+              isUploading={uploadBatchMutation.isPending}
               isUpdatingVisibility={visibilityMutation.isPending}
               sidebarCollapsed={collapsed}
               isMobile={isMobile}
@@ -1647,6 +2121,10 @@ export function LibraryPage({
               onCopyId={() => void handleCopy("id")}
               onOpenDelete={() => setDeleteOpen(true)}
               onChangeAttemptId={handleChangeAttemptId}
+              onNavigateFolder={handleOpenDrive}
+              onUpdateDescription={(doc, description) =>
+                updateDescriptionMutation.mutate({ doc, description })
+              }
             />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col">
@@ -1727,11 +2205,12 @@ export function LibraryPage({
                         id={collapsed ? "upload" : undefined}
                         type="button"
                         variant="primary"
-                        disabled={uploadMutation.isPending}
+                        aria-label="Upload HTML or study files"
+                        disabled={uploadBatchMutation.isPending}
                         onClick={handleTriggerUpload}
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Upload HTML</span>
+                        <span>Upload Files</span>
                       </Button>
                     </div>
                   </header>
@@ -1788,6 +2267,50 @@ export function LibraryPage({
                       onOpenUpgrade={handleOpenUpgrade}
                     />
                   </Suspense>
+                ) : driveRoute && activeDriveSpace && activeDriveFolderId ? (
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background">
+                    <SpaceDriveView
+                      space={activeDriveSpace}
+                      currentFolderId={activeDriveFolderId}
+                      allFolders={allFolders}
+                      canFetch={canFetch}
+                      isUploading={uploadBatchMutation.isPending}
+                      onGoHome={handleGoHome}
+                      onNavigateFolder={handleOpenDrive}
+                      onSelectDocument={handleSelect}
+                      onPrefetchDocument={handlePrefetch}
+                      onCreateSubfolder={(parentId) =>
+                        setCreateSubfolderParentId(parentId)
+                      }
+                      onQuickCreateSubfolder={(parentId, name, icon) =>
+                        createSubfolderMutation.mutate({ parentId, name, icon })
+                      }
+                      onRenameFolder={(folder) => setRenameSpaceTarget(folder)}
+                      onDeleteFolder={(folder) =>
+                        setDeleteSubfolderTarget(folder)
+                      }
+                      onMoveDocumentToFolder={(doc, targetFolderId) =>
+                        moveToSpaceMutation.mutate({
+                          doc,
+                          folderId: targetFolderId,
+                        })
+                      }
+                      onMoveFolderToParent={(folder, targetParentId) =>
+                        moveFolderMutation.mutate({
+                          folder,
+                          parentId: targetParentId,
+                        })
+                      }
+                      onOpenMoveDocumentDialog={(doc) => setMoveDocTarget(doc)}
+                      onDeleteDocument={(doc) => setDeleteDocTarget(doc)}
+                      onUploadEntries={(entries, targetId) =>
+                        handleUploadEntries(entries, targetId, false)
+                      }
+                      onTriggerUploadToFolder={(targetId) =>
+                        handleTriggerUploadToFolder(targetId)
+                      }
+                    />
+                  </div>
                 ) : (
                   <div
                     id="welcome"
@@ -1795,9 +2318,11 @@ export function LibraryPage({
                   >
                     <HomeFoldersShowcase
                       spaces={spaces}
+                      allFolders={allFolders}
                       activeSpaceId={activeSpaceId}
                       canFetch={canFetch}
                       isFoldersLoading={foldersQuery.isPending}
+                      isUploading={uploadBatchMutation.isPending}
                       userName={session?.user?.name ?? null}
                       onSelectSpace={(spaceId) => {
                         handleSelectSpace(spaceId);
@@ -1805,10 +2330,17 @@ export function LibraryPage({
                           setCollapsed(false);
                         }
                       }}
+                      onOpenDrive={handleOpenDrive}
                       onPrefetchSpace={handlePrefetchSpace}
                       onSelectDocument={handleSelect}
                       onPrefetchDocument={handlePrefetch}
                       onCreateSpace={() => setCreateSpaceOpen(true)}
+                      onUploadEntries={(entries, targetId) =>
+                        handleUploadEntries(entries, targetId, false)
+                      }
+                      onTriggerUploadToFolder={(targetId) =>
+                        handleTriggerUploadToFolder(targetId)
+                      }
                     />
                   </div>
                 )}
@@ -1818,16 +2350,56 @@ export function LibraryPage({
         </section>
       </main>
 
+      <DropUploadOverlay
+        visible={globalFileDragOver && !driveRoute}
+        targetLabel={dropTargetLabel}
+      />
+
+      {uploadProgress ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed right-4 bottom-4 z-40 flex items-center gap-3 rounded-xl border border-primary-border bg-surface-elevated/95 px-4 py-2.5 text-[12.5px] text-foreground shadow-lg backdrop-blur-md"
+        >
+          <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
+          <span className="max-w-[220px] truncate font-medium">
+            Uploading {uploadProgress.currentName}
+          </span>
+          <span className="font-mono text-[11px] text-secondary tabular-nums">
+            {uploadProgress.completed + 1}/{uploadProgress.total}
+          </span>
+        </div>
+      ) : null}
+
       <input
         ref={uploadInputRef}
         id="upload-file"
         type="file"
-        accept=".html,.json,text/html,application/json"
+        multiple
+        accept={DRIVE_FILE_ACCEPT}
         hidden
         onChange={(event) => {
-          const file = event.target.files?.[0];
+          const picked = Array.from(event.target.files ?? []);
           event.target.value = "";
-          if (file) uploadMutation.mutate(file);
+          if (picked.length === 0) return;
+          const explicitTarget = pendingUploadFolderRef.current;
+          pendingUploadFolderRef.current = undefined;
+          const targetId =
+            explicitTarget !== undefined
+              ? explicitTarget
+              : (activeDriveFolderIdRef.current ??
+                activeSpaceIdRef.current ??
+                null);
+          const entries: DroppedFileEntry[] = picked.map((file) => ({
+            file,
+            relativeFolderPath: [],
+          }));
+          // Navigate directly to single HTML/quiz uploads from the global picker (preserves existing UX/tests)
+          const singleInteractive =
+            entries.length === 1 &&
+            explicitTarget === undefined &&
+            /\.(html?|json)$/i.test(entries[0].file.name);
+          handleUploadEntries(entries, targetId, singleInteractive);
         }}
       />
 
@@ -1835,7 +2407,9 @@ export function LibraryPage({
         ref={replaceInputRef}
         id="replace-file"
         type="file"
-        accept=".html,text/html"
+        accept={
+          selected?.kind === "file" ? DRIVE_FILE_ACCEPT : ".html,text/html"
+        }
         hidden
         onChange={(event) => {
           const file = event.target.files?.[0];
@@ -1893,12 +2467,21 @@ export function LibraryPage({
       />
 
       <DeleteDialog
-        open={deleteOpen}
-        document={selected}
+        open={deleteOpen || Boolean(deleteDocTarget)}
+        document={deleteDocTarget ?? selected}
         isPending={false}
-        onOpenChange={setDeleteOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteOpen(false);
+            setDeleteDocTarget(null);
+          }
+        }}
         onConfirm={() => {
-          if (selected) deleteMutation.mutate(selected);
+          const target = deleteDocTarget ?? selected;
+          if (target) {
+            setDeleteDocTarget(null);
+            deleteMutation.mutate(target);
+          }
         }}
       />
 
@@ -1953,10 +2536,52 @@ export function LibraryPage({
         }}
       />
 
+      <CreateSubfolderDialog
+        open={Boolean(createSubfolderParentId)}
+        parentFolderName={
+          createSubfolderParentId
+            ? folderTree.byId.get(createSubfolderParentId)?.name
+            : undefined
+        }
+        isPending={createSubfolderMutation.isPending}
+        onOpenChange={(open) => {
+          if (!open) setCreateSubfolderParentId(null);
+        }}
+        onSubmit={(values) => {
+          if (createSubfolderParentId) {
+            createSubfolderMutation.mutate({
+              parentId: createSubfolderParentId,
+              name: values.name,
+              icon: values.icon,
+            });
+          }
+        }}
+      />
+
+      <DeleteSubfolderDialog
+        open={Boolean(deleteSubfolderTarget)}
+        folder={deleteSubfolderTarget ?? undefined}
+        parentFolderName={
+          deleteSubfolderTarget?.parentId
+            ? folderTree.byId.get(deleteSubfolderTarget.parentId)?.name
+            : undefined
+        }
+        isPending={deleteSubfolderMutation.isPending}
+        onOpenChange={(open) => {
+          if (!open) setDeleteSubfolderTarget(null);
+        }}
+        onConfirm={() => {
+          if (deleteSubfolderTarget) {
+            deleteSubfolderMutation.mutate(deleteSubfolderTarget);
+          }
+        }}
+      />
+
       <MoveToSpaceDialog
         open={Boolean(moveDocTarget)}
         document={moveDocTarget ?? undefined}
         spaces={spaces}
+        allFolders={allFolders}
         isPending={false}
         onOpenChange={(open) => {
           if (!open) setMoveDocTarget(null);

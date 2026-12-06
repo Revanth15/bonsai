@@ -1,4 +1,5 @@
-import { FolderPlus, Plus } from "lucide-react";
+import { useMemo } from "react";
+import { FolderPlus, Plus, Upload } from "lucide-react";
 import type {
   DocumentMetadata,
   FolderRecord,
@@ -11,18 +12,30 @@ import {
 } from "@/components/folder-showcase-card";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
+import {
+  buildFolderTreeIndex,
+  type DroppedFileEntry,
+} from "@/lib/folder-tree";
 
 interface HomeFoldersShowcaseProps {
   spaces: FolderRecord[];
+  allFolders: FolderRecord[];
   activeSpaceId: string | null;
   canFetch: boolean;
   isFoldersLoading: boolean;
+  isUploading?: boolean;
   userName?: string | null;
   onSelectSpace: (spaceId: string) => void;
+  onOpenDrive: (spaceId: string, folderId?: string) => void;
   onPrefetchSpace?: (spaceId: string) => void;
   onSelectDocument: (doc: DocumentMetadata) => void;
   onPrefetchDocument?: (doc: DocumentMetadata) => void;
   onCreateSpace: () => void;
+  onUploadEntries: (
+    entries: DroppedFileEntry[],
+    targetFolderId: string | null,
+  ) => void;
+  onTriggerUploadToFolder: (targetFolderId: string | null) => void;
 }
 
 function FolderSkeletonGrid() {
@@ -61,17 +74,30 @@ function FolderSkeletonGrid() {
 
 export function HomeFoldersShowcase({
   spaces,
+  allFolders,
   activeSpaceId,
   canFetch,
   isFoldersLoading,
+  isUploading = false,
   userName,
   onSelectSpace,
+  onOpenDrive,
   onPrefetchSpace,
   onSelectDocument,
   onPrefetchDocument,
   onCreateSpace,
+  onUploadEntries,
+  onTriggerUploadToFolder,
 }: HomeFoldersShowcaseProps) {
   const firstName = userName?.trim().split(/\s+/)[0] || null;
+  const folderTree = useMemo(
+    () => buildFolderTreeIndex(allFolders),
+    [allFolders],
+  );
+  const activeSpace = useMemo(
+    () => (activeSpaceId ? spaces.find((s) => s.id === activeSpaceId) ?? null : null),
+    [spaces, activeSpaceId],
+  );
 
   if (isFoldersLoading && spaces.length === 0) {
     return (
@@ -143,19 +169,30 @@ export function HomeFoldersShowcase({
           </h2>
           <p className="m-0 mb-6 text-[13px] leading-[1.7] text-secondary">
             {firstName ? `Welcome, ${firstName}. ` : ""}
-            Create a Space to organize your study guides, interactive notes, and
-            quizzes, or select a file from the sidebar.
+            Create a Space for each subject to organize your rubrics, past year
+            papers, study guides, and quizzes.
           </p>
 
-          <Button
-            type="button"
-            variant="primary"
-            onClick={onCreateSpace}
-            className="px-4 py-2"
-          >
-            <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>New Space</span>
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button
+              type="button"
+              variant="primary"
+              onClick={onCreateSpace}
+              className="px-4 py-2"
+            >
+              <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>New Space</span>
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => onTriggerUploadToFolder(null)}
+              className="px-4 py-2"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Upload Files</span>
+            </Button>
+          </div>
         </div>
       </div>
     );
@@ -186,31 +223,53 @@ export function HomeFoldersShowcase({
             </div>
           </div>
 
-          <Button
-            type="button"
-            variant="default"
-            onClick={onCreateSpace}
-            className="shrink-0"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>New Space</span>
-          </Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="default"
+              disabled={isUploading}
+              onClick={() => onTriggerUploadToFolder(activeSpace?.id ?? null)}
+              className="shrink-0"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Upload Files</span>
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={onCreateSpace}
+              className="shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>New Space</span>
+            </Button>
+          </div>
         </header>
 
         <div className="grid grid-cols-1 gap-x-6 gap-y-10 pb-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 xl:gap-y-12">
-          {spaces.map((space, index) => (
-            <FolderShowcaseCard
-              key={space.id}
-              folder={space}
-              index={index}
-              canFetch={canFetch}
-              isActiveSpace={space.id === activeSpaceId}
-              onSelectSpace={onSelectSpace}
-              onPrefetchSpace={onPrefetchSpace}
-              onSelectDocument={onSelectDocument}
-              onPrefetchDocument={onPrefetchDocument}
-            />
-          ))}
+          {spaces.map((space, index) => {
+            const subtreeIds = folderTree.getSubtreeIds(space.id);
+            const subfolderCount = Math.max(0, subtreeIds.size - 1);
+            return (
+              <FolderShowcaseCard
+                key={space.id}
+                folder={space}
+                subfolderCount={subfolderCount}
+                subtreeIds={subtreeIds}
+                index={index}
+                canFetch={canFetch}
+                isActiveSpace={space.id === activeSpaceId}
+                onSelectSpace={onSelectSpace}
+                onOpenDrive={(spaceId) => onOpenDrive(spaceId)}
+                onPrefetchSpace={onPrefetchSpace}
+                onSelectDocument={onSelectDocument}
+                onPrefetchDocument={onPrefetchDocument}
+                onDropFilesOnSpace={(entries, spaceId) =>
+                  onUploadEntries(entries, spaceId)
+                }
+              />
+            );
+          })}
         </div>
       </div>
     </div>

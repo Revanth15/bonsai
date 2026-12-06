@@ -8,9 +8,11 @@ import {
   type CheckoutSessionResponse,
   type ClaimStateResponse,
   type CreatedApiKey,
+  type DocumentKind,
   type DocumentList,
   type DocumentMetadata,
   type DocumentStateList,
+  type DocumentTextResponse,
   type DocumentVersionList,
   type DocumentVisibility,
   type FolderList,
@@ -112,10 +114,24 @@ export const documentKeys = {
   oauthTokens: () => ["oauth-tokens"] as const,
   folders: () => ["folders"] as const,
   lists: () => [...documentKeys.all, "list"] as const,
-  list: (search: string, folderId?: string | null) =>
-    [...documentKeys.lists(), search, folderId ?? "all"] as const,
+  list: (
+    search: string,
+    folderId?: string | null,
+    includeSubfolders = false,
+  ) =>
+    includeSubfolders
+      ? ([...documentKeys.lists(), search, folderId ?? "all", "recursive"] as const)
+      : ([...documentKeys.lists(), search, folderId ?? "all"] as const),
   details: () => [...documentKeys.all, "detail"] as const,
   detail: (id: string) => [...documentKeys.details(), id] as const,
+  text: (id: string, version?: number) =>
+    version !== undefined
+      ? ([...documentKeys.detail(id), "text", version] as const)
+      : ([...documentKeys.detail(id), "text"] as const),
+  blob: (id: string, version?: number) =>
+    version !== undefined
+      ? ([...documentKeys.detail(id), "blob", version] as const)
+      : ([...documentKeys.detail(id), "blob"] as const),
   quiz: (id: string) => [...documentKeys.detail(id), "quiz"] as const,
   publicQuiz: (id: string) => ["public-quiz", id] as const,
   attempts: (documentId?: string) =>
@@ -285,8 +301,12 @@ export function updateFolder(input: {
   });
 }
 
-export function deleteFolder(id: string): Promise<void> {
-  return apiFetch<void>(`/v1/folders/${id}`, {
+export function deleteFolder(
+  id: string,
+  mode?: "unlink" | "reparent",
+): Promise<void> {
+  const qs = mode ? `?mode=${encodeURIComponent(mode)}` : "";
+  return apiFetch<void>(`/v1/folders/${id}${qs}`, {
     method: "DELETE",
   });
 }
@@ -326,14 +346,105 @@ export function listDocuments(
   cursor?: string | null,
   signal?: AbortSignal,
   folderId?: string | null,
+  options?: { includeSubfolders?: boolean; kind?: DocumentKind; limit?: number },
 ): Promise<DocumentList> {
   const params = new URLSearchParams({
-    limit: "25",
+    limit: String(options?.limit ?? 25),
     search,
   });
   if (cursor) params.set("cursor", cursor);
   if (folderId) params.set("folderId", folderId);
+  if (options?.includeSubfolders) params.set("includeSubfolders", "true");
+  if (options?.kind) params.set("kind", options.kind);
   return apiFetch<DocumentList>(`/v1/documents?${params}`, { signal });
+}
+
+export function uploadFile(input: {
+  file: File;
+  title?: string;
+  folderId?: string | null;
+  subject?: string;
+  tags?: string[];
+  description?: string;
+  visibility?: DocumentVisibility;
+}): Promise<DocumentMetadata> {
+  const form = new FormData();
+  form.append("file", input.file, input.file.name);
+  if (input.title) form.append("title", input.title);
+  if (input.folderId) form.append("folderId", input.folderId);
+  if (input.subject) form.append("subject", input.subject);
+  if (input.tags && input.tags.length > 0) {
+    form.append("tags", JSON.stringify(input.tags));
+  }
+  if (input.description) form.append("description", input.description);
+  if (input.visibility) form.append("visibility", input.visibility);
+  return apiFetch<DocumentMetadata>("/v1/files", {
+    method: "POST",
+    body: form,
+  });
+}
+
+export function replaceFileContent(input: {
+  id: string;
+  version: number;
+  file: File;
+  changeSummary?: string;
+}): Promise<DocumentMetadata> {
+  const form = new FormData();
+  form.append("file", input.file, input.file.name);
+  if (input.changeSummary) form.append("changeSummary", input.changeSummary);
+  return apiFetch<DocumentMetadata>(`/v1/documents/${input.id}/content`, {
+    method: "PUT",
+    headers: {
+      "If-Match": `"${input.version}"`,
+    },
+    body: form,
+  });
+}
+
+export function getDocumentText(
+  id: string,
+  options?: { maxChars?: number; offset?: number },
+  signal?: AbortSignal,
+): Promise<DocumentTextResponse> {
+  const params = new URLSearchParams();
+  if (options?.maxChars) params.set("maxChars", String(options.maxChars));
+  if (options?.offset) params.set("offset", String(options.offset));
+  const qs = params.toString();
+  return apiFetch<DocumentTextResponse>(
+    `/v1/documents/${id}/text${qs ? `?${qs}` : ""}`,
+    { signal },
+  );
+}
+
+export async function fetchDocumentBlob(
+  id: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const headers = new Headers();
+  if (latestD1Bookmark) {
+    headers.set(D1_BOOKMARK_HEADER, latestD1Bookmark);
+  }
+  if (activeWorkspaceId) {
+    headers.set(WORKSPACE_ID_HEADER, activeWorkspaceId);
+  }
+  const response = await fetch(`/v1/documents/${id}/content?inline=1`, {
+    credentials: "same-origin",
+    headers,
+    signal,
+  });
+  const nextBookmark = response.headers.get(D1_BOOKMARK_HEADER);
+  if (nextBookmark) {
+    latestD1Bookmark = nextBookmark;
+  }
+  if (!response.ok) {
+    throw new ApiClientError(
+      response.status,
+      "REQUEST_FAILED",
+      `Failed to load file content (${response.status}).`,
+    );
+  }
+  return response.blob();
 }
 
 export function getDocument(
@@ -417,6 +528,9 @@ export function updateDocumentDetails(input: {
   version: number;
   title?: string;
   filename?: string;
+  description?: string | null;
+  subject?: string | null;
+  tags?: string[];
   visibility?: DocumentVisibility;
   passcode?: string | null;
   expiresAt?: string | null;
@@ -425,6 +539,9 @@ export function updateDocumentDetails(input: {
   const payload: Record<string, unknown> = {};
   if (input.title !== undefined) payload.title = input.title;
   if (input.filename !== undefined) payload.filename = input.filename;
+  if ("description" in input) payload.description = input.description;
+  if ("subject" in input) payload.subject = input.subject;
+  if ("tags" in input) payload.tags = input.tags;
   if (input.visibility !== undefined) payload.visibility = input.visibility;
   if ("passcode" in input) payload.passcode = input.passcode;
   if ("expiresAt" in input) payload.expiresAt = input.expiresAt;

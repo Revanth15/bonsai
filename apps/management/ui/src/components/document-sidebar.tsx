@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
 } from "react";
 import {
   useInfiniteQuery,
@@ -15,7 +16,11 @@ import {
 import {
   ArrowLeft,
   BarChart3,
+  ChevronDown,
+  ChevronRight,
   FolderInput,
+  FolderOpen,
+  FolderPlus,
   Pencil,
   Plus,
   RefreshCw,
@@ -38,6 +43,13 @@ import { useDismissable } from "@/hooks/use-dismissable";
 import type { Theme } from "@/hooks/use-theme";
 import { documentKeys, listDocuments } from "@/lib/api";
 import {
+  buildFolderTreeIndex,
+  extractDroppedFiles,
+  getFileBadge,
+  type DroppedFileEntry,
+  type FolderTreeIndex,
+} from "@/lib/folder-tree";
+import {
   SETTINGS_NAV_GROUPS,
   type SettingsSectionId,
   type SidebarContextMode,
@@ -52,7 +64,9 @@ interface DocumentSidebarProps {
   canFetch: boolean;
   documents: DocumentMetadata[];
   spaces: FolderRecord[];
+  allFolders?: FolderRecord[];
   activeSpaceId: string | null;
+  activeDriveFolderId?: string | null;
   selectedId?: string;
   insightsOpen?: boolean;
   settingsSection?: SettingsSectionId;
@@ -77,15 +91,22 @@ interface DocumentSidebarProps {
   onSelectSettingsSection: (section: SettingsSectionId) => void;
   onExitSettings: () => void;
   onSelectSpace: (spaceId: string | null) => void;
+  onOpenDrive?: (spaceId: string, folderId?: string) => void;
   onPrefetchSpace?: (spaceId: string | null) => void;
   onCreateSpace: () => void;
+  onCreateSubfolder?: (parentId: string) => void;
   onRenameSpace: (space: FolderRecord) => void;
   onDeleteSpace: (space: FolderRecord) => void;
+  onDeleteSubfolder?: (folder: FolderRecord) => void;
   onMoveDocumentToSpace: (
     doc: DocumentMetadata,
     targetSpaceId: string | null,
   ) => void;
   onOpenMoveDocumentDialog: (doc: DocumentMetadata) => void;
+  onUploadEntriesToFolder?: (
+    entries: DroppedFileEntry[],
+    targetFolderId: string | null,
+  ) => void;
   onSignOut: () => void;
 }
 
@@ -269,6 +290,8 @@ function getPaneOffsetLeft(track: HTMLDivElement, index: number): number {
 
 interface SpacePaneProps {
   space: FolderRecord | null;
+  folderTree: FolderTreeIndex;
+  activeDriveFolderId?: string | null;
   canFetch: boolean;
   shouldFetch: boolean;
   search: string;
@@ -281,15 +304,29 @@ interface SpacePaneProps {
   onSelect: (doc: DocumentMetadata) => void;
   onPrefetch?: (doc: DocumentMetadata) => void;
   onSelectSpace: (spaceId: string | null) => void;
+  onOpenDrive?: (spaceId: string, folderId?: string) => void;
+  onCreateSubfolder?: (parentId: string) => void;
   onRenameSpace: (space: FolderRecord) => void;
   onDeleteSpace: (space: FolderRecord) => void;
+  onDeleteSubfolder?: (folder: FolderRecord) => void;
+  onMoveDocumentToFolder: (
+    doc: DocumentMetadata,
+    targetFolderId: string | null,
+  ) => void;
   onOpenMoveDocumentDialog: (doc: DocumentMetadata) => void;
+  onUploadEntriesToFolder?: (
+    entries: DroppedFileEntry[],
+    targetFolderId: string | null,
+  ) => void;
   onDragStartDoc: (doc: DocumentMetadata) => void;
   onDragEndDoc: () => void;
+  getDraggedDoc: () => DocumentMetadata | null;
 }
 
 const SpacePane = memo(function SpacePane({
   space,
+  folderTree,
+  activeDriveFolderId,
   canFetch,
   shouldFetch,
   search,
@@ -302,24 +339,40 @@ const SpacePane = memo(function SpacePane({
   onSelect,
   onPrefetch,
   onSelectSpace,
+  onOpenDrive,
+  onCreateSubfolder,
   onRenameSpace,
   onDeleteSpace,
+  onDeleteSubfolder,
+  onMoveDocumentToFolder,
   onOpenMoveDocumentDialog,
+  onUploadEntriesToFolder,
   onDragStartDoc,
   onDragEndDoc,
+  getDraggedDoc,
 }: SpacePaneProps) {
   const queryClient = useQueryClient();
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const spaceId = space?.id ?? null;
+  const [expandedFolderIds, setExpandedFolderIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [dropFolderId, setDropFolderId] = useState<string | null>(null);
+  const [paneFileDropOver, setPaneFileDropOver] = useState(false);
 
+  const isTempSpace = Boolean(spaceId?.startsWith("__optimistic_space_:"));
   const listQuery = useInfiniteQuery({
-    queryKey: documentKeys.list(debouncedSearch, spaceId),
+    queryKey: documentKeys.list(debouncedSearch, spaceId, Boolean(spaceId)),
     queryFn: ({ pageParam, signal }) =>
-      listDocuments(debouncedSearch, pageParam, signal, spaceId),
-    enabled: canFetch && shouldFetch,
+      listDocuments(debouncedSearch, pageParam, signal, spaceId, {
+        includeSubfolders: Boolean(spaceId),
+      }),
+    enabled: canFetch && shouldFetch && !isTempSpace,
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    refetchInterval: isActiveSpace && !isTempSpace ? 30_000 : false,
+    refetchIntervalInBackground: false,
   });
 
   // Project matching documents from the cached "All Documents" list so adjacent
@@ -334,14 +387,17 @@ const SpacePane = memo(function SpacePane({
   const fallbackFromAll = useMemo(() => {
     if (!cachedAllData || spaceId === null) return null;
     const allDocs = cachedAllData.pages.flatMap((page) => page.documents);
-    const matching = allDocs.filter((doc) => doc.folderId === spaceId);
+    const subtreeIds = folderTree.getSubtreeIds(spaceId);
+    const matching = allDocs.filter((doc) =>
+      doc.folderId ? subtreeIds.has(doc.folderId) : false,
+    );
     const allComplete =
       !cachedAllData.pages[cachedAllData.pages.length - 1]?.nextCursor;
     if (matching.length > 0 || allComplete) {
       return matching;
     }
     return null;
-  }, [cachedAllData, spaceId]);
+  }, [cachedAllData, spaceId, folderTree]);
 
   const documents = useMemo(() => {
     if (listQuery.data) {
@@ -349,6 +405,390 @@ const SpacePane = memo(function SpacePane({
     }
     return fallbackFromAll ?? [];
   }, [listQuery.data, fallbackFromAll]);
+
+  const directSubfolders = useMemo(
+    () => (spaceId ? (folderTree.childrenByParent.get(spaceId) ?? []) : []),
+    [folderTree, spaceId],
+  );
+
+  const docsByFolderId = useMemo(() => {
+    const map = new Map<string | null, DocumentMetadata[]>();
+    for (const doc of documents) {
+      const list = map.get(doc.folderId) ?? [];
+      list.push(doc);
+      map.set(doc.folderId, list);
+    }
+    return map;
+  }, [documents]);
+
+  // When inside a Space with no active search, show subfolders as a tree and
+  // root-level files below; during search or in "All Documents", show flat list.
+  const showHierarchy = Boolean(spaceId) && !debouncedSearch.trim();
+  const visibleRootDocuments = useMemo(() => {
+    if (!showHierarchy || directSubfolders.length === 0) return documents;
+    return docsByFolderId.get(spaceId) ?? [];
+  }, [showHierarchy, directSubfolders.length, documents, docsByFolderId, spaceId]);
+
+  const toggleExpandFolder = useCallback((folderId: string) => {
+    setExpandedFolderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderId)) next.delete(folderId);
+      else next.add(folderId);
+      return next;
+    });
+  }, []);
+
+  // Auto-expand ancestor folders in the sidebar when navigating to a nested folder or document.
+  useEffect(() => {
+    if (!spaceId) return;
+    let targetFolderId: string | null = null;
+    if (
+      activeDriveFolderId &&
+      activeDriveFolderId !== spaceId &&
+      folderTree.isDescendant(activeDriveFolderId, spaceId)
+    ) {
+      targetFolderId = activeDriveFolderId;
+    } else if (selectedId) {
+      const selectedDoc = documents.find((d) => d.id === selectedId);
+      if (
+        selectedDoc?.folderId &&
+        selectedDoc.folderId !== spaceId &&
+        folderTree.isDescendant(selectedDoc.folderId, spaceId)
+      ) {
+        targetFolderId = selectedDoc.folderId;
+      }
+    }
+    if (!targetFolderId) return;
+    const ancestors = folderTree
+      .getPath(targetFolderId)
+      .filter((f) => f.id !== spaceId);
+    if (ancestors.length === 0) return;
+    setExpandedFolderIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const anc of ancestors) {
+        if (!next.has(anc.id)) {
+          next.add(anc.id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [spaceId, activeDriveFolderId, selectedId, documents, folderTree]);
+
+  const handleFolderRowDragOver = (
+    event: DragEvent<HTMLElement>,
+    folderId: string,
+  ) => {
+    const types = Array.from(event.dataTransfer.types ?? []);
+    if (
+      !types.includes("Files") &&
+      !types.includes("application/x-bonsai-doc-id")
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = types.includes("Files") ? "copy" : "move";
+    setDropFolderId(folderId);
+  };
+
+  const handleFolderRowDrop = async (
+    event: DragEvent<HTMLElement>,
+    folderId: string,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setDropFolderId(null);
+    setPaneFileDropOver(false);
+
+    if (Array.from(event.dataTransfer.types ?? []).includes("Files")) {
+      const entries = await extractDroppedFiles(event.dataTransfer);
+      if (entries.length > 0) {
+        onUploadEntriesToFolder?.(entries, folderId);
+      }
+      return;
+    }
+
+    const docId = event.dataTransfer.getData("application/x-bonsai-doc-id");
+    if (docId) {
+      const dragged =
+        getDraggedDoc()?.id === docId
+          ? getDraggedDoc()
+          : documents.find((d) => d.id === docId);
+      if (dragged && dragged.folderId !== folderId) {
+        onMoveDocumentToFolder(dragged, folderId);
+      }
+    }
+  };
+
+  const handlePaneDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!onUploadEntriesToFolder) return;
+    if (!Array.from(event.dataTransfer.types ?? []).includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "copy";
+    if (!paneFileDropOver) setPaneFileDropOver(true);
+  };
+
+  const handlePaneDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!scrollRef.current?.contains(event.relatedTarget as Node | null)) {
+      setPaneFileDropOver(false);
+    }
+  };
+
+  const handlePaneDrop = async (event: DragEvent<HTMLDivElement>) => {
+    if (!onUploadEntriesToFolder) return;
+    if (!Array.from(event.dataTransfer.types ?? []).includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setPaneFileDropOver(false);
+    setDropFolderId(null);
+    const entries = await extractDroppedFiles(event.dataTransfer);
+    if (entries.length > 0) {
+      onUploadEntriesToFolder(entries, spaceId);
+    }
+  };
+
+  const renderDocRow = (item: DocumentMetadata, indentPx = 0) => {
+    const active = item.id === selectedId && !insightsOpen;
+    const isQuiz = item.kind === "quiz";
+    const badge = getFileBadge(item);
+    const itemFolder = item.folderId ? folderTree.byId.get(item.folderId) : undefined;
+    const itemSpace =
+      !space && item.folderId
+        ? spaceById.get(folderTree.getRootSpaceId(item.folderId) ?? item.folderId)
+        : undefined;
+    const subPathLabel =
+      space && !showHierarchy && itemFolder && itemFolder.id !== space.id
+        ? itemFolder.name
+        : null;
+
+    return (
+      <div
+        key={item.id}
+        draggable
+        onDragStart={(event) => {
+          event.dataTransfer.setData("application/x-bonsai-doc-id", item.id);
+          event.dataTransfer.setData("text/plain", item.id);
+          event.dataTransfer.effectAllowed = "move";
+          onDragStartDoc(item);
+        }}
+        onDragEnd={onDragEndDoc}
+        style={indentPx > 0 ? { paddingLeft: `${indentPx}px` } : undefined}
+        className="group/doc relative"
+      >
+        <button
+          type="button"
+          aria-pressed={active}
+          onClick={() => onSelect(item)}
+          onMouseEnter={() => onPrefetch?.(item)}
+          onFocus={() => onPrefetch?.(item)}
+          className={cn(
+            "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[8px] pr-8 text-left whitespace-normal transition-colors",
+            active
+              ? "border-border-strong bg-surface-active"
+              : "border-transparent bg-transparent hover:bg-surface-elevated",
+          )}
+        >
+          <span className="flex items-center gap-[9px] text-[12.5px] leading-[1.35] font-medium [overflow-wrap:anywhere] text-foreground">
+            <span
+              className={cn(
+                "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[9.5px] leading-none font-semibold",
+                active
+                  ? "border-primary-border bg-primary-soft text-primary-text"
+                  : badge.className,
+              )}
+            >
+              {badge.shortLabel}
+            </span>
+            <span>{item.title}</span>
+          </span>
+          <div className="mt-1 ml-[34px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground">
+            <span>
+              {isQuiz && item.questionCount !== null
+                ? `${item.questionCount} Qs`
+                : formatBytes(item.sizeBytes)}{" "}
+              · {formatDate(item.updatedAt)}
+            </span>
+            {itemSpace ? (
+              <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
+                <SpaceIcon
+                  icon={itemSpace.icon}
+                  className="h-2.5 w-2.5 shrink-0 opacity-75"
+                  emojiClassName="text-[10px] leading-none"
+                  showFallbackFolder
+                />
+                <span className="truncate">{itemSpace.name}</span>
+              </span>
+            ) : subPathLabel ? (
+              <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
+                <span className="truncate">{subPathLabel}</span>
+              </span>
+            ) : null}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          aria-label="Move to folder"
+          title={`Move ${item.title} to a folder`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenMoveDocumentDialog(item);
+          }}
+          className="absolute top-2 right-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity group-hover/doc:opacity-100 hover:bg-surface-hover hover:text-foreground focus:opacity-100"
+        >
+          <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  };
+
+  const renderSubfolderTree = (parentId: string, depth: number) => {
+    const children = folderTree.childrenByParent.get(parentId) ?? [];
+    if (children.length === 0) return null;
+
+    return children.map((folder) => {
+      const isExpanded = expandedFolderIds.has(folder.id);
+      const nestedFolders = folderTree.childrenByParent.get(folder.id) ?? [];
+      const directDocs = docsByFolderId.get(folder.id) ?? [];
+      const subtreeIds = folderTree.getSubtreeIds(folder.id);
+      let totalInSubtree = 0;
+      for (const id of subtreeIds) {
+        totalInSubtree += docsByFolderId.get(id)?.length ?? 0;
+      }
+      const isDropOver = dropFolderId === folder.id;
+      const isCurrentDrive = activeDriveFolderId === folder.id;
+      const indentPx = depth * 12;
+
+      return (
+        <div key={folder.id} className="flex flex-col gap-0.5">
+          <div
+            data-testid={`sidebar-folder-${folder.id}`}
+            onDragOver={(event) => handleFolderRowDragOver(event, folder.id)}
+            onDragLeave={() =>
+              setDropFolderId((prev) => (prev === folder.id ? null : prev))
+            }
+            onDrop={(event) => void handleFolderRowDrop(event, folder.id)}
+            style={{ paddingLeft: `${indentPx}px` }}
+            className="group/sfolder relative flex items-center"
+          >
+            <button
+              type="button"
+              aria-label={
+                isExpanded
+                  ? `Collapse ${folder.name}`
+                  : `Expand ${folder.name}`
+              }
+              onClick={() => toggleExpandFolder(folder.id)}
+              className="inline-flex h-6 w-5 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:text-foreground"
+            >
+              {isExpanded ? (
+                <ChevronDown className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="h-3 w-3" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (spaceId && onOpenDrive) {
+                  onOpenDrive(spaceId, folder.id);
+                } else {
+                  toggleExpandFolder(folder.id);
+                }
+              }}
+              className={cn(
+                "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 rounded-[7px] border px-2 py-1.5 pr-12 text-left text-[12.5px] font-medium transition-colors",
+                isDropOver
+                  ? "border-primary bg-primary-soft text-primary-text"
+                  : isCurrentDrive
+                    ? "border-border-strong bg-surface-active text-foreground"
+                    : "border-transparent bg-transparent text-secondary hover:bg-surface-elevated hover:text-foreground",
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                <SpaceIcon
+                  icon={folder.icon}
+                  className="h-3.5 w-3.5 shrink-0 text-primary-text/85"
+                  emojiClassName="text-[12px] leading-none"
+                  showFallbackFolder
+                />
+                <span className="truncate">{folder.name}</span>
+              </span>
+              {totalInSubtree > 0 ? (
+                <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                  {totalInSubtree}
+                </span>
+              ) : null}
+            </button>
+
+            <div className="absolute top-1 right-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/sfolder:opacity-100 focus-within:opacity-100">
+              {onCreateSubfolder ? (
+                <button
+                  type="button"
+                  aria-label={`New subfolder in ${folder.name}`}
+                  title="New subfolder"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onCreateSubfolder(folder.id);
+                  }}
+                  className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                aria-label={`Edit ${folder.name}`}
+                title="Rename folder"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRenameSpace(folder);
+                }}
+                className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              >
+                <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
+              </button>
+              {onDeleteSubfolder ? (
+                <button
+                  type="button"
+                  aria-label={`Delete ${folder.name}`}
+                  title="Delete folder"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onDeleteSubfolder(folder);
+                  }}
+                  className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-destructive-bg hover:text-destructive"
+                >
+                  <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {isExpanded ? (
+            <div className="flex flex-col gap-0.5">
+              {nestedFolders.length > 0
+                ? renderSubfolderTree(folder.id, depth + 1)
+                : null}
+              {directDocs.map((doc) => renderDocRow(doc, (depth + 1) * 14))}
+              {nestedFolders.length === 0 && directDocs.length === 0 ? (
+                <div
+                  style={{ paddingLeft: `${(depth + 1) * 14 + 10}px` }}
+                  className="py-1 text-[11px] text-muted-foreground/80 italic"
+                >
+                  Empty folder
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      );
+    });
+  };
 
   const hasNextPage = Boolean(listQuery.hasNextPage);
   const isFetchingNextPage = listQuery.isFetchingNextPage;
@@ -389,11 +829,22 @@ const SpacePane = memo(function SpacePane({
       data-space-id={spaceId ?? "__all__"}
       aria-hidden={!isActiveSpace}
       inert={!isActiveSpace}
-      className="space-carousel-pane library-scroll px-2 pt-0.5 pb-[108px]"
+      onDragOver={handlePaneDragOver}
+      onDragLeave={handlePaneDragLeave}
+      onDrop={(event) => void handlePaneDrop(event)}
+      className={cn(
+        "space-carousel-pane library-scroll px-2 pt-0.5 pb-[108px] transition-colors",
+        paneFileDropOver && "bg-primary-soft/35 ring-1 ring-inset ring-primary/50",
+      )}
     >
       <div className="group/space-hdr flex items-center justify-between gap-1.5 px-2 pt-0.5 pb-1.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          {space ? (
+        {space && onOpenDrive ? (
+          <button
+            type="button"
+            title={`Open ${space.name} Drive`}
+            onClick={() => onOpenDrive(space.id)}
+            className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded border-0 bg-transparent p-0 text-left transition-colors hover:text-foreground"
+          >
             <span className="inline-flex shrink-0 items-center justify-center text-primary-text">
               <SpaceIcon
                 icon={space.icon}
@@ -402,18 +853,59 @@ const SpacePane = memo(function SpacePane({
                 showFallbackFolder
               />
             </span>
-          ) : null}
-          <span
-            data-testid={bindActiveIds ? "active-space-name" : undefined}
-            className="truncate text-[10.5px] font-semibold tracking-[0.7px] text-muted-foreground uppercase"
-          >
-            {space ? space.name : "Documents"}
+            <span
+              data-testid={bindActiveIds ? "active-space-name" : undefined}
+              className="truncate text-[10.5px] font-semibold tracking-[0.7px] text-muted-foreground uppercase hover:text-foreground"
+            >
+              {space.name}
+            </span>
+          </button>
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5">
+            {space ? (
+              <span className="inline-flex shrink-0 items-center justify-center text-primary-text">
+                <SpaceIcon
+                  icon={space.icon}
+                  className="h-3 w-3"
+                  emojiClassName="text-[12px] leading-none"
+                  showFallbackFolder
+                />
+              </span>
+            ) : null}
+            <span
+              data-testid={bindActiveIds ? "active-space-name" : undefined}
+              className="truncate text-[10.5px] font-semibold tracking-[0.7px] text-muted-foreground uppercase"
+            >
+              {space ? space.name : "Documents"}
+            </span>
           </span>
-        </span>
+        )}
 
         <div className="flex shrink-0 items-center gap-1">
           {space ? (
             <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/space-hdr:opacity-100 focus-within:opacity-100">
+              {onOpenDrive ? (
+                <button
+                  type="button"
+                  aria-label={`Open ${space.name} Drive`}
+                  title="Open Drive view"
+                  onClick={() => onOpenDrive(space.id)}
+                  className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                >
+                  <FolderOpen className="h-2.5 w-2.5" aria-hidden="true" />
+                </button>
+              ) : null}
+              {onCreateSubfolder ? (
+                <button
+                  type="button"
+                  aria-label={`New folder in ${space.name}`}
+                  title="New subfolder"
+                  onClick={() => onCreateSubfolder(space.id)}
+                  className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                >
+                  <FolderPlus className="h-2.5 w-2.5" aria-hidden="true" />
+                </button>
+              ) : null}
               <button
                 type="button"
                 aria-label={`Edit ${space.name}`}
@@ -443,6 +935,12 @@ const SpacePane = memo(function SpacePane({
         </div>
       </div>
 
+      {showHierarchy && directSubfolders.length > 0 && spaceId ? (
+        <div className="mb-1.5 flex flex-col gap-0.5 border-b border-border/60 pb-1.5">
+          {renderSubfolderTree(spaceId, 0)}
+        </div>
+      ) : null}
+
       <div
         id={bindActiveIds ? "documents" : undefined}
         className="flex flex-col gap-0.5"
@@ -469,7 +967,8 @@ const SpacePane = memo(function SpacePane({
               </div>
             ))}
           </div>
-        ) : documents.length === 0 ? (
+        ) : visibleRootDocuments.length === 0 &&
+          (!showHierarchy || directSubfolders.length === 0) ? (
           <div className="px-3 py-8 text-center">
             <p className="m-0 text-[12.5px] leading-[1.6] text-muted-foreground">
               {search
@@ -477,8 +976,8 @@ const SpacePane = memo(function SpacePane({
                   ? `No matching files in ${space.name}.`
                   : "No matching documents."
                 : space
-                  ? `No files in ${space.name} yet. Upload here or drag a file onto this Space dot.`
-                  : "Your library is ready. Upload an HTML or quiz JSON file to get started."}
+                  ? `No files in ${space.name} yet. Drop rubrics, past papers, or HTML here, or create a subfolder.`
+                  : "Your Study Drive is ready. Upload or drag & drop PDFs, rubrics, HTML, or quizzes to get started."}
             </p>
             {space && search ? (
               <button
@@ -491,91 +990,7 @@ const SpacePane = memo(function SpacePane({
             ) : null}
           </div>
         ) : (
-          documents.map((item) => {
-            const active = item.id === selectedId && !insightsOpen;
-            const isQuiz = item.kind === "quiz";
-            const itemSpace =
-              !space && item.folderId
-                ? spaceById.get(item.folderId)
-                : undefined;
-            return (
-              <div
-                key={item.id}
-                draggable
-                onDragStart={(event) => {
-                  event.dataTransfer.setData(
-                    "application/x-bonsai-doc-id",
-                    item.id,
-                  );
-                  event.dataTransfer.setData("text/plain", item.id);
-                  event.dataTransfer.effectAllowed = "move";
-                  onDragStartDoc(item);
-                }}
-                onDragEnd={onDragEndDoc}
-                className="group/doc relative"
-              >
-                <button
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onSelect(item)}
-                  onMouseEnter={() => onPrefetch?.(item)}
-                  onFocus={() => onPrefetch?.(item)}
-                  className={cn(
-                    "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[9px] pr-8 text-left whitespace-normal transition-colors",
-                    active
-                      ? "border-border-strong bg-surface-active"
-                      : "border-transparent bg-transparent hover:bg-surface-elevated",
-                  )}
-                >
-                  <span className="flex items-center gap-[9px] text-[12.5px] leading-[1.35] font-medium [overflow-wrap:anywhere] text-foreground">
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[10px] leading-none",
-                        active || isQuiz
-                          ? "border-primary-border bg-primary-soft text-primary-text"
-                          : "border-border bg-surface-elevated text-secondary",
-                      )}
-                    >
-                      {isQuiz ? "Q" : "</>"}
-                    </span>
-                    <span>{item.title}</span>
-                  </span>
-                  <div className="mt-1 ml-[34px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground">
-                    <span>
-                      {isQuiz && item.questionCount !== null
-                        ? `${item.questionCount} Qs`
-                        : formatBytes(item.sizeBytes)}{" "}
-                      · {formatDate(item.updatedAt)}
-                    </span>
-                    {itemSpace ? (
-                      <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
-                        <SpaceIcon
-                          icon={itemSpace.icon}
-                          className="h-2.5 w-2.5 shrink-0 opacity-75"
-                          emojiClassName="text-[10px] leading-none"
-                          showFallbackFolder
-                        />
-                        <span className="truncate">{itemSpace.name}</span>
-                      </span>
-                    ) : null}
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  aria-label={`Move ${item.title} to a Space`}
-                  title="Move to Space"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onOpenMoveDocumentDialog(item);
-                  }}
-                  className="absolute top-2 right-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity group-hover/doc:opacity-100 hover:bg-surface-hover hover:text-foreground focus:opacity-100"
-                >
-                  <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            );
-          })
+          visibleRootDocuments.map((item) => renderDocRow(item))
         )}
       </div>
 
@@ -606,7 +1021,9 @@ function SidebarContent({
   canFetch,
   documents,
   spaces,
+  allFolders,
   activeSpaceId,
+  activeDriveFolderId,
   selectedId,
   insightsOpen,
   settingsSection,
@@ -631,18 +1048,27 @@ function SidebarContent({
   onSelectSettingsSection,
   onExitSettings,
   onSelectSpace,
+  onOpenDrive,
   onPrefetchSpace,
   onCreateSpace,
+  onCreateSubfolder,
   onRenameSpace,
   onDeleteSpace,
+  onDeleteSubfolder,
   onMoveDocumentToSpace,
   onOpenMoveDocumentDialog,
+  onUploadEntriesToFolder,
   onSignOut,
   onAccountMenuOpenChange,
 }: SidebarContentProps) {
   const carouselRef = useRef<HTMLDivElement>(null);
   const draggedDocRef = useRef<DocumentMetadata | null>(null);
   const isDocked = variant === "docked";
+
+  const folderTree = useMemo(
+    () => buildFolderTreeIndex(allFolders ?? spaces),
+    [allFolders, spaces],
+  );
 
   const spacePanes = useMemo<Array<FolderRecord | null>>(
     () => [null, ...spaces],
@@ -991,12 +1417,13 @@ function SidebarContent({
           id={activeIds ? "upload" : undefined}
           type="button"
           variant={selectedId ? "default" : "primary"}
+          aria-label="Upload HTML or study files"
           disabled={isUploading}
           onClick={onUpload}
           className="w-full justify-center"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Upload HTML</span>
+          <span>Upload Files</span>
         </Button>
 
         <div className="flex items-center gap-1.5">
@@ -1076,6 +1503,8 @@ function SidebarContent({
               <SpacePane
                 key={paneId ?? "__all__"}
                 space={paneSpace}
+                folderTree={folderTree}
+                activeDriveFolderId={activeDriveFolderId}
                 canFetch={canFetch}
                 shouldFetch={isVisible && Math.abs(index - visualIndex) <= 1}
                 search={search}
@@ -1088,11 +1517,17 @@ function SidebarContent({
                 onSelect={onSelect}
                 onPrefetch={onPrefetch}
                 onSelectSpace={onSelectSpace}
+                onOpenDrive={onOpenDrive}
+                onCreateSubfolder={onCreateSubfolder}
                 onRenameSpace={onRenameSpace}
                 onDeleteSpace={onDeleteSpace}
+                onDeleteSubfolder={onDeleteSubfolder}
+                onMoveDocumentToFolder={onMoveDocumentToSpace}
                 onOpenMoveDocumentDialog={onOpenMoveDocumentDialog}
+                onUploadEntriesToFolder={onUploadEntriesToFolder}
                 onDragStartDoc={handleDragStartDoc}
                 onDragEndDoc={handleDragEndDoc}
+                getDraggedDoc={() => draggedDocRef.current}
               />
             );
           })}

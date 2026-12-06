@@ -1,7 +1,9 @@
 import {
   ApiError,
+  MAX_BLOOM_FILE_BYTES,
   MAX_BLOOM_HTML_BYTES,
   MAX_BLOOM_STATE_BYTES,
+  MAX_FILE_BYTES,
   MAX_FREE_STATE_BYTES,
   MAX_HTML_BYTES,
   type BillingCycle,
@@ -41,6 +43,7 @@ export const PLAN_ENTITLEMENTS: Record<PlanTier, WorkspaceEntitlementsSummary> =
       tier: "free",
       maxDocuments: 20,
       maxHtmlBytes: MAX_HTML_BYTES, // 1 MiB
+      maxFileBytes: MAX_FILE_BYTES, // 10 MiB
       maxStorageBytes: 25 * 1024 * 1024, // 25 MiB
       maxStateBytes: MAX_FREE_STATE_BYTES, // 128 KiB
       maxCloudSyncedDocs: 3,
@@ -63,6 +66,7 @@ export const PLAN_ENTITLEMENTS: Record<PlanTier, WorkspaceEntitlementsSummary> =
       tier: "bloom",
       maxDocuments: 2000,
       maxHtmlBytes: MAX_BLOOM_HTML_BYTES, // 10 MiB
+      maxFileBytes: MAX_BLOOM_FILE_BYTES, // 25 MiB
       maxStorageBytes: 5 * 1024 * 1024 * 1024, // 5 GiB
       maxStateBytes: MAX_BLOOM_STATE_BYTES, // 1 MiB
       maxCloudSyncedDocs: null,
@@ -85,6 +89,7 @@ export const PLAN_ENTITLEMENTS: Record<PlanTier, WorkspaceEntitlementsSummary> =
       tier: "centre",
       maxDocuments: 10000,
       maxHtmlBytes: MAX_BLOOM_HTML_BYTES, // 10 MiB
+      maxFileBytes: MAX_BLOOM_FILE_BYTES, // 25 MiB
       maxStorageBytes: 50 * 1024 * 1024 * 1024, // 50 GiB
       maxStateBytes: MAX_BLOOM_STATE_BYTES, // 1 MiB
       maxCloudSyncedDocs: null,
@@ -399,6 +404,24 @@ export function assertHtmlWithinLimit(
       {
         tier: entitlements.tier,
         maxHtmlBytes: entitlements.maxHtmlBytes,
+      },
+    );
+  }
+}
+
+export function assertFileWithinLimit(
+  sizeBytes: number,
+  entitlements: WorkspaceEntitlements,
+): void {
+  if (sizeBytes > entitlements.maxFileBytes) {
+    const mib = Math.round(entitlements.maxFileBytes / (1024 * 1024));
+    throw new ApiError(
+      413,
+      "DOCUMENT_TOO_LARGE",
+      `File exceeds the ${mib} MiB limit for the ${entitlements.tier} plan.`,
+      {
+        tier: entitlements.tier,
+        maxFileBytes: entitlements.maxFileBytes,
       },
     );
   }

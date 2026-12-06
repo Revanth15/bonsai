@@ -1,0 +1,159 @@
+import { test, expect, type Page } from "@playwright/test";
+
+let userCounter = 0;
+
+async function signUpFreshUser(page: Page) {
+  const email = `drive-e2e-${Date.now()}-${++userCounter}@example.com`;
+  const res = await page.request.post("/api/auth/sign-up/email", {
+    data: {
+      name: `Drive Student ${userCounter}`,
+      email,
+      password: "drive-password-12345",
+    },
+  });
+  expect(res.status()).toBe(200);
+  return { email };
+}
+
+test.describe("Digital Study Drive: Hierarchical Folders, Drag & Drop & R2 Previews", () => {
+  test("creates nested folders inside a Space, drag-and-drop uploads rubric & PDF, navigates breadcrumbs, and previews study files", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    await signUpFreshUser(page);
+
+    // Create a top-level Space "Physics"
+    const spaceRes = await page.request.post("/v1/folders", {
+      data: { name: "Physics", icon: "⚛️" },
+    });
+    expect(spaceRes.status()).toBe(201);
+    const physicsSpace = (await spaceRes.json()) as { id: string; name: string };
+
+    // Navigate directly to the Space Drive view
+    await page.goto(`/spaces/${physicsSpace.id}`);
+
+    const driveView = page.getByTestId("space-drive-view");
+    await expect(driveView).toBeVisible();
+    await expect(driveView).toContainText("Physics");
+
+    // 1. Click starter subfolder chip "+ Past Year Papers"
+    await driveView.getByRole("button", { name: /Past Year Papers/ }).click();
+    await expect(driveView).toContainText("Past Year Papers");
+
+    // 2. Create another subfolder "Grading Rubrics" via New Folder dialog
+    await page.getByTestId("drive-new-folder-btn").click();
+    const subfolderDialog = page.locator("#create-subfolder-dialog");
+    await expect(subfolderDialog).toBeVisible();
+    await subfolderDialog.locator("#create-subfolder-name").fill("Grading Rubrics");
+    await subfolderDialog.locator("#create-subfolder-submit").click();
+    await expect(subfolderDialog).toBeHidden();
+    await expect(driveView).toContainText("Grading Rubrics");
+
+    // 3. Drill into "Past Year Papers" subfolder
+    await driveView
+      .locator('[data-testid^="drive-subfolder-"]', {
+        hasText: "Past Year Papers",
+      })
+      .getByRole("button", { name: /Past Year Papers/ })
+      .first()
+      .click();
+
+    await expect(page).toHaveURL(
+      new RegExp(`/spaces/${physicsSpace.id}/folders/`),
+    );
+    const breadcrumbs = page.getByTestId("drive-breadcrumbs");
+    await expect(breadcrumbs).toContainText("Physics");
+    await expect(breadcrumbs).toContainText("Past Year Papers");
+
+    // 4. Drag-and-drop a Markdown rubric & a PDF past paper directly onto the Drive canvas
+    await page.evaluate(() => {
+      const target = document.querySelector('[data-testid="space-drive-view"]');
+      if (!target) throw new Error("Drive view not found");
+
+      const mdFile = new File(
+        [
+          "# 2024 Physics Paper 2 Markscheme\n\n- **Q1 (3 pts):** State conservation of momentum.\n- **Q2 (2 pts):** Derive $v = \\sqrt{2g h}$.",
+        ],
+        "2024-markscheme.md",
+        { type: "text/markdown" },
+      );
+
+      const pdfBody = `%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >> endobj
+4 0 obj << /Length 49 >>
+stream
+BT /F1 12 Tf 72 720 Td (Physics 2024 Exam Q1) Tj ET
+endstream
+endobj
+%%EOF`;
+      const pdfFile = new File([pdfBody], "2024-exam-paper.pdf", {
+        type: "application/pdf",
+      });
+
+      const dt = new DataTransfer();
+      dt.items.add(mdFile);
+      dt.items.add(pdfFile);
+
+      target.dispatchEvent(
+        new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt }),
+      );
+      target.dispatchEvent(
+        new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }),
+      );
+      target.dispatchEvent(
+        new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }),
+      );
+    });
+
+    // Both dropped files appear in the Drive grid
+    await expect(driveView).toContainText("2024-markscheme");
+    await expect(driveView).toContainText("2024-exam-paper");
+    await expect(driveView).toContainText("MD");
+    await expect(driveView).toContainText("PDF");
+
+    // 5. Open the Markdown markscheme and verify FilePreviewStage renders it with AI Ready badge
+    await driveView
+      .locator('[data-testid^="drive-file-card-"]', {
+        hasText: "2024-markscheme",
+      })
+      .click();
+
+    const previewStage = page.getByTestId("file-preview-stage");
+    await expect(previewStage).toBeVisible();
+    await expect(previewStage).toContainText("2024 Physics Paper 2 Markscheme");
+    await expect(previewStage).toContainText("State conservation of momentum.");
+
+    // 6. Click breadcrumb "Past Year Papers" in FilePreviewStage to return to the folder, then open the PDF and check AI Extracted Text tab
+    await previewStage
+      .getByRole("button", { name: "Past Year Papers" })
+      .click();
+    await expect(page.getByTestId("space-drive-view")).toBeVisible();
+
+    await page
+      .getByTestId("space-drive-view")
+      .locator('[data-testid^="drive-file-card-"]', {
+        hasText: "2024-exam-paper",
+      })
+      .click();
+
+    await expect(page.getByTestId("file-preview-stage")).toBeVisible();
+    await page
+      .getByTestId("file-preview-stage")
+      .getByRole("button", { name: "Extracted Text" })
+      .click();
+    await expect(page.getByTestId("file-preview-stage")).toContainText(
+      "Physics 2024 Exam Q1",
+    );
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+});

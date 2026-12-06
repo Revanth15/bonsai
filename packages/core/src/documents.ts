@@ -37,6 +37,7 @@ import {
   encodeDocumentCursor,
   parseDocumentCursor,
   validateChangeSummary,
+  validateDescription,
   validateDocumentKind,
   validateHtmlContent,
   validatePositiveVersion,
@@ -67,7 +68,16 @@ export function toDocumentMetadata(
           ? `${normalizedAppBase}/q/${row.id}`
           : `/q/${row.id}`
         : appUrl
-      : viewUrl(contentBaseUrl, row.id);
+      : row.kind === "file"
+        ? appUrl
+        : viewUrl(contentBaseUrl, row.id);
+  const resolvedMimeType =
+    row.mime_type ??
+    (row.kind === "quiz"
+      ? "application/json"
+      : row.kind === "html"
+        ? "text/html"
+        : "application/octet-stream");
   return {
     id: row.id,
     workspaceId: row.workspace_id,
@@ -76,6 +86,9 @@ export function toDocumentMetadata(
     schemaVersion: row.schema_version,
     title: row.title,
     filename: row.filename,
+    mimeType: resolvedMimeType,
+    description: row.description ?? null,
+    hasExtractedText: Boolean(row.extracted_text_r2_key),
     sizeBytes: row.size_bytes,
     contentSha256: row.content_sha256,
     version: row.version,
@@ -146,6 +159,7 @@ export interface CreateDocumentInput {
   folderId?: unknown;
   subject?: unknown;
   tags?: unknown;
+  description?: unknown;
   visibility?: unknown;
   changeSummary?: unknown;
 }
@@ -172,6 +186,7 @@ export async function createDocument(
 
   const subject = validateSubject(input.subject);
   const tags = validateTags(input.tags);
+  const description = validateDescription(input.description);
   const visibility: DocumentVisibility =
     input.visibility !== undefined
       ? validateVisibility(input.visibility)
@@ -226,7 +241,10 @@ export async function createDocument(
     schema_version: null,
     title,
     filename,
+    mime_type: "text/html",
+    description,
     r2_key: r2Key,
+    extracted_text_r2_key: null,
     html: null,
     size_bytes: bytes.length,
     content_sha256: sha256,
@@ -275,6 +293,7 @@ export interface ListDocumentsInput {
   cursor?: string | null;
   kind?: string | null;
   folderId?: string | null;
+  includeSubfolders?: boolean;
   subject?: string | null;
 }
 
@@ -319,6 +338,7 @@ export async function listDocuments(
     search,
     kind,
     folderId,
+    includeSubfolders: Boolean(input.includeSubfolders),
     subject,
     cursor,
   });
@@ -358,6 +378,7 @@ export async function getDocument(
 export interface DocumentContentResult {
   bytes: Uint8Array;
   filename: string;
+  mimeType: string | null;
   version: number;
   contentSha256: string;
   kind: DocumentKind;
@@ -386,6 +407,7 @@ export async function getDocumentContent(
       return {
         bytes: new Uint8Array(await cached.arrayBuffer()),
         filename: row.filename,
+        mimeType: row.mime_type,
         version: row.version,
         contentSha256: row.content_sha256,
         kind: row.kind,
@@ -398,7 +420,9 @@ export async function getDocumentContent(
       const contentType =
         row.kind === "quiz"
           ? "application/json; charset=utf-8"
-          : "text/html; charset=utf-8";
+          : row.kind === "file"
+            ? (row.mime_type ?? "application/octet-stream")
+            : "text/html; charset=utf-8";
       await ctx.cache?.put(
         cacheKey,
         store.createImmutableCachedResponse(
@@ -411,6 +435,7 @@ export async function getDocumentContent(
       return {
         bytes: r2Bytes,
         filename: row.filename,
+        mimeType: row.mime_type,
         version: row.version,
         contentSha256: row.content_sha256,
         kind: row.kind,
@@ -431,6 +456,7 @@ export async function getDocumentContent(
   return {
     bytes: new TextEncoder().encode(legacyHtml),
     filename: row.filename,
+    mimeType: row.mime_type ?? "text/html",
     version: row.version,
     contentSha256: row.content_sha256,
     kind: row.kind,
@@ -967,6 +993,8 @@ export interface UpdateDocumentMetadataInput {
   expectedVersion: number;
   title?: unknown;
   filename?: unknown;
+  hasDescription?: boolean;
+  description?: unknown;
   hasFolderId?: boolean;
   folderId?: unknown;
   hasSubject?: boolean;
@@ -1005,6 +1033,9 @@ export async function updateDocumentMetadata(
       existing?.kind ?? "html",
     );
   }
+  const description = input.hasDescription
+    ? validateDescription(input.description)
+    : undefined;
   let folderId: string | null | undefined = undefined;
   if (input.hasFolderId) {
     folderId =
@@ -1059,6 +1090,7 @@ export async function updateDocumentMetadata(
   if (
     title === undefined &&
     filename === undefined &&
+    !input.hasDescription &&
     !input.hasFolderId &&
     !input.hasSubject &&
     !input.hasTags &&
@@ -1079,6 +1111,8 @@ export async function updateDocumentMetadata(
     expectedVersion,
     title,
     filename,
+    hasDescription: input.hasDescription,
+    description,
     hasFolderId: input.hasFolderId,
     folderId,
     hasSubject: input.hasSubject,
@@ -1184,6 +1218,7 @@ export async function getDocumentVersionContent(
     return {
       bytes: new Uint8Array(await cached.arrayBuffer()),
       filename: doc.filename,
+      mimeType: doc.mime_type,
       version: versionRow.version,
       contentSha256: versionRow.content_sha256,
       kind: versionRow.kind,
@@ -1203,7 +1238,9 @@ export async function getDocumentVersionContent(
   const contentType =
     versionRow.kind === "quiz"
       ? "application/json; charset=utf-8"
-      : "text/html; charset=utf-8";
+      : versionRow.kind === "file"
+        ? (doc.mime_type ?? "application/octet-stream")
+        : "text/html; charset=utf-8";
   await ctx.cache?.put(
     cacheKey,
     store.createImmutableCachedResponse(
@@ -1217,6 +1254,7 @@ export async function getDocumentVersionContent(
   return {
     bytes,
     filename: doc.filename,
+    mimeType: doc.mime_type,
     version: versionRow.version,
     contentSha256: versionRow.content_sha256,
     kind: versionRow.kind,
@@ -1245,6 +1283,17 @@ export async function restoreDocumentVersion(
   const expectedVersion = validatePositiveVersion(input.expectedVersion);
 
   const historical = await getDocumentVersionContent(ctx, id, targetVersion);
+  if (historical.kind === "file") {
+    const { replaceFileDocumentContent } = await import("./files");
+    return replaceFileDocumentContent(ctx, {
+      documentId: id,
+      expectedVersion,
+      bytes: historical.bytes,
+      mimeType: historical.mimeType,
+      filename: historical.filename,
+      changeSummary: input.changeSummary ?? `Restored from v${targetVersion}`,
+    });
+  }
   const text = new TextDecoder("utf-8", {
     fatal: true,
     ignoreBOM: true,

@@ -11,6 +11,7 @@ import type {
   FolderRecord,
 } from "../../../../../packages/contracts/src/index";
 import { documentKeys } from "./api";
+import { buildFolderTreeIndex } from "./folder-tree";
 
 export type DocumentInfiniteData = InfiniteData<DocumentList, string | null>;
 
@@ -69,6 +70,12 @@ export function applyDocumentPatchToCache(
   }
 
   const shouldInsertIntoMatchingSpace = "folderId" in patch;
+  const cachedFolders = queryClient.getQueryData<FolderList>(
+    documentKeys.folders(),
+  );
+  const folderTree = cachedFolders
+    ? buildFolderTreeIndex(cachedFolders.folders)
+    : null;
   const cachedLists = queryClient.getQueriesData<DocumentInfiniteData>({
     queryKey: documentKeys.lists(),
   });
@@ -79,6 +86,7 @@ export function applyDocumentPatchToCache(
     }
     const search = typeof key[2] === "string" ? key[2] : "";
     const folderKey = typeof key[3] === "string" ? key[3] : "all";
+    const isRecursive = key[4] === "recursive";
 
     let foundInList: DocumentMetadata | undefined;
     for (const page of data.pages) {
@@ -94,7 +102,11 @@ export function applyDocumentPatchToCache(
 
     const nextDoc: DocumentMetadata = { ...baseDoc, ...patch };
     const belongsToFolder =
-      folderKey === "all" || nextDoc.folderId === folderKey;
+      folderKey === "all" ||
+      nextDoc.folderId === folderKey ||
+      (isRecursive &&
+        Boolean(nextDoc.folderId) &&
+        Boolean(folderTree?.isDescendant(nextDoc.folderId!, folderKey)));
     const belongsToSearch = matchesDocumentSearch(nextDoc, search);
 
     if (foundInList) {
@@ -244,12 +256,17 @@ export function insertOptimisticFolderInCache(
   queryClient.setQueryData<FolderList>(documentKeys.folders(), (prev) => ({
     folders: [...(prev?.folders ?? []), tempFolder],
   }));
+  const emptyList: DocumentInfiniteData = {
+    pages: [{ documents: [], nextCursor: null }],
+    pageParams: [null],
+  };
   queryClient.setQueryData<DocumentInfiniteData>(
     documentKeys.list("", tempFolder.id),
-    {
-      pages: [{ documents: [], nextCursor: null }],
-      pageParams: [null],
-    },
+    emptyList,
+  );
+  queryClient.setQueryData<DocumentInfiniteData>(
+    documentKeys.list("", tempFolder.id, true),
+    emptyList,
   );
 }
 
@@ -311,8 +328,9 @@ export function replaceTempFolderIdInCache(
     }));
 
     if (folderKey === tempId) {
+      const isRecursive = key[4] === "recursive";
       queryClient.setQueryData<DocumentInfiniteData>(
-        documentKeys.list(search, realFolder.id),
+        documentKeys.list(search, realFolder.id, isRecursive),
         { ...data, pages: rewrittenPages },
       );
       queryClient.removeQueries({ queryKey: key, exact: true });

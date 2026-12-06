@@ -8,6 +8,7 @@ export * from "./rate-limit";
 export * from "./workspaces";
 export * from "./api-keys";
 export * from "./documents";
+export * from "./files";
 export * from "./states";
 export * from "./backfill";
 export * from "./quiz-grader";

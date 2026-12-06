@@ -146,21 +146,63 @@ const edgeCache = createDefaultEdgeCache();
 const json = (value: unknown, status = 200, headers: HeadersInit = {}) =>
   Response.json(value, { status, headers });
 
-function contentDownloadResponse(result: core.DocumentContentResult): Response {
+const SAFE_INLINE_CONTENT_TYPES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "text/tab-separated-values",
+]);
+
+function contentDownloadResponse(
+  result: core.DocumentContentResult,
+  inline = false,
+  ifNoneMatch?: string | null,
+): Response {
+  const etag = `"${result.version}"`;
+  const baseHeaders: Record<string, string> = {
+    ETag: etag,
+    "X-Content-Source": result.source,
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": inline ? "private, max-age=300" : "no-store",
+  };
+  if (
+    ifNoneMatch &&
+    ifNoneMatch
+      .split(",")
+      .some((t) => t.trim() === etag || t.trim() === `W/${etag}` || t.trim() === "*")
+  ) {
+    return new Response(null, { status: 304, headers: baseHeaders });
+  }
+
   const filename = encodeAttachmentFilename(result.filename);
   const contentType =
     result.kind === "quiz"
       ? "application/json; charset=utf-8"
-      : "text/html; charset=utf-8";
+      : result.kind === "file"
+        ? (result.mimeType ?? "application/octet-stream")
+        : "text/html; charset=utf-8";
   const fallbackName =
-    result.kind === "quiz" ? "document.json" : "document.html";
+    result.kind === "quiz"
+      ? "document.json"
+      : result.kind === "file"
+        ? "file"
+        : "document.html";
+  const disposition = inline ? "inline" : "attachment";
+  const baseMime = contentType.split(";")[0].trim().toLowerCase();
+  const allowUnsandboxedInline = inline && SAFE_INLINE_CONTENT_TYPES.has(baseMime);
   return new Response(result.bytes, {
     headers: {
+      ...baseHeaders,
       "Content-Type": contentType,
-      "Content-Disposition": `attachment; filename="${fallbackName}"; filename*=UTF-8''${filename}`,
-      ETag: `"${result.version}"`,
-      "X-Content-Source": result.source,
-      "Content-Security-Policy": "sandbox; default-src 'none'",
+      "Content-Disposition": `${disposition}; filename="${fallbackName}"; filename*=UTF-8''${filename}`,
+      ...(allowUnsandboxedInline
+        ? {}
+        : { "Content-Security-Policy": "sandbox; default-src 'none'" }),
     },
   });
 }
@@ -856,13 +898,82 @@ async function route(
       return json(folder);
     }
     if (method === "DELETE") {
-      await core.deleteFolder(coreCtx, folderId);
+      const rawMode = url.searchParams.get("mode");
+      const deleteMode = rawMode === "reparent" ? "reparent" : "unlink";
+      await core.deleteFolder(coreCtx, folderId, { mode: deleteMode });
       return new Response(null, { status: 204 });
     }
     return new Response(null, {
       status: 405,
       headers: { Allow: "PATCH, DELETE" },
     });
+  }
+
+  if (path === "/v1/files") {
+    if (method === "POST") {
+      const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
+      if (!contentType.includes("multipart/form-data")) {
+        throw new ApiError(
+          415,
+          "UNSUPPORTED_MEDIA_TYPE",
+          "Upload files using multipart/form-data with a 'file' field.",
+        );
+      }
+      const form = await request.formData();
+      const uploaded = form.get("file");
+      if (!uploaded || typeof uploaded === "string") {
+        throw new ApiError(
+          400,
+          "INVALID_FILE",
+          "Multipart form must include a 'file' field.",
+        );
+      }
+      const fileBlob = uploaded as File;
+      if (fileBlob.size > coreCtx.entitlements.maxFileBytes) {
+        core.assertFileWithinLimit(fileBlob.size, coreCtx.entitlements);
+      }
+      const bytes = new Uint8Array(await fileBlob.arrayBuffer());
+      const rawTags = form.get("tags");
+      let parsedTags: unknown = undefined;
+      if (typeof rawTags === "string" && rawTags.trim()) {
+        try {
+          const maybeJson = JSON.parse(rawTags);
+          parsedTags = Array.isArray(maybeJson)
+            ? maybeJson
+            : rawTags
+                .split(",")
+                .map((t) => t.trim())
+                .filter(Boolean);
+        } catch {
+          parsedTags = rawTags
+            .split(",")
+            .map((t) => t.trim())
+            .filter(Boolean);
+        }
+      }
+      const formString = (key: string): string | undefined => {
+        const val = form.get(key);
+        return typeof val === "string" ? val : undefined;
+      };
+      const created = await core.createFileDocument(coreCtx, {
+        filename: formString("filename") || fileBlob.name || "untitled",
+        title: formString("title"),
+        bytes,
+        mimeType: fileBlob.type || null,
+        folderId: formString("folderId") || null,
+        subject: formString("subject"),
+        tags: parsedTags,
+        description: formString("description"),
+        visibility: formString("visibility"),
+        changeSummary: formString("changeSummary"),
+        extractedText: formString("extractedText"),
+      });
+      return json(created, 201, {
+        Location: `/v1/documents/${created.id}`,
+        ETag: `"${created.version}"`,
+      });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
 
   if (path === "/v1/documents") {
@@ -879,6 +990,7 @@ async function route(
         "folderId",
         "subject",
         "tags",
+        "description",
         "visibility",
         "changeSummary",
       ]);
@@ -889,6 +1001,7 @@ async function route(
         folderId: body.folderId,
         subject: body.subject,
         tags: body.tags,
+        description: body.description,
         visibility: body.visibility,
         changeSummary: body.changeSummary,
       });
@@ -912,6 +1025,9 @@ async function route(
         cursor: url.searchParams.get("cursor"),
         kind: url.searchParams.get("kind"),
         folderId: url.searchParams.get("folderId"),
+        includeSubfolders:
+          url.searchParams.get("includeSubfolders") === "true" ||
+          url.searchParams.get("includeSubfolders") === "1",
         subject: url.searchParams.get("subject"),
       });
       return json(list);
@@ -1024,9 +1140,24 @@ async function route(
   }
 
   const docMatch =
-    /^\/v1\/documents\/([^/]+)(\/content|\/states|\/versions)?$/.exec(path);
+    /^\/v1\/documents\/([^/]+)(\/content|\/text|\/states|\/versions)?$/.exec(
+      path,
+    );
   if (docMatch) {
     const [, id, subpath] = docMatch;
+    if (subpath === "/text") {
+      if (method === "GET") {
+        const rawMax = url.searchParams.get("maxChars");
+        const rawOffset = url.searchParams.get("offset");
+        const maxChars = rawMax && /^\d+$/.test(rawMax) ? Number(rawMax) : undefined;
+        const offset =
+          rawOffset && /^\d+$/.test(rawOffset) ? Number(rawOffset) : undefined;
+        return json(
+          await core.getDocumentReadableText(coreCtx, id, { maxChars, offset }),
+        );
+      }
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    }
     if (subpath === "/versions") {
       if (method === "GET") {
         return json(await core.listDocumentVersions(coreCtx, id));
@@ -1042,10 +1173,47 @@ async function route(
     if (subpath === "/content") {
       if (method === "GET") {
         const result = await core.getDocumentContent(coreCtx, id);
-        return contentDownloadResponse(result);
+        const inline =
+          url.searchParams.get("inline") === "1" ||
+          url.searchParams.get("disposition") === "inline";
+        return contentDownloadResponse(
+          result,
+          inline,
+          request.headers.get("if-none-match"),
+        );
       }
       if (method === "PUT") {
         const version = expectedVersion(request);
+        const ct = (request.headers.get("content-type") ?? "").toLowerCase();
+        if (ct.includes("multipart/form-data")) {
+          const form = await request.formData();
+          const uploaded = form.get("file");
+          if (!uploaded || typeof uploaded === "string") {
+            throw new ApiError(
+              400,
+              "INVALID_FILE",
+              "Multipart form must include a 'file' field.",
+            );
+          }
+          const fileBlob = uploaded as File;
+          if (fileBlob.size > coreCtx.entitlements.maxFileBytes) {
+            core.assertFileWithinLimit(fileBlob.size, coreCtx.entitlements);
+          }
+          const bytes = new Uint8Array(await fileBlob.arrayBuffer());
+          const summaryVal = form.get("changeSummary");
+          const updated = await core.replaceFileDocumentContent(coreCtx, {
+            documentId: id,
+            expectedVersion: version,
+            bytes,
+            mimeType: fileBlob.type || null,
+            filename: fileBlob.name || undefined,
+            changeSummary:
+              typeof summaryVal === "string"
+                ? summaryVal
+                : (request.headers.get("x-change-summary") ?? undefined),
+          });
+          return json(updated, 200, { ETag: `"${updated.version}"` });
+        }
         requireType(request, "text/html");
         const raw = await readTextWithBytes(
           request,
@@ -1076,6 +1244,7 @@ async function route(
       checkFields(body, [
         "title",
         "filename",
+        "description",
         "folderId",
         "subject",
         "tags",
@@ -1088,6 +1257,8 @@ async function route(
         expectedVersion: version,
         title: body.title,
         filename: body.filename,
+        hasDescription: "description" in body,
+        description: body.description,
         hasFolderId: "folderId" in body,
         folderId: body.folderId,
         hasSubject: "subject" in body,

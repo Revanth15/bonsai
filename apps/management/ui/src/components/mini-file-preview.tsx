@@ -1,9 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, FileCode2, LayoutGrid } from "lucide-react";
+import {
+  BookOpen,
+  FileCode2,
+  FileSpreadsheet,
+  FileText,
+  Image as ImageIcon,
+  LayoutGrid,
+} from "lucide-react";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
-import { documentKeys, mintDocumentViewerToken } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import {
+  documentKeys,
+  fetchDocumentBlob,
+  mintDocumentViewerToken,
+} from "@/lib/api";
+import { getFileBadge, getFileCategory } from "@/lib/folder-tree";
+import { cn, formatBytes } from "@/lib/utils";
 
 const VIRTUAL_VIEWPORT_WIDTH = 960;
 const VIRTUAL_VIEWPORT_HEIGHT = 1120;
@@ -207,6 +219,123 @@ function MiniQuizPreview({ document: doc }: { document: DocumentMetadata }) {
   );
 }
 
+function MiniImagePreview({
+  document: doc,
+  enabled,
+}: {
+  document: DocumentMetadata;
+  enabled: boolean;
+}) {
+  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const blobQuery = useQuery({
+    queryKey: documentKeys.blob(doc.id, doc.version),
+    queryFn: ({ signal }) => fetchDocumentBlob(doc.id, signal),
+    enabled,
+    staleTime: 10 * 60 * 1000,
+    retry: 1,
+  });
+
+  useEffect(() => {
+    const blob = blobQuery.data;
+    if (!blob) {
+      setObjectUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    setObjectUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [blobQuery.data]);
+
+  return (
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-surface select-none">
+      {objectUrl ? (
+        <img
+          src={objectUrl}
+          alt={doc.title}
+          loading="lazy"
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-surface-elevated p-2 text-muted-foreground">
+          <ImageIcon className="h-4 w-4 opacity-70" aria-hidden="true" />
+          <span className="line-clamp-2 text-center text-[7.5px] font-medium text-foreground/80">
+            {doc.title}
+          </span>
+        </div>
+      )}
+      <span className="pointer-events-none absolute right-1 bottom-1 rounded bg-black/65 px-1 py-[1px] font-mono text-[6.5px] font-semibold text-white uppercase backdrop-blur-xs">
+        IMG
+      </span>
+    </div>
+  );
+}
+
+function MiniStudyFilePreview({
+  document: doc,
+  enabled,
+}: {
+  document: DocumentMetadata;
+  enabled: boolean;
+}) {
+  const category = getFileCategory(doc);
+  if (category === "image") {
+    return <MiniImagePreview document={doc} enabled={enabled} />;
+  }
+
+  const badge = getFileBadge(doc);
+  const Icon =
+    category === "csv"
+      ? FileSpreadsheet
+      : category === "code"
+        ? FileCode2
+        : FileText;
+
+  return (
+    <div
+      aria-hidden="true"
+      className="flex h-full w-full flex-col gap-1.5 overflow-hidden bg-background p-2 text-left select-none"
+    >
+      <div className="flex min-w-0 items-center justify-between gap-1">
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-0.5 rounded-[4px] border px-1 py-[1px] font-mono text-[6.5px] leading-[1.2] font-semibold",
+            badge.className,
+          )}
+        >
+          <Icon className="h-2 w-2" aria-hidden="true" />
+          {badge.label}
+        </span>
+        <span className="truncate text-[6.5px] text-muted-foreground tabular-nums">
+          {formatBytes(doc.sizeBytes)}
+        </span>
+      </div>
+
+      <div className="line-clamp-2 text-[8.5px] leading-[1.22] font-semibold tracking-[-0.01em] text-foreground">
+        {doc.title}
+      </div>
+
+      {doc.description ? (
+        <p className="m-0 line-clamp-2 text-[7px] leading-[1.3] text-secondary">
+          {doc.description}
+        </p>
+      ) : null}
+
+      {/* Miniature ruled paper lines */}
+      <div className="mt-auto flex flex-col gap-1 rounded-[4px] border border-border/80 bg-surface p-1.5">
+        <div className="h-1 w-4/5 rounded-full bg-border-strong/75" />
+        <div className="h-1 w-full rounded-full bg-border-strong/50" />
+        <div className="h-1 w-3/4 rounded-full bg-border-strong/50" />
+        <div className="mt-0.5 flex items-center justify-between">
+          <div className="h-1 w-1/2 rounded-full bg-border-strong/40" />
+          <span className="h-1.5 w-1.5 rounded-full bg-primary/70" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MiniFilePreview({
   document: doc,
   enabled,
@@ -216,6 +345,8 @@ export function MiniFilePreview({
     <div className={cn("h-full w-full overflow-hidden", className)}>
       {doc.kind === "quiz" ? (
         <MiniQuizPreview document={doc} />
+      ) : doc.kind === "file" ? (
+        <MiniStudyFilePreview document={doc} enabled={enabled} />
       ) : (
         <MiniHtmlPreview document={doc} enabled={enabled} />
       )}

@@ -3,6 +3,8 @@ export const DEFAULT_WORKSPACE_SLUG = "default";
 
 export const MAX_HTML_BYTES = 1024 * 1024;
 export const MAX_BLOOM_HTML_BYTES = 10 * 1024 * 1024;
+export const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MiB max study file on Free
+export const MAX_BLOOM_FILE_BYTES = 25 * 1024 * 1024; // 25 MiB max study file on Bloom/Centre
 export const MAX_FREE_STATE_BYTES = 128 * 1024;
 export const MAX_STATE_BYTES = 512 * 1024;
 export const MAX_BLOOM_STATE_BYTES = 1024 * 1024;
@@ -13,6 +15,8 @@ export const MAX_TAGS_PER_DOCUMENT = 20;
 export const MAX_TAG_LENGTH = 40;
 export const MAX_SUBJECT_LENGTH = 80;
 export const MAX_FOLDER_NAME_LENGTH = 100;
+export const MAX_FOLDER_DEPTH = 8;
+export const MAX_DESCRIPTION_LENGTH = 1000;
 export const MAX_CHANGE_SUMMARY_LENGTH = 200;
 export const PASSCODE_MIN_LENGTH = 4;
 export const PASSCODE_MAX_LENGTH = 64;
@@ -38,6 +42,7 @@ export const MCP_SUPPORTED_SCOPES = [
   "documents:read",
   "documents:write",
   "documents:delete",
+  "folders:write",
   "attempts:read",
   "attempts:write",
 ] as const;
@@ -48,7 +53,7 @@ export type StateMode = "link" | "account";
 export type WorkspaceType = "personal" | "organization";
 export type PlanTier = "free" | "bloom" | "centre";
 export type WorkspaceRole = "owner" | "admin" | "teacher" | "student";
-export type DocumentKind = "html" | "quiz";
+export type DocumentKind = "html" | "quiz" | "file";
 export type DocumentVisibility =
   "private" | "unlisted" | "workspace" | "assigned";
 export type ViewerMode = "view" | "preview" | "exam";
@@ -185,6 +190,9 @@ export interface DocumentMetadata {
   schemaVersion: number | null;
   title: string;
   filename: string;
+  mimeType: string | null;
+  description: string | null;
+  hasExtractedText?: boolean;
   sizeBytes: number;
   contentSha256: string;
   version: number;
@@ -200,6 +208,18 @@ export interface DocumentMetadata {
   appUrl: string;
   viewUrl: string;
   downloadUrl: string;
+}
+
+export interface DocumentTextResponse {
+  documentId: string;
+  title: string;
+  filename: string;
+  kind: DocumentKind;
+  mimeType: string | null;
+  text: string | null;
+  truncated: boolean;
+  totalChars: number;
+  extractionStatus: "native_text" | "extracted" | "binary_only";
 }
 
 export interface DocumentList {
@@ -295,6 +315,25 @@ export function quizPublicObjectKey(
   version: number,
 ): string {
   return `w/${workspaceId}/d/${documentId}/v${version}.quiz.public.json`;
+}
+
+export function fileObjectKey(
+  workspaceId: string,
+  documentId: string,
+  version: number,
+  extension = ".bin",
+): string {
+  const safeExt =
+    /^\.[a-z0-9]{1,12}$/i.test(extension) ? extension.toLowerCase() : ".bin";
+  return `w/${workspaceId}/d/${documentId}/v${version}${safeExt}`;
+}
+
+export function extractedTextObjectKey(
+  workspaceId: string,
+  documentId: string,
+  version: number,
+): string {
+  return `w/${workspaceId}/d/${documentId}/v${version}.extracted.txt`;
 }
 
 export function attemptAttachmentKey(
@@ -538,6 +577,7 @@ export interface WorkspaceEntitlementsSummary {
   tier: PlanTier;
   maxDocuments: number;
   maxHtmlBytes: number;
+  maxFileBytes: number;
   maxStorageBytes: number;
   maxStateBytes: number;
   maxCloudSyncedDocs: number | null;

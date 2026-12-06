@@ -1,9 +1,18 @@
-import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 import {
   useInfiniteQuery,
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
+import { FolderOpen } from "lucide-react";
 import type {
   DocumentList,
   DocumentMetadata,
@@ -12,6 +21,11 @@ import type {
 import { MiniFilePreview } from "@/components/mini-file-preview";
 import { SpaceIcon } from "@/components/space-icon";
 import { documentKeys, listDocuments } from "@/lib/api";
+import {
+  extractDroppedFiles,
+  type DroppedFileEntry,
+} from "@/lib/folder-tree";
+import { cn } from "@/lib/utils";
 
 const TEMP_SPACE_PREFIX = "__optimistic_space_:";
 
@@ -87,24 +101,32 @@ function arrangePreviewSheets(docs: DocumentMetadata[]): SlottedDoc[] {
 
 interface FolderShowcaseCardProps {
   folder: FolderRecord;
+  subfolderCount?: number;
+  subtreeIds?: Set<string>;
   index: number;
   canFetch: boolean;
   isActiveSpace: boolean;
   onSelectSpace: (spaceId: string) => void;
+  onOpenDrive?: (spaceId: string) => void;
   onPrefetchSpace?: (spaceId: string) => void;
   onSelectDocument: (doc: DocumentMetadata) => void;
   onPrefetchDocument?: (doc: DocumentMetadata) => void;
+  onDropFilesOnSpace?: (entries: DroppedFileEntry[], spaceId: string) => void;
 }
 
 export const FolderShowcaseCard = memo(function FolderShowcaseCard({
   folder,
+  subfolderCount = 0,
+  subtreeIds,
   index,
   canFetch,
   isActiveSpace,
   onSelectSpace,
+  onOpenDrive,
   onPrefetchSpace,
   onSelectDocument,
   onPrefetchDocument,
+  onDropFilesOnSpace,
 }: FolderShowcaseCardProps) {
   const queryClient = useQueryClient();
   const cardRef = useRef<HTMLElement>(null);
@@ -116,6 +138,7 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
   const isTemp = folder.id.startsWith(TEMP_SPACE_PREFIX);
   const isEager = index < 6;
   const [hasEnteredViewport, setHasEnteredViewport] = useState(isEager);
+  const [isFileDropOver, setIsFileDropOver] = useState(false);
 
   useEffect(() => {
     if (isEager && !hasEnteredViewport) {
@@ -146,12 +169,17 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
   }, [isEager, hasEnteredViewport]);
 
   const listQuery = useInfiniteQuery({
-    queryKey: documentKeys.list("", folder.id),
+    queryKey: documentKeys.list("", folder.id, true),
     queryFn: ({ pageParam, signal }) =>
-      listDocuments("", pageParam, signal, folder.id),
+      listDocuments("", pageParam, signal, folder.id, {
+        includeSubfolders: true,
+      }),
     enabled: canFetch && !isTemp && hasEnteredViewport,
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    staleTime: 30_000,
+    refetchInterval: isActiveSpace ? 30_000 : false,
+    refetchIntervalInBackground: false,
   });
 
   // Project matching documents from the cached "All Documents" list so folders
@@ -165,14 +193,20 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
   const fallbackFromAll = useMemo(() => {
     if (!cachedAllData) return null;
     const allDocs = cachedAllData.pages.flatMap((page) => page.documents);
-    const matching = allDocs.filter((doc) => doc.folderId === folder.id);
+    const matching = allDocs.filter((doc) =>
+      doc.folderId
+        ? subtreeIds
+          ? subtreeIds.has(doc.folderId)
+          : doc.folderId === folder.id
+        : false,
+    );
     const allComplete =
       !cachedAllData.pages[cachedAllData.pages.length - 1]?.nextCursor;
     if (matching.length > 0 || allComplete) {
       return matching;
     }
     return null;
-  }, [cachedAllData, folder.id]);
+  }, [cachedAllData, folder.id, subtreeIds]);
 
   const documents = useMemo(() => {
     if (listQuery.data) {
@@ -195,19 +229,63 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
     [documents],
   );
 
-  const countLabel =
-    !isLoadingDocs && (documents.length > 1 || hasNextPage)
-      ? `${documents.length}${hasNextPage ? "+" : ""} files`
-      : null;
+  const countLabel = useMemo(() => {
+    if (isLoadingDocs) return null;
+    const parts: string[] = [];
+    if (subfolderCount > 0) {
+      parts.push(
+        `${subfolderCount} ${subfolderCount === 1 ? "folder" : "folders"}`,
+      );
+    }
+    if (documents.length > 1 || hasNextPage) {
+      parts.push(`${documents.length}${hasNextPage ? "+" : ""} files`);
+    } else if (documents.length === 1 && subfolderCount > 0) {
+      parts.push("1 file");
+    }
+    return parts.length > 0 ? parts.join(" · ") : null;
+  }, [isLoadingDocs, subfolderCount, documents.length, hasNextPage]);
 
   const previewsEnabled = canFetch && hasEnteredViewport && !isTemp;
+
+  const handleCardDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!onDropFilesOnSpace || isTemp) return;
+    if (!Array.from(event.dataTransfer.types ?? []).includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "copy";
+    if (!isFileDropOver) setIsFileDropOver(true);
+  };
+
+  const handleCardDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!cardRef.current?.contains(event.relatedTarget as Node | null)) {
+      setIsFileDropOver(false);
+    }
+  };
+
+  const handleCardDrop = async (event: DragEvent<HTMLElement>) => {
+    if (!onDropFilesOnSpace || isTemp) return;
+    if (!Array.from(event.dataTransfer.types ?? []).includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setIsFileDropOver(false);
+    const entries = await extractDroppedFiles(event.dataTransfer);
+    if (entries.length > 0) {
+      onDropFilesOnSpace(entries, folder.id);
+    }
+  };
 
   return (
     <article
       ref={cardRef}
       data-testid={`folder-card-${folder.id}`}
-      data-active={isActiveSpace ? "true" : "false"}
-      className="folder-card group/folder flex flex-col items-center select-none"
+      data-active={isActiveSpace || isFileDropOver ? "true" : "false"}
+      onDragOver={handleCardDragOver}
+      onDragLeave={handleCardDragLeave}
+      onDrop={(event) => void handleCardDrop(event)}
+      className={cn(
+        "folder-card group/folder flex flex-col items-center select-none transition-transform",
+        isFileDropOver && "scale-[1.03]",
+      )}
     >
       <div className="folder-stage relative h-[196px] w-[220px] overflow-visible">
         {/* Shared SVG mask for the smoked-glass front pocket (prevents backdrop-filter bleed in scrolled containers) */}
@@ -312,6 +390,7 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
             aria-label={`Open ${folder.name} space`}
             aria-pressed={isActiveSpace}
             onClick={() => onSelectSpace(folder.id)}
+            onDoubleClick={() => onOpenDrive?.(folder.id)}
             onMouseEnter={() => onPrefetchSpace?.(folder.id)}
             onFocus={() => onPrefetchSpace?.(folder.id)}
             style={{
@@ -364,7 +443,30 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
                 {folder.name}
               </span>
             </span>
+
+            {isFileDropOver ? (
+              <span className="pointer-events-none absolute inset-x-0 bottom-3.5 text-center text-[11px] font-semibold text-emerald-300 drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]">
+                Drop to upload
+              </span>
+            ) : null}
           </button>
+
+          {onOpenDrive && !isTemp ? (
+            <button
+              type="button"
+              data-testid={`open-drive-${folder.id}`}
+              aria-label={`Browse ${folder.name} drive`}
+              title={`Open ${folder.name} Drive`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenDrive(folder.id);
+              }}
+              className="pointer-events-auto absolute right-4 bottom-2.5 z-30 inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/15 bg-black/55 px-2 py-0.5 text-[10.5px] font-medium text-white/90 opacity-0 backdrop-blur-sm transition-opacity group-hover/folder:opacity-100 hover:border-primary/70 hover:bg-black/75 focus:opacity-100"
+            >
+              <FolderOpen className="h-2.5 w-2.5" aria-hidden="true" />
+              <span>Drive</span>
+            </button>
+          ) : null}
         </div>
       </div>
     </article>

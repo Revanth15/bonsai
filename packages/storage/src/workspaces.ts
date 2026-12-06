@@ -188,3 +188,51 @@ export function deleteFolder(
     .bind(folderId, workspaceId)
     .first<{ id: string }>();
 }
+
+export async function reparentAndDeleteFolder(
+  db: D1Queryable,
+  workspaceId: string,
+  folderId: string,
+  parentId: string | null,
+  now: string,
+): Promise<{ id: string } | null> {
+  const existing = await getFolder(db, workspaceId, folderId);
+  if (!existing) return null;
+
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE folders SET parent_id = ?, updated_at = ? WHERE workspace_id = ? AND parent_id = ?",
+      )
+      .bind(parentId, now, workspaceId, folderId),
+    db
+      .prepare(
+        "UPDATE documents SET folder_id = ?, updated_at = ? WHERE workspace_id = ? AND folder_id = ?",
+      )
+      .bind(parentId, now, workspaceId, folderId),
+    db
+      .prepare("DELETE FROM folders WHERE id = ? AND workspace_id = ?")
+      .bind(folderId, workspaceId),
+  ]);
+
+  return { id: folderId };
+}
+
+export async function countDocumentsByFolder(
+  db: D1Queryable,
+  workspaceId: string,
+): Promise<Map<string | null, number>> {
+  const rows = (
+    await db
+      .prepare(
+        "SELECT folder_id, COUNT(*) AS count FROM documents WHERE workspace_id = ? GROUP BY folder_id",
+      )
+      .bind(workspaceId)
+      .all<{ folder_id: string | null; count: number }>()
+  ).results;
+  const counts = new Map<string | null, number>();
+  for (const row of rows) {
+    counts.set(row.folder_id, row.count);
+  }
+  return counts;
+}

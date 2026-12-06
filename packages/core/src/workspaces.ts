@@ -1,5 +1,6 @@
 import {
   ApiError,
+  MAX_FOLDER_DEPTH,
   type FolderList,
   type FolderRecord,
   type WorkspaceMembershipSummary,
@@ -254,13 +255,26 @@ export async function createFolder(
   let parentId: string | null = null;
   if (input.parentId !== undefined && input.parentId !== null) {
     parentId = validateUuid(input.parentId, "INVALID_FOLDER_ID", "folder ID");
-    const exists = await store.folderExists(
-      ctx.db,
-      ctx.actor.workspaceId,
-      parentId,
-    );
-    if (!exists) {
+    const folders = await store.listFolders(ctx.db, ctx.actor.workspaceId);
+    const byId = new Map(folders.map((f) => [f.id, f]));
+    if (!byId.has(parentId)) {
       throw new ApiError(404, "FOLDER_NOT_FOUND", "Parent folder not found.");
+    }
+    let depth = 1;
+    let cursor: string | null = parentId;
+    const visited = new Set<string>();
+    while (cursor) {
+      depth++;
+      if (depth > MAX_FOLDER_DEPTH) {
+        throw new ApiError(
+          400,
+          "FOLDER_DEPTH_EXCEEDED",
+          `Folders can be nested at most ${MAX_FOLDER_DEPTH} levels deep.`,
+        );
+      }
+      if (visited.has(cursor)) break;
+      visited.add(cursor);
+      cursor = byId.get(cursor)?.parent_id ?? null;
     }
   }
 
@@ -326,6 +340,7 @@ export async function updateFolder(
       }
       let cursor: string | null = candidate;
       const visited = new Set<string>();
+      let candidateDepth = 0;
       while (cursor) {
         if (cursor === folderId) {
           throw new ApiError(
@@ -336,7 +351,33 @@ export async function updateFolder(
         }
         if (visited.has(cursor)) break;
         visited.add(cursor);
+        candidateDepth++;
         cursor = byId.get(cursor)?.parent_id ?? null;
+      }
+      // Compute height of the moved folder's subtree to enforce MAX_FOLDER_DEPTH.
+      const childrenByParent = new Map<string, string[]>();
+      for (const f of folders) {
+        if (f.parent_id) {
+          const list = childrenByParent.get(f.parent_id) ?? [];
+          list.push(f.id);
+          childrenByParent.set(f.parent_id, list);
+        }
+      }
+      const getSubtreeHeight = (id: string, seen = new Set<string>()): number => {
+        if (seen.has(id)) return 1;
+        seen.add(id);
+        let maxChild = 0;
+        for (const childId of childrenByParent.get(id) ?? []) {
+          maxChild = Math.max(maxChild, getSubtreeHeight(childId, seen));
+        }
+        return 1 + maxChild;
+      };
+      if (candidateDepth + getSubtreeHeight(folderId) > MAX_FOLDER_DEPTH) {
+        throw new ApiError(
+          400,
+          "FOLDER_DEPTH_EXCEEDED",
+          `Folders can be nested at most ${MAX_FOLDER_DEPTH} levels deep.`,
+        );
       }
       parentId = candidate;
     }
@@ -372,6 +413,7 @@ export async function updateFolder(
 export async function deleteFolder(
   ctx: CoreContext,
   folderIdInput: string,
+  options: { mode?: "unlink" | "reparent" } = {},
 ): Promise<void> {
   assertPermission(ctx.actor, "folders:write");
   const folderId = validateUuid(
@@ -379,6 +421,24 @@ export async function deleteFolder(
     "INVALID_FOLDER_ID",
     "folder ID",
   );
+  if (options.mode === "reparent") {
+    const existing = await store.getFolder(
+      ctx.db,
+      ctx.actor.workspaceId,
+      folderId,
+    );
+    if (!existing) {
+      throw new ApiError(404, "FOLDER_NOT_FOUND", "Folder not found.");
+    }
+    await store.reparentAndDeleteFolder(
+      ctx.db,
+      ctx.actor.workspaceId,
+      folderId,
+      existing.parent_id,
+      currentTimestamp(ctx),
+    );
+    return;
+  }
   const deleted = await store.deleteFolder(
     ctx.db,
     ctx.actor.workspaceId,
@@ -387,4 +447,98 @@ export async function deleteFolder(
   if (!deleted) {
     throw new ApiError(404, "FOLDER_NOT_FOUND", "Folder not found.");
   }
+}
+
+export interface FolderHierarchyEntry extends FolderRecord {
+  spaceId: string;
+  spaceName: string;
+  depth: number;
+  path: string;
+  directDocumentCount: number;
+  totalDocumentCount: number;
+  subfolderCount: number;
+}
+
+export async function listFolderHierarchy(
+  ctx: CoreContext,
+  options: { spaceId?: string | null; parentId?: string | null } = {},
+): Promise<{ folders: FolderHierarchyEntry[]; unfiledDocumentCount: number }> {
+  assertPermission(ctx.actor, "documents:read");
+  const [rows, docCounts] = await Promise.all([
+    store.listFolders(ctx.db, ctx.actor.workspaceId),
+    store.countDocumentsByFolder(ctx.db, ctx.actor.workspaceId),
+  ]);
+
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const childrenByParent = new Map<string | null, store.FolderRow[]>();
+  for (const row of rows) {
+    const list = childrenByParent.get(row.parent_id) ?? [];
+    list.push(row);
+    childrenByParent.set(row.parent_id, list);
+  }
+
+  const totalCountCache = new Map<string, number>();
+  const computeTotalDocs = (id: string, seen = new Set<string>()): number => {
+    const cached = totalCountCache.get(id);
+    if (cached !== undefined) return cached;
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    let total = docCounts.get(id) ?? 0;
+    for (const child of childrenByParent.get(id) ?? []) {
+      total += computeTotalDocs(child.id, seen);
+    }
+    totalCountCache.set(id, total);
+    return total;
+  };
+
+  const entries: FolderHierarchyEntry[] = rows.map((row) => {
+    const chain: store.FolderRow[] = [];
+    let cursor: store.FolderRow | undefined = row;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      chain.unshift(cursor);
+      cursor = cursor.parent_id ? byId.get(cursor.parent_id) : undefined;
+    }
+    const root = chain[0] ?? row;
+    return {
+      ...toFolderRecord(row),
+      spaceId: root.id,
+      spaceName: root.name,
+      depth: Math.max(0, chain.length - 1),
+      path: chain.map((f) => f.name).join(" / "),
+      directDocumentCount: docCounts.get(row.id) ?? 0,
+      totalDocumentCount: computeTotalDocs(row.id),
+      subfolderCount: (childrenByParent.get(row.id) ?? []).length,
+    };
+  });
+
+  let filtered = entries;
+  if (options.spaceId) {
+    const validSpaceId = validateUuid(
+      options.spaceId,
+      "INVALID_FOLDER_ID",
+      "space ID",
+    );
+    filtered = filtered.filter((e) => e.spaceId === validSpaceId);
+  }
+  if (options.parentId !== undefined) {
+    if (options.parentId === null || options.parentId === "root") {
+      filtered = filtered.filter((e) => e.parentId === null);
+    } else {
+      const validParentId = validateUuid(
+        options.parentId,
+        "INVALID_FOLDER_ID",
+        "parent folder ID",
+      );
+      filtered = filtered.filter((e) => e.parentId === validParentId);
+    }
+  }
+
+  filtered.sort((a, b) => a.path.localeCompare(b.path));
+
+  return {
+    folders: filtered,
+    unfiledDocumentCount: docCounts.get(null) ?? 0,
+  };
 }

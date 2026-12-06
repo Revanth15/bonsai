@@ -12,7 +12,10 @@ export interface DocumentRow {
   schema_version: number | null;
   title: string;
   filename: string;
+  mime_type: string | null;
+  description: string | null;
   r2_key: string | null;
+  extracted_text_r2_key: string | null;
   html: string | null;
   size_bytes: number;
   content_sha256: string;
@@ -36,7 +39,9 @@ export interface DocumentContentPointerRow {
   kind: DocumentKind;
   title: string;
   filename: string;
+  mime_type: string | null;
   r2_key: string | null;
+  extracted_text_r2_key: string | null;
   size_bytes: number;
   version: number;
   content_sha256: string;
@@ -80,12 +85,13 @@ export interface ListDocumentsQuery {
   search?: string;
   kind?: DocumentKind;
   folderId?: string | "root";
+  includeSubfolders?: boolean;
   subject?: string;
   cursor?: { date: string; id: string };
 }
 
 export const metadataColumns =
-  "id,workspace_id,owner_id,kind,schema_version,title,filename,r2_key,size_bytes,content_sha256,version,visibility,passcode_hash,expires_at,folder_id,subject,tags_json,question_count,created_at,updated_at";
+  "id,workspace_id,owner_id,kind,schema_version,title,filename,mime_type,description,r2_key,extracted_text_r2_key,size_bytes,content_sha256,version,visibility,passcode_hash,expires_at,folder_id,subject,tags_json,question_count,created_at,updated_at";
 
 const metadataColumnsAliased = metadataColumns
   .split(",")
@@ -176,7 +182,7 @@ export function getDocumentContentPointer(
   workspaceId?: string,
 ) {
   const cols =
-    "id,workspace_id,kind,title,filename,r2_key,size_bytes,version,content_sha256,visibility,passcode_hash,expires_at";
+    "id,workspace_id,kind,title,filename,mime_type,r2_key,extracted_text_r2_key,size_bytes,version,content_sha256,visibility,passcode_hash,expires_at";
   const query = workspaceId
     ? db
         .prepare(`SELECT ${cols} FROM documents WHERE id=? AND workspace_id=?`)
@@ -220,10 +226,10 @@ export async function insertDocumentWithVersion(
     db
       .prepare(
         `INSERT INTO documents (
-          id,workspace_id,owner_id,kind,schema_version,title,filename,r2_key,html,
+          id,workspace_id,owner_id,kind,schema_version,title,filename,mime_type,description,r2_key,extracted_text_r2_key,html,
           size_bytes,content_sha256,version,visibility,passcode_hash,expires_at,
           folder_id,subject,tags_json,question_count,created_at,updated_at
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .bind(
         doc.id,
@@ -233,7 +239,10 @@ export async function insertDocumentWithVersion(
         doc.schema_version,
         doc.title,
         doc.filename,
+        doc.mime_type,
+        doc.description,
         doc.r2_key,
+        doc.extracted_text_r2_key,
         doc.html,
         doc.size_bytes,
         doc.content_sha256,
@@ -268,7 +277,7 @@ export async function insertDocumentWithVersion(
       ),
     db
       .prepare(
-        "INSERT INTO documents_fts (document_id,workspace_id,title,subject,tags,filename) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO documents_fts (document_id,workspace_id,title,subject,tags,filename,description) VALUES (?,?,?,?,?,?,?)",
       )
       .bind(
         doc.id,
@@ -277,6 +286,7 @@ export async function insertDocumentWithVersion(
         doc.subject ?? "",
         ftsTags,
         doc.filename,
+        doc.description ?? "",
       ),
     db
       .prepare(
@@ -296,14 +306,23 @@ export async function listDocuments(
     search = "",
     kind,
     folderId,
+    includeSubfolders = false,
     subject,
     cursor,
   } = query;
   const trimmedSearch = search.trim();
   const { ftsQuery, requiresLiteralCheck } = buildFtsMatchQuery(trimmedSearch);
 
+  let ctePrefix = "";
+  const cteBindings: (string | number)[] = [];
+  if (folderId && folderId !== "root" && includeSubfolders) {
+    ctePrefix =
+      "WITH RECURSIVE folder_tree(id) AS (SELECT id FROM folders WHERE id = ? AND workspace_id = ? UNION ALL SELECT cf.id FROM folders cf JOIN folder_tree ft ON cf.parent_id = ft.id WHERE cf.workspace_id = ?) ";
+    cteBindings.push(folderId, workspaceId, workspaceId);
+  }
+
   const conditions: string[] = ["d.workspace_id = ?"];
-  const bindings: (string | number)[] = [workspaceId];
+  const bindings: (string | number)[] = [...cteBindings, workspaceId];
 
   let fromClause = "FROM documents d";
 
@@ -318,9 +337,15 @@ export async function listDocuments(
 
   if (trimmedSearch.length > 0 && requiresLiteralCheck) {
     conditions.push(
-      "(instr(lower(d.title), lower(?)) > 0 OR instr(lower(d.filename), lower(?)) > 0 OR instr(lower(COALESCE(d.subject, '')), lower(?)) > 0 OR instr(lower(d.tags_json), lower(?)) > 0)",
+      "(instr(lower(d.title), lower(?)) > 0 OR instr(lower(d.filename), lower(?)) > 0 OR instr(lower(COALESCE(d.subject, '')), lower(?)) > 0 OR instr(lower(d.tags_json), lower(?)) > 0 OR instr(lower(COALESCE(d.description, '')), lower(?)) > 0)",
     );
-    bindings.push(trimmedSearch, trimmedSearch, trimmedSearch, trimmedSearch);
+    bindings.push(
+      trimmedSearch,
+      trimmedSearch,
+      trimmedSearch,
+      trimmedSearch,
+      trimmedSearch,
+    );
   }
 
   if (kind) {
@@ -330,6 +355,8 @@ export async function listDocuments(
 
   if (folderId === "root") {
     conditions.push("d.folder_id IS NULL");
+  } else if (folderId && includeSubfolders) {
+    conditions.push("d.folder_id IN (SELECT id FROM folder_tree)");
   } else if (folderId) {
     conditions.push("d.folder_id = ?");
     bindings.push(folderId);
@@ -345,7 +372,7 @@ export async function listDocuments(
     bindings.push(cursor.date, cursor.id);
   }
 
-  const sql = `SELECT ${metadataColumnsAliased} ${fromClause} WHERE ${conditions.join(" AND ")} ORDER BY d.created_at DESC, d.id DESC LIMIT ?`;
+  const sql = `${ctePrefix}SELECT ${metadataColumnsAliased} ${fromClause} WHERE ${conditions.join(" AND ")} ORDER BY d.created_at DESC, d.id DESC LIMIT ?`;
 
   return (
     await db
@@ -363,6 +390,9 @@ export async function replaceDocumentContentVersion(
     expectedVersion: number;
     kind: DocumentKind;
     r2Key: string;
+    hasExtractedTextR2Key?: boolean;
+    extractedTextR2Key?: string | null;
+    mimeType?: string | null;
     sizeBytes: number;
     contentSha256: string;
     versionId: string;
@@ -383,6 +413,8 @@ export async function replaceDocumentContentVersion(
       .prepare(
         `UPDATE documents
          SET r2_key = ?,
+             extracted_text_r2_key = CASE WHEN ? THEN ? ELSE extracted_text_r2_key END,
+             mime_type = COALESCE(?, mime_type),
              html = NULL,
              size_bytes = ?,
              content_sha256 = ?,
@@ -397,6 +429,9 @@ export async function replaceDocumentContentVersion(
       )
       .bind(
         params.r2Key,
+        params.hasExtractedTextR2Key ? 1 : 0,
+        params.extractedTextR2Key ?? null,
+        params.mimeType ?? null,
         params.sizeBytes,
         params.contentSha256,
         params.questionCount !== undefined ? 1 : 0,
@@ -477,6 +512,8 @@ export async function updateDocumentMetadataRow(
     expectedVersion: number;
     title?: string;
     filename?: string;
+    hasDescription?: boolean;
+    description?: string | null;
     hasFolderId?: boolean;
     folderId?: string | null;
     hasSubject?: boolean;
@@ -496,6 +533,7 @@ export async function updateDocumentMetadataRow(
       `UPDATE documents
        SET title = COALESCE(?, title),
            filename = COALESCE(?, filename),
+           description = CASE WHEN ? THEN ? ELSE description END,
            folder_id = CASE WHEN ? THEN ? ELSE folder_id END,
            subject = CASE WHEN ? THEN ? ELSE subject END,
            tags_json = CASE WHEN ? THEN ? ELSE tags_json END,
@@ -510,6 +548,8 @@ export async function updateDocumentMetadataRow(
     .bind(
       params.title ?? null,
       params.filename ?? null,
+      params.hasDescription ? 1 : 0,
+      params.description ?? null,
       params.hasFolderId ? 1 : 0,
       params.folderId ?? null,
       params.hasSubject ? 1 : 0,
@@ -538,7 +578,13 @@ export async function syncDocumentFts(
   db: D1Queryable,
   doc: Pick<
     DocumentMetadataRow,
-    "id" | "workspace_id" | "title" | "subject" | "tags_json" | "filename"
+    | "id"
+    | "workspace_id"
+    | "title"
+    | "subject"
+    | "tags_json"
+    | "filename"
+    | "description"
   >,
 ) {
   const ftsTags = formatTagsForFts(parseTagsJson(doc.tags_json));
@@ -546,7 +592,7 @@ export async function syncDocumentFts(
     db.prepare("DELETE FROM documents_fts WHERE document_id = ?").bind(doc.id),
     db
       .prepare(
-        "INSERT INTO documents_fts (document_id,workspace_id,title,subject,tags,filename) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO documents_fts (document_id,workspace_id,title,subject,tags,filename,description) VALUES (?,?,?,?,?,?,?)",
       )
       .bind(
         doc.id,
@@ -555,6 +601,7 @@ export async function syncDocumentFts(
         doc.subject ?? "",
         ftsTags,
         doc.filename,
+        doc.description ?? "",
       ),
   ]);
 }
@@ -607,8 +654,15 @@ export async function deleteDocumentRow(
     if (key.endsWith(".quiz.json")) {
       r2Keys.add(key.slice(0, -".quiz.json".length) + ".quiz.public.json");
     }
+    const verMatch = /^(.*\/v\d+)\.[a-z0-9]+$/i.exec(key);
+    if (verMatch) {
+      r2Keys.add(`${verMatch[1]}.extracted.txt`);
+    }
   };
   if (existing.r2_key) addKeyWithCompanion(existing.r2_key);
+  if (existing.extracted_text_r2_key) {
+    r2Keys.add(existing.extracted_text_r2_key);
+  }
   let versionBytes = 0;
   for (const v of versions) {
     addKeyWithCompanion(v.r2_key);
