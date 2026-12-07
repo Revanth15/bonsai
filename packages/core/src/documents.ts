@@ -68,12 +68,12 @@ export function toDocumentMetadata(
           ? `${normalizedAppBase}/q/${row.id}`
           : `/q/${row.id}`
         : appUrl
-      : row.kind === "file"
+      : row.kind === "file" || row.kind === "deck"
         ? appUrl
         : viewUrl(contentBaseUrl, row.id);
   const resolvedMimeType =
     row.mime_type ??
-    (row.kind === "quiz"
+    (row.kind === "quiz" || row.kind === "deck"
       ? "application/json"
       : row.kind === "html"
         ? "text/html"
@@ -551,7 +551,7 @@ export async function getDocumentContent(
     const r2Bytes = await store.getBlobBytes(ctx.bucket, row.r2_key);
     if (r2Bytes !== null) {
       const contentType =
-        row.kind === "quiz"
+        row.kind === "quiz" || row.kind === "deck"
           ? "application/json; charset=utf-8"
           : row.kind === "file"
             ? (row.mime_type ?? "application/octet-stream")
@@ -1371,7 +1371,7 @@ export async function getDocumentVersionContent(
   }
 
   const contentType =
-    versionRow.kind === "quiz"
+    versionRow.kind === "quiz" || versionRow.kind === "deck"
       ? "application/json; charset=utf-8"
       : versionRow.kind === "file"
         ? (doc.mime_type ?? "application/octet-stream")
@@ -1440,6 +1440,17 @@ export async function restoreDocumentVersion(
       documentId: id,
       expectedVersion,
       quiz: JSON.parse(text),
+      changeSummary: input.changeSummary ?? `Restored from v${targetVersion}`,
+    });
+    return restored.document;
+  }
+
+  if (historical.kind === "deck") {
+    const { replaceDeck } = await import("./decks");
+    const restored = await replaceDeck(ctx, {
+      documentId: id,
+      expectedVersion,
+      deck: JSON.parse(text),
       changeSummary: input.changeSummary ?? `Restored from v${targetVersion}`,
     });
     return restored.document;

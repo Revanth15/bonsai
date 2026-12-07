@@ -29,12 +29,15 @@ import {
   X,
 } from "kubai-icons-react/line";
 import { toast } from "sonner";
-import type {
-  DocumentMetadata,
-  MissedQuestionItem,
-  TopicMasterySummary,
-  WorkspaceEntitlementsSummary,
-  WorkspaceFeatureUsageSummary,
+import {
+  buildFlashcardCoachDeepLinks,
+  type DocumentMetadata,
+  type FlashcardMissReason,
+  type MissedQuestionItem,
+  type StrugglingFlashcardItem,
+  type TopicMasterySummary,
+  type WorkspaceEntitlementsSummary,
+  type WorkspaceFeatureUsageSummary,
 } from "../../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
 import { RichMarkdown } from "@/components/quiz/rich-content";
@@ -66,6 +69,13 @@ interface StudyInsightsProps {
   onOpenUpgrade?: () => void;
   canFetch?: boolean;
 }
+
+const MISS_REASON_LABELS: Record<FlashcardMissReason, string> = {
+  forgot: "Forgot",
+  mixed_up: "Mixed up concepts",
+  wrong_steps: "Wrong formula / steps",
+  misunderstood: "Misunderstood concept",
+};
 
 const TOPIC_STATUS_META: Record<
   TopicMasterySummary["status"],
@@ -1368,6 +1378,157 @@ export function StudyInsights({
             </div>
           )}
         </section>
+
+        {/* Struggling Flashcards & Misconceptions */}
+        {(() => {
+          const rawStruggling: StrugglingFlashcardItem[] =
+            mistakesQuery.data?.strugglingFlashcards ?? [];
+          const q = searchQuery.trim().toLowerCase();
+          const visibleStruggling = q
+            ? rawStruggling.filter(
+                (fc) =>
+                  fc.front.toLowerCase().includes(q) ||
+                  fc.back.toLowerCase().includes(q) ||
+                  fc.deckTitle.toLowerCase().includes(q) ||
+                  (fc.topic ?? "").toLowerCase().includes(q) ||
+                  (fc.lastUserNote ?? "").toLowerCase().includes(q),
+              )
+            : rawStruggling;
+
+          if (visibleStruggling.length === 0) return null;
+
+          return (
+            <section
+              data-testid="struggling-flashcards-section"
+              className="space-y-2.5"
+            >
+              <div className="flex items-center justify-between px-0.5">
+                <div className="flex items-center gap-2 text-[13.5px] font-semibold text-foreground">
+                  <Layers
+                    className="h-4 w-4 text-amber-500"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Struggling flashcards &amp; misconceptions
+                    {selectedSubject ? ` · ${selectedSubject}` : ""}
+                  </span>
+                </div>
+                <span className="text-[11.5px] text-muted-foreground tabular-nums">
+                  {visibleStruggling.length}{" "}
+                  {visibleStruggling.length === 1 ? "card" : "cards"}
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {visibleStruggling.map((fc) => {
+                  const links = buildFlashcardCoachDeepLinks({
+                    documentId: fc.documentId,
+                    deckTitle: fc.deckTitle,
+                    cardId: fc.cardId,
+                    front: fc.front,
+                    missReasons:
+                      fc.lastMissReasons && fc.lastMissReasons.length > 0
+                        ? fc.lastMissReasons
+                        : fc.lastMissReason
+                          ? [fc.lastMissReason]
+                          : [],
+                    userNote: fc.lastUserNote,
+                  });
+                  return (
+                    <div
+                      key={`${fc.documentId}-${fc.cardId}`}
+                      className="rounded-2xl border border-border bg-surface p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <a
+                            href={`/documents/${encodeURIComponent(fc.documentId)}`}
+                            className="font-medium text-foreground no-underline hover:text-primary-text hover:underline"
+                          >
+                            {fc.deckTitle}
+                          </a>
+                          {fc.topic ? (
+                            <span className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[10.5px] text-secondary">
+                              {fc.topic}
+                            </span>
+                          ) : null}
+                          {(fc.lastMissReasons && fc.lastMissReasons.length > 0
+                            ? fc.lastMissReasons
+                            : fc.lastMissReason
+                              ? [fc.lastMissReason]
+                              : []
+                          ).map((reason) => (
+                            <span
+                              key={reason}
+                              className="rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300"
+                            >
+                              {MISS_REASON_LABELS[reason]}
+                            </span>
+                          ))}
+                          {fc.lapses >= 2 ? (
+                            <span className="rounded-full border border-destructive-border bg-destructive-bg px-2 py-0.5 text-[10.5px] font-medium text-destructive">
+                              {fc.lapses} lapses
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={links.claudeUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-medium text-primary-text no-underline transition-colors hover:bg-primary/20"
+                          >
+                            <Sparkles className="h-3 w-3" aria-hidden="true" />
+                            <span>Explain with Claude</span>
+                            <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                          <a
+                            href={links.chatgptUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-secondary no-underline transition-colors hover:text-foreground"
+                          >
+                            <span>ChatGPT</span>
+                            <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div className="rounded-xl border border-border bg-background/60 px-3 py-2.5">
+                          <div className="mb-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                            Card Front
+                          </div>
+                          <div className="text-[13px] leading-[1.45] font-medium text-foreground">
+                            <RichMarkdown text={fc.front} />
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-primary-border/60 bg-primary-soft/40 px-3 py-2.5">
+                          <div className="mb-1 text-[10px] font-semibold tracking-wider text-primary-text uppercase">
+                            Answer
+                          </div>
+                          <div className="text-[13px] leading-[1.45] text-foreground">
+                            <RichMarkdown text={fc.back} />
+                          </div>
+                        </div>
+                      </div>
+
+                      {fc.lastUserNote ? (
+                        <div className="mt-2 rounded-xl border border-amber-500/25 bg-amber-500/8 px-3 py-2 text-[12.5px] text-foreground">
+                          <span className="mr-1.5 font-semibold text-amber-700 dark:text-amber-300">
+                            What you thought:
+                          </span>
+                          <span>“{fc.lastUserNote}”</span>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })()}
 
         {/* Recent Quiz Scores (compact timeline at bottom) */}
         <section className="space-y-2.5">

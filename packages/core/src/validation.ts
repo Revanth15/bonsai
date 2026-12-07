@@ -53,7 +53,8 @@ export function validateTextField(
       );
     }
     if (kind !== "file") {
-      const requiredExt = kind === "quiz" ? ".json" : ".html";
+      const requiredExt =
+        kind === "quiz" || kind === "deck" ? ".json" : ".html";
       if (!trimmed.toLowerCase().endsWith(requiredExt)) {
         throw new ApiError(
           400,
@@ -189,14 +190,14 @@ export function validateVisibility(value: unknown): DocumentVisibility {
   return value as DocumentVisibility;
 }
 
-const VALID_KINDS = new Set<DocumentKind>(["html", "quiz", "file"]);
+const VALID_KINDS = new Set<DocumentKind>(["html", "quiz", "file", "deck"]);
 
 export function validateDocumentKind(value: unknown): DocumentKind {
   if (typeof value !== "string" || !VALID_KINDS.has(value as DocumentKind)) {
     throw new ApiError(
       400,
       "INVALID_FIELD",
-      "kind must be html, quiz, or file.",
+      "kind must be html, quiz, file, or deck.",
     );
   }
   return value as DocumentKind;

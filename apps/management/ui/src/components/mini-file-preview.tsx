@@ -219,6 +219,40 @@ function MiniQuizPreview({ document: doc }: { document: DocumentMetadata }) {
   );
 }
 
+function MiniDeckPreview({ document: doc }: { document: DocumentMetadata }) {
+  const count = doc.questionCount ?? 0;
+  return (
+    <div className="flex h-full w-full flex-col justify-between gap-1.5 bg-background p-2.5 text-left select-none">
+      <div className="flex items-center justify-between gap-1">
+        <span className="inline-flex items-center rounded-[3px] border border-violet-500/30 bg-violet-500/12 px-1 py-[1px] text-[6.5px] font-semibold tracking-wide text-violet-600 dark:text-violet-400">
+          DECK
+        </span>
+        <span className="text-[7px] font-medium text-muted-foreground tabular-nums">
+          {count} {count === 1 ? "card" : "cards"}
+        </span>
+      </div>
+      <div className="relative flex flex-1 flex-col items-center justify-center rounded-[6px] border border-border bg-surface p-2 shadow-2xs">
+        <div className="h-1.5 w-3/4 rounded-full bg-border-strong/70" />
+        <div className="mt-1.5 h-1 w-1/2 rounded-full bg-border-strong/45" />
+      </div>
+      <div className="grid grid-cols-4 gap-0.5 text-center text-[5.5px] font-semibold">
+        <span className="rounded-[2px] bg-rose-500/12 py-[1.5px] text-rose-600 dark:text-rose-400">
+          Again
+        </span>
+        <span className="rounded-[2px] bg-amber-500/12 py-[1.5px] text-amber-600 dark:text-amber-400">
+          Hard
+        </span>
+        <span className="rounded-[2px] bg-primary-soft py-[1.5px] text-primary-text">
+          Good
+        </span>
+        <span className="rounded-[2px] bg-sky-500/12 py-[1.5px] text-sky-600 dark:text-sky-400">
+          Easy
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function MiniImagePreview({
   document: doc,
   enabled,
@@ -346,6 +380,8 @@ export function MiniFilePreview({
     <div className={cn("h-full w-full overflow-hidden", className)}>
       {doc.kind === "quiz" ? (
         <MiniQuizPreview document={doc} />
+      ) : doc.kind === "deck" ? (
+        <MiniDeckPreview document={doc} />
       ) : doc.kind === "file" ? (
         <MiniStudyFilePreview document={doc} enabled={enabled} />
       ) : (

@@ -439,9 +439,19 @@ export async function getMissedQuestions(
     });
   }
 
+  const strugglingFlashcards = await (
+    await import("./decks")
+  ).getStrugglingFlashcards(ctx, {
+    subject: subject ?? undefined,
+    topic: topic ?? undefined,
+    documentId: documentId ?? undefined,
+    limit: 25,
+  });
+
   return {
     mistakes,
     totalCount: mistakes.length,
+    strugglingFlashcards,
   };
 }
 

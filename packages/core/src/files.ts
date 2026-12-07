@@ -1037,7 +1037,7 @@ export async function getDocumentReadableText(
       fullText = html;
       extractionStatus = "native_text";
     }
-  } else if (row.kind === "quiz") {
+  } else if (row.kind === "quiz" || row.kind === "deck") {
     const quizJson = row.r2_key
       ? await readCachedBlobText(
           ctx,

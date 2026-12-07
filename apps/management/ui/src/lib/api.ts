@@ -8,6 +8,8 @@ import {
   type CheckoutSessionResponse,
   type ClaimStateResponse,
   type CreatedApiKey,
+  type DeckDocumentResponse,
+  type DeckPatchOperation,
   type DocumentKind,
   type DocumentList,
   type DocumentMetadata,
@@ -15,6 +17,9 @@ import {
   type DocumentTextResponse,
   type DocumentVersionList,
   type DocumentVisibility,
+  type DueFlashcardsResponse,
+  type FlashcardMissReason,
+  type FlashcardRating,
   type FolderList,
   type FolderRecord,
   type GrowthSummaryResponse,
@@ -28,6 +33,7 @@ import {
   type QuizAttemptSummary,
   type QuizDocumentResponse,
   type QuizMode,
+  type ReviewFlashcardResponse,
   type SessionResponse,
   type ViewerMode,
   type ViewerTokenResponse,
@@ -133,6 +139,8 @@ export const documentKeys = {
       ? ([...documentKeys.detail(id), "blob", version] as const)
       : ([...documentKeys.detail(id), "blob"] as const),
   quiz: (id: string) => [...documentKeys.detail(id), "quiz"] as const,
+  deck: (id: string) => [...documentKeys.detail(id), "deck"] as const,
+  dueDecks: () => ["decks", "due"] as const,
   publicQuiz: (id: string) => ["public-quiz", id] as const,
   attempts: (documentId?: string) =>
     documentId
@@ -860,5 +868,99 @@ export function createBillingPortal(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
+  });
+}
+
+// --- Native Flashcard Decks ---
+
+export function createDeck(input: {
+  deck: unknown;
+  title?: string;
+  filename?: string;
+  folderId?: string;
+  subject?: string;
+  tags?: string[];
+  visibility?: DocumentVisibility;
+  changeSummary?: string;
+}): Promise<DeckDocumentResponse> {
+  return apiFetch<DeckDocumentResponse>("/v1/decks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function getDeck(
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<DeckDocumentResponse> {
+  return apiFetch<DeckDocumentResponse>(`/v1/decks/${documentId}`, { signal });
+}
+
+export function patchDeck(
+  documentId: string,
+  version: number,
+  operations: DeckPatchOperation[],
+  changeSummary?: string,
+): Promise<DeckDocumentResponse> {
+  return apiFetch<DeckDocumentResponse>(`/v1/decks/${documentId}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      "If-Match": `"${version}"`,
+    },
+    body: JSON.stringify({
+      operations,
+      ...(changeSummary ? { changeSummary } : {}),
+    }),
+  });
+}
+
+export function reviewFlashcard(
+  documentId: string,
+  input: {
+    cardId: string;
+    rating: FlashcardRating;
+    missReason?: FlashcardMissReason | null;
+    missReasons?: FlashcardMissReason[];
+    userNote?: string | null;
+  },
+): Promise<ReviewFlashcardResponse> {
+  return apiFetch<ReviewFlashcardResponse>(`/v1/decks/${documentId}/review`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function resetDeckProgress(
+  documentId: string,
+): Promise<DeckDocumentResponse> {
+  return apiFetch<DeckDocumentResponse>(`/v1/decks/${documentId}/reset`, {
+    method: "POST",
+  });
+}
+
+export function getDueFlashcards(
+  filters?: {
+    documentId?: string;
+    subject?: string;
+    topic?: string;
+    folderId?: string;
+    includeNew?: boolean;
+    limit?: number;
+  },
+  signal?: AbortSignal,
+): Promise<DueFlashcardsResponse> {
+  const params = new URLSearchParams();
+  if (filters?.documentId) params.set("documentId", filters.documentId);
+  if (filters?.subject) params.set("subject", filters.subject);
+  if (filters?.topic) params.set("topic", filters.topic);
+  if (filters?.folderId) params.set("folderId", filters.folderId);
+  if (filters?.includeNew === false) params.set("includeNew", "false");
+  if (filters?.limit) params.set("limit", String(filters.limit));
+  const qs = params.toString();
+  return apiFetch<DueFlashcardsResponse>(`/v1/decks/due${qs ? `?${qs}` : ""}`, {
+    signal,
   });
 }

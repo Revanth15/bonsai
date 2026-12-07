@@ -11,6 +11,9 @@ export const MAX_BLOOM_STATE_BYTES = 1024 * 1024;
 export const QUIZ_SCHEMA_VERSION = 1 as const;
 export const MAX_QUIZ_QUESTIONS = 200;
 export const MAX_QUIZ_BYTES = 2 * 1024 * 1024; // 2 MiB max JSON payload
+export const DECK_SCHEMA_VERSION = 1 as const;
+export const MAX_DECK_CARDS = 500;
+export const MAX_DECK_BYTES = 2 * 1024 * 1024; // 2 MiB max JSON payload
 export const MAX_TAGS_PER_DOCUMENT = 20;
 export const MAX_TAG_LENGTH = 40;
 export const MAX_SUBJECT_LENGTH = 80;
@@ -53,7 +56,7 @@ export type StateMode = "link" | "account";
 export type WorkspaceType = "personal" | "organization";
 export type PlanTier = "free" | "bloom" | "centre";
 export type WorkspaceRole = "owner" | "admin" | "teacher" | "student";
-export type DocumentKind = "html" | "quiz" | "file";
+export type DocumentKind = "html" | "quiz" | "file" | "deck";
 export type DocumentVisibility =
   "private" | "unlisted" | "workspace" | "assigned";
 export type ViewerMode = "view" | "preview" | "exam";
@@ -317,6 +320,14 @@ export function quizPublicObjectKey(
   return `w/${workspaceId}/d/${documentId}/v${version}.quiz.public.json`;
 }
 
+export function deckObjectKey(
+  workspaceId: string,
+  documentId: string,
+  version: number,
+): string {
+  return `w/${workspaceId}/d/${documentId}/v${version}.deck.json`;
+}
+
 export function fileObjectKey(
   workspaceId: string,
   documentId: string,
@@ -442,6 +453,7 @@ export interface MissedQuestionItem {
 export interface MistakeBankResponse {
   mistakes: MissedQuestionItem[];
   totalCount: number;
+  strugglingFlashcards?: import("./deck").StrugglingFlashcardItem[];
 }
 
 export interface SubjectMasterySummary {
@@ -535,6 +547,37 @@ export interface OAuthConnectedTokenList {
 
 export function buildAiTutorDeepLinks(attemptId: string): AiTutorDeepLinks {
   const prompt = `Use the Bonsai MCP to fetch attempt ${attemptId}, grade my open-ended answers against the rubric, save feedback via save_attempt_feedback, and coach me on my weak spots.`;
+  const encoded = encodeURIComponent(prompt);
+  return {
+    prompt,
+    claudeUrl: `https://claude.ai/new?q=${encoded}`,
+    chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
+  };
+}
+
+export function buildFlashcardCoachDeepLinks(input: {
+  documentId: string;
+  deckTitle: string;
+  cardId: string;
+  front: string;
+  missReason?: string | null;
+  missReasons?: ReadonlyArray<string> | null;
+  userNote?: string | null;
+}): AiTutorDeepLinks {
+  const reasons =
+    input.missReasons && input.missReasons.length > 0
+      ? input.missReasons
+      : input.missReason
+        ? [input.missReason]
+        : [];
+  const reasonPart =
+    reasons.length > 0
+      ? ` (tagged as: ${reasons.map((r) => r.replace(/_/g, " ")).join(", ")})`
+      : "";
+  const notePart = input.userNote
+    ? ` What I thought: "${input.userNote}".`
+    : "";
+  const prompt = `Use the Bonsai MCP to read flashcard deck ${input.documentId} ("${input.deckTitle}"), look at card ${input.cardId}${reasonPart}.${notePart} Explain the underlying concept clearly, point out where my mental model is off, and give me 2 quick check-for-understanding questions.`;
   const encoded = encodeURIComponent(prompt);
   return {
     prompt,
@@ -652,4 +695,48 @@ export interface PortalSessionResponse {
   url: string;
 }
 
+export interface DeckDocumentResponse {
+  document: DocumentMetadata;
+  deck: import("./deck").DeckDocumentV1;
+  progress: Record<string, import("./deck").FlashcardProgressRecord>;
+  stats: import("./deck").DeckStatsSummary;
+}
+
+export interface ReviewFlashcardResponse {
+  documentId: string;
+  cardId: string;
+  rating: import("./deck").FlashcardRating;
+  progress: import("./deck").FlashcardProgressRecord;
+  nextIntervals: import("./deck").FlashcardIntervalPreview;
+  stats: import("./deck").DeckStatsSummary;
+}
+
+export interface DueFlashcardItem {
+  documentId: string;
+  deckTitle: string;
+  subject: string | null;
+  folderId: string | null;
+  card: import("./deck").FlashcardItem;
+  progress: import("./deck").FlashcardProgressRecord;
+  nextIntervals: import("./deck").FlashcardIntervalPreview;
+}
+
+export interface DueFlashcardsResponse {
+  totalDue: number;
+  totalNew: number;
+  returned: number;
+  cards: DueFlashcardItem[];
+  decks: Array<{
+    documentId: string;
+    title: string;
+    subject: string | null;
+    folderId: string | null;
+    totalCards: number;
+    dueNow: number;
+    newCount: number;
+    masteredCount: number;
+  }>;
+}
+
 export type * from "./quiz";
+export type * from "./deck";

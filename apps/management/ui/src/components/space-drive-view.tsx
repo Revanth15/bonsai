@@ -593,6 +593,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                   { id: "all", label: "All" },
                   { id: "file", label: "Files" },
                   { id: "quiz", label: "Quizzes" },
+                  { id: "deck", label: "Decks" },
                   { id: "html", label: "HTML" },
                 ] as const
               ).map((tab) => {
@@ -922,7 +923,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
               <p className="m-0 text-[18px] font-medium tracking-[-0.015em] text-foreground">
                 {kindFilter === "all"
                   ? "Drop files here"
-                  : `No matching ${kindFilter === "file" ? "study files" : kindFilter === "quiz" ? "quizzes" : "HTML guides"}`}
+                  : `No matching ${kindFilter === "file" ? "study files" : kindFilter === "quiz" ? "quizzes" : kindFilter === "deck" ? "flashcard decks" : "HTML guides"}`}
               </p>
               <p className="mt-1.5 mb-0 text-[13.5px] text-secondary">
                 {kindFilter === "all" ? (
@@ -996,7 +997,9 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                           <span>
                             {doc.kind === "quiz" && doc.questionCount !== null
                               ? `${doc.questionCount} Qs`
-                              : formatBytes(doc.sizeBytes)}{" "}
+                              : doc.kind === "deck" && doc.questionCount !== null
+                                ? `${doc.questionCount} cards`
+                                : formatBytes(doc.sizeBytes)}{" "}
                             · {formatDate(doc.updatedAt)}
                           </span>
                         </div>

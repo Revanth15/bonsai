@@ -99,7 +99,13 @@ for (const app of ["management", "content"]) {
         }
       : {}),
     unsafeDirectSockets: [
-      { host: "127.0.0.1", port: app === "management" ? 8787 : 8788 },
+      {
+        host: "127.0.0.1",
+        port:
+          app === "management"
+            ? Number(process.env.MANAGEMENT_PORT ?? 8787)
+            : Number(process.env.CONTENT_PORT ?? 8788),
+      },
     ],
   });
 }
@@ -117,7 +123,8 @@ const mf = new Miniflare(
   convertV4MiniflareOptions({
     port: 0,
     host: "127.0.0.1",
-    resourcePersistencePath: ".wrangler/local",
+    resourcePersistencePath:
+      process.env.LOCAL_PERSIST_PATH ?? ".wrangler/local",
     workers,
   }),
 );

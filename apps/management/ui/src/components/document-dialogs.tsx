@@ -36,7 +36,7 @@ function RenameForm({
   const filenamePattern =
     kind === "html"
       ? "[^\\/\\\\]+\\.[hH][tT][mM][lL]"
-      : kind === "quiz"
+      : kind === "quiz" || kind === "deck"
         ? "[^\\/\\\\]+\\.[jJ][sS][oO][nN]"
         : "[^\\/\\\\]+";
 
@@ -51,7 +51,7 @@ function RenameForm({
         DOCUMENT DETAILS
       </p>
       <h2 className="mt-0 mb-[18px] text-[19px] font-semibold tracking-[-0.3px]">
-        Rename {kind === "file" ? "file" : kind === "quiz" ? "quiz" : "document"}
+        Rename {kind === "file" ? "file" : kind === "quiz" ? "quiz" : kind === "deck" ? "deck" : "document"}
       </h2>
       <label className="my-3.5 block text-xs text-secondary">
         Title
@@ -153,7 +153,9 @@ export function DeleteDialog({
               ? "This permanently removes the file and all of its saved versions."
               : doc.kind === "quiz"
                 ? "This permanently removes the quiz and its version history."
-                : "This permanently removes the saved HTML and all of its cloud-synced versions."}
+                : doc.kind === "deck"
+                  ? "This permanently removes the flashcard deck and its review progress."
+                  : "This permanently removes the saved HTML and all of its cloud-synced versions."}
           </p>
           <div className="mt-[22px] flex justify-end gap-2">
             <Button

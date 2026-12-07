@@ -71,6 +71,7 @@ import { useSidebar } from "@/hooks/use-sidebar";
 import { useTheme } from "@/hooks/use-theme";
 import {
   ApiClientError,
+  createDeck,
   createDocument,
   createFolder,
   createQuiz,
@@ -614,6 +615,9 @@ export function LibraryPage({
         ? `${window.location.origin}/q/${encodeURIComponent(selected.id)}`
         : `${window.location.origin}/documents/${encodeURIComponent(selected.id)}`;
     }
+    if (selected.kind === "deck") {
+      return `${window.location.origin}/documents/${encodeURIComponent(selected.id)}`;
+    }
     if (selectedState && selectedState.mode === "link") {
       if (selected.visibility === "unlisted") return selectedState.viewUrl;
       return viewerUrl
@@ -636,9 +640,14 @@ export function LibraryPage({
       void queryClient.invalidateQueries({
         queryKey: documentKeys.detail(selected.id),
       });
-      if (selected.kind !== "quiz") {
+      if (selected.kind !== "quiz" && selected.kind !== "deck") {
         void queryClient.invalidateQueries({
           queryKey: documentKeys.states(selected.id),
+        });
+      }
+      if (selected.kind === "deck") {
+        void queryClient.invalidateQueries({
+          queryKey: documentKeys.deck(selected.id),
         });
       }
     };
@@ -717,6 +726,20 @@ export function LibraryPage({
         } catch {
           // If it's malformed JSON, still allow uploading or throw clear message for quiz files
           throw new Error("Quiz file must be valid JSON.");
+        }
+        const looksLikeDeck =
+          Boolean(parsed) &&
+          typeof parsed === "object" &&
+          !Array.isArray(parsed) &&
+          ((parsed as Record<string, unknown>).kind === "deck" ||
+            Array.isArray((parsed as Record<string, unknown>).cards));
+        if (looksLikeDeck) {
+          const created = await createDeck({
+            deck: parsed,
+            filename: file.name,
+            ...(targetFolderId ? { folderId: targetFolderId } : {}),
+          });
+          return created.document;
         }
         const looksLikeQuiz =
           Boolean(parsed) &&

@@ -7,5 +7,6 @@ export * from "./api-keys";
 export * from "./documents";
 export * from "./states";
 export * from "./attempts";
+export * from "./decks";
 export * from "./oauth";
 export * from "./billing";

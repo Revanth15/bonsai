@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "kind": "deck",
+  "title": "CS & Calculus — Quick Recall Starter",
+  "description": "8 high-yield flashcards showcasing Markdown, KaTeX math, code blocks, hints, and SM-2 spaced repetition.",
+  "subject": "Computer Science",
+  "tags": ["algorithms", "calculus", "starter"],
+  "cards": [
+    {
+      "id": "c1",
+      "topic": "Algorithms",
+      "front": "What is the time and auxiliary space complexity of iterative **Binary Search** on a sorted array of length $n$?",
+      "back": "**Time:** $O(\\log n)$ — the search interval halves each iteration.\n\n**Space:** $O(1)$ auxiliary space (vs. $O(\\log n)$ stack frames if recursive).",
+      "hint": "Each comparison eliminates half of the remaining elements."
+    },
+    {
+      "id": "c2",
+      "topic": "Algorithms",
+      "front": "What does the following Python snippet compute, and what is its time complexity?",
+      "code": {
+        "language": "python",
+        "filename": "two_sum.py",
+        "content": "def two_sum(nums, target):\n    seen = {}\n    for i, x in enumerate(nums):\n        if target - x in seen:\n            return [seen[target - x], i]\n        seen[x] = i"
+      },
+      "back": "Finds two indices whose values sum to `target` in **$O(n)$ average time** and **$O(n)$ space** using a hash map of complements.",
+      "hint": "Notice what is being checked in `seen` before inserting `x`."
+    },
+    {
+      "id": "c3",
+      "topic": "Data Structures",
+      "front": "When does a **Hash Table** degrade from $O(1)$ to $O(n)$ lookup time?",
+      "back": "When poor hash distribution or adversarial keys cause **hash collisions** that pile up into a single bucket (chaining) or long probe sequence (open addressing).",
+      "hint": "Think about what happens when many keys map to the same index."
+    },
+    {
+      "id": "c4",
+      "topic": "Algorithms",
+      "front": "Why is **Merge Sort** preferred over **Quick Sort** when stability is required?",
+      "back": "Merge Sort is naturally **stable** (equal elements preserve their relative order) and guarantees **$O(n \\log n)$ worst-case** time, whereas standard in-place Quick Sort is unstable and has $O(n^2)$ worst-case.",
+      "hint": "Compare worst-case bounds and how equal keys are handled during merge vs. partition."
+    },
+    {
+      "id": "c5",
+      "topic": "Graphs",
+      "front": "What is the time complexity of **Breadth-First Search (BFS)** on a graph represented as an adjacency list with $V$ vertices and $E$ edges?",
+      "back": "$$O(V + E)$$\n\nEvery vertex is enqueued/dequeued at most once ($O(V)$) and every edge is inspected at most once in a directed graph or twice in an undirected graph ($O(E)$)."
+    },
+    {
+      "id": "c6",
+      "topic": "Calculus",
+      "front": "State the **Chain Rule** for differentiating a composite function $h(x) = f(g(x))$.",
+      "back": "$$h'(x) = f'(g(x)) \\cdot g'(x)$$\n\nIn Leibniz notation: $\\frac{dy}{dx} = \\frac{dy}{du} \\cdot \\frac{du}{dx}$.",
+      "hint": "Derivative of the outer evaluated at the inner, times..."
+    },
+    {
+      "id": "c7",
+      "topic": "Calculus",
+      "front": "What is the **Integration by Parts** formula?",
+      "back": "$$\\int u \\, dv = uv - \\int v \\, du$$\n\nDerived directly by integrating both sides of the product rule $(uv)' = u'v + uv'$.",
+      "hint": "Reverse the product rule for derivatives."
+    },
+    {
+      "id": "c8",
+      "topic": "Probability",
+      "front": "State **Bayes' Theorem** for $P(A \\mid B)$.",
+      "back": "$$P(A \\mid B) = \\frac{P(B \\mid A) \\cdot P(A)}{P(B)}$$\n\nWhere $P(A)$ is the prior, $P(B \\mid A)$ is the likelihood, and $P(B)$ is the marginal evidence.",
+      "hint": "Start from $P(A \\cap B) = P(A \\mid B)P(B) = P(B \\mid A)P(A)$."
+    }
+  ]
+}

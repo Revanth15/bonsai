@@ -118,6 +118,7 @@ export function buildFolderTreeIndex(folders: FolderRecord[]): FolderTreeIndex {
 export type FileCategory =
   | "html"
   | "quiz"
+  | "deck"
   | "pdf"
   | "image"
   | "markdown"
@@ -135,6 +136,7 @@ export function getFileExtension(filename: string): string {
 
 export function getFileCategory(doc: DocumentMetadata): FileCategory {
   if (doc.kind === "quiz") return "quiz";
+  if (doc.kind === "deck") return "deck";
   if (doc.kind === "html") return "html";
   const mime = (doc.mimeType ?? "").toLowerCase();
   const ext = getFileExtension(doc.filename);
@@ -218,6 +220,13 @@ export function getFileBadge(doc: DocumentMetadata): FileBadgeStyle {
         className:
           "border-primary-border bg-primary-soft text-primary-text",
       };
+    case "deck":
+      return {
+        label: "Deck",
+        shortLabel: "FC",
+        className:
+          "border-violet-500/30 bg-violet-500/12 text-violet-600 dark:text-violet-400",
+      };
     case "html":
       return {
         label: "HTML",
@@ -287,6 +296,9 @@ export function getAiAccessStatus(doc: DocumentMetadata): {
 } {
   if (doc.kind === "quiz") {
     return { ready: true, label: "Structured Quiz · MCP Ready" };
+  }
+  if (doc.kind === "deck") {
+    return { ready: true, label: "Flashcard Deck · Spaced Repetition" };
   }
   if (doc.kind === "html") {
     return { ready: true, label: "HTML Study Guide · MCP Ready" };

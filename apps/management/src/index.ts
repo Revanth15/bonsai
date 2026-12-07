@@ -1,6 +1,7 @@
 import {
   API_KEY_PREFIX,
   ApiError,
+  MAX_DECK_BYTES,
   MAX_HTML_BYTES,
   MAX_QUIZ_BYTES,
   MAX_STATE_BYTES,
@@ -181,13 +182,13 @@ function contentDownloadResponse(
 
   const filename = encodeAttachmentFilename(result.filename);
   const contentType =
-    result.kind === "quiz"
+    result.kind === "quiz" || result.kind === "deck"
       ? "application/json; charset=utf-8"
       : result.kind === "file"
         ? (result.mimeType ?? "application/octet-stream")
         : "text/html; charset=utf-8";
   const fallbackName =
-    result.kind === "quiz"
+    result.kind === "quiz" || result.kind === "deck"
       ? "document.json"
       : result.kind === "file"
         ? "file"
@@ -1545,6 +1546,151 @@ async function route(
         documentId: quizId,
         expectedVersion: version,
         patch: body,
+      });
+      return json(updated, 200, { ETag: `"${updated.document.version}"` });
+    }
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "GET, PUT, PATCH" },
+    });
+  }
+
+  // --- Native Flashcard Decks & Spaced Repetition ---
+
+  if (path === "/v1/decks") {
+    if (method === "POST") {
+      const body = await readJson(request, true, MAX_DECK_BYTES);
+      const isWrapped =
+        "deck" in body && typeof body.deck === "object" && body.deck !== null;
+      if (isWrapped) {
+        checkFields(body, [
+          "deck",
+          "title",
+          "filename",
+          "folderId",
+          "subject",
+          "tags",
+          "visibility",
+          "changeSummary",
+        ]);
+      }
+      const created = await core.createDeck(
+        coreCtx,
+        isWrapped
+          ? {
+              deck: body.deck,
+              title: body.title,
+              filename: body.filename,
+              folderId: body.folderId,
+              subject: body.subject,
+              tags: body.tags,
+              visibility: body.visibility,
+              changeSummary: body.changeSummary,
+            }
+          : { deck: body },
+      );
+      return json(created, 201, {
+        Location: `/v1/decks/${created.document.id}`,
+        ETag: `"${created.document.version}"`,
+      });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
+  if (path === "/v1/decks/due") {
+    if (method === "GET") {
+      const rawLimit = url.searchParams.get("limit");
+      let limit: number | undefined;
+      if (rawLimit !== null) {
+        if (!/^\d+$/.test(rawLimit)) {
+          throw new ApiError(400, "INVALID_QUERY", "limit must be an integer.");
+        }
+        limit = Number(rawLimit);
+      }
+      const includeNewParam = url.searchParams.get("includeNew");
+      const due = await core.getDueCards(coreCtx, {
+        documentId: url.searchParams.get("documentId") ?? undefined,
+        subject: url.searchParams.get("subject") ?? undefined,
+        topic: url.searchParams.get("topic") ?? undefined,
+        folderId: url.searchParams.get("folderId") ?? undefined,
+        includeNew:
+          includeNewParam === null ? true : includeNewParam !== "false",
+        limit,
+      });
+      return json(due);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET" } });
+  }
+
+  const deckReviewMatch = /^\/v1\/decks\/([^/]+)\/review$/.exec(path);
+  if (deckReviewMatch) {
+    const [, deckId] = deckReviewMatch;
+    if (method === "POST") {
+      const body = await readJson(request, true, 16_384);
+      checkFields(body, [
+        "cardId",
+        "rating",
+        "missReason",
+        "missReasons",
+        "userNote",
+      ]);
+      const result = await core.reviewFlashcard(coreCtx, {
+        documentId: deckId,
+        cardId: typeof body.cardId === "string" ? body.cardId : "",
+        rating: body.rating,
+        missReason: body.missReason,
+        missReasons: body.missReasons,
+        userNote: body.userNote,
+      });
+      return json(result);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
+  const deckResetMatch = /^\/v1\/decks\/([^/]+)\/reset$/.exec(path);
+  if (deckResetMatch) {
+    const [, deckId] = deckResetMatch;
+    if (method === "POST") {
+      const result = await core.resetDeckProgress(coreCtx, deckId);
+      return json(result);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
+  const deckMatch = /^\/v1\/decks\/([^/]+)$/.exec(path);
+  if (deckMatch) {
+    const [, deckId] = deckMatch;
+    if (method === "GET") {
+      const deckDoc = await core.getDeck(coreCtx, deckId);
+      return json(deckDoc, 200, { ETag: `"${deckDoc.document.version}"` });
+    }
+    if (method === "PUT") {
+      const version = expectedVersion(request);
+      const body = await readJson(request, true, MAX_DECK_BYTES);
+      const isWrapped =
+        "deck" in body && typeof body.deck === "object" && body.deck !== null;
+      if (isWrapped) {
+        checkFields(body, ["deck", "changeSummary"]);
+      }
+      const updated = await core.replaceDeck(coreCtx, {
+        documentId: deckId,
+        expectedVersion: version,
+        deck: isWrapped ? body.deck : body,
+        changeSummary: isWrapped
+          ? body.changeSummary
+          : (request.headers.get("x-change-summary") ?? undefined),
+      });
+      return json(updated, 200, { ETag: `"${updated.document.version}"` });
+    }
+    if (method === "PATCH") {
+      const version = expectedVersion(request);
+      const body = await readJson(request, true, MAX_DECK_BYTES);
+      checkFields(body, ["operations", "changeSummary"]);
+      const updated = await core.patchDeck(coreCtx, {
+        documentId: deckId,
+        expectedVersion: version,
+        operations: body.operations,
+        changeSummary: body.changeSummary,
       });
       return json(updated, 200, { ETag: `"${updated.document.version}"` });
     }

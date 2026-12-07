@@ -46,6 +46,11 @@ const QuizPlayer = lazy(() =>
     default: m.QuizPlayer,
   })),
 );
+const DeckPlayer = lazy(() =>
+  import("@/components/deck/deck-player").then((m) => ({
+    default: m.DeckPlayer,
+  })),
+);
 import { useDismissable } from "@/hooks/use-dismissable";
 import {
   clampPreviewZoom,
@@ -206,6 +211,7 @@ export function DocumentDetail({
     : undefined;
   const isUnlisted = doc.visibility === "unlisted";
   const isQuiz = doc.kind === "quiz";
+  const isDeck = doc.kind === "deck";
   const isStudyFile = doc.kind === "file";
   const showLeftControls = isMobile || sidebarCollapsed;
   const showRightControls = !isMobile && sidebarCollapsed;
@@ -426,7 +432,7 @@ export function DocumentDetail({
             </div>
           </div>
 
-          {!isQuiz && !isStudyFile ? (
+          {!isQuiz && !isDeck && !isStudyFile ? (
             <>
               <DropdownMenu
                 id="sync-versions-menu-wrap"
@@ -760,7 +766,7 @@ export function DocumentDetail({
                 {formattedSize} · v{doc.version} · Updated {formattedUpdated}
               </div>
             </div>
-            {!isQuiz ? (
+            {!isQuiz && !isDeck ? (
               <>
                 <div
                   role="group"
@@ -922,7 +928,7 @@ export function DocumentDetail({
               />
               <span>Version history</span>
             </DropdownMenuItem>
-            {!isQuiz ? (
+            {!isQuiz && !isDeck ? (
               <DropdownMenuItem
                 id="replace"
                 disabled={isReplacing}
@@ -1041,6 +1047,16 @@ export function DocumentDetail({
               onChangeAttemptId={onChangeAttemptId}
               onOpenUpgrade={onOpenUpgrade}
             />
+          </Suspense>
+        ) : isDeck ? (
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
+                Loading flashcard deck…
+              </div>
+            }
+          >
+            <DeckPlayer key={`${doc.id}:${reloadNonce}`} document={doc} />
           </Suspense>
         ) : isStudyFile ? (
           <FilePreviewStage
