@@ -666,6 +666,88 @@ async function route(
     return json(graded);
   }
 
+  const publicDocContentMatch = /^\/v1\/public\/documents\/([^/]+)\/content$/.exec(
+    path,
+  );
+  if (publicDocContentMatch) {
+    if (method !== "GET" && method !== "HEAD") {
+      return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+    }
+    const passcode =
+      request.headers.get(PASSCODE_HEADER) ?? url.searchParams.get("passcode");
+    if (passcode) {
+      await core.assertRateLimit({
+        kv: env.AUTH_KV,
+        namespace: "public-doc-passcode",
+        key: `${core.extractClientIp(request)}:${publicDocContentMatch[1]}`,
+        limit: 15,
+        windowSeconds: 300,
+      });
+    }
+    const publicCtx = core.createCoreContext({
+      db,
+      bucket: env.CONTENT_BUCKET,
+      cache: edgeCache,
+      contentBaseUrl: env.CONTENT_BASE_URL,
+      appBaseUrl: authBaseOrigin,
+      waitUntil,
+    });
+    const fileRes = await core.getPublicSharedFileContent(
+      publicCtx,
+      publicDocContentMatch[1],
+      { passcode },
+    );
+    const disposition =
+      url.searchParams.get("inline") === "1" ? "inline" : "attachment";
+    const safeFilename = encodeAttachmentFilename(fileRes.filename);
+    const safeMime =
+      fileRes.mimeType.toLowerCase().includes("svg") ||
+      fileRes.mimeType.toLowerCase().includes("html")
+        ? "application/octet-stream"
+        : fileRes.mimeType;
+    return new Response(method === "HEAD" ? null : fileRes.bytes, {
+      status: 200,
+      headers: {
+        "Content-Type": safeMime,
+        "Content-Disposition": `${disposition}; filename="${safeFilename}"`,
+        "Content-Security-Policy": "sandbox",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const publicDocMatch = /^\/v1\/public\/documents\/([^/]+)$/.exec(path);
+  if (publicDocMatch) {
+    if (method !== "GET") {
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    }
+    const passcode = request.headers.get(PASSCODE_HEADER);
+    if (passcode) {
+      await core.assertRateLimit({
+        kv: env.AUTH_KV,
+        namespace: "public-doc-passcode",
+        key: `${core.extractClientIp(request)}:${publicDocMatch[1]}`,
+        limit: 15,
+        windowSeconds: 300,
+      });
+    }
+    const publicCtx = core.createCoreContext({
+      db,
+      bucket: env.CONTENT_BUCKET,
+      cache: edgeCache,
+      contentBaseUrl: env.CONTENT_BASE_URL,
+      appBaseUrl: authBaseOrigin,
+      waitUntil,
+    });
+    const sharedRes = await core.getPublicSharedDocument(
+      publicCtx,
+      publicDocMatch[1],
+      { passcode },
+    );
+    return json(sharedRes);
+  }
+
   const publicQuizMatch = /^\/v1\/public\/quizzes\/([^/]+)$/.exec(path);
   if (publicQuizMatch) {
     if (method !== "GET") {
@@ -1180,6 +1262,42 @@ async function route(
       return json(list);
     }
     return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
+  }
+
+  const cloneDocMatch = /^\/v1\/documents\/([^/]+)\/clone$/.exec(path);
+  if (cloneDocMatch) {
+    const [, sourceId] = cloneDocMatch;
+    if (method === "POST") {
+      let body: Record<string, unknown> = {};
+      if (request.headers.get("content-type")) {
+        body = await readJson(request, true);
+        checkFields(body, ["folderId", "title", "passcode"]);
+      }
+      const headerPasscode = request.headers.get(PASSCODE_HEADER);
+      const bodyPasscode =
+        typeof body.passcode === "string" ? body.passcode : null;
+      const passcode = headerPasscode ?? bodyPasscode;
+      if (passcode) {
+        await core.assertRateLimit({
+          kv: env.AUTH_KV,
+          namespace: "public-doc-passcode",
+          key: `${core.extractClientIp(request)}:${sourceId}`,
+          limit: 15,
+          windowSeconds: 300,
+        });
+      }
+      const cloned = await core.cloneSharedDocument(coreCtx, {
+        sourceDocumentId: sourceId,
+        folderId: body.folderId,
+        title: body.title,
+        passcode,
+      });
+      return json(cloned, 201, {
+        Location: `/v1/documents/${cloned.document.id}`,
+        ETag: `"${cloned.document.version}"`,
+      });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
 
   const viewerTokenMatch = /^\/v1\/documents\/([^/]+)\/viewer-token$/.exec(

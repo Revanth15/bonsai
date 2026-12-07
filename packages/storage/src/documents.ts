@@ -27,6 +27,8 @@ export interface DocumentRow {
   subject: string | null;
   tags_json: string;
   question_count: number | null;
+  cloned_from_document_id?: string | null;
+  clone_count?: number;
   created_at: string;
   updated_at: string;
 }
@@ -91,7 +93,7 @@ export interface ListDocumentsQuery {
 }
 
 export const metadataColumns =
-  "id,workspace_id,owner_id,kind,schema_version,title,filename,mime_type,description,r2_key,extracted_text_r2_key,size_bytes,content_sha256,version,visibility,passcode_hash,expires_at,folder_id,subject,tags_json,question_count,created_at,updated_at";
+  "id,workspace_id,owner_id,kind,schema_version,title,filename,mime_type,description,r2_key,extracted_text_r2_key,size_bytes,content_sha256,version,visibility,passcode_hash,expires_at,folder_id,subject,tags_json,question_count,cloned_from_document_id,clone_count,created_at,updated_at";
 
 const metadataColumnsAliased = metadataColumns
   .split(",")
@@ -215,6 +217,16 @@ export async function countWorkspaceDocuments(
 
 const MAX_CONTENT_FTS_CHARS = 200_000;
 
+export async function incrementDocumentCloneCount(
+  db: D1Queryable,
+  id: string,
+): Promise<void> {
+  await db
+    .prepare("UPDATE documents SET clone_count = clone_count + 1 WHERE id = ?")
+    .bind(id)
+    .run();
+}
+
 export async function insertDocumentWithVersion(
   db: D1Queryable,
   params: {
@@ -231,8 +243,8 @@ export async function insertDocumentWithVersion(
         `INSERT INTO documents (
           id,workspace_id,owner_id,kind,schema_version,title,filename,mime_type,description,r2_key,extracted_text_r2_key,html,
           size_bytes,content_sha256,version,visibility,passcode_hash,expires_at,
-          folder_id,subject,tags_json,question_count,created_at,updated_at
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          folder_id,subject,tags_json,question_count,cloned_from_document_id,created_at,updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .bind(
         doc.id,
@@ -257,6 +269,7 @@ export async function insertDocumentWithVersion(
         doc.subject,
         doc.tags_json,
         doc.question_count,
+        doc.cloned_from_document_id ?? null,
         doc.created_at,
         doc.updated_at,
       ),

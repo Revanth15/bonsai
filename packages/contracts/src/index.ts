@@ -1,3 +1,5 @@
+import type { DeckDocumentV1 } from "./deck";
+
 export const DEFAULT_WORKSPACE_ID = "ws_default";
 export const DEFAULT_WORKSPACE_SLUG = "default";
 
@@ -214,6 +216,8 @@ export interface DocumentMetadata {
   subject: string | null;
   tags: string[];
   questionCount: number | null;
+  clonedFromDocumentId?: string | null;
+  cloneCount?: number;
   expiresAt: string | null;
   hasPasscode: boolean;
   createdAt: string;
@@ -221,6 +225,41 @@ export interface DocumentMetadata {
   appUrl: string;
   viewUrl: string;
   downloadUrl: string;
+}
+
+export interface PublicSharedDocumentMetadata {
+  id: string;
+  kind: DocumentKind;
+  title: string;
+  filename: string;
+  mimeType: string | null;
+  description: string | null;
+  sizeBytes: number;
+  version: number;
+  subject: string | null;
+  tags: string[];
+  questionCount: number | null;
+  cloneCount: number;
+  createdAt: string;
+  updatedAt: string;
+  viewUrl: string;
+}
+
+export interface PublicSharedDocumentResponse {
+  document: PublicSharedDocumentMetadata;
+  /** For HTML documents: standalone content origin URL suitable for sandboxed preview iframe. */
+  contentUrl?: string;
+  /** For file documents: public content download/preview path on the app origin. */
+  fileContentUrl?: string;
+  /** For file documents: short extracted or native text preview (when available). */
+  textPreview?: string | null;
+  /** For flashcard deck documents: full deck payload for preview before cloning. */
+  deck?: DeckDocumentV1;
+}
+
+export interface CloneDocumentResponse {
+  document: DocumentMetadata;
+  clonedFromDocumentId: string;
 }
 
 export interface DocumentTextResponse {

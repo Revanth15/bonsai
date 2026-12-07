@@ -179,7 +179,7 @@ function ShareDialogForm({
                 Unlisted link
               </div>
               <div className="mt-0.5 text-[11px] text-secondary">
-                Anyone with the link can view.
+                Anyone with the link can view or clone.
               </div>
             </div>
           </button>
@@ -187,19 +187,42 @@ function ShareDialogForm({
 
         {/* Share URL preview */}
         {isUnlisted ? (
-          <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-            <code className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-foreground">
-              {shareUrl}
-            </code>
-            <Button
-              type="button"
-              variant="default"
-              onClick={() => void handleCopyLink()}
-              className="h-7 shrink-0 px-2.5 text-[11.5px]"
-            >
-              <Copy className="h-3 w-3" trigger="parent" aria-hidden="true" />
-              <span>Copy</span>
-            </Button>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+              <code className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-foreground">
+                {shareUrl}
+              </code>
+              <Button
+                type="button"
+                variant="default"
+                onClick={() => void handleCopyLink()}
+                className="h-7 shrink-0 px-2.5 text-[11.5px]"
+              >
+                <Copy className="h-3 w-3" trigger="parent" aria-hidden="true" />
+                <span>Copy</span>
+              </Button>
+            </div>
+            {doc.kind === "html" && doc.viewUrl && doc.viewUrl !== shareUrl ? (
+              <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground">
+                <span className="truncate">
+                  Direct page URL: <span className="font-mono">{doc.viewUrl}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(doc.viewUrl);
+                      toast.success("Direct page URL copied.");
+                    } catch {
+                      toast.error("Unable to copy link.");
+                    }
+                  }}
+                  className="shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-secondary hover:text-foreground hover:underline"
+                >
+                  Copy direct
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
 

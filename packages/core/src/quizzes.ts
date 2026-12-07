@@ -171,7 +171,7 @@ export interface CreateQuizInput {
   changeSummary?: unknown;
 }
 
-function extractSearchableQuizText(quiz: QuizDocumentV1): string {
+export function extractSearchableQuizText(quiz: QuizDocumentV1): string {
   const parts: string[] = [quiz.title];
   if (quiz.description) parts.push(quiz.description);
   if (quiz.subject) parts.push(quiz.subject);

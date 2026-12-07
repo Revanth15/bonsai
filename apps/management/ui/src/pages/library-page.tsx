@@ -2813,7 +2813,7 @@ export function LibraryPage({
               selected
                 ? selected.kind === "quiz"
                   ? `${window.location.origin}/q/${encodeURIComponent(selected.id)}`
-                  : selected.viewUrl
+                  : `${window.location.origin}/s/${encodeURIComponent(selected.id)}`
                 : ""
             }
             onOpenChange={setShareOpen}

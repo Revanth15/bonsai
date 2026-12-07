@@ -8,6 +8,7 @@ import {
   type CheckoutPlanId,
   type CheckoutSessionResponse,
   type ClaimStateResponse,
+  type CloneDocumentResponse,
   type CreatedApiKey,
   type DeckDocumentResponse,
   type DeckPatchOperation,
@@ -37,6 +38,7 @@ import {
   type OAuthConnectedTokenList,
   type PdfExportAllowanceResponse,
   type PortalSessionResponse,
+  type PublicSharedDocumentResponse,
   type QuestionConfidence,
   type QuizAttemptDetail,
   type QuizAttemptList,
@@ -157,6 +159,7 @@ export const documentKeys = {
   deck: (id: string) => [...documentKeys.detail(id), "deck"] as const,
   dueDecks: () => ["decks", "due"] as const,
   publicQuiz: (id: string) => ["public-quiz", id] as const,
+  publicDocument: (id: string) => ["public-document", id] as const,
   attempts: (documentId?: string) =>
     documentId
       ? (["attempts", "doc", documentId] as const)
@@ -657,6 +660,41 @@ export function getPublicQuizDocument(
     signal,
     ...(passcode ? { headers: { [PASSCODE_HEADER]: passcode } } : {}),
   });
+}
+
+export function getPublicSharedDocument(
+  id: string,
+  signal?: AbortSignal,
+  passcode?: string,
+): Promise<PublicSharedDocumentResponse> {
+  return apiFetch<PublicSharedDocumentResponse>(`/v1/public/documents/${id}`, {
+    signal,
+    ...(passcode ? { headers: { [PASSCODE_HEADER]: passcode } } : {}),
+  });
+}
+
+export function cloneSharedDocument(input: {
+  sourceDocumentId: string;
+  folderId?: string | null;
+  title?: string;
+  passcode?: string;
+}): Promise<CloneDocumentResponse> {
+  const payload: Record<string, unknown> = {};
+  if (input.folderId !== undefined) payload.folderId = input.folderId;
+  if (input.title !== undefined && input.title.trim().length > 0) {
+    payload.title = input.title.trim();
+  }
+  return apiFetch<CloneDocumentResponse>(
+    `/v1/documents/${encodeURIComponent(input.sourceDocumentId)}/clone`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(input.passcode ? { [PASSCODE_HEADER]: input.passcode } : {}),
+      },
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export function gradePublicQuiz(input: {

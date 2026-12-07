@@ -9,7 +9,11 @@ import {
 import "sonner/dist/styles.css";
 import { LibraryPage } from "@/pages/library-page";
 import { documentKeys, getSession, signOut } from "@/lib/api";
-import { parsePublicQuizId, useAppRoute } from "@/lib/router";
+import {
+  parsePublicQuizId,
+  parseSharedDocumentId,
+  useAppRoute,
+} from "@/lib/router";
 import "./index.css";
 
 const AuthScreen = lazy(() =>
@@ -25,6 +29,21 @@ const PublicQuizPage = lazy(() =>
     default: m.PublicQuizPage,
   })),
 );
+const SharedDocumentPage = lazy(() =>
+  import("@/pages/shared-document-page").then((m) => ({
+    default: m.SharedDocumentPage,
+  })),
+);
+
+function resolveSafeNextPath(): string | null {
+  try {
+    const raw = new URLSearchParams(window.location.search).get("next")?.trim();
+    if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
 
 const AUTH_HINT_KEY = "bonsai:auth-hint";
 
@@ -76,6 +95,15 @@ function App() {
 
   const handleAuthenticated = useCallback(async () => {
     writeAuthHint(true);
+    const nextPath = resolveSafeNextPath();
+    if (
+      nextPath &&
+      (window.location.pathname === "/login" ||
+        window.location.pathname === "/signup")
+    ) {
+      window.location.assign(nextPath);
+      return;
+    }
     if (
       window.location.pathname === "/login" ||
       window.location.pathname === "/signup"
@@ -105,6 +133,18 @@ function App() {
       <Suspense fallback={null}>
         <PublicQuizPage
           documentId={publicQuizId}
+          authenticated={Boolean(sessionQuery.data?.authenticated)}
+        />
+      </Suspense>
+    );
+  }
+
+  const sharedDocumentId = parseSharedDocumentId(window.location.pathname);
+  if (sharedDocumentId) {
+    return (
+      <Suspense fallback={null}>
+        <SharedDocumentPage
+          documentId={sharedDocumentId}
           authenticated={Boolean(sessionQuery.data?.authenticated)}
         />
       </Suspense>

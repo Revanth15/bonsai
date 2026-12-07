@@ -399,7 +399,7 @@ function encodeDeckPayload(deck: DeckDocumentV1): Uint8Array {
   return bytes;
 }
 
-function extractSearchableDeckText(deck: DeckDocumentV1): string {
+export function extractSearchableDeckText(deck: DeckDocumentV1): string {
   const parts: string[] = [deck.title];
   if (deck.description) parts.push(deck.description);
   if (deck.subject) parts.push(deck.subject);

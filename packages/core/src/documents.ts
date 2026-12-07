@@ -1,7 +1,18 @@
 import {
   ApiError,
+  DECK_SCHEMA_VERSION,
+  MAX_DECK_BYTES,
+  MAX_QUIZ_BYTES,
+  QUIZ_SCHEMA_VERSION,
+  deckObjectKey,
+  extractedTextObjectKey,
+  fileObjectKey,
   htmlObjectKey,
+  quizObjectKey,
+  quizPublicObjectKey,
   viewUrl,
+  type CloneDocumentResponse,
+  type DeckDocumentV1,
   type DocumentKind,
   type DocumentList,
   type DocumentMetadata,
@@ -9,10 +20,14 @@ import {
   type DocumentVersionSummary,
   type DocumentVisibility,
   type PdfExportAllowanceResponse,
+  type PublicSharedDocumentMetadata,
+  type PublicSharedDocumentResponse,
+  type QuizDocumentV1,
   type ViewerMode,
   type ViewerTokenClaims,
   type ViewerTokenResponse,
 } from "../../contracts/src/index";
+import { stripQuizSolutions } from "../../contracts/src/quiz";
 import { checksum } from "../../contracts/src/http";
 import * as store from "../../storage/src/index";
 import { assertPermission, hasPermission } from "./authz";
@@ -20,6 +35,7 @@ import { currentTimestamp, type CoreContext } from "./context";
 import {
   assertDocumentCountWithinQuota,
   assertFeatureEnabled,
+  assertFileWithinLimit,
   assertHtmlWithinLimit,
   assertStorageWithinQuota,
 } from "./entitlements";
@@ -69,7 +85,11 @@ export function toDocumentMetadata(
           : `/q/${row.id}`
         : appUrl
       : row.kind === "file" || row.kind === "deck"
-        ? appUrl
+        ? row.visibility === "unlisted"
+          ? normalizedAppBase
+            ? `${normalizedAppBase}/s/${row.id}`
+            : `/s/${row.id}`
+          : appUrl
         : viewUrl(contentBaseUrl, row.id);
   const resolvedMimeType =
     row.mime_type ??
@@ -97,6 +117,8 @@ export function toDocumentMetadata(
     subject: row.subject,
     tags: store.parseTagsJson(row.tags_json),
     questionCount: row.question_count,
+    clonedFromDocumentId: row.cloned_from_document_id ?? null,
+    cloneCount: row.clone_count ?? 0,
     expiresAt: row.expires_at,
     hasPasscode: Boolean(row.passcode_hash),
     createdAt: row.created_at,
@@ -1524,4 +1546,574 @@ export async function consumeDocumentPdfExport(
     remaining: Math.max(0, limit - consumed.usedCount),
     watermark,
   };
+}
+
+function toPublicSharedDocumentMetadata(
+  row: store.DocumentMetadataRow,
+  contentBaseUrl: string,
+  appBaseUrl?: string,
+): PublicSharedDocumentMetadata {
+  const full = toDocumentMetadata(row, contentBaseUrl, appBaseUrl);
+  return {
+    id: full.id,
+    kind: full.kind,
+    title: full.title,
+    filename: full.filename,
+    mimeType: full.mimeType,
+    description: full.description,
+    sizeBytes: full.sizeBytes,
+    version: full.version,
+    subject: full.subject,
+    tags: full.tags,
+    questionCount: full.questionCount,
+    cloneCount: full.cloneCount ?? 0,
+    createdAt: full.createdAt,
+    updatedAt: full.updatedAt,
+    viewUrl: full.viewUrl,
+  };
+}
+
+async function assertPublicUnlistedAccess(
+  row: store.DocumentMetadataRow | null,
+  passcode?: string | null,
+): Promise<store.DocumentMetadataRow> {
+  if (!row || row.visibility !== "unlisted") {
+    throw new ApiError(404, "NOT_FOUND", "Shared document not found.");
+  }
+  if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+    throw new ApiError(
+      410,
+      "DOCUMENT_EXPIRED",
+      "This shared link has expired.",
+    );
+  }
+  if (row.passcode_hash) {
+    const candidate = passcode?.trim() ?? "";
+    if (!candidate) {
+      throw new ApiError(
+        401,
+        "PASSCODE_REQUIRED",
+        "A passcode is required to view this shared document.",
+        { documentTitle: row.title },
+      );
+    }
+    const ok = await verifyDocumentPasscode(row.passcode_hash, candidate);
+    if (!ok) {
+      throw new ApiError(
+        401,
+        "INVALID_PASSCODE",
+        "Incorrect passcode. Please try again.",
+        { documentTitle: row.title },
+      );
+    }
+  }
+  return row;
+}
+
+export async function getPublicSharedDocument(
+  ctx: CoreContext,
+  documentIdInput: string,
+  options: { passcode?: string | null } = {},
+): Promise<PublicSharedDocumentResponse> {
+  const id = validateUuid(documentIdInput);
+  const row = await assertPublicUnlistedAccess(
+    await store.getDocumentMetadataById(ctx.db, id),
+    options.passcode,
+  );
+  const doc = toPublicSharedDocumentMetadata(
+    row,
+    ctx.contentBaseUrl,
+    ctx.appBaseUrl,
+  );
+
+  if (row.kind === "html") {
+    return {
+      document: doc,
+      contentUrl: viewUrl(ctx.contentBaseUrl, row.id),
+    };
+  }
+
+  if (row.kind === "deck") {
+    if (!row.r2_key) {
+      throw new ApiError(
+        500,
+        "CONTENT_BLOB_MISSING",
+        "Flashcard deck content could not be loaded from storage.",
+      );
+    }
+    const text = await store.getBlobText(ctx.bucket, row.r2_key);
+    if (text === null) {
+      throw new ApiError(
+        500,
+        "CONTENT_BLOB_MISSING",
+        "Flashcard deck content could not be loaded from storage.",
+      );
+    }
+    const deck = JSON.parse(text) as DeckDocumentV1;
+    return {
+      document: doc,
+      deck,
+    };
+  }
+
+  if (row.kind === "file") {
+    let textPreview: string | null = null;
+    if (row.extracted_text_r2_key) {
+      const extracted = await store.getBlobText(
+        ctx.bucket,
+        row.extracted_text_r2_key,
+      );
+      if (extracted !== null) {
+        textPreview = extracted.slice(0, 12_000);
+      }
+    } else if (row.r2_key) {
+      const { isPlainTextMime } = await import("./files");
+      if (isPlainTextMime(row.mime_type)) {
+        const rawText = await store.getBlobText(ctx.bucket, row.r2_key);
+        if (rawText !== null) {
+          textPreview = rawText.slice(0, 12_000);
+        }
+      }
+    }
+    return {
+      document: doc,
+      fileContentUrl: `/v1/public/documents/${row.id}/content`,
+      textPreview,
+    };
+  }
+
+  // kind === "quiz"
+  return { document: doc };
+}
+
+export async function getPublicSharedFileContent(
+  ctx: CoreContext,
+  documentIdInput: string,
+  options: { passcode?: string | null } = {},
+): Promise<{
+  bytes: Uint8Array;
+  filename: string;
+  mimeType: string;
+  contentSha256: string;
+}> {
+  const id = validateUuid(documentIdInput);
+  const row = await assertPublicUnlistedAccess(
+    await store.getDocumentMetadataById(ctx.db, id),
+    options.passcode,
+  );
+  if (row.kind !== "file" || !row.r2_key) {
+    throw new ApiError(404, "NOT_FOUND", "Shared file not found.");
+  }
+  const bytes = await store.getBlobBytes(ctx.bucket, row.r2_key);
+  if (bytes === null) {
+    throw new ApiError(
+      500,
+      "CONTENT_BLOB_MISSING",
+      "Shared file content could not be loaded from storage.",
+    );
+  }
+  return {
+    bytes,
+    filename: row.filename,
+    mimeType: row.mime_type ?? "application/octet-stream",
+    contentSha256: row.content_sha256,
+  };
+}
+
+export interface CloneSharedDocumentInput {
+  sourceDocumentId: string;
+  folderId?: unknown;
+  title?: unknown;
+  passcode?: string | null;
+}
+
+export async function cloneSharedDocument(
+  ctx: CoreContext,
+  input: CloneSharedDocumentInput,
+): Promise<CloneDocumentResponse> {
+  assertPermission(ctx.actor, "documents:write");
+  const sourceId = validateUuid(input.sourceDocumentId);
+  const rawSource = await store.getDocumentMetadataById(ctx.db, sourceId);
+  if (!rawSource) {
+    throw new ApiError(404, "NOT_FOUND", "Shared document not found.");
+  }
+
+  const isSameWorkspace = rawSource.workspace_id === ctx.actor.workspaceId;
+  const source = isSameWorkspace
+    ? rawSource
+    : await assertPublicUnlistedAccess(rawSource, input.passcode);
+
+  const folderId =
+    input.folderId !== undefined && input.folderId !== null
+      ? validateUuid(input.folderId, "INVALID_FOLDER_ID", "folder ID")
+      : null;
+  await verifyFolderInWorkspace(ctx, folderId);
+
+  const title =
+    input.title !== undefined &&
+    input.title !== null &&
+    String(input.title).trim().length > 0
+      ? validateTextField(input.title, "title")
+      : source.title;
+
+  if (ctx.entitlements.enforceQuotas) {
+    const [workspace, docCount] = await Promise.all([
+      store.getWorkspace(ctx.db, ctx.actor.workspaceId),
+      store.countWorkspaceDocuments(ctx.db, ctx.actor.workspaceId),
+    ]);
+    assertDocumentCountWithinQuota(docCount, ctx.entitlements);
+    if (workspace) {
+      assertStorageWithinQuota(
+        workspace.storage_used_bytes,
+        source.size_bytes,
+        ctx.entitlements,
+      );
+    }
+  }
+
+  const now = currentTimestamp(ctx);
+  const newId = crypto.randomUUID();
+  const tags = store.parseTagsJson(source.tags_json);
+  const writtenKeys: string[] = [];
+
+  let r2Key = "";
+  let extractedTextR2Key: string | null = null;
+  let sizeBytes = 0;
+  let sha256 = "";
+  let schemaVersion: number | null = source.schema_version;
+  let questionCount: number | null = source.question_count;
+  let mimeType: string | null = source.mime_type;
+  let contentText: string | null = null;
+
+  try {
+    if (source.kind === "html") {
+      let bytes: Uint8Array | null = source.r2_key
+        ? await store.getBlobBytes(ctx.bucket, source.r2_key)
+        : null;
+      if (bytes === null) {
+        const legacyHtml = await store.getLegacyInlineHtml(ctx.db, source.id);
+        if (legacyHtml !== null) {
+          bytes = new TextEncoder().encode(legacyHtml);
+        }
+      }
+      if (bytes === null) {
+        throw new ApiError(
+          500,
+          "CONTENT_BLOB_MISSING",
+          "Source HTML content could not be loaded from storage.",
+        );
+      }
+      assertHtmlWithinLimit(bytes.length, ctx.entitlements);
+      sizeBytes = bytes.length;
+      sha256 = await checksum(bytes);
+      r2Key = htmlObjectKey(ctx.actor.workspaceId, newId, 1);
+      mimeType = "text/html";
+      const putResult = await store.putImmutableBlob(ctx.bucket, r2Key, bytes, {
+        contentType: "text/html; charset=utf-8",
+        sha256,
+        customMetadata: {
+          documentId: newId,
+          workspaceId: ctx.actor.workspaceId,
+          version: "1",
+          kind: "html",
+          sha256,
+        },
+      });
+      if (!putResult.written) {
+        throw new ApiError(
+          409,
+          "STORAGE_CONFLICT",
+          "Object version key already exists.",
+        );
+      }
+      writtenKeys.push(r2Key);
+      const htmlText = new TextDecoder("utf-8", {
+        fatal: false,
+        ignoreBOM: true,
+      }).decode(bytes);
+      contentText = extractSearchableHtmlText(htmlText);
+    } else if (source.kind === "quiz") {
+      if (!source.r2_key) {
+        throw new ApiError(
+          500,
+          "CONTENT_BLOB_MISSING",
+          "Source quiz content could not be loaded from storage.",
+        );
+      }
+      const rawJson = await store.getBlobText(ctx.bucket, source.r2_key);
+      if (rawJson === null) {
+        throw new ApiError(
+          500,
+          "CONTENT_BLOB_MISSING",
+          "Source quiz content could not be loaded from storage.",
+        );
+      }
+      const quizObj = JSON.parse(rawJson) as QuizDocumentV1;
+      const clonedQuiz: QuizDocumentV1 = { ...quizObj, title };
+      const encoder = new TextEncoder();
+      const fullBytes = encoder.encode(JSON.stringify(clonedQuiz, null, 2));
+      if (fullBytes.length > MAX_QUIZ_BYTES) {
+        throw new ApiError(
+          413,
+          "DOCUMENT_TOO_LARGE",
+          "Quiz JSON exceeds the 2 MiB size limit.",
+        );
+      }
+      const publicBytes = encoder.encode(
+        JSON.stringify(stripQuizSolutions(clonedQuiz, { stripHints: true })),
+      );
+      sizeBytes = fullBytes.length;
+      sha256 = await checksum(fullBytes);
+      schemaVersion = QUIZ_SCHEMA_VERSION;
+      mimeType = "application/json";
+      r2Key = quizObjectKey(ctx.actor.workspaceId, newId, 1);
+      const publicKey = quizPublicObjectKey(ctx.actor.workspaceId, newId, 1);
+      const publicSha256 = await checksum(publicBytes);
+      const [putFull, putPublic] = await Promise.all([
+        store.putImmutableBlob(ctx.bucket, r2Key, fullBytes, {
+          contentType: "application/json; charset=utf-8",
+          sha256,
+          customMetadata: {
+            documentId: newId,
+            workspaceId: ctx.actor.workspaceId,
+            version: "1",
+            kind: "quiz",
+            sha256,
+          },
+        }),
+        store.putImmutableBlob(ctx.bucket, publicKey, publicBytes, {
+          contentType: "application/json; charset=utf-8",
+          sha256: publicSha256,
+          customMetadata: {
+            documentId: newId,
+            workspaceId: ctx.actor.workspaceId,
+            version: "1",
+            kind: "quiz-public",
+            sha256: publicSha256,
+          },
+        }),
+      ]);
+      if (putFull.written) writtenKeys.push(r2Key);
+      if (putPublic.written) writtenKeys.push(publicKey);
+      if (!putFull.written || !putPublic.written) {
+        throw new ApiError(
+          409,
+          "STORAGE_CONFLICT",
+          "Object version key already exists.",
+        );
+      }
+      const { extractSearchableQuizText } = await import("./quizzes");
+      contentText = extractSearchableQuizText(clonedQuiz);
+    } else if (source.kind === "deck") {
+      if (!source.r2_key) {
+        throw new ApiError(
+          500,
+          "CONTENT_BLOB_MISSING",
+          "Source flashcard deck could not be loaded from storage.",
+        );
+      }
+      const rawJson = await store.getBlobText(ctx.bucket, source.r2_key);
+      if (rawJson === null) {
+        throw new ApiError(
+          500,
+          "CONTENT_BLOB_MISSING",
+          "Source flashcard deck could not be loaded from storage.",
+        );
+      }
+      const deckObj = JSON.parse(rawJson) as DeckDocumentV1;
+      const clonedDeck: DeckDocumentV1 = { ...deckObj, title };
+      const fullBytes = new TextEncoder().encode(
+        JSON.stringify(clonedDeck, null, 2),
+      );
+      if (fullBytes.length > MAX_DECK_BYTES) {
+        throw new ApiError(
+          413,
+          "DOCUMENT_TOO_LARGE",
+          "Deck JSON exceeds the 2 MiB size limit.",
+        );
+      }
+      sizeBytes = fullBytes.length;
+      sha256 = await checksum(fullBytes);
+      schemaVersion = DECK_SCHEMA_VERSION;
+      questionCount = clonedDeck.cards.length;
+      mimeType = "application/json";
+      r2Key = deckObjectKey(ctx.actor.workspaceId, newId, 1);
+      const putResult = await store.putImmutableBlob(
+        ctx.bucket,
+        r2Key,
+        fullBytes,
+        {
+          contentType: "application/json; charset=utf-8",
+          sha256,
+          customMetadata: {
+            documentId: newId,
+            workspaceId: ctx.actor.workspaceId,
+            version: "1",
+            kind: "deck",
+            sha256,
+          },
+        },
+      );
+      if (!putResult.written) {
+        throw new ApiError(
+          409,
+          "STORAGE_CONFLICT",
+          "Object version key already exists.",
+        );
+      }
+      writtenKeys.push(r2Key);
+      const { extractSearchableDeckText } = await import("./decks");
+      contentText = extractSearchableDeckText(clonedDeck);
+    } else {
+      // kind === "file"
+      if (!source.r2_key) {
+        throw new ApiError(
+          500,
+          "CONTENT_BLOB_MISSING",
+          "Source file content could not be loaded from storage.",
+        );
+      }
+      const bytes = await store.getBlobBytes(ctx.bucket, source.r2_key);
+      if (bytes === null) {
+        throw new ApiError(
+          500,
+          "CONTENT_BLOB_MISSING",
+          "Source file content could not be loaded from storage.",
+        );
+      }
+      assertFileWithinLimit(bytes.length, ctx.entitlements);
+      sizeBytes = bytes.length;
+      sha256 = await checksum(bytes);
+      mimeType = source.mime_type ?? "application/octet-stream";
+      r2Key = fileObjectKey(ctx.actor.workspaceId, newId, 1);
+      const putResult = await store.putImmutableBlob(ctx.bucket, r2Key, bytes, {
+        contentType: mimeType,
+        sha256,
+        customMetadata: {
+          documentId: newId,
+          workspaceId: ctx.actor.workspaceId,
+          version: "1",
+          kind: "file",
+          sha256,
+        },
+      });
+      if (!putResult.written) {
+        throw new ApiError(
+          409,
+          "STORAGE_CONFLICT",
+          "Object version key already exists.",
+        );
+      }
+      writtenKeys.push(r2Key);
+
+      if (source.extracted_text_r2_key) {
+        const extractedText = await store.getBlobText(
+          ctx.bucket,
+          source.extracted_text_r2_key,
+        );
+        if (extractedText !== null) {
+          extractedTextR2Key = extractedTextObjectKey(
+            ctx.actor.workspaceId,
+            newId,
+            1,
+          );
+          const extractedBytes = new TextEncoder().encode(extractedText);
+          const extractedSha256 = await checksum(extractedBytes);
+          const putExtracted = await store.putImmutableBlob(
+            ctx.bucket,
+            extractedTextR2Key,
+            extractedBytes,
+            {
+              contentType: "text/plain; charset=utf-8",
+              sha256: extractedSha256,
+              customMetadata: {
+                documentId: newId,
+                workspaceId: ctx.actor.workspaceId,
+                version: "1",
+                kind: "file-extracted-text",
+                sha256: extractedSha256,
+              },
+            },
+          );
+          if (putExtracted.written) {
+            writtenKeys.push(extractedTextR2Key);
+          }
+          contentText = extractedText;
+        }
+      } else {
+        const { isPlainTextMime } = await import("./files");
+        if (isPlainTextMime(mimeType)) {
+          contentText = new TextDecoder("utf-8", {
+            fatal: false,
+            ignoreBOM: true,
+          }).decode(bytes);
+        }
+      }
+    }
+
+    const docRow: store.DocumentRow = {
+      id: newId,
+      workspace_id: ctx.actor.workspaceId,
+      owner_id: ctx.actor.userId,
+      kind: source.kind,
+      schema_version: schemaVersion,
+      title,
+      filename: source.filename,
+      mime_type: mimeType,
+      description: source.description,
+      r2_key: r2Key,
+      extracted_text_r2_key: extractedTextR2Key,
+      html: null,
+      size_bytes: sizeBytes,
+      content_sha256: sha256,
+      version: 1,
+      visibility: "private",
+      passcode_hash: null,
+      expires_at: null,
+      folder_id: folderId,
+      subject: source.subject,
+      tags_json: JSON.stringify(tags),
+      question_count: questionCount,
+      cloned_from_document_id: source.id,
+      clone_count: 0,
+      created_at: now,
+      updated_at: now,
+    };
+
+    const versionRow: store.DocumentVersionRow = {
+      id: crypto.randomUUID(),
+      document_id: newId,
+      version: 1,
+      kind: source.kind,
+      r2_key: r2Key,
+      size_bytes: sizeBytes,
+      content_sha256: sha256,
+      created_by: ctx.actor.userId,
+      change_summary: `Cloned from shared ${source.kind}`,
+      created_at: now,
+    };
+
+    await store.insertDocumentWithVersion(ctx.db, {
+      doc: docRow,
+      version: versionRow,
+      ftsTags: store.formatTagsForFts(tags),
+      contentText,
+    });
+
+    if (!isSameWorkspace) {
+      await store
+        .incrementDocumentCloneCount(ctx.db, source.id)
+        .catch(() => undefined);
+    }
+
+    return {
+      document: toDocumentMetadata(docRow, ctx.contentBaseUrl, ctx.appBaseUrl),
+      clonedFromDocumentId: source.id,
+    };
+  } catch (err) {
+    if (writtenKeys.length > 0) {
+      await store.deleteBlobs(ctx.bucket, writtenKeys).catch(() => undefined);
+    }
+    throw err;
+  }
 }

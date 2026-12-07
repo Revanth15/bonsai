@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { KeyRound, Lock, Moon, Sun } from "kubai-icons-react/line";
+import { Copy, KeyRound, Lock, Moon, Sun } from "kubai-icons-react/line";
 import { Toaster } from "sonner";
+import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
+import { CloneToSpaceDialog } from "@/components/clone-to-space-dialog";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { NotFoundState } from "@/components/not-found-state";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -25,6 +27,7 @@ export function PublicQuizPage({
   const [submittedPasscode, setSubmittedPasscode] = useState<
     string | undefined
   >(undefined);
+  const [cloneOpen, setCloneOpen] = useState(false);
 
   const publicQuizQuery = useQuery({
     queryKey: [...documentKeys.publicQuiz(documentId), submittedPasscode ?? ""],
@@ -50,6 +53,33 @@ export function PublicQuizPage({
       ? `${data.document.title} · Bonsai`
       : "Shared Quiz · Bonsai";
   }, [data?.document.title]);
+
+  useEffect(() => {
+    if (!authenticated || !data) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("clone") === "1") {
+      setCloneOpen(true);
+      params.delete("clone");
+      const nextQs = params.toString();
+      const cleanUrl = nextQs
+        ? `${window.location.pathname}?${nextQs}`
+        : window.location.pathname;
+      window.history.replaceState(null, "", cleanUrl);
+    }
+  }, [authenticated, data]);
+
+  const handleCloneClick = () => {
+    if (!authenticated) {
+      const target = `/q/${encodeURIComponent(documentId)}?clone=1`;
+      window.location.assign(`/login?next=${encodeURIComponent(target)}`);
+      return;
+    }
+    setCloneOpen(true);
+  };
+
+  const handleCloned = (cloned: DocumentMetadata) => {
+    window.location.assign(`/documents/${encodeURIComponent(cloned.id)}`);
+  };
 
   const handleUnlockSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -118,19 +148,30 @@ export function PublicQuizPage({
               <Sun className="h-4 w-4" trigger="parent" aria-hidden="true" />
             )}
           </Button>
+          {data ? (
+            <Button
+              type="button"
+              variant="primary"
+              data-testid="clone-to-space-button"
+              onClick={handleCloneClick}
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Clone to my Space</span>
+            </Button>
+          ) : null}
           {authenticated ? (
             <a
               href={`/documents/${encodeURIComponent(documentId)}`}
               className={cn(
                 buttonVariants({ variant: "default" }),
-                "no-underline",
+                "hidden no-underline sm:inline-flex",
               )}
             >
               Open in Library
             </a>
           ) : (
             <a
-              href="/login"
+              href={`/login?next=${encodeURIComponent(window.location.pathname)}`}
               className={cn(
                 buttonVariants({ variant: "default" }),
                 "no-underline",
@@ -231,6 +272,18 @@ export function PublicQuizPage({
           />
         )}
       </main>
+
+      {data && authenticated ? (
+        <CloneToSpaceDialog
+          open={cloneOpen}
+          sourceDocumentId={data.document.id}
+          sourceTitle={data.document.title}
+          sourceKind="quiz"
+          passcode={submittedPasscode}
+          onOpenChange={setCloneOpen}
+          onCloned={handleCloned}
+        />
+      ) : null}
     </div>
   );
 }
