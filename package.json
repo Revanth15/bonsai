@@ -47,9 +47,11 @@
     "kysely": "^0.29.9",
     "lowlight": "^3.3.0",
     "lucide-react": "^1.81.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sonner": "^2.0.8",
+    "unpdf": "^2.2.3",
     "zod": "^4.6.7"
   }
 }

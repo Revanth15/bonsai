@@ -1286,6 +1286,95 @@ async function route(
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
 
+  const annotationItemMatch =
+    /^\/v1\/documents\/([^/]+)\/annotations\/([^/]+)$/.exec(path);
+  if (annotationItemMatch) {
+    const [, id, annotationId] = annotationItemMatch;
+    if (method === "PATCH") {
+      const body = await readJson(request);
+      checkFields(body, [
+        "kind",
+        "pageNumber",
+        "label",
+        "quote",
+        "note",
+        "color",
+        "charStart",
+        "charEnd",
+        "rects",
+        "tags",
+      ]);
+      const updated = await core.updateFileAnnotation(
+        coreCtx,
+        id,
+        annotationId,
+        body,
+      );
+      return json(updated, 200);
+    }
+    if (method === "DELETE") {
+      await core.deleteFileAnnotation(coreCtx, id, annotationId);
+      return new Response(null, { status: 204 });
+    }
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "PATCH, DELETE" },
+    });
+  }
+
+  const annotationsCollectionMatch =
+    /^\/v1\/documents\/([^/]+)\/annotations$/.exec(path);
+  if (annotationsCollectionMatch) {
+    const [, id] = annotationsCollectionMatch;
+    if (method === "GET") {
+      const rawPage = url.searchParams.get("pageNumber");
+      const rawLimit = url.searchParams.get("limit");
+      const pageNumber =
+        rawPage && /^\d+$/.test(rawPage) ? Number(rawPage) : undefined;
+      const limit =
+        rawLimit && /^\d+$/.test(rawLimit) ? Number(rawLimit) : undefined;
+      return json(
+        await core.listDocumentAnnotations(coreCtx, id, {
+          kind: url.searchParams.get("kind") ?? undefined,
+          pageNumber,
+          limit,
+        }),
+      );
+    }
+    if (method === "POST") {
+      const body = await readJson(request);
+      checkFields(body, [
+        "kind",
+        "pageNumber",
+        "label",
+        "quote",
+        "note",
+        "color",
+        "charStart",
+        "charEnd",
+        "rects",
+        "tags",
+      ]);
+      const created = await core.createFileAnnotation(coreCtx, id, body);
+      return json(created, 201, {
+        Location: `/v1/documents/${id}/annotations/${created.id}`,
+      });
+    }
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "GET, POST" },
+    });
+  }
+
+  const reextractMatch = /^\/v1\/documents\/([^/]+)\/reextract$/.exec(path);
+  if (reextractMatch) {
+    const [, id] = reextractMatch;
+    if (method === "POST") {
+      return json(await core.reextractDocumentText(coreCtx, id), 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
   const docMatch =
     /^\/v1\/documents\/([^/]+)(\/content|\/text|\/states|\/versions)?$/.exec(
       path,
@@ -2227,7 +2316,7 @@ export default {
       const contentOrigin = exactContentOrigin.replace("example.", "*.");
       response.headers.set(
         "Content-Security-Policy",
-        `default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https://lh3.googleusercontent.com; connect-src 'self'; frame-src ${contentOrigin} blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
+        `default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://lh3.googleusercontent.com; connect-src 'self'; frame-src ${contentOrigin} blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
       );
       if (
         response.status === 200 &&

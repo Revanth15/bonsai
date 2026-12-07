@@ -1,5 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileCode, FileText } from "kubai-icons-react";
 import {
   Check,
@@ -12,14 +21,35 @@ import {
   Table,
   X,
 } from "kubai-icons-react/line";
+import { Bookmark, Highlighter, MessageSquare, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import type {
   DocumentMetadata,
+  FileAnnotationColor,
+  FileAnnotationListResponse,
+  FileAnnotationRecord,
+  FileAnnotationSummary,
   FolderRecord,
 } from "../../../../../packages/contracts/src/index";
+import {
+  ActiveReadingPanel,
+  ANNOTATION_COLOR_META,
+  type AnnotationDraftPrefill,
+} from "@/components/active-reading-panel";
 import { SpaceIcon } from "@/components/space-icon";
 import { Button } from "@/components/ui/button";
-import { documentKeys, fetchDocumentBlob, getDocumentText } from "@/lib/api";
+import {
+  createFileAnnotation,
+  deleteFileAnnotation,
+  documentKeys,
+  fetchDocumentBlob,
+  getDocumentText,
+  listFileAnnotations,
+  reextractDocumentText,
+  updateFileAnnotation,
+  type CreateFileAnnotationInput,
+  type UpdateFileAnnotationInput,
+} from "@/lib/api";
 import {
   buildFolderTreeIndex,
   getFileBadge,
@@ -37,6 +67,12 @@ const RichMarkdown = lazy(() =>
 const CodeBlock = lazy(() =>
   import("@/components/quiz/rich-content").then((m) => ({
     default: m.CodeBlock,
+  })),
+);
+
+const InteractivePdfViewer = lazy(() =>
+  import("@/components/interactive-pdf-viewer").then((m) => ({
+    default: m.InteractivePdfViewer,
   })),
 );
 
@@ -71,6 +107,95 @@ function parseDelimitedRows(raw: string, delimiter: string): string[][] {
   });
 }
 
+function computeAnnotationSummary(
+  annotations: ReadonlyArray<FileAnnotationRecord>,
+): FileAnnotationSummary {
+  let bookmarks = 0;
+  let highlights = 0;
+  let notes = 0;
+  const pages = new Set<number>();
+  for (const ann of annotations) {
+    if (ann.kind === "bookmark") bookmarks++;
+    else if (ann.kind === "highlight") highlights++;
+    else if (ann.kind === "note") notes++;
+    if (ann.pageNumber !== null) pages.add(ann.pageNumber);
+  }
+  return {
+    total: annotations.length,
+    bookmarks,
+    highlights,
+    notes,
+    flaggedPages: Array.from(pages).sort((a, b) => a - b),
+  };
+}
+
+interface HighlightSpan {
+  start: number;
+  end: number;
+  annotation: FileAnnotationRecord;
+}
+
+function buildHighlightedNodes(
+  text: string,
+  annotations: ReadonlyArray<FileAnnotationRecord>,
+  onClickHighlight: () => void,
+): ReactNode {
+  const spans: HighlightSpan[] = [];
+  for (const ann of annotations) {
+    if (!ann.quote) continue;
+    let start: number | null = null;
+    let end: number | null = null;
+    if (
+      ann.charStart !== null &&
+      ann.charEnd !== null &&
+      ann.charStart >= 0 &&
+      ann.charEnd > ann.charStart &&
+      ann.charEnd <= text.length
+    ) {
+      start = ann.charStart;
+      end = ann.charEnd;
+    } else {
+      const idx = text.indexOf(ann.quote);
+      if (idx >= 0) {
+        start = idx;
+        end = idx + ann.quote.length;
+      }
+    }
+    if (start !== null && end !== null && end > start) {
+      spans.push({ start, end, annotation: ann });
+    }
+  }
+
+  if (spans.length === 0) return text;
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start < cursor) continue;
+    if (span.start > cursor) {
+      nodes.push(text.slice(cursor, span.start));
+    }
+    const colorMeta =
+      ANNOTATION_COLOR_META[span.annotation.color] ?? ANNOTATION_COLOR_META.amber;
+    nodes.push(
+      <mark
+        key={span.annotation.id}
+        onClick={onClickHighlight}
+        title={span.annotation.note ?? "Highlighted passage — click to open Active Reading"}
+        className={cn("cursor-pointer", colorMeta.mark)}
+      >
+        {text.slice(span.start, span.end)}
+      </mark>,
+    );
+    cursor = span.end;
+  }
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor));
+  }
+  return nodes;
+}
+
 interface FilePreviewStageProps {
   document: DocumentMetadata;
   allFolders: FolderRecord[];
@@ -97,6 +222,9 @@ export function FilePreviewStage({
   );
   const rootSpace = breadcrumbs[0] ?? null;
 
+  const queryClient = useQueryClient();
+  const textViewportRef = useRef<HTMLDivElement>(null);
+
   const [pdfTab, setPdfTab] = useState<"pdf" | "text">("pdf");
   const [markdownTab, setMarkdownTab] = useState<"rendered" | "raw">(
     "rendered",
@@ -105,6 +233,25 @@ export function FilePreviewStage({
   const [copiedText, setCopiedText] = useState(false);
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState(doc.description ?? "");
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [draftPrefill, setDraftPrefill] =
+    useState<AnnotationDraftPrefill | null>(null);
+  const [activeAnnotationId, setActiveAnnotationId] = useState<string | null>(
+    null,
+  );
+  const [currentPdfPage, setCurrentPdfPage] = useState(1);
+  const [selectionDraft, setSelectionDraft] = useState<{
+    quote: string;
+    charStart?: number;
+    charEnd?: number;
+    commentMode?: boolean;
+    noteDraft?: string;
+    color?: FileAnnotationColor;
+  } | null>(null);
+  const [pdfJumpRequest, setPdfJumpRequest] = useState<{
+    pageNumber: number;
+    nonce: number;
+  } | null>(null);
 
   useEffect(() => {
     setNotesDraft(doc.description ?? "");
@@ -112,7 +259,223 @@ export function FilePreviewStage({
     setPdfTab("pdf");
     setMarkdownTab("rendered");
     setCsvTab("table");
+    setDraftPrefill(null);
+    setActiveAnnotationId(null);
+    setCurrentPdfPage(1);
+    setSelectionDraft(null);
+    setPdfJumpRequest(null);
   }, [doc.id, doc.description]);
+
+  const annotationsQuery = useQuery({
+    queryKey: documentKeys.annotations(doc.id),
+    queryFn: ({ signal }) => listFileAnnotations(doc.id, signal),
+    staleTime: 60 * 1000,
+  });
+
+  const annotations = annotationsQuery.data?.annotations ?? [];
+  const annotationSummary: FileAnnotationSummary =
+    annotationsQuery.data?.summary ?? {
+      total: 0,
+      bookmarks: 0,
+      highlights: 0,
+      notes: 0,
+      flaggedPages: [],
+    };
+
+  const createAnnotationMutation = useMutation({
+    mutationFn: (input: CreateFileAnnotationInput) =>
+      createFileAnnotation(doc.id, input),
+    onSuccess: (created) => {
+      queryClient.setQueryData<FileAnnotationListResponse>(
+        documentKeys.annotations(doc.id),
+        (prev) => {
+          const existing = prev?.annotations ?? [];
+          const hasExisting = existing.some((item) => item.id === created.id);
+          const nextList = (
+            hasExisting
+              ? existing.map((item) => (item.id === created.id ? created : item))
+              : [...existing, created]
+          ).sort((a, b) => {
+            const pa = a.pageNumber ?? Number.MAX_SAFE_INTEGER;
+            const pb = b.pageNumber ?? Number.MAX_SAFE_INTEGER;
+            if (pa !== pb) return pa - pb;
+            return a.createdAt.localeCompare(b.createdAt);
+          });
+          return {
+            documentId: doc.id,
+            annotations: nextList,
+            summary: computeAnnotationSummary(nextList),
+          };
+        },
+      );
+      toast.success(
+        created.kind === "bookmark"
+          ? "Page bookmarked."
+          : created.kind === "highlight"
+            ? "Passage highlighted."
+            : "Margin note saved.",
+      );
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not save annotation.",
+      );
+    },
+  });
+
+  const updateAnnotationMutation = useMutation({
+    mutationFn: ({
+      annotationId,
+      input,
+    }: {
+      annotationId: string;
+      input: UpdateFileAnnotationInput;
+    }) => updateFileAnnotation(doc.id, annotationId, input),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<FileAnnotationListResponse>(
+        documentKeys.annotations(doc.id),
+        (prev) => {
+          const nextList = (prev?.annotations ?? []).map((item) =>
+            item.id === updated.id ? updated : item,
+          );
+          return {
+            documentId: doc.id,
+            annotations: nextList,
+            summary: computeAnnotationSummary(nextList),
+          };
+        },
+      );
+      toast.success("Annotation updated.");
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not update annotation.",
+      );
+    },
+  });
+
+  const deleteAnnotationMutation = useMutation({
+    mutationFn: (annotationId: string) =>
+      deleteFileAnnotation(doc.id, annotationId),
+    onSuccess: (_data, annotationId) => {
+      queryClient.setQueryData<FileAnnotationListResponse>(
+        documentKeys.annotations(doc.id),
+        (prev) => {
+          const nextList = (prev?.annotations ?? []).filter(
+            (item) => item.id !== annotationId,
+          );
+          return {
+            documentId: doc.id,
+            annotations: nextList,
+            summary: computeAnnotationSummary(nextList),
+          };
+        },
+      );
+      toast.success("Annotation removed.");
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not remove annotation.",
+      );
+    },
+  });
+
+  const reextractMutation = useMutation({
+    mutationFn: () => reextractDocumentText(doc.id),
+    onSuccess: (refreshed) => {
+      queryClient.setQueryData(
+        [...documentKeys.text(doc.id, doc.version), reloadNonce],
+        refreshed,
+      );
+      toast.success(
+        refreshed.text
+          ? "Re-extracted clean text from file."
+          : "No embedded text layer found in this file.",
+      );
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not re-extract file text.",
+      );
+    },
+  });
+
+  const handleCreateAnnotation = useCallback(
+    async (input: CreateFileAnnotationInput) => {
+      await createAnnotationMutation.mutateAsync(input);
+    },
+    [createAnnotationMutation],
+  );
+
+  const handleUpdateAnnotation = useCallback(
+    async (annotationId: string, input: UpdateFileAnnotationInput) => {
+      await updateAnnotationMutation.mutateAsync({ annotationId, input });
+    },
+    [updateAnnotationMutation],
+  );
+
+  const handleDeleteAnnotation = useCallback(
+    async (annotationId: string) => {
+      await deleteAnnotationMutation.mutateAsync(annotationId);
+    },
+    [deleteAnnotationMutation],
+  );
+
+  const handleJumpToPage = useCallback((pageNumber: number) => {
+    setPdfTab("pdf");
+    setPdfJumpRequest((prev) => ({
+      pageNumber,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }, []);
+
+  const handleSelectAnnotation = useCallback((ann: FileAnnotationRecord) => {
+    setActiveAnnotationId(ann.id);
+    setPanelOpen(true);
+  }, []);
+
+  const handleCurrentPageChange = useCallback((pageNumber: number) => {
+    setCurrentPdfPage(pageNumber);
+  }, []);
+
+  const handleQuickHighlight = useCallback(
+    async (color: FileAnnotationColor) => {
+      if (!selectionDraft) return;
+      const draft = selectionDraft;
+      setSelectionDraft(null);
+      window.getSelection()?.removeAllRanges();
+      await createAnnotationMutation.mutateAsync({
+        kind: "highlight",
+        quote: draft.quote,
+        color,
+        charStart: draft.charStart ?? null,
+        charEnd: draft.charEnd ?? null,
+      });
+    },
+    [selectionDraft, createAnnotationMutation],
+  );
+
+  const handleSubmitTextComment = useCallback(async () => {
+    if (!selectionDraft) return;
+    const trimmed = selectionDraft.noteDraft?.trim();
+    if (!trimmed) return;
+    const draft = selectionDraft;
+    setSelectionDraft(null);
+    window.getSelection()?.removeAllRanges();
+    await createAnnotationMutation.mutateAsync({
+      kind: "note",
+      quote: draft.quote,
+      note: trimmed,
+      color: draft.color ?? "amber",
+      charStart: draft.charStart ?? null,
+      charEnd: draft.charEnd ?? null,
+    });
+  }, [selectionDraft, createAnnotationMutation]);
+
+  const handleQuickFlagPage = useCallback(() => {
+    setDraftPrefill({ kind: "bookmark", pageNumber: currentPdfPage });
+    setPanelOpen(true);
+  }, [currentPdfPage]);
 
   const needsBlob = category === "pdf" || category === "image";
   const needsText =
@@ -132,6 +495,33 @@ export function FilePreviewStage({
     enabled: needsText,
     staleTime: 10 * 60 * 1000,
   });
+
+  const handleTextMouseUp = useCallback(() => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) {
+      setSelectionDraft(null);
+      return;
+    }
+    const container = textViewportRef.current;
+    if (
+      container &&
+      selection.anchorNode &&
+      !container.contains(selection.anchorNode)
+    ) {
+      return;
+    }
+    const raw = selection.toString().trim();
+    if (raw.length < 3 || raw.length > 2000) {
+      setSelectionDraft(null);
+      return;
+    }
+    const fullText = textQuery.data?.text ?? "";
+    const idx = fullText ? fullText.indexOf(raw) : -1;
+    setSelectionDraft({
+      quote: raw,
+      ...(idx >= 0 ? { charStart: idx, charEnd: idx + raw.length } : {}),
+    });
+  }, [textQuery.data?.text]);
 
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -171,6 +561,12 @@ export function FilePreviewStage({
     const delimiter = doc.filename.toLowerCase().endsWith(".tsv") ? "\t" : ",";
     return parseDelimitedRows(textQuery.data.text, delimiter);
   }, [category, textQuery.data?.text, doc.filename]);
+
+  const highlightedPreNodes = useMemo(() => {
+    const text = textQuery.data?.text;
+    if (!text) return null;
+    return buildHighlightedNodes(text, annotations, () => setPanelOpen(true));
+  }, [textQuery.data?.text, annotations]);
 
   return (
     <div
@@ -321,6 +717,27 @@ export function FilePreviewStage({
               </div>
             ) : null}
 
+            {category === "pdf" && pdfTab === "text" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={reextractMutation.isPending}
+                onClick={() => reextractMutation.mutate()}
+                title="Re-run PDF text extraction using the updated extractor"
+                className="h-7 px-2 text-[11.5px]"
+              >
+                <RefreshCw
+                  className={cn(
+                    "h-3 w-3",
+                    reextractMutation.isPending && "animate-spin",
+                  )}
+                />
+                <span>
+                  {reextractMutation.isPending ? "Extracting…" : "Re-extract"}
+                </span>
+              </Button>
+            ) : null}
+
             {textQuery.data?.text ? (
               <Button
                 type="button"
@@ -336,6 +753,39 @@ export function FilePreviewStage({
                 <span>{copiedText ? "Copied" : "Copy text"}</span>
               </Button>
             ) : null}
+
+            {category === "pdf" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={handleQuickFlagPage}
+                className="h-7 px-2 text-[11.5px]"
+                title="Bookmark a page or slide for AI study"
+              >
+                <Bookmark className="h-3 w-3" />
+                <span className="hidden sm:inline">Flag page</span>
+              </Button>
+            ) : null}
+
+            <button
+              type="button"
+              data-testid="toggle-active-reading"
+              onClick={() => setPanelOpen((prev) => !prev)}
+              className={cn(
+                "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors",
+                panelOpen
+                  ? "border-primary bg-primary-soft text-primary-text"
+                  : "border-border bg-surface text-secondary hover:bg-surface-hover hover:text-foreground",
+              )}
+            >
+              <Highlighter className="h-3 w-3" aria-hidden="true" />
+              <span>Notes</span>
+              {annotationSummary.total > 0 ? (
+                <span className="rounded-full bg-background/80 px-1.5 py-0.2 font-mono text-[10px] text-foreground">
+                  {annotationSummary.total}
+                </span>
+              ) : null}
+            </button>
 
             {blobUrl ? (
               <a
@@ -412,176 +862,331 @@ export function FilePreviewStage({
         </div>
       </div>
 
-      {/* Main Content Body */}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-        {category === "pdf" && pdfTab === "pdf" ? (
-          blobQuery.isPending ? (
+      {/* Main Content Body + Active Reading Side Panel */}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:flex-row">
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+          {category === "pdf" && pdfTab === "pdf" ? (
+            blobQuery.isPending ? (
+              <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-muted-foreground">
+                Loading PDF…
+              </div>
+            ) : blobQuery.isError || !blobQuery.data ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+                <FileText className="h-8 w-8 text-muted-foreground" />
+                <p className="m-0 text-[13px] text-secondary">
+                  Could not render PDF inline. You can download it directly.
+                </p>
+                <a
+                  href={doc.downloadUrl}
+                  download={doc.filename}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground no-underline hover:bg-surface-hover"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Download {doc.filename}</span>
+                </a>
+              </div>
+            ) : (
+              <Suspense
+                fallback={
+                  <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-muted-foreground">
+                    Loading interactive PDF viewer…
+                  </div>
+                }
+              >
+                <InteractivePdfViewer
+                  blob={blobQuery.data}
+                  title={doc.title}
+                  annotations={annotations}
+                  activeAnnotationId={activeAnnotationId}
+                  jumpRequest={pdfJumpRequest}
+                  onCreateAnnotation={handleCreateAnnotation}
+                  onDeleteAnnotation={handleDeleteAnnotation}
+                  onSelectAnnotation={handleSelectAnnotation}
+                  onCurrentPageChange={handleCurrentPageChange}
+                />
+              </Suspense>
+            )
+          ) : category === "image" ? (
+            blobQuery.isPending ? (
+              <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-muted-foreground">
+                Loading image…
+              </div>
+            ) : blobUrl ? (
+              <div className="library-scroll flex flex-1 items-center justify-center overflow-auto bg-[radial-gradient(var(--border)_1px,transparent_1px)] [background-size:18px_18px] p-6">
+                <img
+                  src={blobUrl}
+                  alt={doc.title}
+                  style={{
+                    transform: `scale(${previewZoom / 100})`,
+                    transformOrigin: "center center",
+                  }}
+                  className="max-h-full max-w-full rounded-lg border border-border shadow-md transition-transform"
+                />
+              </div>
+            ) : (
+              <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-muted-foreground">
+                Could not load image preview.
+              </div>
+            )
+          ) : textQuery.isPending ? (
             <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-muted-foreground">
-              Loading PDF…
+              Loading document…
             </div>
-          ) : blobQuery.isError || !blobUrl ? (
+          ) : textQuery.data?.text ? (
+            <div
+              ref={textViewportRef}
+              onMouseUp={handleTextMouseUp}
+              className="library-scroll relative min-h-0 flex-1 overflow-y-auto p-5 sm:p-8"
+            >
+              {selectionDraft ? (
+                <div
+                  data-testid="selection-highlight-bar"
+                  className="sticky top-2 z-20 mx-auto mb-3 flex w-fit max-w-[340px] flex-col gap-2 rounded-xl border border-border-strong bg-surface-elevated/95 px-3 py-2 shadow-xl backdrop-blur"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-secondary">
+                      Highlight:
+                    </span>
+                    {(
+                      ["amber", "green", "blue", "pink", "purple"] as const
+                    ).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-label={`Highlight ${ANNOTATION_COLOR_META[c].label}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          selectionDraft.commentMode
+                            ? setSelectionDraft((prev) =>
+                                prev ? { ...prev, color: c } : null,
+                              )
+                            : void handleQuickHighlight(c)
+                        }
+                        className={cn(
+                          "h-4 w-4 cursor-pointer rounded-full border-0 p-0 transition-transform hover:scale-115",
+                          ANNOTATION_COLOR_META[c].dot,
+                          selectionDraft.commentMode &&
+                            (selectionDraft.color ?? "amber") === c &&
+                            "ring-2 ring-foreground/70 ring-offset-1 ring-offset-surface-elevated",
+                        )}
+                      />
+                    ))}
+                    <span className="mx-0.5 h-3.5 w-px bg-border" />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        setSelectionDraft((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                commentMode: !prev.commentMode,
+                                color: prev.color ?? "amber",
+                              }
+                            : null,
+                        )
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11.5px] font-medium text-foreground hover:bg-surface-hover"
+                    >
+                      <MessageSquare className="h-3 w-3" />
+                      <span>Comment</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Dismiss selection actions"
+                      onClick={() => setSelectionDraft(null)}
+                      className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+
+                  {selectionDraft.commentMode ? (
+                    <div className="flex flex-col gap-1.5">
+                      <textarea
+                        autoFocus
+                        rows={2}
+                        maxLength={4000}
+                        value={selectionDraft.noteDraft ?? ""}
+                        onChange={(e) =>
+                          setSelectionDraft((prev) =>
+                            prev ? { ...prev, noteDraft: e.target.value } : null,
+                          )
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            void handleSubmitTextComment();
+                          }
+                          if (e.key === "Escape") {
+                            setSelectionDraft(null);
+                          }
+                        }}
+                        placeholder="Add your note… (Enter to save)"
+                        className="w-full resize-none rounded-md border border-border-focus bg-background px-2 py-1 text-[12px] text-foreground outline-none"
+                      />
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => setSelectionDraft(null)}
+                          className="h-6 px-2 text-[11px]"
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          disabled={!selectionDraft.noteDraft?.trim()}
+                          onClick={() => void handleSubmitTextComment()}
+                          className="h-6 px-2.5 text-[11px]"
+                        >
+                          Comment
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div className="mx-auto max-w-[840px]">
+                {category === "markdown" && markdownTab === "rendered" ? (
+                  <Suspense
+                    fallback={
+                      <pre className="m-0 whitespace-pre-wrap font-mono text-[13px] leading-[1.65] text-foreground">
+                        {textQuery.data.text}
+                      </pre>
+                    }
+                  >
+                    <div className="prose-like text-[14px] leading-[1.75] text-foreground">
+                      <RichMarkdown text={textQuery.data.text} />
+                    </div>
+                  </Suspense>
+                ) : category === "code" ? (
+                  <Suspense
+                    fallback={
+                      <pre className="m-0 rounded-xl border border-border bg-surface p-4 whitespace-pre-wrap font-mono text-[12.5px] leading-[1.6] text-foreground">
+                        {textQuery.data.text}
+                      </pre>
+                    }
+                  >
+                    <CodeBlock
+                      content={textQuery.data.text}
+                      language={getFileExtension(doc.filename).replace(/^\./, "")}
+                      filename={doc.filename}
+                    />
+                  </Suspense>
+                ) : category === "csv" &&
+                  csvTab === "table" &&
+                  csvRows.length > 0 ? (
+                  <div className="overflow-x-auto rounded-xl border border-border">
+                    <table className="w-full border-collapse text-left text-[12.5px]">
+                      <thead>
+                        <tr className="border-b border-border bg-surface">
+                          {csvRows[0].map((cell, colIdx) => (
+                            <th
+                              key={colIdx}
+                              className="px-3 py-2 font-semibold text-foreground"
+                            >
+                              {cell}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {csvRows.slice(1).map((row, rowIdx) => (
+                          <tr key={rowIdx} className="hover:bg-surface/50">
+                            {row.map((cell, colIdx) => (
+                              <td
+                                key={colIdx}
+                                className="px-3 py-1.5 text-secondary"
+                              >
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <pre
+                    className={cn(
+                      "m-0 rounded-xl border border-border bg-surface p-4 whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground",
+                      category === "markdown" || category === "csv"
+                        ? "font-mono text-[12.5px] leading-[1.6]"
+                        : "font-sans text-[13.5px] leading-[1.7]",
+                    )}
+                  >
+                    {highlightedPreNodes ?? textQuery.data.text}
+                  </pre>
+                )}
+
+                {textQuery.data.truncated ? (
+                  <p className="mt-3 text-center text-[12px] text-muted-foreground">
+                    Showing first{" "}
+                    {textQuery.data.text.length.toLocaleString()} of{" "}
+                    {textQuery.data.totalChars.toLocaleString()} characters. AI
+                    via MCP can paginate the full file automatically.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-              <FileText className="h-8 w-8 text-muted-foreground" />
-              <p className="m-0 text-[13px] text-secondary">
-                Could not render PDF inline. You can download it directly.
-              </p>
+              <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-surface text-secondary">
+                {category === "code" ? (
+                  <FileCode className="h-6 w-6" />
+                ) : (
+                  <FileText className="h-6 w-6" />
+                )}
+              </div>
+              <div>
+                <p className="m-0 text-[14px] font-medium text-foreground">
+                  {doc.filename}
+                </p>
+                <p className="mt-1 mb-0 text-[12.5px] text-secondary">
+                  {formatBytes(doc.sizeBytes)} ·{" "}
+                  {category === "pdf"
+                    ? "No embedded text layer detected. You can view the PDF or download it."
+                    : "Preview unavailable. Download to view locally."}
+                </p>
+              </div>
               <a
                 href={doc.downloadUrl}
                 download={doc.filename}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground no-underline hover:bg-surface-hover"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface-elevated px-3.5 py-2 text-xs font-medium text-foreground no-underline transition-colors hover:bg-surface-hover"
               >
-                <Download className="h-3.5 w-3.5" />
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Download {doc.filename}</span>
               </a>
             </div>
-          ) : (
-            <iframe
-              src={blobUrl}
-              title={doc.title}
-              className="h-full w-full flex-1 border-0 bg-white"
-            />
-          )
-        ) : category === "image" ? (
-          blobQuery.isPending ? (
-            <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-muted-foreground">
-              Loading image…
-            </div>
-          ) : blobUrl ? (
-            <div className="library-scroll flex flex-1 items-center justify-center overflow-auto bg-[radial-gradient(var(--border)_1px,transparent_1px)] [background-size:18px_18px] p-6">
-              <img
-                src={blobUrl}
-                alt={doc.title}
-                style={{
-                  transform: `scale(${previewZoom / 100})`,
-                  transformOrigin: "center center",
-                }}
-                className="max-h-full max-w-full rounded-lg border border-border shadow-md transition-transform"
-              />
-            </div>
-          ) : (
-            <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-muted-foreground">
-              Could not load image preview.
-            </div>
-          )
-        ) : textQuery.isPending ? (
-          <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-muted-foreground">
-            Loading document…
-          </div>
-        ) : textQuery.data?.text ? (
-          <div className="library-scroll min-h-0 flex-1 overflow-y-auto p-5 sm:p-8">
-            <div className="mx-auto max-w-[840px]">
-              {category === "markdown" && markdownTab === "rendered" ? (
-                <Suspense
-                  fallback={
-                    <pre className="m-0 whitespace-pre-wrap font-mono text-[13px] leading-[1.65] text-foreground">
-                      {textQuery.data.text}
-                    </pre>
-                  }
-                >
-                  <div className="prose-like text-[14px] leading-[1.75] text-foreground">
-                    <RichMarkdown text={textQuery.data.text} />
-                  </div>
-                </Suspense>
-              ) : category === "code" ? (
-                <Suspense
-                  fallback={
-                    <pre className="m-0 rounded-xl border border-border bg-surface p-4 whitespace-pre-wrap font-mono text-[12.5px] leading-[1.6] text-foreground">
-                      {textQuery.data.text}
-                    </pre>
-                  }
-                >
-                  <CodeBlock
-                    content={textQuery.data.text}
-                    language={getFileExtension(doc.filename).replace(/^\./, "")}
-                    filename={doc.filename}
-                  />
-                </Suspense>
-              ) : category === "csv" &&
-                csvTab === "table" &&
-                csvRows.length > 0 ? (
-                <div className="overflow-x-auto rounded-xl border border-border">
-                  <table className="w-full border-collapse text-left text-[12.5px]">
-                    <thead>
-                      <tr className="border-b border-border bg-surface">
-                        {csvRows[0].map((cell, colIdx) => (
-                          <th
-                            key={colIdx}
-                            className="px-3 py-2 font-semibold text-foreground"
-                          >
-                            {cell}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/60">
-                      {csvRows.slice(1).map((row, rowIdx) => (
-                        <tr key={rowIdx} className="hover:bg-surface/50">
-                          {row.map((cell, colIdx) => (
-                            <td
-                              key={colIdx}
-                              className="px-3 py-1.5 text-secondary"
-                            >
-                              {cell}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <pre
-                  className={cn(
-                    "m-0 rounded-xl border border-border bg-surface p-4 whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground",
-                    category === "markdown" || category === "csv"
-                      ? "font-mono text-[12.5px] leading-[1.6]"
-                      : "font-sans text-[13.5px] leading-[1.7]",
-                  )}
-                >
-                  {textQuery.data.text}
-                </pre>
-              )}
+          )}
+        </div>
 
-              {textQuery.data.truncated ? (
-                <p className="mt-3 text-center text-[12px] text-muted-foreground">
-                  Showing first{" "}
-                  {textQuery.data.text.length.toLocaleString()} of{" "}
-                  {textQuery.data.totalChars.toLocaleString()} characters. AI
-                  via MCP can paginate the full file automatically.
-                </p>
-              ) : null}
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-            <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-surface text-secondary">
-              {category === "code" ? (
-                <FileCode className="h-6 w-6" />
-              ) : (
-                <FileText className="h-6 w-6" />
-              )}
-            </div>
-            <div>
-              <p className="m-0 text-[14px] font-medium text-foreground">
-                {doc.filename}
-              </p>
-              <p className="mt-1 mb-0 text-[12.5px] text-secondary">
-                {formatBytes(doc.sizeBytes)} ·{" "}
-                {category === "pdf"
-                  ? "No embedded text layer detected. You can view the PDF or download it."
-                  : "Preview unavailable. Download to view locally."}
-              </p>
-            </div>
-            <a
-              href={doc.downloadUrl}
-              download={doc.filename}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface-elevated px-3.5 py-2 text-xs font-medium text-foreground no-underline transition-colors hover:bg-surface-hover"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Download {doc.filename}</span>
-            </a>
-          </div>
-        )}
+        {panelOpen ? (
+          <ActiveReadingPanel
+            document={doc}
+            isPdf={category === "pdf"}
+            currentPage={currentPdfPage}
+            annotations={annotations}
+            summary={annotationSummary}
+            activeAnnotationId={activeAnnotationId}
+            isLoading={annotationsQuery.isPending}
+            isSaving={
+              createAnnotationMutation.isPending ||
+              updateAnnotationMutation.isPending
+            }
+            draftPrefill={draftPrefill}
+            onClearPrefill={() => setDraftPrefill(null)}
+            onCreate={handleCreateAnnotation}
+            onUpdate={handleUpdateAnnotation}
+            onDelete={handleDeleteAnnotation}
+            onSelectAnnotation={handleSelectAnnotation}
+            onJumpToPage={handleJumpToPage}
+            onClose={() => setPanelOpen(false)}
+          />
+        ) : null}
       </div>
     </div>
   );

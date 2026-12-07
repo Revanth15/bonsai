@@ -22,12 +22,17 @@ import {
   type ExamDetail,
   type ExamListResponse,
   type ExamStatus,
+  type FileAnnotationColor,
+  type FileAnnotationKind,
+  type FileAnnotationListResponse,
+  type FileAnnotationRecord,
   type FlashcardMissReason,
   type FlashcardRating,
   type FolderList,
   type FolderRecord,
   type GrowthSummaryResponse,
   type MistakeBankResponse,
+  type NormalizedAnnotationRect,
   type OAuthAuthorizeInfoResponse,
   type OAuthConnectedTokenList,
   type PdfExportAllowanceResponse,
@@ -146,6 +151,8 @@ export const documentKeys = {
     version !== undefined
       ? ([...documentKeys.detail(id), "blob", version] as const)
       : ([...documentKeys.detail(id), "blob"] as const),
+  annotations: (id: string) =>
+    [...documentKeys.detail(id), "annotations"] as const,
   quiz: (id: string) => [...documentKeys.detail(id), "quiz"] as const,
   deck: (id: string) => [...documentKeys.detail(id), "deck"] as const,
   dueDecks: () => ["decks", "due"] as const,
@@ -431,6 +438,14 @@ export function getDocumentText(
     `/v1/documents/${id}/text${qs ? `?${qs}` : ""}`,
     { signal },
   );
+}
+
+export function reextractDocumentText(
+  id: string,
+): Promise<DocumentTextResponse> {
+  return apiFetch<DocumentTextResponse>(`/v1/documents/${id}/reextract`, {
+    method: "POST",
+  });
 }
 
 export async function fetchDocumentBlob(
@@ -1140,4 +1155,78 @@ export function deleteExamTopic(
   return apiFetch<ExamDetail>(`/v1/exams/${examId}/topics/${topicId}`, {
     method: "DELETE",
   });
+}
+
+export interface CreateFileAnnotationInput {
+  kind: FileAnnotationKind;
+  pageNumber?: number | null;
+  label?: string | null;
+  quote?: string | null;
+  note?: string | null;
+  color?: FileAnnotationColor;
+  charStart?: number | null;
+  charEnd?: number | null;
+  rects?: NormalizedAnnotationRect[];
+  tags?: string[];
+}
+
+export interface UpdateFileAnnotationInput {
+  kind?: FileAnnotationKind;
+  pageNumber?: number | null;
+  label?: string | null;
+  quote?: string | null;
+  note?: string | null;
+  color?: FileAnnotationColor;
+  tags?: string[];
+}
+
+export function listFileAnnotations(
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<FileAnnotationListResponse> {
+  return apiFetch<FileAnnotationListResponse>(
+    `/v1/documents/${documentId}/annotations`,
+    { signal },
+  );
+}
+
+export function createFileAnnotation(
+  documentId: string,
+  input: CreateFileAnnotationInput,
+): Promise<FileAnnotationRecord> {
+  return apiFetch<FileAnnotationRecord>(
+    `/v1/documents/${documentId}/annotations`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function updateFileAnnotation(
+  documentId: string,
+  annotationId: string,
+  input: UpdateFileAnnotationInput,
+): Promise<FileAnnotationRecord> {
+  return apiFetch<FileAnnotationRecord>(
+    `/v1/documents/${documentId}/annotations/${annotationId}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function deleteFileAnnotation(
+  documentId: string,
+  annotationId: string,
+): Promise<void> {
+  return apiFetch<void>(
+    `/v1/documents/${documentId}/annotations/${annotationId}`,
+    {
+      method: "DELETE",
+    },
+  );
 }

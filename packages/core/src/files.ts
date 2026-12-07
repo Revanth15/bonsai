@@ -1,3 +1,4 @@
+import { getDocumentProxy } from "unpdf";
 import {
   ApiError,
   extractedTextObjectKey,
@@ -376,103 +377,97 @@ async function extractOoxmlText(
     : null;
 }
 
-function decodePdfLiteralString(raw: string): string {
-  let out = "";
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i];
-    if (ch === "\\" && i + 1 < raw.length) {
-      const next = raw[++i];
-      if (next === "n") out += "\n";
-      else if (next === "r") out += "\r";
-      else if (next === "t") out += "\t";
-      else if (next === "b") out += "\b";
-      else if (next === "f") out += "\f";
-      else if (next === "(" || next === ")" || next === "\\") out += next;
-      else if (/[0-7]/.test(next)) {
-        let octal = next;
-        for (let j = 0; j < 2 && i + 1 < raw.length && /[0-7]/.test(raw[i + 1]); j++) {
-          octal += raw[++i];
-        }
-        out += String.fromCharCode(parseInt(octal, 8));
-      } else if (next === "\r" || next === "\n") {
-        if (next === "\r" && raw[i + 1] === "\n") i++;
-      } else {
-        out += next;
-      }
-    } else {
-      out += ch;
-    }
-  }
-  return out;
+const MAX_PDF_PAGES = 300;
+
+interface PdfTextItemLike {
+  str: string;
+  transform?: number[];
+  hasEOL?: boolean;
+  width?: number;
+  height?: number;
 }
 
-function decodePdfHexString(hexRaw: string): string {
-  const cleaned = hexRaw.replace(/\s+/g, "");
-  if (cleaned.length < 2) return "";
-  // UTF-16BE BOM (FEFF)
-  if (cleaned.toUpperCase().startsWith("FEFF") && cleaned.length >= 6) {
-    let out = "";
-    for (let i = 4; i + 3 < cleaned.length; i += 4) {
-      const code = parseInt(cleaned.slice(i, i + 4), 16);
-      if (Number.isFinite(code) && code >= 9) out += String.fromCharCode(code);
-    }
-    return out;
-  }
-  let out = "";
-  for (let i = 0; i + 1 < cleaned.length; i += 2) {
-    const code = parseInt(cleaned.slice(i, i + 2), 16);
-    if (code >= 32 && code <= 126) out += String.fromCharCode(code);
-    else if (code === 10 || code === 13 || code === 9) out += " ";
-  }
-  return out;
-}
-
-function extractTextOperatorsFromPdfStream(streamText: string): string {
+function formatPdfPageText(items: ReadonlyArray<unknown>): string {
   const lines: string[] = [];
-  const btBlocks = streamText.matchAll(/BT\b([\s\S]*?)\bET/g);
-  for (const block of btBlocks) {
-    const content = block[1];
-    let currentLine = "";
-    // Match TJ arrays `[ ... ] TJ` or single string `( ... ) Tj` / `< ... > Tj` or line breaks `T*` / `Td`
-    const tokenRegex =
-      /\[((?:[^\]\\]|\\.|(?:\((?:[^()\\]|\\.)*\)))*)\]\s*TJ|\(((?:[^()\\]|\\.)*)\)\s*(?:Tj|'|")|<([0-9A-Fa-f\s]+)>\s*(?:Tj|'|")|\b(T\*|TD|Td)\b/g;
-    for (const match of content.matchAll(tokenRegex)) {
-      if (match[1] !== undefined) {
-        const arr = match[1];
-        const innerRegex = /\(((?:[^()\\]|\\.)*)\)|<([0-9A-Fa-f\s]+)>|(-?\d+(?:\.\d+)?)/g;
-        for (const item of arr.matchAll(innerRegex)) {
-          if (item[1] !== undefined) {
-            currentLine += decodePdfLiteralString(item[1]);
-          } else if (item[2] !== undefined) {
-            currentLine += decodePdfHexString(item[2]);
-          } else if (item[3] !== undefined) {
-            const kern = Number(item[3]);
-            if (Number.isFinite(kern) && kern < -140 && !currentLine.endsWith(" ")) {
-              currentLine += " ";
-            }
-          }
-        }
-      } else if (match[2] !== undefined) {
-        currentLine += decodePdfLiteralString(match[2]);
-      } else if (match[3] !== undefined) {
-        currentLine += decodePdfHexString(match[3]);
-      } else if (match[4] !== undefined) {
+  let currentLine = "";
+  let prevY: number | null = null;
+  let prevEndX: number | null = null;
+  let prevFontSize = 11;
+
+  for (const rawItem of items) {
+    if (!rawItem || typeof rawItem !== "object" || !("str" in rawItem)) {
+      continue;
+    }
+    const item = rawItem as PdfTextItemLike;
+    const str = typeof item.str === "string" ? item.str : "";
+    const transform = Array.isArray(item.transform) ? item.transform : null;
+    const x = transform && typeof transform[4] === "number" ? transform[4] : null;
+    const y = transform && typeof transform[5] === "number" ? transform[5] : null;
+    const fontSize =
+      transform && typeof transform[0] === "number" && typeof transform[3] === "number"
+        ? Math.max(Math.hypot(transform[0], transform[1] ?? 0), Math.abs(transform[3]), 6)
+        : prevFontSize;
+
+    if (prevY !== null && y !== null) {
+      const dy = Math.abs(y - prevY);
+      const lineThreshold = Math.max(2.5, Math.min(prevFontSize, fontSize) * 0.45);
+      if (dy > lineThreshold) {
         if (currentLine.trim()) {
           lines.push(currentLine.trim());
-          currentLine = "";
         }
+        // Preserve paragraph breaks when vertical spacing is notably larger than one line
+        if (dy > Math.max(prevFontSize, fontSize) * 1.8 && lines.length > 0 && lines[lines.length - 1] !== "") {
+          lines.push("");
+        }
+        currentLine = "";
+        prevEndX = null;
       }
     }
-    if (currentLine.trim()) {
-      lines.push(currentLine.trim());
+
+    if (str.length > 0) {
+      if (
+        currentLine.length > 0 &&
+        !currentLine.endsWith(" ") &&
+        !str.startsWith(" ")
+      ) {
+        // Insert a space if there is a horizontal gap between runs (e.g., table columns or word spacing)
+        const gap =
+          x !== null && prevEndX !== null ? x - prevEndX : 0;
+        const spaceThreshold = Math.max(1.5, fontSize * 0.16);
+        if (gap > spaceThreshold) {
+          currentLine += gap > fontSize * 2.2 ? "  |  " : " ";
+        }
+      }
+      currentLine += str;
+    }
+
+    if (item.hasEOL) {
+      if (currentLine.trim()) {
+        lines.push(currentLine.trim());
+      }
+      currentLine = "";
+      prevEndX = null;
+    } else if (x !== null && typeof item.width === "number") {
+      prevEndX = x + item.width;
+    }
+
+    if (y !== null) {
+      prevY = y;
+      prevFontSize = fontSize;
     }
   }
-  return lines.join("\n");
+
+  if (currentLine.trim()) {
+    lines.push(currentLine.trim());
+  }
+
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /**
- * Best-effort pure-TypeScript PDF text extraction for Workers (supports uncompressed
- * and FlateDecode content streams). Always fails safely to null for scanned/encrypted PDFs.
+ * Reliable serverless PDF text extraction powered by Mozilla PDF.js (`unpdf`).
+ * Handles CID/Type0/TrueType subset fonts, /ToUnicode CMaps, compressed object streams,
+ * and multi-page layouts. Always fails safely to null for scanned or encrypted PDFs.
  */
 async function extractPdfText(bytes: Uint8Array): Promise<string | null> {
   // Quick PDF header check
@@ -486,66 +481,57 @@ async function extractPdfText(bytes: Uint8Array): Promise<string | null> {
     return null;
   }
 
-  const latin1 = new TextDecoder("latin1");
-  const raw = latin1.decode(bytes);
-  const extractedParts: string[] = [];
+  let pdf: Awaited<ReturnType<typeof getDocumentProxy>> | null = null;
+  try {
+    // Pass a copy so PDF.js cannot detach the caller's Uint8Array buffer.
+    pdf = await getDocumentProxy(bytes.slice(), {
+      useSystemFonts: true,
+      disableFontFace: true,
+    });
 
-  // Direct text operators outside compressed streams (uncompressed PDFs)
-  const direct = extractTextOperatorsFromPdfStream(raw);
-  if (direct.trim()) {
-    extractedParts.push(direct.trim());
+    const totalPages = Math.min(pdf.numPages, MAX_PDF_PAGES);
+    const pageTexts: string[] = [];
+    let totalChars = 0;
+
+    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+      const page = await pdf.getPage(pageNum);
+      try {
+        const textContent = await page.getTextContent();
+        const formatted = formatPdfPageText(textContent.items);
+        if (formatted) {
+          const section =
+            pdf.numPages > 1 ? `--- Page ${pageNum} ---\n${formatted}` : formatted;
+          pageTexts.push(section);
+          totalChars += section.length + 2;
+        }
+      } finally {
+        page.cleanup();
+      }
+
+      if (totalChars >= MAX_EXTRACTED_TEXT_CHARS) {
+        break;
+      }
+    }
+
+    const combined = pageTexts
+      .join("\n\n")
+      .replace(/[^\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]/g, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+
+    // Reject noisy gibberish if fewer than 4 readable alphanumeric chars were extracted
+    const readableChars = (combined.match(/[\p{L}\p{N}]/gu) ?? []).length;
+    if (readableChars < 4) return null;
+
+    return combined.slice(0, MAX_EXTRACTED_TEXT_CHARS);
+  } catch {
+    return null;
+  } finally {
+    if (pdf) {
+      const destroyable = pdf as { destroy?: () => Promise<void>; cleanup?: () => Promise<void> };
+      await (destroyable.destroy?.() ?? destroyable.cleanup?.())?.catch(() => {});
+    }
   }
-
-  // Scan FlateDecode streams
-  const streamRegex = /<<([\s\S]*?)>>\s*stream\r?\n/g;
-  let match: RegExpExecArray | null;
-  let streamsInspected = 0;
-  while ((match = streamRegex.exec(raw)) !== null && streamsInspected < 120) {
-    const dict = match[1];
-    const startIdx = match.index + match[0].length;
-    const endIdx = raw.indexOf("endstream", startIdx);
-    if (endIdx === -1) break;
-    streamRegex.lastIndex = endIdx + 9;
-
-    if (!/\/FlateDecode\b/.test(dict) || /\/Image\b|\/DCTDecode\b/.test(dict)) {
-      continue;
-    }
-    streamsInspected++;
-
-    let endTrimmed = endIdx;
-    while (
-      endTrimmed > startIdx &&
-      (bytes[endTrimmed - 1] === 0x0a || bytes[endTrimmed - 1] === 0x0d)
-    ) {
-      endTrimmed--;
-    }
-    if (endTrimmed <= startIdx || endTrimmed - startIdx > 2 * 1024 * 1024) {
-      continue;
-    }
-
-    const compressed = bytes.subarray(startIdx, endTrimmed);
-    const inflated =
-      (await inflateStream(compressed, "deflate")) ??
-      (await inflateStream(compressed, "deflate-raw"));
-    if (!inflated) continue;
-
-    const text = extractTextOperatorsFromPdfStream(latin1.decode(inflated));
-    if (text.trim()) {
-      extractedParts.push(text.trim());
-    }
-  }
-
-  const combined = extractedParts
-    .join("\n\n")
-    .replace(/[^\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]/g, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-  // Reject noisy gibberish if fewer than 4 readable alphanumeric chars were extracted
-  const readableChars = (combined.match(/[\p{L}\p{N}]/gu) ?? []).length;
-  if (readableChars < 4) return null;
-
-  return combined.slice(0, MAX_EXTRACTED_TEXT_CHARS);
 }
 
 function extractIpynbText(bytes: Uint8Array): string | null {
@@ -1103,4 +1089,90 @@ export async function getDocumentReadableText(
     totalChars,
     extractionStatus,
   };
+}
+
+/**
+ * Re-runs text extraction against the stored R2 file bytes, writes a fresh immutable
+ * extracted-text companion object, updates D1 + FTS5, and removes the previous companion.
+ * Useful for refreshing older uploads after extractor upgrades (e.g. CID/ToUnicode PDFs).
+ */
+export async function reextractDocumentText(
+  ctx: CoreContext,
+  id: string,
+): Promise<DocumentTextResponse> {
+  assertPermission(ctx.actor, "documents:write");
+  validateUuid(id);
+
+  const row = await store.getDocumentMetadata(
+    ctx.db,
+    ctx.actor.workspaceId,
+    id,
+  );
+  if (!row) {
+    throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found.");
+  }
+  if (row.kind !== "file" || !row.r2_key) {
+    return getDocumentReadableText(ctx, id);
+  }
+
+  const blob = await ctx.bucket.get(row.r2_key);
+  if (!blob) {
+    throw new ApiError(404, "CONTENT_NOT_FOUND", "Stored file bytes not found.");
+  }
+
+  const rawBytes = new Uint8Array(await blob.arrayBuffer());
+  const mimeType = row.mime_type ?? "application/octet-stream";
+  const extractedText = isPlainTextMime(row.mime_type)
+    ? new TextDecoder("utf-8", { fatal: false, ignoreBOM: true })
+        .decode(rawBytes)
+        .slice(0, MAX_EXTRACTED_TEXT_CHARS)
+    : await extractTextFromFileBytes(rawBytes, row.filename, mimeType);
+
+  const oldExtractedKey = row.extracted_text_r2_key;
+  let newExtractedKey: string | null = null;
+
+  if (!isPlainTextMime(row.mime_type) && extractedText) {
+    const textBytes = new TextEncoder().encode(extractedText);
+    const textSha = await checksum(textBytes);
+    const stamp = Date.now().toString(36);
+    const candidateKey = `workspaces/${ctx.actor.workspaceId}/documents/${id}/v${row.version}.extracted.${stamp}.txt`;
+    const put = await store.putImmutableBlob(ctx.bucket, candidateKey, textBytes, {
+      contentType: "text/plain; charset=utf-8",
+      sha256: textSha,
+      customMetadata: {
+        documentId: id,
+        workspaceId: ctx.actor.workspaceId,
+        version: String(row.version),
+        kind: "extracted_text",
+      },
+    });
+    if (put.written) {
+      newExtractedKey = candidateKey;
+    }
+  }
+
+  if (!isPlainTextMime(row.mime_type)) {
+    await ctx.db
+      .prepare(
+        `UPDATE documents
+         SET extracted_text_r2_key = ?, updated_at = ?
+         WHERE id = ? AND workspace_id = ?`,
+      )
+      .bind(newExtractedKey, currentTimestamp(ctx), id, ctx.actor.workspaceId)
+      .run();
+  }
+
+  await store.syncDocumentContentFts(ctx.db, {
+    documentId: id,
+    workspaceId: ctx.actor.workspaceId,
+    content: extractedText,
+  });
+
+  if (oldExtractedKey && oldExtractedKey !== newExtractedKey) {
+    const cleanup = ctx.bucket.delete(oldExtractedKey).catch(() => {});
+    if (ctx.waitUntil) ctx.waitUntil(cleanup);
+    else await cleanup;
+  }
+
+  return getDocumentReadableText(ctx, id);
 }

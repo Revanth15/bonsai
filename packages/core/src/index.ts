@@ -15,6 +15,7 @@ export * from "./quiz-grader";
 export * from "./quizzes";
 export * from "./decks";
 export * from "./exams";
+export * from "./annotations";
 export * from "./attempts";
 export * from "./analytics";
 export * from "./oauth";

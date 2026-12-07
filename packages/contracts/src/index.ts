@@ -39,6 +39,13 @@ export const OAUTH_REFRESH_TOKEN_PREFIX = "hd_rt_";
 export const OAUTH_CLIENT_ID_PREFIX = "mcp_cli_";
 export const ATTEMPT_ID_REGEX = /^att_[0-9a-f]{16,32}$/;
 export const ATTEMPT_ATTACHMENT_ID_REGEX = /^attimg_[0-9a-f]{16,32}$/;
+export const FILE_ANNOTATION_ID_REGEX = /^ann_[0-9a-f]{16,32}$/;
+export const MAX_ANNOTATIONS_PER_DOCUMENT = 200;
+export const MAX_ANNOTATION_LABEL_LENGTH = 160;
+export const MAX_ANNOTATION_QUOTE_LENGTH = 2000;
+export const MAX_ANNOTATION_NOTE_LENGTH = 4000;
+export const MAX_ANNOTATION_TAGS = 8;
+export const MAX_ANNOTATION_TAG_LENGTH = 32;
 export const MAX_ATTEMPT_ATTACHMENT_BYTES = 6 * 1024 * 1024; // 6 MiB per handwritten work photo
 export const MAX_ATTEMPT_ATTACHMENTS_PER_QUESTION = 4;
 export const MAX_API_KEY_NAME_LENGTH = 80;
@@ -879,6 +886,66 @@ export interface DueFlashcardsResponse {
     newCount: number;
     masteredCount: number;
   }>;
+}
+
+export type FileAnnotationKind = "bookmark" | "highlight" | "note";
+export type FileAnnotationColor = "amber" | "green" | "blue" | "pink" | "purple";
+
+export interface NormalizedAnnotationRect {
+  /** Normalized left coordinate (0..1 relative to page width) */
+  x: number;
+  /** Normalized top coordinate (0..1 relative to page height) */
+  y: number;
+  /** Normalized width (0..1 relative to page width) */
+  w: number;
+  /** Normalized height (0..1 relative to page height) */
+  h: number;
+}
+
+export interface FileAnnotationRecord {
+  id: string;
+  workspaceId: string;
+  documentId: string;
+  userId: string;
+  kind: FileAnnotationKind;
+  pageNumber: number | null;
+  label: string | null;
+  quote: string | null;
+  note: string | null;
+  color: FileAnnotationColor;
+  charStart: number | null;
+  charEnd: number | null;
+  rects: NormalizedAnnotationRect[];
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FileAnnotationSummary {
+  total: number;
+  bookmarks: number;
+  highlights: number;
+  notes: number;
+  flaggedPages: number[];
+}
+
+export interface FileAnnotationListResponse {
+  documentId: string;
+  annotations: FileAnnotationRecord[];
+  summary: FileAnnotationSummary;
+}
+
+export interface WorkspaceAnnotationItem extends FileAnnotationRecord {
+  documentTitle: string;
+  filename: string;
+  folderId: string | null;
+  subject: string | null;
+  appUrl: string;
+}
+
+export interface WorkspaceAnnotationListResponse {
+  annotations: WorkspaceAnnotationItem[];
+  summary: FileAnnotationSummary;
 }
 
 export type * from "./quiz";
