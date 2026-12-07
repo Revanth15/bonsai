@@ -24,6 +24,8 @@ import {
   createDefaultEdgeCache,
   extractRequestBookmark,
   openDbSession,
+  resolveCacheOrigin,
+  type ContentEdgeCache,
   type DbSessionHandle,
   type DocumentStateRow,
   type StateAccess,
@@ -59,7 +61,16 @@ const DAEMON_STORAGE_TAG = `<script src="${DAEMON_STORAGE_PATH}"></script>`;
 const DAEMON_STORAGE_ETAG = `"${STORAGE_SDK_HASH}"`;
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2ea06a"/><path d="M11.5 11L6.5 16L11.5 21M20.5 11L25.5 16L20.5 21M17.5 9.5L14.5 22.5" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
-const edgeCache = createDefaultEdgeCache();
+const edgeCacheByOrigin = new Map<string, ContentEdgeCache>();
+function getEdgeCache(contentBaseUrl?: string | null): ContentEdgeCache {
+  const origin = resolveCacheOrigin(contentBaseUrl);
+  let cached = edgeCacheByOrigin.get(origin);
+  if (!cached) {
+    cached = createDefaultEdgeCache(origin);
+    edgeCacheByOrigin.set(origin, cached);
+  }
+  return cached;
+}
 
 function matchesIfNoneMatch(header: string | null, etag: string): boolean {
   if (!header) return false;
@@ -330,7 +341,7 @@ async function handleStateApi(
   const coreCtx = createCoreContext({
     db: session.db,
     bucket: env.CONTENT_BUCKET,
-    cache: edgeCache,
+    cache: getEdgeCache(env.CONTENT_BASE_URL),
     contentBaseUrl: env.CONTENT_BASE_URL,
     appBaseUrl: env.ADMIN_ORIGIN,
     waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
@@ -598,7 +609,7 @@ export default {
         const coreCtx = createCoreContext({
           db: session.db,
           bucket: env.CONTENT_BUCKET,
-          cache: edgeCache,
+          cache: getEdgeCache(env.CONTENT_BASE_URL),
           contentBaseUrl: env.CONTENT_BASE_URL,
           appBaseUrl: env.ADMIN_ORIGIN,
           waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
@@ -703,7 +714,7 @@ export default {
     const coreCtx = createCoreContext({
       db: session.db,
       bucket: env.CONTENT_BUCKET,
-      cache: edgeCache,
+      cache: getEdgeCache(env.CONTENT_BASE_URL),
       contentBaseUrl: env.CONTENT_BASE_URL,
       appBaseUrl: env.ADMIN_ORIGIN,
       waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,

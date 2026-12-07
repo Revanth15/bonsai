@@ -29,6 +29,7 @@ interface HomeFoldersShowcaseProps {
   userName?: string | null;
   dueFlashcardsCount?: number;
   onOpenReviewDue?: () => void;
+  onPrefetchReviewDue?: () => void;
   onSelectSpace: (spaceId: string) => void;
   onOpenDrive: (spaceId: string, folderId?: string) => void;
   onPrefetchSpace?: (spaceId: string) => void;
@@ -86,6 +87,7 @@ export function HomeFoldersShowcase({
   userName,
   dueFlashcardsCount = 0,
   onOpenReviewDue,
+  onPrefetchReviewDue,
   onSelectSpace,
   onOpenDrive,
   onPrefetchSpace,
@@ -186,6 +188,8 @@ export function HomeFoldersShowcase({
                 variant="primary"
                 data-testid="home-review-due-btn"
                 onClick={onOpenReviewDue}
+                onMouseEnter={onPrefetchReviewDue}
+                onFocus={onPrefetchReviewDue}
                 className="px-4 py-2"
               >
                 <Layers className="h-3.5 w-3.5" aria-hidden="true" />
@@ -248,6 +252,8 @@ export function HomeFoldersShowcase({
                 variant="primary"
                 data-testid="home-review-due-btn"
                 onClick={onOpenReviewDue}
+                onMouseEnter={onPrefetchReviewDue}
+                onFocus={onPrefetchReviewDue}
                 className="shrink-0"
               >
                 <Layers className="h-3.5 w-3.5" aria-hidden="true" />

@@ -6,6 +6,11 @@ import {
   formatIntervalLabel,
   previewNextIntervals,
 } from "../packages/core/src/decks";
+import {
+  DEFAULT_CACHE_ORIGIN,
+  rawBlobCacheKey,
+  resolveCacheOrigin,
+} from "../packages/storage/src/cache";
 import type {
   CreatedApiKey,
   DeckDocumentResponse,
@@ -403,5 +408,59 @@ describe("Flashcard Decks HTTP API & MCP", () => {
     expect(resolved.progress.lastMissReason).toBeNull();
     expect(resolved.progress.lastUserNote).toBeNull();
     expect(resolved.progress.isStruggling).toBe(false);
+  });
+
+  it("supports SQL-only summaryOnly=1 on /v1/decks/due and uses real zone cache origins", async () => {
+    expect(resolveCacheOrigin("https://app.mybonsai.space")).toBe(
+      "https://app.mybonsai.space",
+    );
+    expect(resolveCacheOrigin("https://content.mybonsai.space/d/{id}")).toBe(
+      "https://content.mybonsai.space",
+    );
+    expect(resolveCacheOrigin("http://localhost:8787")).toBe(
+      DEFAULT_CACHE_ORIGIN,
+    );
+    expect(rawBlobCacheKey("ws/doc/v1.json")).not.toContain(".internal");
+
+    const { cookie } = await signUpUser("deck-summary@example.com");
+    const createRes = await mgmtFetch("/v1/decks", {
+      method: "POST",
+      headers: {
+        Cookie: cookie,
+        Origin: origin,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ deck: SAMPLE_DECK }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as DeckDocumentResponse;
+
+    const revRes = await mgmtFetch(`/v1/decks/${created.document.id}/review`, {
+      method: "POST",
+      headers: {
+        Cookie: cookie,
+        Origin: origin,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ cardId: "c1", rating: "good" }),
+    });
+    expect(revRes.status).toBe(200);
+
+    const summaryRes = await mgmtFetch("/v1/decks/due?includeNew=true&summaryOnly=1", {
+      headers: { Cookie: cookie },
+    });
+    expect(summaryRes.status).toBe(200);
+    const summary = (await summaryRes.json()) as DueFlashcardsResponse;
+    expect(summary.totalDue).toBe(2);
+    expect(summary.totalNew).toBe(2);
+    expect(summary.returned).toBe(0);
+    expect(summary.cards).toEqual([]);
+    expect(summary.decks).toHaveLength(1);
+    expect(summary.decks[0]).toMatchObject({
+      documentId: created.document.id,
+      totalCards: 3,
+      dueNow: 2,
+      newCount: 2,
+    });
   });
 });

@@ -60,6 +60,7 @@ interface StudyInsightsProps {
   featureUsage?: WorkspaceFeatureUsageSummary;
   dueFlashcardsCount?: number;
   onOpenReviewDue?: (subject?: string) => void;
+  onPrefetchReviewDue?: (subject?: string) => void;
   onChangeFilters: (next: {
     days: StudyDaysWindow;
     subject?: string;
@@ -134,6 +135,7 @@ export function StudyInsights({
   featureUsage,
   dueFlashcardsCount = 0,
   onOpenReviewDue,
+  onPrefetchReviewDue,
   onChangeFilters,
   onOpenQuiz,
   onOpenAttempt,
@@ -555,6 +557,8 @@ export function StudyInsights({
                 variant="primary"
                 data-testid="study-review-due-btn"
                 onClick={() => onOpenReviewDue(selectedSubject)}
+                onMouseEnter={() => onPrefetchReviewDue?.(selectedSubject)}
+                onFocus={() => onPrefetchReviewDue?.(selectedSubject)}
                 className="h-[34px] rounded-xl px-3.5 text-[12.5px]"
               >
                 <Layers className="h-3.5 w-3.5" aria-hidden="true" />

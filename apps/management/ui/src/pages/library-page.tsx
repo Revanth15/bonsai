@@ -72,6 +72,33 @@ const DueReviewSession = lazyWithRetry(() =>
     default: m.DueReviewSession,
   })),
 );
+
+let quizPlayerPreloaded = false;
+function preloadQuizPlayerChunk() {
+  if (quizPlayerPreloaded) return;
+  quizPlayerPreloaded = true;
+  void import("@/components/quiz/quiz-player").catch(() => {
+    quizPlayerPreloaded = false;
+  });
+}
+
+let deckPlayerPreloaded = false;
+function preloadDeckPlayerChunk() {
+  if (deckPlayerPreloaded) return;
+  deckPlayerPreloaded = true;
+  void import("@/components/deck/deck-player").catch(() => {
+    deckPlayerPreloaded = false;
+  });
+}
+
+let dueReviewPreloaded = false;
+function preloadDueReviewChunk() {
+  if (dueReviewPreloaded) return;
+  dueReviewPreloaded = true;
+  void import("@/components/deck/due-review-session").catch(() => {
+    dueReviewPreloaded = false;
+  });
+}
 import { usePreviewZoom } from "@/hooks/use-preview-zoom";
 import { useSidebar } from "@/hooks/use-sidebar";
 import { useTheme } from "@/hooks/use-theme";
@@ -85,8 +112,11 @@ import {
   deleteDocumentState,
   deleteFolder,
   documentKeys,
+  getDeck,
   getDocument,
   getDueFlashcards,
+  getQuizDocument,
+  listAttempts,
   listDocumentStates,
   listDocuments,
   listFolders,
@@ -196,21 +226,39 @@ export function LibraryPage({
   const dueFlashcardsQuery = useQuery({
     queryKey: [...documentKeys.dueDecks(), "summary"],
     queryFn: ({ signal }) =>
-      getDueFlashcards({ includeNew: true, limit: 1 }, signal),
+      getDueFlashcards({ includeNew: true, summaryOnly: true }, signal),
     enabled: canFetch,
     staleTime: 60_000,
   });
   const totalDueFlashcards = dueFlashcardsQuery.data?.totalDue ?? 0;
 
+  const handlePrefetchReviewDue = useCallback(
+    (subject?: string) => {
+      preloadDueReviewChunk();
+      if (!canFetch) return;
+      void queryClient.prefetchQuery({
+        queryKey: [...documentKeys.dueDecks(), subject ?? "all", 100],
+        queryFn: ({ signal }) =>
+          getDueFlashcards(
+            { subject, includeNew: true, limit: 100 },
+            signal,
+          ),
+        staleTime: 60_000,
+      });
+    },
+    [canFetch, queryClient],
+  );
+
   const handleOpenReviewDue = useCallback(
     (subject?: string) => {
+      handlePrefetchReviewDue(subject);
       onNavigate({
         kind: "review",
         ...(subject ? { subject } : {}),
       });
       if (isMobile) setCollapsed(true);
     },
-    [onNavigate, isMobile, setCollapsed],
+    [handlePrefetchReviewDue, onNavigate, isMobile, setCollapsed],
   );
   const driveRoute = route.kind === "drive" ? route : null;
   const settingsSection: SettingsSectionId =
@@ -473,6 +521,31 @@ export function LibraryPage({
     [documents, selectedId, detailQuery.data?.kind],
   );
   const isHtmlSelected = Boolean(selectedId) && selectedKind === "html";
+
+  // Overlap quiz/deck API data fetches with lazy JS chunk loading on direct deep links.
+  useEffect(() => {
+    if (!canFetch || !selectedId) return;
+    if (selectedKind === "quiz") {
+      preloadQuizPlayerChunk();
+      void queryClient.prefetchQuery({
+        queryKey: documentKeys.quiz(selectedId),
+        queryFn: ({ signal }) => getQuizDocument(selectedId, undefined, signal),
+        staleTime: 60_000,
+      });
+      void queryClient.prefetchQuery({
+        queryKey: documentKeys.attempts(selectedId),
+        queryFn: ({ signal }) => listAttempts(selectedId, signal),
+        staleTime: 60_000,
+      });
+    } else if (selectedKind === "deck") {
+      preloadDeckPlayerChunk();
+      void queryClient.prefetchQuery({
+        queryKey: documentKeys.deck(selectedId),
+        queryFn: ({ signal }) => getDeck(selectedId, signal),
+        staleTime: 60_000,
+      });
+    }
+  }, [canFetch, selectedId, selectedKind, queryClient]);
 
   const statesQuery = useQuery({
     queryKey: documentKeys.states(selectedId ?? ""),
@@ -1724,15 +1797,6 @@ export function LibraryPage({
 
   const { refetch: refetchStates } = statesQuery;
 
-  const handleSelect = useCallback(
-    (doc: DocumentMetadata) => {
-      queryClient.setQueryData(documentKeys.detail(doc.id), doc);
-      onNavigate({ kind: "document", documentId: doc.id });
-      if (isMobile) setCollapsed(true);
-    },
-    [queryClient, onNavigate, isMobile, setCollapsed],
-  );
-
   const handlePrefetch = useCallback(
     (doc: DocumentMetadata) => {
       queryClient.setQueryData(documentKeys.detail(doc.id), doc);
@@ -1748,9 +1812,37 @@ export function LibraryPage({
           queryFn: ({ signal }) => listDocumentStates(doc.id, signal),
           staleTime: 60_000,
         });
+      } else if (doc.kind === "quiz") {
+        preloadQuizPlayerChunk();
+        void queryClient.prefetchQuery({
+          queryKey: documentKeys.quiz(doc.id),
+          queryFn: ({ signal }) => getQuizDocument(doc.id, undefined, signal),
+          staleTime: 60_000,
+        });
+        void queryClient.prefetchQuery({
+          queryKey: documentKeys.attempts(doc.id),
+          queryFn: ({ signal }) => listAttempts(doc.id, signal),
+          staleTime: 60_000,
+        });
+      } else if (doc.kind === "deck") {
+        preloadDeckPlayerChunk();
+        void queryClient.prefetchQuery({
+          queryKey: documentKeys.deck(doc.id),
+          queryFn: ({ signal }) => getDeck(doc.id, signal),
+          staleTime: 60_000,
+        });
       }
     },
     [queryClient],
+  );
+
+  const handleSelect = useCallback(
+    (doc: DocumentMetadata) => {
+      handlePrefetch(doc);
+      onNavigate({ kind: "document", documentId: doc.id });
+      if (isMobile) setCollapsed(true);
+    },
+    [handlePrefetch, onNavigate, isMobile, setCollapsed],
   );
 
   const handleOpenInsights = useCallback(() => {
@@ -2502,6 +2594,7 @@ export function LibraryPage({
                       canFetch={canFetch}
                       dueFlashcardsCount={totalDueFlashcards}
                       onOpenReviewDue={handleOpenReviewDue}
+                      onPrefetchReviewDue={handlePrefetchReviewDue}
                       onChangeFilters={handleChangeStudyFilters}
                       onOpenQuiz={handleSelect}
                       onOpenAttempt={handleOpenAttempt}
@@ -2567,6 +2660,7 @@ export function LibraryPage({
                       userName={session?.user?.name ?? null}
                       dueFlashcardsCount={totalDueFlashcards}
                       onOpenReviewDue={() => handleOpenReviewDue()}
+                      onPrefetchReviewDue={() => handlePrefetchReviewDue()}
                       onSelectSpace={(spaceId) => {
                         handleSelectSpace(spaceId);
                         if (collapsed) {

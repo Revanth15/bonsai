@@ -15,6 +15,8 @@ import {
   extractRequestBookmark,
   getWorkspaceFeatureUsage,
   openDbSession,
+  resolveCacheOrigin,
+  type ContentEdgeCache,
 } from "../../../packages/storage/src/index";
 import * as core from "../../../packages/core/src/index";
 import {
@@ -142,7 +144,16 @@ function extractBasicClientCredentials(
   }
 }
 
-const edgeCache = createDefaultEdgeCache();
+const edgeCacheByOrigin = new Map<string, ContentEdgeCache>();
+function getEdgeCache(baseOrigin?: string | null): ContentEdgeCache {
+  const origin = resolveCacheOrigin(baseOrigin);
+  let cached = edgeCacheByOrigin.get(origin);
+  if (!cached) {
+    cached = createDefaultEdgeCache(origin);
+    edgeCacheByOrigin.set(origin, cached);
+  }
+  return cached;
+}
 
 const json = (value: unknown, status = 200, headers: HeadersInit = {}) =>
   Response.json(value, { status, headers });
@@ -240,6 +251,7 @@ async function route(
   }
 
   const authBaseOrigin = resolveAuthBaseUrl(env, url);
+  const edgeCache = getEdgeCache(authBaseOrigin);
 
   // OAuth 2.1 Discovery Metadata (RFC 9728 Protected Resource + RFC 8414 Auth Server)
   if (
@@ -1961,6 +1973,9 @@ async function route(
         limit = Number(rawLimit);
       }
       const includeNewParam = url.searchParams.get("includeNew");
+      const summaryOnlyParam = url.searchParams.get("summaryOnly");
+      const summaryOnly =
+        summaryOnlyParam === "1" || summaryOnlyParam === "true";
       const due = await core.getDueCards(coreCtx, {
         documentId: url.searchParams.get("documentId") ?? undefined,
         subject: url.searchParams.get("subject") ?? undefined,
@@ -1969,6 +1984,7 @@ async function route(
         includeNew:
           includeNewParam === null ? true : includeNewParam !== "false",
         limit,
+        summaryOnly,
       });
       return json(due);
     }

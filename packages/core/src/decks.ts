@@ -436,6 +436,26 @@ function requireUserId(ctx: CoreContext): string {
   return ctx.actor.userId;
 }
 
+/**
+ * Fast structural validation for immutable deck blobs already validated via Zod
+ * on write (`createDeck` / `replaceDeck` / `patchDeck`).
+ */
+function parseStoredDeckDocumentV1(input: unknown): DeckDocumentV1 {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new ApiError(500, "CORRUPT_DECK", "Stored deck JSON is invalid.");
+  }
+  const rec = input as Record<string, unknown>;
+  if (
+    rec.schemaVersion !== DECK_SCHEMA_VERSION ||
+    rec.kind !== "deck" ||
+    typeof rec.title !== "string" ||
+    !Array.isArray(rec.cards)
+  ) {
+    throw new ApiError(500, "CORRUPT_DECK", "Stored deck JSON is invalid.");
+  }
+  return rec as unknown as DeckDocumentV1;
+}
+
 async function loadDeckPayloadFromR2(
   ctx: CoreContext,
   row: store.DocumentMetadataRow,
@@ -443,17 +463,35 @@ async function loadDeckPayloadFromR2(
   if (!row.r2_key) {
     throw new ApiError(500, "CONTENT_BLOB_MISSING", "Deck storage key is missing.");
   }
-  const bytes = await store.getBlobBytes(ctx.bucket, row.r2_key);
-  if (!bytes) {
+  const cacheKey = store.rawBlobCacheKey(row.r2_key);
+  const cached = await ctx.cache?.match(cacheKey);
+  let rawText: string | null = null;
+  if (cached) {
+    rawText = await cached.text();
+  } else {
+    rawText = await store.getBlobText(ctx.bucket, row.r2_key);
+    if (rawText !== null) {
+      await ctx.cache?.put(
+        cacheKey,
+        store.createImmutableCachedResponse(
+          rawText,
+          "application/json; charset=utf-8",
+          `"${row.version}"`,
+        ),
+        ctx.waitUntil,
+      );
+    }
+  }
+  if (rawText === null) {
     throw new ApiError(500, "CONTENT_BLOB_MISSING", "Deck content could not be loaded.");
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(new TextDecoder().decode(bytes));
+    parsed = JSON.parse(rawText);
   } catch {
     throw new ApiError(500, "CORRUPT_DECK", "Stored deck JSON is invalid.");
   }
-  return parseDeckDocumentV1(parsed);
+  return parseStoredDeckDocumentV1(parsed);
 }
 
 export interface CreateDeckInput {
@@ -1109,6 +1147,85 @@ export interface GetDueCardsInput {
   folderId?: string;
   includeNew?: boolean;
   limit?: number;
+  summaryOnly?: boolean;
+}
+
+const DUE_DECK_FETCH_CONCURRENCY = 8;
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const idx = nextIdx;
+        nextIdx += 1;
+        if (idx >= items.length) break;
+        results[idx] = await fn(items[idx], idx);
+      }
+    }),
+  );
+  return results;
+}
+
+function summarizeDeckFromDbRows(
+  row: store.DocumentMetadataRow,
+  deckReviews: readonly store.FlashcardReviewRow[],
+  nowIso: string,
+  includeNew: boolean,
+): {
+  totalCards: number;
+  dueNow: number;
+  dueForQuery: number;
+  newCount: number;
+  masteredCount: number;
+  canSkipR2: boolean;
+} {
+  if (row.question_count === null || row.question_count === undefined) {
+    return {
+      totalCards: 0,
+      dueNow: 0,
+      dueForQuery: 0,
+      newCount: 0,
+      masteredCount: 0,
+      canSkipR2: false,
+    };
+  }
+  const totalCards = Math.max(0, row.question_count);
+  let nonNewReviewed = 0;
+  let dueReviewed = 0;
+  let masteredCount = 0;
+
+  for (const r of deckReviews) {
+    if (r.state === "new") continue;
+    nonNewReviewed += 1;
+    if (r.due_at <= nowIso) {
+      dueReviewed += 1;
+    }
+    if (r.state === "review" && r.interval_days >= 21) {
+      masteredCount += 1;
+    }
+  }
+
+  const newCount = Math.max(0, totalCards - nonNewReviewed);
+  const dueNow = Math.min(totalCards, dueReviewed + newCount);
+  const dueForQuery = Math.min(
+    totalCards,
+    dueReviewed + (includeNew ? newCount : 0),
+  );
+  return {
+    totalCards,
+    dueNow,
+    dueForQuery,
+    newCount,
+    masteredCount,
+    canSkipR2: dueForQuery === 0,
+  };
 }
 
 export async function getDueCards(
@@ -1121,6 +1238,7 @@ export async function getDueCards(
   const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
   const topicFilter = input.topic?.trim().toLowerCase() || undefined;
   const subjectFilter = input.subject?.trim().toLowerCase() || undefined;
+  const summaryOnly = Boolean(input.summaryOnly);
 
   let deckRows: store.DocumentMetadataRow[] = [];
   if (input.documentId) {
@@ -1153,6 +1271,16 @@ export async function getDueCards(
     );
   }
 
+  if (deckRows.length === 0) {
+    return {
+      totalDue: 0,
+      totalNew: 0,
+      returned: 0,
+      cards: [],
+      decks: [],
+    };
+  }
+
   const nowIso = currentTimestamp(ctx);
   const nowMs = Date.parse(nowIso);
 
@@ -1163,22 +1291,112 @@ export async function getDueCards(
     deckRows.map((r) => r.id),
   );
   const reviewMap = new Map<string, store.FlashcardReviewRow>();
+  const reviewsByDocId = new Map<string, store.FlashcardReviewRow[]>();
   for (const r of reviewRows) {
     reviewMap.set(`${r.document_id}:${r.card_id}`, r);
+    const list = reviewsByDocId.get(r.document_id);
+    if (list) {
+      list.push(r);
+    } else {
+      reviewsByDocId.set(r.document_id, [r]);
+    }
+  }
+
+  // Fast SQL-only path: computes workspace/subject due totals & per-deck counts
+  // directly from D1 metadata + flashcard_reviews with ZERO R2 reads.
+  if (summaryOnly && !topicFilter) {
+    let totalDue = 0;
+    let totalNew = 0;
+    const decks: DueFlashcardsResponse["decks"] = [];
+    let missingCounts = false;
+
+    for (const row of deckRows) {
+      if (row.question_count === null || row.question_count === undefined) {
+        missingCounts = true;
+        break;
+      }
+      const s = summarizeDeckFromDbRows(
+        row,
+        reviewsByDocId.get(row.id) ?? [],
+        nowIso,
+        includeNew,
+      );
+      totalDue += s.dueForQuery;
+      totalNew += s.newCount;
+      decks.push({
+        documentId: row.id,
+        title: row.title,
+        subject: row.subject,
+        folderId: row.folder_id,
+        totalCards: s.totalCards,
+        dueNow: s.dueNow,
+        newCount: s.newCount,
+        masteredCount: s.masteredCount,
+      });
+    }
+
+    if (!missingCounts) {
+      return {
+        totalDue,
+        totalNew,
+        returned: 0,
+        cards: [],
+        decks,
+      };
+    }
   }
 
   const dueItems: Array<{ priority: number; sortKey: string; item: DueFlashcardItem }> = [];
-  const deckSummaries: DueFlashcardsResponse["decks"] = [];
+  const deckSummaries: Array<DueFlashcardsResponse["decks"][number] | null> =
+    new Array(deckRows.length).fill(null);
   let totalDue = 0;
   let totalNew = 0;
 
-  for (const row of deckRows) {
-    let deck: DeckDocumentV1;
-    try {
-      deck = await loadDeckPayloadFromR2(ctx, row);
-    } catch {
-      continue;
+  const rowsToFetchFromR2: Array<{ index: number; row: store.DocumentMetadataRow }> =
+    [];
+
+  for (let i = 0; i < deckRows.length; i += 1) {
+    const row = deckRows[i];
+    if (!topicFilter) {
+      const dbSummary = summarizeDeckFromDbRows(
+        row,
+        reviewsByDocId.get(row.id) ?? [],
+        nowIso,
+        includeNew,
+      );
+      if (dbSummary.canSkipR2) {
+        totalNew += dbSummary.newCount;
+        deckSummaries[i] = {
+          documentId: row.id,
+          title: row.title,
+          subject: row.subject,
+          folderId: row.folder_id,
+          totalCards: dbSummary.totalCards,
+          dueNow: dbSummary.dueNow,
+          newCount: dbSummary.newCount,
+          masteredCount: dbSummary.masteredCount,
+        };
+        continue;
+      }
     }
+    rowsToFetchFromR2.push({ index: i, row });
+  }
+
+  const loadedDecks = await mapWithConcurrency(
+    rowsToFetchFromR2,
+    DUE_DECK_FETCH_CONCURRENCY,
+    async (entry) => {
+      try {
+        const deck = await loadDeckPayloadFromR2(ctx, entry.row);
+        return { ...entry, deck };
+      } catch {
+        return { ...entry, deck: null as DeckDocumentV1 | null };
+      }
+    },
+  );
+
+  for (const { index, row, deck } of loadedDecks) {
+    if (!deck) continue;
 
     const progressMap: Record<string, FlashcardProgressRecord> = {};
     for (const card of deck.cards) {
@@ -1226,7 +1444,7 @@ export async function getDueCards(
     }
 
     const stats = computeDeckStats(deck.cards, progressMap);
-    deckSummaries.push({
+    deckSummaries[index] = {
       documentId: row.id,
       title: row.title,
       subject: row.subject,
@@ -1235,7 +1453,7 @@ export async function getDueCards(
       dueNow: stats.dueNow,
       newCount: stats.newCount,
       masteredCount: stats.masteredCount,
-    });
+    };
   }
 
   dueItems.sort((a, b) => {
@@ -1243,14 +1461,18 @@ export async function getDueCards(
     return a.sortKey.localeCompare(b.sortKey);
   });
 
-  const sliced = dueItems.slice(0, limit).map((x) => x.item);
+  const sliced = summaryOnly
+    ? []
+    : dueItems.slice(0, limit).map((x) => x.item);
 
   return {
     totalDue,
     totalNew,
     returned: sliced.length,
     cards: sliced,
-    decks: deckSummaries,
+    decks: deckSummaries.filter(
+      (d): d is DueFlashcardsResponse["decks"][number] => d !== null,
+    ),
   };
 }
 

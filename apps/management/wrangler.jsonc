@@ -6,6 +6,9 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
+  "placement": {
+    "mode": "smart",
+  },
   "observability": {
     "enabled": true,
     "traces": {
@@ -41,6 +44,7 @@
     "binding": "ASSETS",
     "run_worker_first": [
       "/*",
+      "!/assets/*",
       "!/favicon.ico",
       "!/favicon-32x32.png",
       "!/favicon-64x64.png",
@@ -54,6 +58,9 @@
   "env": {
     "production": {
       "name": "html-daemon",
+      "placement": {
+        "mode": "smart",
+      },
       "vars": {
         "CONTENT_BASE_URL": "https://content.mybonsai.space/d/{id}",
         "BETTER_AUTH_URL": "https://app.mybonsai.space",

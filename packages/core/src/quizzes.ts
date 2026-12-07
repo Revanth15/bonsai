@@ -380,6 +380,48 @@ export async function createQuiz(
   };
 }
 
+/**
+ * Fast structural validation for immutable quiz blobs already validated via Zod
+ * on write (`createQuiz` / `replaceQuiz` / `patchQuiz`). Avoids paying full Zod
+ * schema parsing cost on every read path.
+ */
+function parseStoredQuizDocumentV1(input: unknown): QuizDocumentV1 {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new ApiError(
+      500,
+      "INVALID_STORED_QUIZ",
+      "Stored quiz JSON is corrupt.",
+    );
+  }
+  const rec = input as Record<string, unknown>;
+  if (
+    rec.schemaVersion !== QUIZ_SCHEMA_VERSION ||
+    rec.kind !== "quiz" ||
+    typeof rec.title !== "string" ||
+    !Array.isArray(rec.items)
+  ) {
+    throw new ApiError(
+      500,
+      "INVALID_STORED_QUIZ",
+      "Stored quiz JSON is corrupt.",
+    );
+  }
+  if (
+    !rec.settings ||
+    typeof rec.settings !== "object" ||
+    Array.isArray(rec.settings)
+  ) {
+    rec.settings = {
+      defaultMode: "practice",
+      shuffleQuestions: false,
+      shuffleOptions: false,
+      showHintsInPractice: true,
+      allowSelfGradeInPractice: true,
+    };
+  }
+  return rec as unknown as QuizDocumentV1;
+}
+
 export async function loadQuizByR2Key(
   ctx: CoreContext,
   r2Key: string,
@@ -422,7 +464,7 @@ export async function loadQuizByR2Key(
       "Stored quiz JSON is corrupt.",
     );
   }
-  return parseQuizDocumentV1(parsedJson);
+  return parseStoredQuizDocumentV1(parsedJson);
 }
 
 /**
