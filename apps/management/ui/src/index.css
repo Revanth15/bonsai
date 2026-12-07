@@ -593,20 +593,22 @@ svg[data-state="open"] .sidebar-icon-fill {
   box-shadow: var(--menu-shadow);
 }
 
-.hd-dialog {
-  margin: auto;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  padding: 24px;
-  max-width: 420px;
-  width: calc(100% - 32px);
-  background: var(--surface-elevated);
-  color: var(--text);
-  box-shadow: var(--dialog-shadow);
-}
+@layer components {
+  .hd-dialog {
+    margin: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 24px;
+    max-width: 420px;
+    width: calc(100% - 32px);
+    background: var(--surface-elevated);
+    color: var(--text);
+    box-shadow: var(--dialog-shadow);
+  }
 
-.hd-dialog::backdrop {
-  background: var(--dialog-backdrop);
+  .hd-dialog::backdrop {
+    background: var(--dialog-backdrop);
+  }
 }
 
 .hd-command-dialog {

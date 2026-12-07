@@ -14,6 +14,7 @@ export * from "./backfill";
 export * from "./quiz-grader";
 export * from "./quizzes";
 export * from "./decks";
+export * from "./exams";
 export * from "./attempts";
 export * from "./analytics";
 export * from "./oauth";

@@ -216,6 +216,14 @@ export function StudyInsights({
   const allSubjects = growth?.subjects ?? [];
   const allTopics = growth?.topicMastery ?? [];
   const availableTags = growth?.availableTags ?? [];
+  const upcomingExams = useMemo(() => {
+    const list = growth?.upcomingExams ?? [];
+    if (!selectedSubject) return list;
+    return list.filter(
+      (exam) =>
+        exam.spaceName.toLowerCase() === selectedSubject.toLowerCase(),
+    );
+  }, [growth?.upcomingExams, selectedSubject]);
   const rawMistakes = mistakesQuery.data?.mistakes ?? [];
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
@@ -589,6 +597,155 @@ export function StudyInsights({
             </Button>
           </div>
         </header>
+
+        {/* Upcoming Exams & Highest-ROI Mark Gains */}
+        {upcomingExams.length > 0 ? (
+          <section
+            aria-label="Upcoming Exams"
+            data-testid="study-insights-upcoming-exams"
+            className="space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Target
+                  className="h-4 w-4 text-primary-text"
+                  aria-hidden="true"
+                />
+                <h2 className="m-0 text-[13px] font-semibold text-foreground">
+                  Upcoming Exams &amp; Highest Mark Gains
+                </h2>
+              </div>
+              <span className="text-[11.5px] text-secondary">
+                Prioritized by marks you can recover fastest
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {upcomingExams.map((exam) => {
+                const urgent =
+                  exam.daysUntilExam !== null &&
+                  exam.daysUntilExam >= 0 &&
+                  exam.daysUntilExam <= 7;
+                const countdownLabel =
+                  exam.daysUntilExam === null
+                    ? null
+                    : exam.daysUntilExam < 0
+                      ? `${Math.abs(exam.daysUntilExam)}d ago`
+                      : exam.daysUntilExam === 0
+                        ? "Today"
+                        : exam.daysUntilExam === 1
+                          ? "Tomorrow"
+                          : `In ${exam.daysUntilExam}d`;
+
+                return (
+                  <div
+                    key={exam.id}
+                    className="flex flex-col gap-2.5 rounded-2xl border border-border bg-surface p-4"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-[14px] font-semibold text-foreground">
+                            {exam.title}
+                          </span>
+                          <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-[10.5px] font-medium text-secondary">
+                            {exam.spaceName}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-secondary tabular-nums">
+                          <span>
+                            {exam.readinessPercent !== null
+                              ? `${exam.readinessPercent}% ready`
+                              : "Not practiced yet"}
+                          </span>
+                          {exam.estimatedMarks !== null &&
+                          exam.totalMarks !== null ? (
+                            <span>
+                              Est. {exam.estimatedMarks}/{exam.totalMarks} marks
+                            </span>
+                          ) : null}
+                          {exam.potentialMarksGain !== null &&
+                          exam.potentialMarksGain > 0 ? (
+                            <span className="font-medium text-primary-text">
+                              +{exam.potentialMarksGain} marks to gain
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {countdownLabel ? (
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold tabular-nums",
+                            urgent
+                              ? "border-destructive/30 bg-destructive-bg text-destructive"
+                              : "border-border bg-surface-elevated text-secondary",
+                          )}
+                        >
+                          {countdownLabel}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {exam.readinessPercent !== null ? (
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            exam.readinessPercent >= 80
+                              ? "bg-primary"
+                              : exam.readinessPercent >= 50
+                                ? "bg-amber-400"
+                                : "bg-destructive",
+                          )}
+                          style={{
+                            width: `${Math.min(100, Math.max(2, exam.readinessPercent))}%`,
+                          }}
+                        />
+                      </div>
+                    ) : null}
+
+                    {exam.topPriorityTopics.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {exam.topPriorityTopics.map((p) => (
+                          <button
+                            key={p.topicId}
+                            type="button"
+                            onClick={() =>
+                              onChangeFilters({
+                                days,
+                                subject: exam.spaceName,
+                                tags:
+                                  selectedTags.length > 0
+                                    ? selectedTags
+                                    : undefined,
+                                topic: p.title,
+                              })
+                            }
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-primary-border/60 bg-primary-soft/60 px-2 py-1 text-[11px] font-medium text-primary-text transition-colors hover:bg-primary-soft"
+                          >
+                            <span>{p.title}</span>
+                            {p.potentialMarksGain !== null ? (
+                              <span className="opacity-85 tabular-nums">
+                                +{p.potentialMarksGain}m
+                              </span>
+                            ) : (
+                              <span className="opacity-80">
+                                {p.status === "unpracticed"
+                                  ? "unpracticed"
+                                  : `${p.masteryPercent}%`}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
 
         {/* Subtle Plan Banner on Free */}
         {showFreeSampleBanner ? (

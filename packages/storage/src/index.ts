@@ -8,5 +8,6 @@ export * from "./documents";
 export * from "./states";
 export * from "./attempts";
 export * from "./decks";
+export * from "./exams";
 export * from "./oauth";
 export * from "./billing";

@@ -499,6 +499,84 @@ export interface GrowthTagSummary {
   count: number;
 }
 
+export type ExamStatus = "upcoming" | "completed" | "archived";
+export type ExamTopicStatus = "unpracticed" | "weak" | "developing" | "strong";
+
+export interface ExamSyllabusTopicDetail {
+  id: string;
+  examId: string;
+  title: string;
+  description: string | null;
+  marksWeight: number | null;
+  effectiveMarks: number | null;
+  sortOrder: number;
+  isCovered: boolean;
+  attemptedQuestions: number;
+  correctQuestions: number;
+  unresolvedMistakes: number;
+  masteryPercent: number | null;
+  status: ExamTopicStatus;
+  potentialMarksGain: number | null;
+  priorityScore: number;
+  lastAnsweredAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExamPriorityTopic {
+  topicId: string;
+  title: string;
+  status: ExamTopicStatus;
+  masteryPercent: number | null;
+  marksWeight: number | null;
+  effectiveMarks: number | null;
+  potentialMarksGain: number | null;
+  unresolvedMistakes: number;
+}
+
+export interface ExamReadinessSummary {
+  id: string;
+  folderId: string;
+  spaceName: string;
+  title: string;
+  examDate: string | null;
+  daysUntilExam: number | null;
+  totalMarks: number | null;
+  weightPercent: number | null;
+  status: ExamStatus;
+  totalTopicsCount: number;
+  coveredTopicsCount: number;
+  practicedTopicsCount: number;
+  unpracticedTopicsCount: number;
+  readinessPercent: number | null;
+  estimatedMarks: number | null;
+  potentialMarksGain: number | null;
+  topPriorityTopics: ExamPriorityTopic[];
+}
+
+export interface ExamRubricDocumentSummary {
+  id: string;
+  title: string;
+  filename: string;
+  kind: DocumentKind;
+  mimeType: string | null;
+  appUrl: string;
+}
+
+export interface ExamDetail extends ExamReadinessSummary {
+  rubricNotes: string | null;
+  rubricDocumentId: string | null;
+  rubricDocument: ExamRubricDocumentSummary | null;
+  topics: ExamSyllabusTopicDetail[];
+  deepLinks: AiTutorDeepLinks;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExamListResponse {
+  exams: ExamDetail[];
+}
+
 export interface GrowthSummaryResponse {
   windowDays: number;
   totals: {
@@ -516,6 +594,7 @@ export interface GrowthSummaryResponse {
   availableTags: GrowthTagSummary[];
   topicMastery: TopicMasterySummary[];
   weakTopics: string[];
+  upcomingExams?: ExamReadinessSummary[];
 }
 
 export interface OAuthAuthorizeInfoResponse {
@@ -578,6 +657,49 @@ export function buildFlashcardCoachDeepLinks(input: {
     ? ` What I thought: "${input.userNote}".`
     : "";
   const prompt = `Use the Bonsai MCP to read flashcard deck ${input.documentId} ("${input.deckTitle}"), look at card ${input.cardId}${reasonPart}.${notePart} Explain the underlying concept clearly, point out where my mental model is off, and give me 2 quick check-for-understanding questions.`;
+  const encoded = encodeURIComponent(prompt);
+  return {
+    prompt,
+    claudeUrl: `https://claude.ai/new?q=${encoded}`,
+    chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
+  };
+}
+
+export function buildExamStudyDeepLinks(input: {
+  examId: string;
+  examTitle: string;
+  spaceName: string;
+  daysUntilExam: number | null;
+  rubricDocumentId?: string | null;
+  topPriorities: ReadonlyArray<{
+    title: string;
+    potentialMarksGain: number | null;
+    status: ExamTopicStatus;
+  }>;
+}): AiTutorDeepLinks {
+  const countdown =
+    input.daysUntilExam === null
+      ? ""
+      : input.daysUntilExam === 0
+        ? " (today)"
+        : input.daysUntilExam > 0
+          ? ` (in ${input.daysUntilExam} ${input.daysUntilExam === 1 ? "day" : "days"})`
+          : "";
+  const rubricFilePart = input.rubricDocumentId
+    ? ` Also call read_file for the attached rubric document ${input.rubricDocumentId}.`
+    : "";
+  const priorityPart =
+    input.topPriorities.length > 0
+      ? ` Prioritize my highest mark-gain topics: ${input.topPriorities
+          .slice(0, 3)
+          .map((p) =>
+            p.potentialMarksGain !== null
+              ? `${p.title} (+${p.potentialMarksGain} marks)`
+              : `${p.title} (${p.status})`,
+          )
+          .join(", ")}.`
+      : "";
+  const prompt = `Use the Bonsai MCP to call get_exam for exam ${input.examId} ("${input.examTitle}" in ${input.spaceName}${countdown}) and get_space_context for "${input.spaceName}".${rubricFilePart} Review the exam rubric and syllabus, identify where I can gain the most marks, and generate a rubric-aligned practice quiz targeting my weakest/unpracticed topics.${priorityPart}`;
   const encoded = encodeURIComponent(prompt);
   return {
     prompt,

@@ -18,6 +18,9 @@ import {
   type DocumentVersionList,
   type DocumentVisibility,
   type DueFlashcardsResponse,
+  type ExamDetail,
+  type ExamListResponse,
+  type ExamStatus,
   type FlashcardMissReason,
   type FlashcardRating,
   type FolderList,
@@ -119,6 +122,9 @@ export const documentKeys = {
   apiKeys: () => ["api-keys"] as const,
   oauthTokens: () => ["oauth-tokens"] as const,
   folders: () => ["folders"] as const,
+  exams: (spaceId?: string) =>
+    spaceId ? (["exams", spaceId] as const) : (["exams"] as const),
+  examDetail: (examId: string) => ["exams", "detail", examId] as const,
   lists: () => [...documentKeys.all, "list"] as const,
   list: (
     search: string,
@@ -962,5 +968,133 @@ export function getDueFlashcards(
   const qs = params.toString();
   return apiFetch<DueFlashcardsResponse>(`/v1/decks/due${qs ? `?${qs}` : ""}`, {
     signal,
+  });
+}
+
+// --- Space Exams, Rubrics & Syllabus Checklists ---
+
+export function listExams(
+  filters?: { spaceId?: string; status?: ExamStatus },
+  signal?: AbortSignal,
+): Promise<ExamListResponse> {
+  const params = new URLSearchParams();
+  if (filters?.spaceId) params.set("spaceId", filters.spaceId);
+  if (filters?.status) params.set("status", filters.status);
+  const qs = params.toString();
+  return apiFetch<ExamListResponse>(`/v1/exams${qs ? `?${qs}` : ""}`, {
+    signal,
+  });
+}
+
+export function getExam(
+  examId: string,
+  signal?: AbortSignal,
+): Promise<ExamDetail> {
+  return apiFetch<ExamDetail>(`/v1/exams/${examId}`, { signal });
+}
+
+export function createExam(input: {
+  spaceId: string;
+  title: string;
+  examDate?: string | null;
+  totalMarks?: number | null;
+  weightPercent?: number | null;
+  rubricNotes?: string | null;
+  rubricDocumentId?: string | null;
+  status?: ExamStatus;
+  topics?: Array<{
+    title: string;
+    description?: string | null;
+    marksWeight?: number | null;
+    isCovered?: boolean;
+  }>;
+}): Promise<ExamDetail> {
+  return apiFetch<ExamDetail>("/v1/exams", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateExam(
+  examId: string,
+  input: {
+    title?: string;
+    examDate?: string | null;
+    totalMarks?: number | null;
+    weightPercent?: number | null;
+    rubricNotes?: string | null;
+    rubricDocumentId?: string | null;
+    status?: ExamStatus;
+    addTopics?: Array<{
+      title: string;
+      description?: string | null;
+      marksWeight?: number | null;
+      isCovered?: boolean;
+    }>;
+    updateTopics?: Array<{
+      id: string;
+      title?: string;
+      description?: string | null;
+      marksWeight?: number | null;
+      isCovered?: boolean;
+      sortOrder?: number;
+    }>;
+    removeTopicIds?: string[];
+  },
+): Promise<ExamDetail> {
+  return apiFetch<ExamDetail>(`/v1/exams/${examId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteExam(examId: string): Promise<void> {
+  return apiFetch<void>(`/v1/exams/${examId}`, {
+    method: "DELETE",
+  });
+}
+
+export function addExamTopic(
+  examId: string,
+  input: {
+    title: string;
+    description?: string | null;
+    marksWeight?: number | null;
+    isCovered?: boolean;
+  },
+): Promise<ExamDetail> {
+  return apiFetch<ExamDetail>(`/v1/exams/${examId}/topics`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateExamTopic(
+  examId: string,
+  topicId: string,
+  input: {
+    title?: string;
+    description?: string | null;
+    marksWeight?: number | null;
+    isCovered?: boolean;
+    sortOrder?: number;
+  },
+): Promise<ExamDetail> {
+  return apiFetch<ExamDetail>(`/v1/exams/${examId}/topics/${topicId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteExamTopic(
+  examId: string,
+  topicId: string,
+): Promise<ExamDetail> {
+  return apiFetch<ExamDetail>(`/v1/exams/${examId}/topics/${topicId}`, {
+    method: "DELETE",
   });
 }

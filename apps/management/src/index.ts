@@ -910,6 +910,152 @@ async function route(
     });
   }
 
+  if (path === "/v1/exams") {
+    if (method === "GET") {
+      const spaceId =
+        url.searchParams.get("spaceId") ??
+        url.searchParams.get("folderId") ??
+        undefined;
+      const status = url.searchParams.get("status") ?? undefined;
+      return json(
+        await core.listExams(coreCtx, {
+          spaceId,
+          status: status as "upcoming" | "completed" | "archived" | undefined,
+        }),
+      );
+    }
+    if (method === "POST") {
+      const body = await readJson(request);
+      checkFields(body, [
+        "spaceId",
+        "folderId",
+        "title",
+        "examDate",
+        "totalMarks",
+        "weightPercent",
+        "rubricNotes",
+        "rubricDocumentId",
+        "status",
+        "topics",
+      ]);
+      const exam = await core.createExam(coreCtx, {
+        spaceId: body.spaceId,
+        folderId: body.folderId,
+        title: body.title,
+        examDate: body.examDate,
+        totalMarks: body.totalMarks,
+        weightPercent: body.weightPercent,
+        rubricNotes: body.rubricNotes,
+        rubricDocumentId: body.rubricDocumentId,
+        status: body.status,
+        topics: body.topics,
+      });
+      return json(exam, 201, { Location: `/v1/exams/${exam.id}` });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
+  }
+
+  const examTopicMatch = /^\/v1\/exams\/([^/]+)\/topics\/([^/]+)$/.exec(path);
+  if (examTopicMatch) {
+    const [, examId, topicId] = examTopicMatch;
+    if (method === "PATCH") {
+      const body = await readJson(request);
+      checkFields(body, [
+        "title",
+        "description",
+        "marksWeight",
+        "isCovered",
+        "sortOrder",
+      ]);
+      const updated = await core.updateExamTopic(coreCtx, examId, topicId, {
+        title: body.title,
+        description: body.description,
+        marksWeight: body.marksWeight,
+        isCovered: body.isCovered,
+        sortOrder: body.sortOrder,
+      });
+      return json(updated);
+    }
+    if (method === "DELETE") {
+      const updated = await core.deleteExamTopic(coreCtx, examId, topicId);
+      return json(updated);
+    }
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "PATCH, DELETE" },
+    });
+  }
+
+  const examTopicsCollectionMatch = /^\/v1\/exams\/([^/]+)\/topics$/.exec(
+    path,
+  );
+  if (examTopicsCollectionMatch) {
+    const [, examId] = examTopicsCollectionMatch;
+    if (method === "POST") {
+      const body = await readJson(request);
+      checkFields(body, [
+        "title",
+        "description",
+        "marksWeight",
+        "isCovered",
+        "sortOrder",
+      ]);
+      const updated = await core.addExamTopic(coreCtx, examId, {
+        title: body.title,
+        description: body.description,
+        marksWeight: body.marksWeight,
+        isCovered: body.isCovered,
+        sortOrder: body.sortOrder,
+      });
+      return json(updated, 201);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
+  const examMatch = /^\/v1\/exams\/([^/]+)$/.exec(path);
+  if (examMatch) {
+    const [, examId] = examMatch;
+    if (method === "GET") {
+      return json(await core.getExam(coreCtx, examId));
+    }
+    if (method === "PATCH") {
+      const body = await readJson(request);
+      checkFields(body, [
+        "title",
+        "examDate",
+        "totalMarks",
+        "weightPercent",
+        "rubricNotes",
+        "rubricDocumentId",
+        "status",
+        "addTopics",
+        "updateTopics",
+        "removeTopicIds",
+      ]);
+      const updated = await core.updateExam(coreCtx, examId, {
+        title: body.title,
+        examDate: body.examDate,
+        totalMarks: body.totalMarks,
+        weightPercent: body.weightPercent,
+        rubricNotes: body.rubricNotes,
+        rubricDocumentId: body.rubricDocumentId,
+        status: body.status,
+        addTopics: body.addTopics,
+        updateTopics: body.updateTopics,
+        removeTopicIds: body.removeTopicIds,
+      });
+      return json(updated);
+    }
+    if (method === "DELETE") {
+      await core.deleteExam(coreCtx, examId);
+      return new Response(null, { status: 204 });
+    }
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "GET, PATCH, DELETE" },
+    });
+  }
+
   if (path === "/v1/files") {
     if (method === "POST") {
       const contentType = (request.headers.get("content-type") ?? "").toLowerCase();

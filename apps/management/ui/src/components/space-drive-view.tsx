@@ -29,6 +29,7 @@ import type {
   FolderRecord,
 } from "../../../../../packages/contracts/src/index";
 import { MiniFilePreview } from "@/components/mini-file-preview";
+import { SpaceExamsPanel } from "@/components/space-exams-panel";
 import { SpaceIcon } from "@/components/space-icon";
 import { Button } from "@/components/ui/button";
 import {
@@ -669,6 +670,15 @@ export const SpaceDriveView = memo(function SpaceDriveView({
             </div>
           </div>
         </header>
+
+        {/* Space Exams & Syllabus Checklist (shown at Space root) */}
+        {currentFolderId === space.id ? (
+          <SpaceExamsPanel
+            spaceId={space.id}
+            spaceName={space.name}
+            canFetch={canFetch}
+          />
+        ) : null}
 
         {/* Subfolders Section */}
         {directSubfolders.length > 0 ? (

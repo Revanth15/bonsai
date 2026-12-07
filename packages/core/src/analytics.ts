@@ -17,6 +17,7 @@ import * as store from "../../storage/src/index";
 import { assertPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
 import { assertFeatureEnabled } from "./entitlements";
+import { listExams, toExamReadinessSummary } from "./exams";
 import { createQuiz, loadPinnedQuizVersion } from "./quizzes";
 import { validateSubject, validateUuid } from "./validation";
 
@@ -928,6 +929,15 @@ export async function getGrowthSummary(
     .slice(0, 5)
     .map((t) => t.topic);
 
+  const upcomingExamsList = await listExams(ctx, { status: "upcoming" });
+  const upcomingExams = upcomingExamsList.exams
+    .filter((exam) =>
+      subject
+        ? exam.spaceName.toLowerCase() === subject.toLowerCase()
+        : true,
+    )
+    .map(toExamReadinessSummary);
+
   return {
     windowDays: days,
     totals: {
@@ -947,5 +957,6 @@ export async function getGrowthSummary(
     availableTags,
     topicMastery,
     weakTopics,
+    upcomingExams,
   };
 }
