@@ -181,6 +181,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
     FlashcardMissReason[]
   >([]);
   const [missNote, setMissNote] = useState("");
+  const [missPanelOpen, setMissPanelOpen] = useState(false);
   const [showNoteInput, setShowNoteInput] = useState(false);
   const [sessionCounts, setSessionCounts] = useState<Record<FlashcardRating, number>>({
     again: 0,
@@ -390,6 +391,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
       setHintShown(false);
       setSelectedMissReasons([]);
       setMissNote("");
+      setMissPanelOpen(false);
       setShowNoteInput(false);
     },
     [currentCard, hasRevealed, reviewMutation, selectedMissReasons, missNote],
@@ -866,76 +868,113 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                   </Button>
                 ) : (
                   <>
-                    {/* Optional Multi-Select Miss Reasons & Note */}
-                    <div className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-surface/70 px-3.5 py-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11.5px] font-medium text-muted-foreground">
-                          Missed it? Tag why{" "}
-                          <span className="text-muted-foreground/70">(select all that apply)</span>
-                        </span>
-                        {!showNoteInput ? (
-                          <button
-                            type="button"
-                            onClick={() => setShowNoteInput(true)}
-                            className="cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-secondary transition-colors hover:text-foreground"
-                          >
-                            + Add note
-                          </button>
+                    {/* Collapsible Optional Multi-Select Miss Reasons & Note */}
+                    {!missPanelOpen ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setMissPanelOpen(true)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 text-[11.5px] font-medium text-secondary transition-colors hover:border-border-hover hover:text-foreground"
+                        >
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                          <span>
+                            {selectedMissReasons.length > 0 || missNote.trim()
+                              ? `Tagged (${selectedMissReasons.length}${missNote.trim() ? " + note" : ""}) · Edit`
+                              : "Missed it? Tag why or add note"}
+                          </span>
+                        </button>
+                        {currentProgress?.lastUserNote ? (
+                          <span className="line-clamp-1 text-[11.5px] text-secondary">
+                            <span className="font-medium text-amber-600 dark:text-amber-400">
+                              Previous note:
+                            </span>{" "}
+                            “{currentProgress.lastUserNote}”
+                          </span>
                         ) : null}
                       </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {MISS_REASON_OPTIONS.map((opt) => {
-                          const active = selectedMissReasons.includes(opt.value);
-                          return (
+                    ) : (
+                      <div className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-surface/70 px-3.5 py-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11.5px] font-medium text-muted-foreground">
+                            Missed it? Tag why{" "}
+                            <span className="text-muted-foreground/70">
+                              (select all that apply)
+                            </span>
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {!showNoteInput ? (
+                              <button
+                                type="button"
+                                onClick={() => setShowNoteInput(true)}
+                                className="cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-secondary transition-colors hover:text-foreground"
+                              >
+                                + Add note
+                              </button>
+                            ) : null}
                             <button
-                              key={opt.value}
                               type="button"
-                              aria-pressed={active}
-                              onClick={() => {
-                                setSelectedMissReasons((prev) => {
-                                  const next = prev.includes(opt.value)
-                                    ? prev.filter((r) => r !== opt.value)
-                                    : [...prev, opt.value];
-                                  if (
-                                    !prev.includes(opt.value) &&
-                                    opt.value !== "forgot"
-                                  ) {
-                                    setShowNoteInput(true);
-                                  }
-                                  return next;
-                                });
-                              }}
-                              className={cn(
-                                "cursor-pointer rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors",
-                                active
-                                  ? "border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                  : "border-border bg-background text-secondary hover:border-border-hover hover:text-foreground",
-                              )}
+                              aria-label="Close miss tag panel"
+                              onClick={() => setMissPanelOpen(false)}
+                              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
                             >
-                              {opt.label}
+                              <X className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
-                          );
-                        })}
-                      </div>
+                          </div>
+                        </div>
 
-                      {showNoteInput ? (
-                        <Input
-                          value={missNote}
-                          onChange={(e) => setMissNote(e.target.value)}
-                          maxLength={500}
-                          placeholder="What did you think? Saved so you can get better help when using AI"
-                          className="h-8.5 bg-background text-[12px]"
-                        />
-                      ) : currentProgress?.lastUserNote ? (
-                        <p className="m-0 text-[11.5px] text-secondary">
-                          <span className="font-medium text-amber-600 dark:text-amber-400">
-                            Previous note:
-                          </span>{" "}
-                          “{currentProgress.lastUserNote}”
-                        </p>
-                      ) : null}
-                    </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {MISS_REASON_OPTIONS.map((opt) => {
+                            const active = selectedMissReasons.includes(opt.value);
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => {
+                                  setSelectedMissReasons((prev) => {
+                                    const next = prev.includes(opt.value)
+                                      ? prev.filter((r) => r !== opt.value)
+                                      : [...prev, opt.value];
+                                    if (
+                                      !prev.includes(opt.value) &&
+                                      opt.value !== "forgot"
+                                    ) {
+                                      setShowNoteInput(true);
+                                    }
+                                    return next;
+                                  });
+                                }}
+                                className={cn(
+                                  "cursor-pointer rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors",
+                                  active
+                                    ? "border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                    : "border-border bg-background text-secondary hover:border-border-hover hover:text-foreground",
+                                )}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {showNoteInput ? (
+                          <Input
+                            value={missNote}
+                            onChange={(e) => setMissNote(e.target.value)}
+                            maxLength={500}
+                            placeholder="What did you think? Saved so you can get better help when using AI"
+                            className="h-8.5 bg-background text-[12px]"
+                          />
+                        ) : currentProgress?.lastUserNote ? (
+                          <p className="m-0 text-[11.5px] text-secondary">
+                            <span className="font-medium text-amber-600 dark:text-amber-400">
+                              Previous note:
+                            </span>{" "}
+                            “{currentProgress.lastUserNote}”
+                          </p>
+                        ) : null}
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {RATING_META.map((item) => (
