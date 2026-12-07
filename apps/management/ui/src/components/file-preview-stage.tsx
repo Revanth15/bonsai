@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -56,21 +55,22 @@ import {
   getFileCategory,
   getFileExtension,
 } from "@/lib/folder-tree";
+import { lazyWithRetry } from "@/lib/lazy-import";
 import { cn, formatBytes } from "@/lib/utils";
 
-const RichMarkdown = lazy(() =>
+const RichMarkdown = lazyWithRetry(() =>
   import("@/components/quiz/rich-content").then((m) => ({
     default: m.RichMarkdown,
   })),
 );
 
-const CodeBlock = lazy(() =>
+const CodeBlock = lazyWithRetry(() =>
   import("@/components/quiz/rich-content").then((m) => ({
     default: m.CodeBlock,
   })),
 );
 
-const InteractivePdfViewer = lazy(() =>
+const InteractivePdfViewer = lazyWithRetry(() =>
   import("@/components/interactive-pdf-viewer").then((m) => ({
     default: m.InteractivePdfViewer,
   })),

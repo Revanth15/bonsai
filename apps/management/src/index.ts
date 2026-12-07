@@ -2354,7 +2354,7 @@ export default {
       wrapped.headers.set("Referrer-Policy", "no-referrer");
       wrapped.headers.set(
         "Cache-Control",
-        wrapped.status !== 200
+        wrapped.status !== 200 && wrapped.status !== 304
           ? "no-store, no-transform"
           : (publicCacheControl ?? "public, max-age=31536000, immutable"),
       );

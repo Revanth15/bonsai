@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRight, Maximize2, X } from "lucide-react";
 import type {
@@ -15,14 +15,15 @@ import {
   mintDocumentViewerToken,
 } from "@/lib/api";
 import { getFileBadge } from "@/lib/folder-tree";
+import { lazyWithRetry } from "@/lib/lazy-import";
 import { cn } from "@/lib/utils";
 
-const QuizPlayer = lazy(() =>
+const QuizPlayer = lazyWithRetry(() =>
   import("@/components/quiz/quiz-player").then((m) => ({
     default: m.QuizPlayer,
   })),
 );
-const DeckPlayer = lazy(() =>
+const DeckPlayer = lazyWithRetry(() =>
   import("@/components/deck/deck-player").then((m) => ({
     default: m.DeckPlayer,
   })),

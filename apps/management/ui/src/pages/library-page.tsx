@@ -1,6 +1,5 @@
 import {
   Suspense,
-  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -48,25 +47,27 @@ import {
   RenameSpaceDialog,
 } from "@/components/space-dialogs";
 
-const SettingsPage = lazy(() =>
+import { lazyWithRetry } from "@/lib/lazy-import";
+
+const SettingsPage = lazyWithRetry(() =>
   import("@/components/settings-page").then((m) => ({
     default: m.SettingsPage,
   })),
 );
-const ShareDialog = lazy(() =>
+const ShareDialog = lazyWithRetry(() =>
   import("@/components/share-dialog").then((m) => ({ default: m.ShareDialog })),
 );
-const VersionHistoryDialog = lazy(() =>
+const VersionHistoryDialog = lazyWithRetry(() =>
   import("@/components/version-history-dialog").then((m) => ({
     default: m.VersionHistoryDialog,
   })),
 );
-const StudyInsights = lazy(() =>
+const StudyInsights = lazyWithRetry(() =>
   import("@/components/quiz/study-insights").then((m) => ({
     default: m.StudyInsights,
   })),
 );
-const DueReviewSession = lazy(() =>
+const DueReviewSession = lazyWithRetry(() =>
   import("@/components/deck/due-review-session").then((m) => ({
     default: m.DueReviewSession,
   })),

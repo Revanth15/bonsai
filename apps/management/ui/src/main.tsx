@@ -1,4 +1,4 @@
-import { StrictMode, Suspense, lazy, useCallback, useEffect } from "react";
+import { StrictMode, Suspense, useCallback, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   QueryClient,
@@ -7,8 +7,13 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import "sonner/dist/styles.css";
+import { AppErrorBoundary } from "@/components/app-error-boundary";
 import { LibraryPage } from "@/pages/library-page";
 import { documentKeys, getSession, signOut } from "@/lib/api";
+import {
+  installChunkLoadRecovery,
+  lazyWithRetry,
+} from "@/lib/lazy-import";
 import {
   parsePublicQuizId,
   parseSharedDocumentId,
@@ -16,20 +21,22 @@ import {
 } from "@/lib/router";
 import "./index.css";
 
-const AuthScreen = lazy(() =>
+installChunkLoadRecovery();
+
+const AuthScreen = lazyWithRetry(() =>
   import("@/components/auth-screen").then((m) => ({ default: m.AuthScreen })),
 );
-const OAuthConsentScreen = lazy(() =>
+const OAuthConsentScreen = lazyWithRetry(() =>
   import("@/components/oauth-consent-screen").then((m) => ({
     default: m.OAuthConsentScreen,
   })),
 );
-const PublicQuizPage = lazy(() =>
+const PublicQuizPage = lazyWithRetry(() =>
   import("@/pages/public-quiz-page").then((m) => ({
     default: m.PublicQuizPage,
   })),
 );
-const SharedDocumentPage = lazy(() =>
+const SharedDocumentPage = lazyWithRetry(() =>
   import("@/pages/shared-document-page").then((m) => ({
     default: m.SharedDocumentPage,
   })),
@@ -199,8 +206,10 @@ function App() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App />
-    </QueryClientProvider>
+    <AppErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>
+    </AppErrorBoundary>
   </StrictMode>,
 );

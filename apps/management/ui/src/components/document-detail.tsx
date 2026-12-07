@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Columns2 } from "lucide-react";
 import {
   Check,
@@ -44,12 +44,13 @@ import { FilePreviewStage } from "@/components/file-preview-stage";
 import { PreviewStage } from "@/components/preview-stage";
 import { SplitReferencePane } from "@/components/split-reference-pane";
 import { getFileBadge } from "@/lib/folder-tree";
-const QuizPlayer = lazy(() =>
+import { lazyWithRetry } from "@/lib/lazy-import";
+const QuizPlayer = lazyWithRetry(() =>
   import("@/components/quiz/quiz-player").then((m) => ({
     default: m.QuizPlayer,
   })),
 );
-const DeckPlayer = lazy(() =>
+const DeckPlayer = lazyWithRetry(() =>
   import("@/components/deck/deck-player").then((m) => ({
     default: m.DeckPlayer,
   })),
