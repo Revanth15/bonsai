@@ -28,7 +28,12 @@ import {
 } from "../../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CodeBlock, RichMarkdown } from "@/components/quiz/rich-content";
+import {
+  CodeBlock,
+  RichMarkdown,
+  hasMathSyntax,
+  preloadKatex,
+} from "@/components/quiz/rich-content";
 import {
   documentKeys,
   getDeck,
@@ -207,6 +212,18 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
 
   const data = deckQuery.data;
   const deck = data?.deck;
+  useEffect(() => {
+    if (!deck) return;
+    const hasMath = deck.cards.some(
+      (c) =>
+        hasMathSyntax(c.front) ||
+        hasMathSyntax(c.back) ||
+        (c.hint ? hasMathSyntax(c.hint) : false),
+    );
+    if (hasMath) {
+      void preloadKatex();
+    }
+  }, [deck]);
   const progressMap = data?.progress ?? {};
   const stats = data?.stats;
 
@@ -368,7 +385,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
 
   const handleRate = useCallback(
     (rating: FlashcardRating) => {
-      if (!currentCard || !hasRevealed || reviewMutation.isPending) return;
+      if (!currentCard || !hasRevealed) return;
       const ratedId = currentCard.id;
       const trimmedNote = missNote.trim() || null;
       reviewMutation.mutate({

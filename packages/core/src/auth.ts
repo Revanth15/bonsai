@@ -77,17 +77,109 @@ export function getAuthProvidersInfo(env: AuthEnvConfig): AuthProvidersInfo {
   };
 }
 
+const SESSION_EXPIRES_IN_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_UPDATE_AGE_MS = 24 * 60 * 60 * 1000;
+
+const sessionHmacKeyCache = new Map<string, Promise<CryptoKey>>();
+
+function getSessionHmacKey(secret: string): Promise<CryptoKey> {
+  let cached = sessionHmacKeyCache.get(secret);
+  if (!cached) {
+    cached = crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"],
+    );
+    sessionHmacKeyCache.set(secret, cached);
+  }
+  return cached;
+}
+
+function parseCookieMap(cookieHeader: string | null): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key && !out.has(key)) out.set(key, val);
+  }
+  return out;
+}
+
+/**
+ * Verifies Better Auth's signed `session_token` cookie (`encodeURIComponent(token + "." + base64Hmac)`)
+ * using WebCrypto HMAC-SHA256 without instantiating Better Auth or Kysely on hot API paths.
+ */
+async function extractVerifiedSessionToken(
+  request: Request,
+  secret: string,
+  isHttps: boolean,
+): Promise<string | null> {
+  const cookies = parseCookieMap(request.headers.get("cookie"));
+  const rawValue = isHttps
+    ? (cookies.get("__Secure-better-auth.session_token") ??
+      cookies.get("better-auth.session_token"))
+    : (cookies.get("better-auth.session_token") ??
+      cookies.get("__Secure-better-auth.session_token"));
+  if (!rawValue) return null;
+
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawValue);
+  } catch {
+    return null;
+  }
+
+  const lastDot = decoded.lastIndexOf(".");
+  if (lastDot <= 0 || lastDot === decoded.length - 1) return null;
+  const token = decoded.slice(0, lastDot);
+  const base64Sig = decoded.slice(lastDot + 1);
+  if (base64Sig.length !== 44 || !base64Sig.endsWith("=")) return null;
+
+  try {
+    const binStr = atob(base64Sig);
+    const sigBytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i += 1) {
+      sigBytes[i] = binStr.charCodeAt(i);
+    }
+    const key = await getSessionHmacKey(secret);
+    const valid = await crypto.subtle.verify(
+      { name: "HMAC", hash: "SHA-256" },
+      key,
+      sigBytes,
+      new TextEncoder().encode(token),
+    );
+    return valid ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseTimestampMs(raw: string | number): number {
+  if (typeof raw === "number") return raw;
+  const parsed = Date.parse(raw);
+  if (Number.isFinite(parsed)) return parsed;
+  const asNum = Number(raw);
+  return Number.isFinite(asNum) ? asNum : NaN;
+}
+
 export function createBetterAuth(options: {
   db: store.D1Queryable;
   env: AuthEnvConfig;
   requestUrl: URL;
   waitUntil?: (promise: Promise<unknown>) => void;
+  includeJwt?: boolean;
 }) {
   const baseUrl = resolveAuthBaseUrl(options.env, options.requestUrl);
   const secret = resolveAuthSecret(options.env, baseUrl);
   const isHttps = baseUrl.startsWith("https://");
   const googleClientId = options.env.GOOGLE_CLIENT_ID?.trim();
   const googleClientSecret = options.env.GOOGLE_CLIENT_SECRET?.trim();
+  const includeJwt = options.includeJwt ?? true;
 
   const trustedOrigins = new Set<string>([baseUrl, options.requestUrl.origin]);
 
@@ -136,6 +228,9 @@ export function createBetterAuth(options: {
       },
     },
     advanced: {
+      database: {
+        validateSchema: false,
+      },
       useSecureCookies: isHttps,
       defaultCookieAttributes: {
         httpOnly: true,
@@ -171,14 +266,18 @@ export function createBetterAuth(options: {
     },
     plugins: [
       organization(),
-      jwt({
-        jwks: {
-          keyPairConfig: {
-            alg: "EdDSA",
-            crv: "Ed25519",
-          },
-        },
-      }),
+      ...(includeJwt
+        ? [
+            jwt({
+              jwks: {
+                keyPairConfig: {
+                  alg: "EdDSA",
+                  crv: "Ed25519",
+                },
+              },
+            }),
+          ]
+        : []),
     ],
   });
 }
@@ -198,8 +297,15 @@ export async function resolveRequestAuth(options: {
   db: store.D1Queryable;
   env: AuthEnvConfig;
   waitUntil?: (promise: Promise<unknown>) => void;
+  skipEntitlements?: boolean;
 }): Promise<ResolvedRequestAuth> {
-  const { request, db, env, waitUntil } = options;
+  const {
+    request,
+    db,
+    env,
+    waitUntil,
+    skipEntitlements = false,
+  } = options;
   const providers = getAuthProvidersInfo(env);
   const authHeader = request.headers.get("authorization");
 
@@ -248,13 +354,17 @@ export async function resolveRequestAuth(options: {
       );
     }
 
-    const { entitlements } = await resolveWorkspaceEntitlements({
-      db,
-      kv: env.AUTH_KV,
-      workspaceId: activeWorkspace.id,
-      fallbackTier: activeWorkspace.planTier,
-      waitUntil,
-    });
+    const entitlements = skipEntitlements
+      ? resolveEntitlements(activeWorkspace.planTier)
+      : (
+          await resolveWorkspaceEntitlements({
+            db,
+            kv: env.AUTH_KV,
+            workspaceId: activeWorkspace.id,
+            fallbackTier: activeWorkspace.planTier,
+            waitUntil,
+          })
+        ).entitlements;
     activeWorkspace.planTier = entitlements.tier;
 
     return {
@@ -269,9 +379,16 @@ export async function resolveRequestAuth(options: {
   }
 
   const requestUrl = new URL(request.url);
-  const auth = createBetterAuth({ db, env, requestUrl, waitUntil });
-  const sessionData = await auth.api.getSession({ headers: request.headers });
-  if (!sessionData?.user || !sessionData?.session) {
+  const baseUrl = resolveAuthBaseUrl(env, requestUrl);
+  const secret = resolveAuthSecret(env, baseUrl);
+  const isHttps = baseUrl.startsWith("https://");
+
+  const verifiedToken = await extractVerifiedSessionToken(
+    request,
+    secret,
+    isHttps,
+  );
+  if (!verifiedToken) {
     return {
       authenticated: false,
       actor: null,
@@ -283,24 +400,78 @@ export async function resolveRequestAuth(options: {
     };
   }
 
+  const requestedWorkspaceId = request.headers
+    .get(WORKSPACE_ID_HEADER)
+    ?.trim();
+
+  // Overlap single-batch session+user+workspaces D1 read with KV entitlements
+  // when X-Workspace-Id is provided and entitlements are required.
+  const prefetchedEntitlementsPromise =
+    !skipEntitlements && requestedWorkspaceId
+      ? resolveWorkspaceEntitlements({
+          db,
+          kv: env.AUTH_KV,
+          workspaceId: requestedWorkspaceId,
+          waitUntil,
+        })
+      : null;
+
+  const { session: sessionRow, workspaces: initialWorkspaceRows } =
+    await store.getSessionUserAndWorkspacesByToken(db, verifiedToken);
+
+  const nowMs = Date.now();
+  if (
+    !sessionRow ||
+    !Number.isFinite(parseTimestampMs(sessionRow.expires_at)) ||
+    parseTimestampMs(sessionRow.expires_at) <= nowMs
+  ) {
+    return {
+      authenticated: false,
+      actor: null,
+      user: null,
+      activeWorkspace: null,
+      workspaces: [],
+      entitlements: resolveEntitlements("free"),
+      providers,
+    };
+  }
+
+  // Rolling 24h session refresh in the background so hot reads stay zero-write.
+  const updatedMs = parseTimestampMs(sessionRow.updated_at);
+  if (
+    Number.isFinite(updatedMs) &&
+    nowMs - updatedMs >= SESSION_UPDATE_AGE_MS
+  ) {
+    const refreshWork = store
+      .touchSessionExpiry(
+        db,
+        sessionRow.session_id,
+        new Date(nowMs + SESSION_EXPIRES_IN_MS).toISOString(),
+        new Date(nowMs).toISOString(),
+      )
+      .catch(() => undefined);
+    if (waitUntil) {
+      waitUntil(refreshWork);
+    } else {
+      await refreshWork;
+    }
+  }
+
   const user: UserProfile = {
-    id: sessionData.user.id,
-    email: sessionData.user.email,
-    name: sessionData.user.name,
-    image: sessionData.user.image ?? null,
-    emailVerified: Boolean(sessionData.user.emailVerified),
+    id: sessionRow.user_id,
+    email: sessionRow.email,
+    name: sessionRow.name,
+    image: sessionRow.image ?? null,
+    emailVerified: Boolean(sessionRow.email_verified),
   };
 
-  let workspaceRows = await store.listUserWorkspaces(db, user.id);
+  let workspaceRows = initialWorkspaceRows;
   if (workspaceRows.length === 0) {
     const personal = await ensurePersonalWorkspaceForUser(db, user);
     workspaceRows = [personal];
   }
   const workspaces = workspaceRows.map(toWorkspaceMembershipSummary);
 
-  const requestedWorkspaceId = request.headers
-    .get(WORKSPACE_ID_HEADER)
-    ?.trim();
   let activeWorkspace: WorkspaceMembershipSummary;
   if (requestedWorkspaceId) {
     const found = workspaces.find((ws) => ws.id === requestedWorkspaceId);
@@ -324,13 +495,19 @@ export async function resolveRequestAuth(options: {
     scopes: ["*"],
   };
 
-  const { entitlements } = await resolveWorkspaceEntitlements({
-    db,
-    kv: env.AUTH_KV,
-    workspaceId: activeWorkspace.id,
-    fallbackTier: activeWorkspace.planTier,
-    waitUntil,
-  });
+  const entitlements = skipEntitlements
+    ? resolveEntitlements(activeWorkspace.planTier)
+    : prefetchedEntitlementsPromise
+      ? (await prefetchedEntitlementsPromise).entitlements
+      : (
+          await resolveWorkspaceEntitlements({
+            db,
+            kv: env.AUTH_KV,
+            workspaceId: activeWorkspace.id,
+            fallbackTier: activeWorkspace.planTier,
+            waitUntil,
+          })
+        ).entitlements;
   activeWorkspace.planTier = entitlements.tier;
 
   return {

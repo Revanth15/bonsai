@@ -901,6 +901,13 @@ export async function replaceDeck(
     );
   }
 
+  await store.deleteOrphanedFlashcardReviewsForDocument(
+    ctx.db,
+    ctx.actor.workspaceId,
+    current.id,
+    nextDeck.cards.map((c) => c.id),
+  );
+
   const reviewRows = await store.listFlashcardReviewsForDocument(
     ctx.db,
     ctx.actor.workspaceId,

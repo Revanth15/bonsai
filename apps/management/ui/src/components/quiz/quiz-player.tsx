@@ -59,6 +59,8 @@ import {
   CodeBlock,
   RichMarkdown,
   SafeSvg,
+  hasMathSyntax,
+  preloadKatex,
 } from "@/components/quiz/rich-content";
 import {
   ApiClientError,
@@ -1519,14 +1521,26 @@ export function QuizPlayer({
 
   const quizQuery = useQuery({
     queryKey: documentKeys.quiz(doc.id),
-    queryFn: ({ signal }) => getQuizDocument(doc.id, undefined, signal),
-    enabled: !isPublic,
+    queryFn: async ({ signal }) => {
+      const res = await getQuizDocument(
+        doc.id,
+        { includeAttempts: true },
+        signal,
+      );
+      if (res.attempts) {
+        queryClient.setQueryData(documentKeys.attempts(doc.id), {
+          attempts: res.attempts,
+        });
+      }
+      return res;
+    },
+    enabled: !isPublic && !activeAttemptId,
   });
 
   const attemptsQuery = useQuery({
     queryKey: documentKeys.attempts(doc.id),
     queryFn: ({ signal }) => listAttempts(doc.id, signal),
-    enabled: !isPublic,
+    enabled: !isPublic && (Boolean(activeAttemptId) || !quizQuery.isPending),
   });
 
   const attemptDetailQuery = useQuery({
@@ -1541,6 +1555,13 @@ export function QuizPlayer({
     : (attemptDetailQuery.data ?? null);
   const activeAttempt =
     loadedAttempt && loadedAttempt.documentId === doc.id ? loadedAttempt : null;
+  useEffect(() => {
+    const targetQuiz = activeAttempt?.quiz ?? publicQuiz?.quiz ?? quizQuery.data?.quiz;
+    if (!targetQuiz) return;
+    if (hasMathSyntax(JSON.stringify(targetQuiz))) {
+      void preloadKatex();
+    }
+  }, [activeAttempt?.quiz, publicQuiz?.quiz, quizQuery.data?.quiz]);
   useEffect(() => {
     if (!activeAttempt) return;
     attemptVersionRef.current = activeAttempt.version;

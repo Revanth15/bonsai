@@ -25,6 +25,7 @@ import { checksum } from "../../contracts/src/http";
 import * as store from "../../storage/src/index";
 import { assertPermission, hasPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
+import { toAttemptSummary } from "./attempts";
 import { toDocumentMetadata } from "./documents";
 import { gradeQuizAttempt } from "./quiz-grader";
 import {
@@ -513,15 +514,28 @@ export async function getQuizDocument(
   options: {
     mode?: "practice" | "exam" | "author";
     version?: number;
+    includeAttempts?: boolean;
   } = {},
 ): Promise<QuizDocumentResponse> {
   assertPermission(ctx.actor, "documents:read");
   const id = validateUuid(documentIdInput);
-  const doc = await store.getDocumentMetadata(
-    ctx.db,
-    ctx.actor.workspaceId,
-    id,
+  const shouldLoadAttempts = Boolean(
+    options.includeAttempts &&
+      ctx.actor.userId &&
+      hasPermission(ctx.actor, "attempts:read"),
   );
+
+  const [doc, attemptRows] = await Promise.all([
+    store.getDocumentMetadata(ctx.db, ctx.actor.workspaceId, id),
+    shouldLoadAttempts
+      ? store.listQuizAttempts(ctx.db, {
+          workspaceId: ctx.actor.workspaceId,
+          userId: ctx.actor.userId!,
+          documentId: id,
+          limit: 25,
+        })
+      : Promise.resolve(null),
+  ]);
   if (!doc) {
     throw new ApiError(404, "NOT_FOUND", "Document not found.");
   }
@@ -549,6 +563,9 @@ export async function getQuizDocument(
     document: toDocumentMetadata(doc, ctx.contentBaseUrl, ctx.appBaseUrl),
     quiz: payload,
     solutionsStripped: shouldStrip,
+    ...(attemptRows !== null
+      ? { attempts: attemptRows.map(toAttemptSummary) }
+      : {}),
   };
 }
 

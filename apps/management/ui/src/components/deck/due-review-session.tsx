@@ -199,7 +199,7 @@ export function DueReviewSession({
 
   const handleRate = useCallback(
     (rating: FlashcardRating) => {
-      if (!currentItem || !hasRevealed || reviewMutation.isPending) return;
+      if (!currentItem || !hasRevealed) return;
       const trimmedNote = missNote.trim() || null;
       reviewMutation.mutate({
         documentId: currentItem.documentId,

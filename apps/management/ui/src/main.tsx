@@ -126,6 +126,12 @@ function App() {
 
   const handleSignOut = useCallback(async () => {
     writeAuthHint(false);
+    try {
+      window.localStorage.removeItem("bonsai:last-workspace-id");
+      window.localStorage.removeItem("bonsai:last-active-space");
+    } catch {
+      // Ignore storage errors.
+    }
     await signOut();
     qc.removeQueries({
       predicate: (query) => query.queryKey[0] !== "session",

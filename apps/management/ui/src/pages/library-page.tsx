@@ -116,7 +116,6 @@ import {
   getDocument,
   getDueFlashcards,
   getQuizDocument,
-  listAttempts,
   listDocumentStates,
   listDocuments,
   listFolders,
@@ -284,7 +283,21 @@ export function LibraryPage({
   const [deleteStateTarget, setDeleteStateTarget] =
     useState<DocumentStateSummary | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
-  const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
+  const [activeSpaceId, setActiveSpaceId] = useState<string | null>(() => {
+    if (route.kind === "drive") return route.spaceId;
+    try {
+      const wsId =
+        session?.activeWorkspace?.id ??
+        window.localStorage.getItem("bonsai:last-workspace-id");
+      if (wsId) {
+        const saved = window.localStorage.getItem(`bonsai:active-space:${wsId}`);
+        if (saved) return saved;
+      }
+      return window.localStorage.getItem("bonsai:last-active-space") || null;
+    } catch {
+      return null;
+    }
+  });
   const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
   const [createSubfolderParentId, setCreateSubfolderParentId] = useState<
     string | null
@@ -379,29 +392,43 @@ export function LibraryPage({
   useEffect(() => {
     if (!workspaceId) return;
     try {
-      const saved = window.localStorage.getItem(
-        `bonsai:active-space:${workspaceId}`,
-      );
-      setActiveSpaceId(saved || null);
+      window.localStorage.setItem("bonsai:last-workspace-id", workspaceId);
+      if (route.kind === "drive") return;
+      const saved =
+        window.localStorage.getItem(`bonsai:active-space:${workspaceId}`) ||
+        null;
+      setActiveSpaceId((prev) => (prev === saved ? prev : saved));
+      if (saved) {
+        window.localStorage.setItem("bonsai:last-active-space", saved);
+      } else {
+        window.localStorage.removeItem("bonsai:last-active-space");
+      }
     } catch {
       setActiveSpaceId(null);
     }
-  }, [workspaceId]);
+  }, [workspaceId, route.kind]);
 
   const handleSelectSpace = useCallback(
     (spaceId: string | null) => {
       setActiveSpaceId(spaceId);
-      if (workspaceId && !isTempSpaceId(spaceId)) {
+      if (!isTempSpaceId(spaceId)) {
         try {
           if (spaceId) {
-            window.localStorage.setItem(
-              `bonsai:active-space:${workspaceId}`,
-              spaceId,
-            );
+            window.localStorage.setItem("bonsai:last-active-space", spaceId);
           } else {
-            window.localStorage.removeItem(
-              `bonsai:active-space:${workspaceId}`,
-            );
+            window.localStorage.removeItem("bonsai:last-active-space");
+          }
+          if (workspaceId) {
+            if (spaceId) {
+              window.localStorage.setItem(
+                `bonsai:active-space:${workspaceId}`,
+                spaceId,
+              );
+            } else {
+              window.localStorage.removeItem(
+                `bonsai:active-space:${workspaceId}`,
+              );
+            }
           }
         } catch {
           // Ignore storage errors.
@@ -477,25 +504,55 @@ export function LibraryPage({
     refetchIntervalInBackground: false,
   });
 
-  // Warm the first few Spaces in the background so switching or dropping into a
-  // Space feels instant on touch devices (where hover prefetch doesn't fire).
+  // Defer background Space warmups until the active sidebar list is loaded and the
+  // browser is idle (and skip on document routes so they never contend with opening a quiz/deck).
+  const hasActiveListData = Boolean(listQuery.data);
+  const isDocumentRoute = route.kind === "document";
   useEffect(() => {
-    if (!canFetch || debouncedSearch || spaces.length === 0) return;
-    const warmIds = [null, ...spaces.slice(0, 6).map((s) => s.id)];
-    for (const spaceId of warmIds) {
-      if (spaceId === activeSpaceId || isTempSpaceId(spaceId)) continue;
-      void queryClient.prefetchInfiniteQuery({
-        queryKey: documentKeys.list("", spaceId, Boolean(spaceId)),
-        queryFn: ({ pageParam, signal }) =>
-          listDocuments("", pageParam, signal, spaceId, {
-            includeSubfolders: Boolean(spaceId),
-          }),
-        initialPageParam: null as string | null,
-        getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-        staleTime: 60_000,
-      });
+    if (
+      !canFetch ||
+      !hasActiveListData ||
+      isDocumentRoute ||
+      debouncedSearch ||
+      spaces.length === 0
+    ) {
+      return;
     }
-  }, [canFetch, debouncedSearch, spaces, activeSpaceId, queryClient]);
+    const runWarmup = () => {
+      const warmIds = [null, ...spaces.slice(0, 6).map((s) => s.id)];
+      for (const spaceId of warmIds) {
+        if (spaceId === activeSpaceId || isTempSpaceId(spaceId)) continue;
+        void queryClient.prefetchInfiniteQuery({
+          queryKey: documentKeys.list("", spaceId, Boolean(spaceId)),
+          queryFn: ({ pageParam, signal }) =>
+            listDocuments("", pageParam, signal, spaceId, {
+              includeSubfolders: Boolean(spaceId),
+            }),
+          initialPageParam: null as string | null,
+          getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+          staleTime: 60_000,
+        });
+      }
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      const id = w.requestIdleCallback(runWarmup, { timeout: 1000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(runWarmup, 300);
+    return () => window.clearTimeout(timer);
+  }, [
+    canFetch,
+    hasActiveListData,
+    isDocumentRoute,
+    debouncedSearch,
+    spaces,
+    activeSpaceId,
+    queryClient,
+  ]);
 
   const documents = useMemo(
     () => listQuery.data?.pages.flatMap((page) => page.documents) ?? [],
@@ -527,16 +584,25 @@ export function LibraryPage({
     if (!canFetch || !selectedId) return;
     if (selectedKind === "quiz") {
       preloadQuizPlayerChunk();
-      void queryClient.prefetchQuery({
-        queryKey: documentKeys.quiz(selectedId),
-        queryFn: ({ signal }) => getQuizDocument(selectedId, undefined, signal),
-        staleTime: 60_000,
-      });
-      void queryClient.prefetchQuery({
-        queryKey: documentKeys.attempts(selectedId),
-        queryFn: ({ signal }) => listAttempts(selectedId, signal),
-        staleTime: 60_000,
-      });
+      if (!activeAttemptId) {
+        void queryClient.prefetchQuery({
+          queryKey: documentKeys.quiz(selectedId),
+          queryFn: async ({ signal }) => {
+            const res = await getQuizDocument(
+              selectedId,
+              { includeAttempts: true },
+              signal,
+            );
+            if (res.attempts) {
+              queryClient.setQueryData(documentKeys.attempts(selectedId), {
+                attempts: res.attempts,
+              });
+            }
+            return res;
+          },
+          staleTime: 60_000,
+        });
+      }
     } else if (selectedKind === "deck") {
       preloadDeckPlayerChunk();
       void queryClient.prefetchQuery({
@@ -545,7 +611,7 @@ export function LibraryPage({
         staleTime: 60_000,
       });
     }
-  }, [canFetch, selectedId, selectedKind, queryClient]);
+  }, [canFetch, selectedId, selectedKind, activeAttemptId, queryClient]);
 
   const statesQuery = useQuery({
     queryKey: documentKeys.states(selectedId ?? ""),
@@ -1797,7 +1863,18 @@ export function LibraryPage({
 
   const { refetch: refetchStates } = statesQuery;
 
-  const handlePrefetch = useCallback(
+  const hoverPrefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  useEffect(() => {
+    return () => {
+      if (hoverPrefetchTimerRef.current !== null) {
+        clearTimeout(hoverPrefetchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handlePrefetchImmediate = useCallback(
     (doc: DocumentMetadata) => {
       queryClient.setQueryData(documentKeys.detail(doc.id), doc);
       if (doc.kind === "html") {
@@ -1816,12 +1893,19 @@ export function LibraryPage({
         preloadQuizPlayerChunk();
         void queryClient.prefetchQuery({
           queryKey: documentKeys.quiz(doc.id),
-          queryFn: ({ signal }) => getQuizDocument(doc.id, undefined, signal),
-          staleTime: 60_000,
-        });
-        void queryClient.prefetchQuery({
-          queryKey: documentKeys.attempts(doc.id),
-          queryFn: ({ signal }) => listAttempts(doc.id, signal),
+          queryFn: async ({ signal }) => {
+            const res = await getQuizDocument(
+              doc.id,
+              { includeAttempts: true },
+              signal,
+            );
+            if (res.attempts) {
+              queryClient.setQueryData(documentKeys.attempts(doc.id), {
+                attempts: res.attempts,
+              });
+            }
+            return res;
+          },
           staleTime: 60_000,
         });
       } else if (doc.kind === "deck") {
@@ -1836,13 +1920,32 @@ export function LibraryPage({
     [queryClient],
   );
 
+  // Short hover-intent debounce prevents rapid mouse sweeps across the sidebar
+  // or Drive from firing bursts of unnecessary read requests.
+  const handlePrefetch = useCallback(
+    (doc: DocumentMetadata) => {
+      if (hoverPrefetchTimerRef.current !== null) {
+        clearTimeout(hoverPrefetchTimerRef.current);
+      }
+      hoverPrefetchTimerRef.current = setTimeout(() => {
+        hoverPrefetchTimerRef.current = null;
+        handlePrefetchImmediate(doc);
+      }, 90);
+    },
+    [handlePrefetchImmediate],
+  );
+
   const handleSelect = useCallback(
     (doc: DocumentMetadata) => {
-      handlePrefetch(doc);
+      if (hoverPrefetchTimerRef.current !== null) {
+        clearTimeout(hoverPrefetchTimerRef.current);
+        hoverPrefetchTimerRef.current = null;
+      }
+      handlePrefetchImmediate(doc);
       onNavigate({ kind: "document", documentId: doc.id });
       if (isMobile) setCollapsed(true);
     },
-    [handlePrefetch, onNavigate, isMobile, setCollapsed],
+    [handlePrefetchImmediate, onNavigate, isMobile, setCollapsed],
   );
 
   const handleOpenInsights = useCallback(() => {

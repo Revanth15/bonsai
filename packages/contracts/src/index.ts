@@ -427,6 +427,7 @@ export interface QuizDocumentResponse {
   document: DocumentMetadata;
   quiz: import("./quiz").QuizDocumentV1 | import("./quiz").PublicQuizDocumentV1;
   solutionsStripped: boolean;
+  attempts?: QuizAttemptSummary[];
 }
 
 export interface QuizAttemptSummary {

@@ -642,13 +642,22 @@ export function createQuiz(input: {
 
 export function getQuizDocument(
   id: string,
-  mode?: QuizMode,
+  options?: QuizMode | { mode?: QuizMode; includeAttempts?: boolean },
   signal?: AbortSignal,
 ): Promise<QuizDocumentResponse> {
-  const query = mode ? `?mode=${encodeURIComponent(mode)}` : "";
-  return apiFetch<QuizDocumentResponse>(`/v1/quizzes/${id}${query}`, {
-    signal,
-  });
+  const mode = typeof options === "string" ? options : options?.mode;
+  const includeAttempts =
+    typeof options === "object" && Boolean(options?.includeAttempts);
+  const params = new URLSearchParams();
+  if (mode) params.set("mode", mode);
+  if (includeAttempts) params.set("includeAttempts", "1");
+  const qs = params.toString();
+  return apiFetch<QuizDocumentResponse>(
+    `/v1/quizzes/${id}${qs ? `?${qs}` : ""}`,
+    {
+      signal,
+    },
+  );
 }
 
 export function getPublicQuizDocument(

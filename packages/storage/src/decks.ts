@@ -187,3 +187,59 @@ export async function resetFlashcardReviewsForDocument(
     .bind(workspaceId, userId, documentId)
     .run();
 }
+
+/**
+ * Removes review rows for cards that no longer exist in a deck after edit/patch
+ * so SQL-only due summaries (`question_count` vs `flashcard_reviews`) stay exact.
+ */
+export async function deleteOrphanedFlashcardReviewsForDocument(
+  db: D1Queryable,
+  workspaceId: string,
+  documentId: string,
+  validCardIds: readonly string[],
+): Promise<void> {
+  if (validCardIds.length === 0) {
+    await db
+      .prepare(
+        `DELETE FROM flashcard_reviews WHERE workspace_id = ? AND document_id = ?`,
+      )
+      .bind(workspaceId, documentId)
+      .run();
+    return;
+  }
+  // D1 supports up to 100 bound parameters per statement; for large decks (>95 cards),
+  // read distinct reviewed card_ids and delete only the missing ones.
+  if (validCardIds.length <= 95) {
+    const placeholders = validCardIds.map(() => "?").join(",");
+    await db
+      .prepare(
+        `DELETE FROM flashcard_reviews
+         WHERE workspace_id = ? AND document_id = ? AND card_id NOT IN (${placeholders})`,
+      )
+      .bind(workspaceId, documentId, ...validCardIds)
+      .run();
+    return;
+  }
+  const validSet = new Set(validCardIds);
+  const existing = await db
+    .prepare(
+      `SELECT DISTINCT card_id FROM flashcard_reviews WHERE workspace_id = ? AND document_id = ?`,
+    )
+    .bind(workspaceId, documentId)
+    .all<{ card_id: string }>();
+  const orphaned = (existing.results ?? [])
+    .map((r) => r.card_id)
+    .filter((id) => !validSet.has(id));
+  if (orphaned.length === 0) return;
+  for (let i = 0; i < orphaned.length; i += 95) {
+    const chunk = orphaned.slice(i, i + 95);
+    const placeholders = chunk.map(() => "?").join(",");
+    await db
+      .prepare(
+        `DELETE FROM flashcard_reviews
+         WHERE workspace_id = ? AND document_id = ? AND card_id IN (${placeholders})`,
+      )
+      .bind(workspaceId, documentId, ...chunk)
+      .run();
+  }
+}

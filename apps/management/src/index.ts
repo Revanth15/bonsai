@@ -834,11 +834,32 @@ async function route(
     }
   }
 
+  // Read-only study/navigation routes never enforce plan quotas or feature gates,
+  // so they can skip the extra KV/D1 entitlements lookup.
+  const skipEntitlements =
+    (method === "GET" &&
+      (path === "/v1/documents" ||
+        path === "/v1/folders" ||
+        path === "/v1/decks/due" ||
+        path === "/v1/attempts" ||
+        path === "/v1/exams" ||
+        /^\/v1\/documents\/[^/]+(\/content|\/text|\/states|\/versions|\/annotations)?$/.test(
+          path,
+        ) ||
+        /^\/v1\/quizzes\/[^/]+$/.test(path) ||
+        /^\/v1\/decks\/[^/]+$/.test(path) ||
+        /^\/v1\/attempts\/[^/]+(\/attachments\/[^/]+)?$/.test(path) ||
+        /^\/v1\/exams\/[^/]+$/.test(path))) ||
+    (method === "POST" &&
+      (/^\/v1\/documents\/[^/]+\/viewer-token$/.test(path) ||
+        /^\/v1\/decks\/[^/]+\/(review|reset)$/.test(path)));
+
   const resolvedAuth = await resolveRequestAuth({
     request,
     db,
     env,
     waitUntil,
+    skipEntitlements,
   });
   if (!resolvedAuth.authenticated || !resolvedAuth.actor) {
     throw new ApiError(
@@ -1879,9 +1900,13 @@ async function route(
         }
         version = Number(rawVer);
       }
+      const includeAttemptsParam = url.searchParams.get("includeAttempts");
+      const includeAttempts =
+        includeAttemptsParam === "1" || includeAttemptsParam === "true";
       const quizDoc = await core.getQuizDocument(coreCtx, quizId, {
         mode,
         version,
+        includeAttempts,
       });
       return json(quizDoc, 200, { ETag: `"${quizDoc.document.version}"` });
     }

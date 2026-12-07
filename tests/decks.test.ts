@@ -462,5 +462,37 @@ describe("Flashcard Decks HTTP API & MCP", () => {
       dueNow: 2,
       newCount: 2,
     });
+
+    // Removing the reviewed card c1 and adding a new card c5 must prune the orphaned
+    // flashcard_reviews row so SQL-only summaryOnly=1 stays 100% exact (3/3 new & due).
+    const editRes = await mgmtFetch(`/v1/decks/${created.document.id}`, {
+      method: "PATCH",
+      headers: {
+        Cookie: cookie,
+        Origin: origin,
+        "Content-Type": "application/json",
+        "If-Match": `"${created.document.version}"`,
+      },
+      body: JSON.stringify({
+        operations: [
+          { op: "remove_card", cardId: "c1" },
+          {
+            op: "add_card",
+            card: { id: "c5", front: "New card", back: "New answer" },
+          },
+        ],
+      }),
+    });
+    expect(editRes.status).toBe(200);
+
+    const summaryAfterEditRes = await mgmtFetch(
+      "/v1/decks/due?includeNew=true&summaryOnly=1",
+      { headers: { Cookie: cookie } },
+    );
+    expect(summaryAfterEditRes.status).toBe(200);
+    const summaryAfterEdit =
+      (await summaryAfterEditRes.json()) as DueFlashcardsResponse;
+    expect(summaryAfterEdit.totalDue).toBe(3);
+    expect(summaryAfterEdit.totalNew).toBe(3);
   });
 });

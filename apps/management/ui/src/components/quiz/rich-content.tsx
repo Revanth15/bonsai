@@ -1,11 +1,165 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react";
-import katex from "katex";
-import "katex/dist/katex.min.css";
-import { common, createLowlight } from "lowlight";
+import {
+  Fragment,
+  memo,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { Check, Code, Copy } from "kubai-icons-react/line";
 import { cn } from "@/lib/utils";
 
-const lowlight = createLowlight(common);
+type KatexModule = typeof import("katex").default;
+type LowlightInstance = ReturnType<typeof import("lowlight").createLowlight>;
+type HljsLanguageFn = Parameters<LowlightInstance["register"]>[1];
+
+let cachedKatex: KatexModule | null = null;
+let katexLoadPromise: Promise<KatexModule | null> | null = null;
+
+export function hasMathSyntax(text: string): boolean {
+  return text.includes("$") || text.includes("\\(");
+}
+
+export function preloadKatex(): Promise<KatexModule | null> {
+  if (cachedKatex) return Promise.resolve(cachedKatex);
+  if (!katexLoadPromise) {
+    katexLoadPromise = Promise.all([
+      import("katex"),
+      import("katex/dist/katex.min.css"),
+    ])
+      .then(([mod]) => {
+        cachedKatex = mod.default;
+        return cachedKatex;
+      })
+      .catch(() => {
+        katexLoadPromise = null;
+        return null;
+      });
+  }
+  return katexLoadPromise;
+}
+
+const LANGUAGE_ALIASES: Record<string, string> = {
+  py: "python",
+  python: "python",
+  js: "javascript",
+  javascript: "javascript",
+  jsx: "javascript",
+  ts: "typescript",
+  typescript: "typescript",
+  tsx: "typescript",
+  c: "c",
+  cpp: "cpp",
+  "c++": "cpp",
+  cs: "csharp",
+  csharp: "csharp",
+  java: "java",
+  go: "go",
+  rs: "rust",
+  rust: "rust",
+  sql: "sql",
+  bash: "bash",
+  sh: "bash",
+  shell: "bash",
+  zsh: "bash",
+  html: "xml",
+  xml: "xml",
+  css: "css",
+  scss: "scss",
+  json: "json",
+  yaml: "yaml",
+  yml: "yaml",
+  md: "markdown",
+  markdown: "markdown",
+  rb: "ruby",
+  ruby: "ruby",
+  php: "php",
+  swift: "swift",
+  kotlin: "kotlin",
+  r: "r",
+  graphql: "graphql",
+  diff: "diff",
+  dockerfile: "dockerfile",
+};
+
+const LANGUAGE_LOADERS: Record<
+  string,
+  () => Promise<{ default: HljsLanguageFn }>
+> = {
+  python: () => import("highlight.js/lib/languages/python"),
+  javascript: () => import("highlight.js/lib/languages/javascript"),
+  typescript: () => import("highlight.js/lib/languages/typescript"),
+  c: () => import("highlight.js/lib/languages/c"),
+  cpp: () => import("highlight.js/lib/languages/cpp"),
+  csharp: () => import("highlight.js/lib/languages/csharp"),
+  java: () => import("highlight.js/lib/languages/java"),
+  go: () => import("highlight.js/lib/languages/go"),
+  rust: () => import("highlight.js/lib/languages/rust"),
+  sql: () => import("highlight.js/lib/languages/sql"),
+  bash: () => import("highlight.js/lib/languages/bash"),
+  xml: () => import("highlight.js/lib/languages/xml"),
+  css: () => import("highlight.js/lib/languages/css"),
+  scss: () => import("highlight.js/lib/languages/scss"),
+  json: () => import("highlight.js/lib/languages/json"),
+  yaml: () => import("highlight.js/lib/languages/yaml"),
+  markdown: () => import("highlight.js/lib/languages/markdown"),
+  ruby: () => import("highlight.js/lib/languages/ruby"),
+  php: () => import("highlight.js/lib/languages/php"),
+  swift: () => import("highlight.js/lib/languages/swift"),
+  kotlin: () => import("highlight.js/lib/languages/kotlin"),
+  r: () => import("highlight.js/lib/languages/r"),
+  graphql: () => import("highlight.js/lib/languages/graphql"),
+  diff: () => import("highlight.js/lib/languages/diff"),
+  dockerfile: () => import("highlight.js/lib/languages/dockerfile"),
+};
+
+let cachedLowlight: LowlightInstance | null = null;
+let lowlightLoadPromise: Promise<LowlightInstance | null> | null = null;
+const registeredLanguages = new Set<string>();
+const languagePromises = new Map<string, Promise<boolean>>();
+
+async function getLowlightInstance(): Promise<LowlightInstance | null> {
+  if (cachedLowlight) return cachedLowlight;
+  if (!lowlightLoadPromise) {
+    lowlightLoadPromise = import("lowlight")
+      .then(({ createLowlight }) => {
+        cachedLowlight = createLowlight();
+        return cachedLowlight;
+      })
+      .catch(() => {
+        lowlightLoadPromise = null;
+        return null;
+      });
+  }
+  return lowlightLoadPromise;
+}
+
+async function ensureLanguageLoaded(
+  canonicalLang: string,
+): Promise<LowlightInstance | null> {
+  const instance = await getLowlightInstance();
+  if (!instance) return null;
+  if (registeredLanguages.has(canonicalLang)) return instance;
+  const loader = LANGUAGE_LOADERS[canonicalLang];
+  if (!loader) return null;
+
+  let pending = languagePromises.get(canonicalLang);
+  if (!pending) {
+    pending = loader()
+      .then((mod) => {
+        instance.register(canonicalLang, mod.default);
+        registeredLanguages.add(canonicalLang);
+        return true;
+      })
+      .catch(() => {
+        languagePromises.delete(canonicalLang);
+        return false;
+      });
+    languagePromises.set(canonicalLang, pending);
+  }
+  const ok = await pending;
+  return ok ? instance : null;
+}
 
 const LANGUAGE_LABELS: Record<string, string> = {
   py: "Python",
@@ -250,9 +404,27 @@ function KatexSpan({
   expr: string;
   displayMode?: boolean;
 }) {
+  const [katexLib, setKatexLib] = useState<KatexModule | null>(
+    () => cachedKatex,
+  );
+
+  useEffect(() => {
+    if (katexLib) return;
+    let cancelled = false;
+    void preloadKatex().then((loaded) => {
+      if (!cancelled && loaded) {
+        setKatexLib(() => loaded);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [katexLib]);
+
   const html = useMemo(() => {
+    if (!katexLib) return null;
     try {
-      return katex.renderToString(expr, {
+      return katexLib.renderToString(expr, {
         displayMode,
         throwOnError: false,
         trust: false,
@@ -261,7 +433,7 @@ function KatexSpan({
     } catch {
       return null;
     }
-  }, [expr, displayMode]);
+  }, [katexLib, expr, displayMode]);
 
   if (!html) {
     return (
@@ -397,38 +569,51 @@ export function CodeBlock({
     [content],
   );
 
-  const { highlightedNodes, resolvedLanguage } = useMemo(() => {
-    const rawLang = language?.trim().toLowerCase();
-    const isPlain =
-      rawLang === "text" || rawLang === "txt" || rawLang === "plaintext";
+  const rawLang = language?.trim().toLowerCase();
+  const isPlain =
+    !rawLang ||
+    rawLang === "text" ||
+    rawLang === "txt" ||
+    rawLang === "plaintext";
+  const canonicalLang = !isPlain ? LANGUAGE_ALIASES[rawLang] : undefined;
 
+  const [highlightTick, setHighlightTick] = useState(0);
+
+  useEffect(() => {
+    if (!canonicalLang) return;
+    if (cachedLowlight && registeredLanguages.has(canonicalLang)) return;
+    let cancelled = false;
+    void ensureLanguageLoaded(canonicalLang).then((instance) => {
+      if (!cancelled && instance) {
+        setHighlightTick((n) => n + 1);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canonicalLang]);
+
+  const { highlightedNodes, resolvedLanguage } = useMemo(() => {
     if (isPlain) {
       return {
         highlightedNodes: null as ReactNode[] | null,
-        resolvedLanguage: "plaintext",
+        resolvedLanguage: rawLang || undefined,
       };
     }
 
     try {
-      if (rawLang && lowlight.registered(rawLang)) {
-        const tree = lowlight.highlight(rawLang, normalizedContent);
+      if (
+        canonicalLang &&
+        cachedLowlight &&
+        registeredLanguages.has(canonicalLang)
+      ) {
+        const tree = cachedLowlight.highlight(canonicalLang, normalizedContent);
         return {
           highlightedNodes: renderHastNodes(
             tree.children as unknown as HastNode[],
             "hl",
           ),
           resolvedLanguage: rawLang,
-        };
-      }
-      if (!rawLang && normalizedContent.trim().length > 0) {
-        const auto = lowlight.highlightAuto(normalizedContent);
-        const detected = auto.data?.language;
-        return {
-          highlightedNodes: renderHastNodes(
-            auto.children as unknown as HastNode[],
-            "hl",
-          ),
-          resolvedLanguage: detected || undefined,
         };
       }
     } catch {
@@ -439,7 +624,7 @@ export function CodeBlock({
       highlightedNodes: null as ReactNode[] | null,
       resolvedLanguage: rawLang || undefined,
     };
-  }, [normalizedContent, language]);
+  }, [normalizedContent, isPlain, rawLang, canonicalLang, highlightTick]);
 
   const lineCount = useMemo(
     () => (normalizedContent ? normalizedContent.split("\n").length : 1),
@@ -519,7 +704,7 @@ export function CodeBlock({
   );
 }
 
-export function RichMarkdown({
+export const RichMarkdown = memo(function RichMarkdown({
   text,
   inline = false,
   className,
@@ -528,248 +713,254 @@ export function RichMarkdown({
   inline?: boolean;
   className?: string;
 }) {
-  if (inline) {
-    return (
-      <span className={className}>{renderInline(text, "inline")}</span>
-    );
-  }
-
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const blocks: ReactNode[] = [];
-  let i = 0;
-  let blockKey = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-    const trimmed = line.trim();
-
-    if (!trimmed) {
-      i += 1;
-      continue;
+  const rendered = useMemo<ReactNode>(() => {
+    if (inline) {
+      return renderInline(text, "inline");
     }
 
-    // Fenced code block
-    if (trimmed.startsWith("```")) {
-      const { language: lang, filename } = parseFenceMeta(trimmed.slice(3));
-      const codeLines: string[] = [];
-      i += 1;
-      while (i < lines.length && !lines[i].trim().startsWith("```")) {
-        codeLines.push(lines[i]);
+    const lines = text.replace(/\r\n/g, "\n").split("\n");
+    const blocks: ReactNode[] = [];
+    let i = 0;
+    let blockKey = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
         i += 1;
+        continue;
       }
-      if (i < lines.length) i += 1;
-      blocks.push(
-        <CodeBlock
-          key={`b-${blockKey++}`}
-          language={lang}
-          filename={filename}
-          content={codeLines.join("\n")}
-        />,
-      );
-      continue;
-    }
 
-    // Display math block $$ ... $$
-    if (trimmed.startsWith("$$")) {
-      if (trimmed.endsWith("$$") && trimmed.length > 4) {
+      // Fenced code block
+      if (trimmed.startsWith("```")) {
+        const { language: lang, filename } = parseFenceMeta(trimmed.slice(3));
+        const codeLines: string[] = [];
+        i += 1;
+        while (i < lines.length && !lines[i].trim().startsWith("```")) {
+          codeLines.push(lines[i]);
+          i += 1;
+        }
+        if (i < lines.length) i += 1;
+        blocks.push(
+          <CodeBlock
+            key={`b-${blockKey++}`}
+            language={lang}
+            filename={filename}
+            content={codeLines.join("\n")}
+          />,
+        );
+        continue;
+      }
+
+      // Display math block $$ ... $$
+      if (trimmed.startsWith("$$")) {
+        if (trimmed.endsWith("$$") && trimmed.length > 4) {
+          blocks.push(
+            <KatexSpan
+              key={`b-${blockKey++}`}
+              expr={trimmed.slice(2, -2).trim()}
+              displayMode
+            />,
+          );
+          i += 1;
+          continue;
+        }
+        const mathLines: string[] = [trimmed.slice(2)];
+        i += 1;
+        while (i < lines.length && !lines[i].trim().endsWith("$$")) {
+          mathLines.push(lines[i]);
+          i += 1;
+        }
+        if (i < lines.length) {
+          mathLines.push(lines[i].trim().slice(0, -2));
+          i += 1;
+        }
         blocks.push(
           <KatexSpan
             key={`b-${blockKey++}`}
-            expr={trimmed.slice(2, -2).trim()}
+            expr={mathLines.join("\n").trim()}
             displayMode
           />,
+        );
+        continue;
+      }
+
+      // Headings
+      const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+      if (headingMatch) {
+        const level = headingMatch[1].length;
+        const content = renderInline(headingMatch[2], `h-${blockKey}`);
+        const cls =
+          level === 1
+            ? "mt-3 mb-1.5 text-[16px] font-semibold text-foreground"
+            : level === 2
+              ? "mt-3 mb-1.5 text-[14.5px] font-semibold text-foreground"
+              : "mt-2.5 mb-1 text-[13.5px] font-semibold text-foreground";
+        blocks.push(
+          <div key={`b-${blockKey++}`} className={cls}>
+            {content}
+          </div>,
         );
         i += 1;
         continue;
       }
-      const mathLines: string[] = [trimmed.slice(2)];
-      i += 1;
-      while (i < lines.length && !lines[i].trim().endsWith("$$")) {
-        mathLines.push(lines[i]);
-        i += 1;
-      }
-      if (i < lines.length) {
-        mathLines.push(lines[i].trim().slice(0, -2));
-        i += 1;
-      }
-      blocks.push(
-        <KatexSpan
-          key={`b-${blockKey++}`}
-          expr={mathLines.join("\n").trim()}
-          displayMode
-        />,
-      );
-      continue;
-    }
 
-    // Headings
-    const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
-    if (headingMatch) {
-      const level = headingMatch[1].length;
-      const content = renderInline(headingMatch[2], `h-${blockKey}`);
-      const cls =
-        level === 1
-          ? "mt-3 mb-1.5 text-[16px] font-semibold text-foreground"
-          : level === 2
-            ? "mt-3 mb-1.5 text-[14.5px] font-semibold text-foreground"
-            : "mt-2.5 mb-1 text-[13.5px] font-semibold text-foreground";
-      blocks.push(
-        <div key={`b-${blockKey++}`} className={cls}>
-          {content}
-        </div>,
-      );
-      i += 1;
-      continue;
-    }
-
-    // Markdown table
-    if (
-      trimmed.includes("|") &&
-      i + 1 < lines.length &&
-      /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[i + 1])
-    ) {
-      const parseRow = (row: string) =>
-        row
-          .trim()
-          .replace(/^\|/, "")
-          .replace(/\|$/, "")
-          .split("|")
-          .map((c) => c.trim());
-      const headers = parseRow(lines[i]);
-      i += 2;
-      const bodyRows: string[][] = [];
-      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
-        bodyRows.push(parseRow(lines[i]));
-        i += 1;
-      }
-      blocks.push(
-        <div
-          key={`b-${blockKey++}`}
-          className="my-2 overflow-x-auto rounded-lg border border-border"
-        >
-          <table className="w-full border-collapse text-left text-[12.5px]">
-            <thead className="bg-surface">
-              <tr>
-                {headers.map((h, idx) => (
-                  <th
-                    key={idx}
-                    className="border-b border-border px-3 py-1.5 font-semibold text-foreground"
-                  >
-                    {renderInline(h, `th-${blockKey}-${idx}`)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {bodyRows.map((row, rIdx) => (
-                <tr
-                  key={rIdx}
-                  className="border-b border-border last:border-b-0"
-                >
-                  {row.map((cell, cIdx) => (
-                    <td
-                      key={cIdx}
-                      className="px-3 py-1.5 text-secondary"
+      // Markdown table
+      if (
+        trimmed.includes("|") &&
+        i + 1 < lines.length &&
+        /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[i + 1])
+      ) {
+        const parseRow = (row: string) =>
+          row
+            .trim()
+            .replace(/^\|/, "")
+            .replace(/\|$/, "")
+            .split("|")
+            .map((c) => c.trim());
+        const headers = parseRow(lines[i]);
+        i += 2;
+        const bodyRows: string[][] = [];
+        while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+          bodyRows.push(parseRow(lines[i]));
+          i += 1;
+        }
+        blocks.push(
+          <div
+            key={`b-${blockKey++}`}
+            className="my-2 overflow-x-auto rounded-lg border border-border"
+          >
+            <table className="w-full border-collapse text-left text-[12.5px]">
+              <thead className="bg-surface">
+                <tr>
+                  {headers.map((h, idx) => (
+                    <th
+                      key={idx}
+                      className="border-b border-border px-3 py-1.5 font-semibold text-foreground"
                     >
-                      {renderInline(cell, `td-${blockKey}-${rIdx}-${cIdx}`)}
-                    </td>
+                      {renderInline(h, `th-${blockKey}-${idx}`)}
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>,
-      );
-      continue;
-    }
+              </thead>
+              <tbody>
+                {bodyRows.map((row, rIdx) => (
+                  <tr
+                    key={rIdx}
+                    className="border-b border-border last:border-b-0"
+                  >
+                    {row.map((cell, cIdx) => (
+                      <td
+                        key={cIdx}
+                        className="px-3 py-1.5 text-secondary"
+                      >
+                        {renderInline(cell, `td-${blockKey}-${rIdx}-${cIdx}`)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>,
+        );
+        continue;
+      }
 
-    // Blockquote
-    if (trimmed.startsWith(">")) {
-      const quoteLines: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith(">")) {
-        quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
+      // Blockquote
+      if (trimmed.startsWith(">")) {
+        const quoteLines: string[] = [];
+        while (i < lines.length && lines[i].trim().startsWith(">")) {
+          quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
+          i += 1;
+        }
+        blocks.push(
+          <blockquote
+            key={`b-${blockKey++}`}
+            className="my-2 border-l-2 border-primary-border bg-surface-sub px-3 py-1.5 text-[13px] text-secondary"
+          >
+            {renderInline(quoteLines.join(" "), `bq-${blockKey}`)}
+          </blockquote>,
+        );
+        continue;
+      }
+
+      // Unordered list
+      if (/^[-*+]\s+/.test(trimmed)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+          items.push(lines[i].trim().replace(/^[-*+]\s+/, ""));
+          i += 1;
+        }
+        blocks.push(
+          <ul
+            key={`b-${blockKey++}`}
+            className="my-1.5 list-disc space-y-1 pl-5 text-[13.5px] leading-[1.6]"
+          >
+            {items.map((item, idx) => (
+              <li key={idx}>{renderInline(item, `ul-${blockKey}-${idx}`)}</li>
+            ))}
+          </ul>,
+        );
+        continue;
+      }
+
+      // Ordered list
+      if (/^\d+\.\s+/.test(trimmed)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
+          i += 1;
+        }
+        blocks.push(
+          <ol
+            key={`b-${blockKey++}`}
+            className="my-1.5 list-decimal space-y-1 pl-5 text-[13.5px] leading-[1.6]"
+          >
+            {items.map((item, idx) => (
+              <li key={idx}>{renderInline(item, `ol-${blockKey}-${idx}`)}</li>
+            ))}
+          </ol>,
+        );
+        continue;
+      }
+
+      // Paragraph
+      const paraLines: string[] = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() !== "" &&
+        !lines[i].trim().startsWith("```") &&
+        !lines[i].trim().startsWith("$$") &&
+        !/^#{1,4}\s+/.test(lines[i].trim()) &&
+        !lines[i].trim().startsWith(">") &&
+        !/^[-*+]\s+/.test(lines[i].trim()) &&
+        !/^\d+\.\s+/.test(lines[i].trim())
+      ) {
+        paraLines.push(lines[i]);
         i += 1;
       }
       blocks.push(
-        <blockquote
+        <p
           key={`b-${blockKey++}`}
-          className="my-2 border-l-2 border-primary-border bg-surface-sub px-3 py-1.5 text-[13px] text-secondary"
+          className="my-1.5 text-[13.5px] leading-[1.65] text-foreground first:mt-0 last:mb-0"
         >
-          {renderInline(quoteLines.join(" "), `bq-${blockKey}`)}
-        </blockquote>,
-      );
-      continue;
-    }
-
-    // Unordered list
-    if (/^[-*+]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-        items.push(lines[i].trim().replace(/^[-*+]\s+/, ""));
-        i += 1;
-      }
-      blocks.push(
-        <ul
-          key={`b-${blockKey++}`}
-          className="my-1.5 list-disc space-y-1 pl-5 text-[13.5px] leading-[1.6]"
-        >
-          {items.map((item, idx) => (
-            <li key={idx}>{renderInline(item, `ul-${blockKey}-${idx}`)}</li>
+          {paraLines.map((pl, idx) => (
+            <Fragment key={idx}>
+              {idx > 0 ? <br /> : null}
+              {renderInline(pl, `p-${blockKey}-${idx}`)}
+            </Fragment>
           ))}
-        </ul>,
+        </p>,
       );
-      continue;
     }
 
-    // Ordered list
-    if (/^\d+\.\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
-        i += 1;
-      }
-      blocks.push(
-        <ol
-          key={`b-${blockKey++}`}
-          className="my-1.5 list-decimal space-y-1 pl-5 text-[13.5px] leading-[1.6]"
-        >
-          {items.map((item, idx) => (
-            <li key={idx}>{renderInline(item, `ol-${blockKey}-${idx}`)}</li>
-          ))}
-        </ol>,
-      );
-      continue;
-    }
+    return blocks;
+  }, [text, inline]);
 
-    // Paragraph
-    const paraLines: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() !== "" &&
-      !lines[i].trim().startsWith("```") &&
-      !lines[i].trim().startsWith("$$") &&
-      !/^#{1,4}\s+/.test(lines[i].trim()) &&
-      !lines[i].trim().startsWith(">") &&
-      !/^[-*+]\s+/.test(lines[i].trim()) &&
-      !/^\d+\.\s+/.test(lines[i].trim())
-    ) {
-      paraLines.push(lines[i]);
-      i += 1;
-    }
-    blocks.push(
-      <p
-        key={`b-${blockKey++}`}
-        className="my-1.5 text-[13.5px] leading-[1.65] text-foreground first:mt-0 last:mb-0"
-      >
-        {paraLines.map((pl, idx) => (
-          <Fragment key={idx}>
-            {idx > 0 ? <br /> : null}
-            {renderInline(pl, `p-${blockKey}-${idx}`)}
-          </Fragment>
-        ))}
-      </p>,
-    );
+  if (inline) {
+    return <span className={className}>{rendered}</span>;
   }
 
-  return <div className={cn("min-w-0", className)}>{blocks}</div>;
-}
+  return <div className={cn("min-w-0", className)}>{rendered}</div>;
+});

@@ -71,7 +71,7 @@ function parseJsonSafe<T>(raw: string, fallback: T): T {
   }
 }
 
-function toAttemptSummary(row: store.QuizAttemptRow): QuizAttemptSummary {
+export function toAttemptSummary(row: store.QuizAttemptRow): QuizAttemptSummary {
   const scorePercent =
     row.max_score > 0
       ? Math.round((row.final_score / row.max_score) * 1000) / 10

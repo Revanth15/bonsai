@@ -1236,6 +1236,13 @@ function SidebarContent({
     activeSpaceId,
   );
   const [isDraggingDoc, setIsDraggingDoc] = useState(false);
+  // Prioritize loading the active sidebar pane first; defer adjacent swipe panes
+  // briefly so initial boot doesn't triple sidebar document requests.
+  const [warmAdjacentPanes, setWarmAdjacentPanes] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWarmAdjacentPanes(true), 350);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const visualIndex = useMemo(() => {
     const idx = spaceOrder.indexOf(visualSpaceId);
@@ -1742,7 +1749,11 @@ function SidebarContent({
                 folderTree={folderTree}
                 activeDriveFolderId={activeDriveFolderId}
                 canFetch={canFetch}
-                shouldFetch={isVisible && Math.abs(index - visualIndex) <= 1}
+                shouldFetch={
+                  isVisible &&
+                  (index === visualIndex ||
+                    (warmAdjacentPanes && Math.abs(index - visualIndex) === 1))
+                }
                 search={search}
                 debouncedSearch={debouncedSearch}
                 activeIds={activeIds}
