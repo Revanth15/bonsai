@@ -23,6 +23,8 @@ export type AppRoute =
       documentId: string;
       attemptId?: string;
       stateId?: string;
+      splitDocumentId?: string;
+      splitSide?: "left" | "right";
     };
 
 function safeDecode(segment: string): string {
@@ -111,10 +113,17 @@ export function parseAppRoute(pathname: string, search: string): AppRoute {
     normalized,
   );
   if (attemptMatch) {
+    const params = new URLSearchParams(search);
+    const rawSplit = params.get("split")?.trim();
+    const rawSide = params.get("splitSide");
     return {
       kind: "document",
       documentId: safeDecode(attemptMatch[1]),
       attemptId: safeDecode(attemptMatch[2]),
+      ...(rawSplit ? { splitDocumentId: rawSplit } : {}),
+      ...(rawSplit && (rawSide === "left" || rawSide === "right")
+        ? { splitSide: rawSide }
+        : {}),
     };
   }
 
@@ -122,10 +131,16 @@ export function parseAppRoute(pathname: string, search: string): AppRoute {
   if (docMatch) {
     const params = new URLSearchParams(search);
     const rawState = params.get("state")?.trim();
+    const rawSplit = params.get("split")?.trim();
+    const rawSide = params.get("splitSide");
     return {
       kind: "document",
       documentId: safeDecode(docMatch[1]),
       ...(rawState ? { stateId: rawState } : {}),
+      ...(rawSplit ? { splitDocumentId: rawSplit } : {}),
+      ...(rawSplit && (rawSide === "left" || rawSide === "right")
+        ? { splitSide: rawSide }
+        : {}),
     };
   }
 
@@ -161,14 +176,22 @@ export function buildAppUrl(route: AppRoute): string {
       return `/settings/${encodeURIComponent(route.section)}`;
     case "document": {
       const base = `/documents/${encodeURIComponent(route.documentId)}`;
+      const params = new URLSearchParams();
+      if (!route.attemptId && route.stateId) {
+        params.set("state", route.stateId);
+      }
+      if (route.splitDocumentId && route.splitDocumentId !== route.documentId) {
+        params.set("split", route.splitDocumentId);
+        if (route.splitSide === "left") {
+          params.set("splitSide", "left");
+        }
+      }
+      const qs = params.toString();
       if (route.attemptId) {
-        return `${base}/attempts/${encodeURIComponent(route.attemptId)}`;
+        const path = `${base}/attempts/${encodeURIComponent(route.attemptId)}`;
+        return qs ? `${path}?${qs}` : path;
       }
-      if (route.stateId) {
-        const params = new URLSearchParams({ state: route.stateId });
-        return `${base}?${params.toString()}`;
-      }
-      return base;
+      return qs ? `${base}?${qs}` : base;
     }
   }
 }
@@ -202,7 +225,9 @@ export function routesEqual(a: AppRoute, b: AppRoute): boolean {
     return (
       a.documentId === b.documentId &&
       (a.attemptId ?? undefined) === (b.attemptId ?? undefined) &&
-      (a.stateId ?? undefined) === (b.stateId ?? undefined)
+      (a.stateId ?? undefined) === (b.stateId ?? undefined) &&
+      (a.splitDocumentId ?? undefined) === (b.splitDocumentId ?? undefined) &&
+      (a.splitSide ?? "right") === (b.splitSide ?? "right")
     );
   }
   return false;

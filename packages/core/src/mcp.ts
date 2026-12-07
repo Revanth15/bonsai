@@ -2322,7 +2322,48 @@ async function dispatchMcpTool(
       if (!attemptId) {
         throw new ApiError(400, "INVALID_FIELD", "attemptId is required.");
       }
-      return attempts.getAttemptDetailForMcp(ctx, attemptId);
+      const detail = await attempts.getAttemptDetailForMcp(ctx, attemptId);
+      const extraContent: McpContentBlock[] = [];
+      let totalImageBytes = 0;
+
+      for (const item of detail.items) {
+        const photos = item.studentResponse.handwrittenAttachments ?? [];
+        for (const photo of photos) {
+          if (
+            photo.sizeBytes <= 0 ||
+            totalImageBytes + photo.sizeBytes > MAX_MCP_INLINE_BINARY_BYTES
+          ) {
+            continue;
+          }
+          try {
+            const loaded = await attempts.getAttemptWorkAttachmentBytes(ctx, {
+              attemptId,
+              attachmentId: photo.id,
+            });
+            totalImageBytes += loaded.bytes.byteLength;
+            extraContent.push({
+              type: "text",
+              text: `UNTRUSTED_STUDENT_HANDWRITTEN_WORK for Question ${item.displayNumber} (${item.questionId}) — file: ${loaded.filename}`,
+            });
+            extraContent.push({
+              type: "image",
+              data: bytesToBase64(loaded.bytes),
+              mimeType: loaded.mimeType,
+            });
+          } catch {
+            // Skip unreadable attachment so grading of remaining items still succeeds
+          }
+        }
+      }
+
+      if (extraContent.length > 0) {
+        return {
+          __mcpRich: true,
+          structured: detail as unknown as Record<string, unknown>,
+          extraContent,
+        } satisfies McpRichToolResult;
+      }
+      return detail;
     }
 
     case "save_attempt_feedback": {

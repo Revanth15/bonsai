@@ -3,6 +3,7 @@ import {
   PASSCODE_HEADER,
   WORKSPACE_ID_HEADER,
   type ApiKeyList,
+  type AttemptWorkAttachment,
   type BillingStatusResponse,
   type CheckoutPlanId,
   type CheckoutSessionResponse,
@@ -31,6 +32,7 @@ import {
   type OAuthConnectedTokenList,
   type PdfExportAllowanceResponse,
   type PortalSessionResponse,
+  type QuestionConfidence,
   type QuizAttemptDetail,
   type QuizAttemptList,
   type QuizAttemptSummary,
@@ -702,6 +704,7 @@ export function saveAttemptProgress(input: {
   attemptId: string;
   version: number;
   answers: Record<string, unknown>;
+  confidence?: Record<string, QuestionConfidence>;
   durationSec?: number;
   keepalive?: boolean;
 }): Promise<QuizAttemptSummary> {
@@ -714,6 +717,9 @@ export function saveAttemptProgress(input: {
     },
     body: JSON.stringify({
       answers: input.answers,
+      ...(input.confidence !== undefined
+        ? { confidence: input.confidence }
+        : {}),
       ...(input.durationSec !== undefined
         ? { durationSec: input.durationSec }
         : {}),
@@ -725,6 +731,7 @@ export function submitQuizAttempt(input: {
   attemptId: string;
   version: number;
   answers: Record<string, unknown>;
+  confidence?: Record<string, QuestionConfidence>;
   durationSec?: number;
 }): Promise<QuizAttemptDetail> {
   return apiFetch<QuizAttemptDetail>(`/v1/attempts/${input.attemptId}/submit`, {
@@ -735,10 +742,46 @@ export function submitQuizAttempt(input: {
     },
     body: JSON.stringify({
       answers: input.answers,
+      ...(input.confidence !== undefined
+        ? { confidence: input.confidence }
+        : {}),
       ...(input.durationSec !== undefined
         ? { durationSec: input.durationSec }
         : {}),
     }),
+  });
+}
+
+export function uploadAttemptWorkAttachment(input: {
+  attemptId: string;
+  questionId: string;
+  file: File;
+}): Promise<{
+  attachment: AttemptWorkAttachment;
+  attachments: Record<string, AttemptWorkAttachment[]>;
+}> {
+  const form = new FormData();
+  form.set("questionId", input.questionId);
+  form.set("file", input.file, input.file.name || "handwritten-work.png");
+  return apiFetch<{
+    attachment: AttemptWorkAttachment;
+    attachments: Record<string, AttemptWorkAttachment[]>;
+  }>(`/v1/attempts/${input.attemptId}/attachments`, {
+    method: "POST",
+    body: form,
+  });
+}
+
+export function deleteAttemptWorkAttachment(input: {
+  attemptId: string;
+  attachmentId: string;
+}): Promise<{
+  attachments: Record<string, AttemptWorkAttachment[]>;
+}> {
+  return apiFetch<{
+    attachments: Record<string, AttemptWorkAttachment[]>;
+  }>(`/v1/attempts/${input.attemptId}/attachments/${input.attachmentId}`, {
+    method: "DELETE",
   });
 }
 

@@ -13,7 +13,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { BarChart3 } from "lucide-react";
+import { BarChart3, X } from "lucide-react";
 import {
   ArrowLeft,
   ChevronDown,
@@ -108,6 +108,15 @@ interface DocumentSidebarProps {
     entries: DroppedFileEntry[],
     targetFolderId: string | null,
   ) => void;
+  splitPair?: {
+    left: DocumentMetadata;
+    right: DocumentMetadata;
+  } | null;
+  onFocusSplitPair?: () => void;
+  onCloseSplitSide?: (side: "left" | "right") => void;
+  onReplaceSplitSide?: (side: "left" | "right", docId: string) => void;
+  onSplitDocuments?: (leftDocId: string, rightDocId: string) => void;
+  onDocDragStateChange?: (docId: string | null) => void;
   onSignOut: () => void;
 }
 
@@ -322,6 +331,7 @@ interface SpacePaneProps {
   onDragStartDoc: (doc: DocumentMetadata) => void;
   onDragEndDoc: () => void;
   getDraggedDoc: () => DocumentMetadata | null;
+  onSplitDocuments?: (leftDocId: string, rightDocId: string) => void;
 }
 
 const SpacePane = memo(function SpacePane({
@@ -351,6 +361,7 @@ const SpacePane = memo(function SpacePane({
   onDragStartDoc,
   onDragEndDoc,
   getDraggedDoc,
+  onSplitDocuments,
 }: SpacePaneProps) {
   const queryClient = useQueryClient();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -360,6 +371,7 @@ const SpacePane = memo(function SpacePane({
     () => new Set(),
   );
   const [dropFolderId, setDropFolderId] = useState<string | null>(null);
+  const [dropSplitDocId, setDropSplitDocId] = useState<string | null>(null);
   const [paneFileDropOver, setPaneFileDropOver] = useState(false);
 
   const isTempSpace = Boolean(spaceId?.startsWith("__optimistic_space_:"));
@@ -565,9 +577,12 @@ const SpacePane = memo(function SpacePane({
         ? itemFolder.name
         : null;
 
+    const isSplitDropTarget = dropSplitDocId === item.id;
+
     return (
       <div
         key={item.id}
+        data-testid={`sidebar-doc-${item.id}`}
         draggable
         onDragStart={(event) => {
           event.dataTransfer.setData("application/x-bonsai-doc-id", item.id);
@@ -580,7 +595,41 @@ const SpacePane = memo(function SpacePane({
           });
           onDragStartDoc(item);
         }}
-        onDragEnd={onDragEndDoc}
+        onDragEnd={() => {
+          setDropSplitDocId(null);
+          onDragEndDoc();
+        }}
+        onDragOver={(event) => {
+          const types = Array.from(event.dataTransfer?.types ?? []);
+          if (!types.includes("application/x-bonsai-doc-id")) return;
+          const dragged = getDraggedDoc();
+          if (dragged && dragged.id === item.id) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = "move";
+          setDropSplitDocId(item.id);
+        }}
+        onDragLeave={(event) => {
+          if (
+            event.relatedTarget &&
+            event.currentTarget.contains(event.relatedTarget as Node)
+          ) {
+            return;
+          }
+          setDropSplitDocId((prev) => (prev === item.id ? null : prev));
+        }}
+        onDrop={(event) => {
+          const types = Array.from(event.dataTransfer?.types ?? []);
+          if (!types.includes("application/x-bonsai-doc-id")) return;
+          const droppedId = event.dataTransfer.getData(
+            "application/x-bonsai-doc-id",
+          );
+          setDropSplitDocId(null);
+          if (!droppedId || droppedId === item.id) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onSplitDocuments?.(item.id, droppedId);
+        }}
         style={indentPx > 0 ? { paddingLeft: `${indentPx}px` } : undefined}
         className="group/doc relative"
       >
@@ -592,11 +641,18 @@ const SpacePane = memo(function SpacePane({
           onFocus={() => onPrefetch?.(item)}
           className={cn(
             "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[8px] pr-8 text-left whitespace-normal transition-colors",
-            active
-              ? "border-border-strong bg-surface-active"
-              : "border-transparent bg-transparent hover:bg-surface-elevated",
+            isSplitDropTarget
+              ? "border-primary bg-primary-soft/60 ring-1 ring-primary/40"
+              : active
+                ? "border-border-strong bg-surface-active"
+                : "border-transparent bg-transparent hover:bg-surface-elevated",
           )}
         >
+          {isSplitDropTarget ? (
+            <span className="pointer-events-none absolute top-1.5 right-2 z-10 rounded-full border border-primary-border bg-surface-elevated px-1.5 py-0.5 text-[9.5px] font-semibold text-primary-text shadow-xs">
+              Split
+            </span>
+          ) : null}
           <span className="flex items-center gap-[9px] text-[12.5px] leading-[1.35] font-medium [overflow-wrap:anywhere] text-foreground">
             <span
               className={cn(
@@ -1066,11 +1122,20 @@ function SidebarContent({
   onMoveDocumentToSpace,
   onOpenMoveDocumentDialog,
   onUploadEntriesToFolder,
+  splitPair,
+  onFocusSplitPair,
+  onCloseSplitSide,
+  onReplaceSplitSide,
+  onSplitDocuments,
+  onDocDragStateChange,
   onSignOut,
   onAccountMenuOpenChange,
 }: SidebarContentProps) {
   const carouselRef = useRef<HTMLDivElement>(null);
   const draggedDocRef = useRef<DocumentMetadata | null>(null);
+  const [splitPillDragOver, setSplitPillDragOver] = useState<
+    "left" | "right" | null
+  >(null);
   const isDocked = variant === "docked";
 
   const folderTree = useMemo(
@@ -1334,15 +1399,21 @@ function SidebarContent({
     };
   }, [mode, cancelProgrammaticScroll]);
 
-  const handleDragStartDoc = useCallback((doc: DocumentMetadata) => {
-    draggedDocRef.current = doc;
-    setIsDraggingDoc(true);
-  }, []);
+  const handleDragStartDoc = useCallback(
+    (doc: DocumentMetadata) => {
+      draggedDocRef.current = doc;
+      setIsDraggingDoc(true);
+      onDocDragStateChange?.(doc.id);
+    },
+    [onDocDragStateChange],
+  );
 
   const handleDragEndDoc = useCallback(() => {
     draggedDocRef.current = null;
     setIsDraggingDoc(false);
-  }, []);
+    setSplitPillDragOver(null);
+    onDocDragStateChange?.(null);
+  }, [onDocDragStateChange]);
 
   const handleDropDocOnSpace = useCallback(
     (docId: string, targetSpaceId: string | null) => {
@@ -1499,6 +1570,92 @@ function SidebarContent({
             <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Study &amp; Growth</span>
           </button>
+
+          {/* Arc-style Grouped Split View Tab Pill */}
+          {splitPair ? (
+            <div
+              data-testid={activeIds ? "sidebar-split-pill" : undefined}
+              className="mt-2 flex items-center gap-1 rounded-xl border border-border-strong bg-surface-elevated/90 p-1 shadow-xs"
+            >
+              {(["left", "right"] as const).map((side) => {
+                const paneDoc = splitPair[side];
+                const badge = getFileBadge(paneDoc);
+                const isOver = splitPillDragOver === side;
+                return (
+                  <div
+                    key={side}
+                    onDragOver={(event) => {
+                      const types = Array.from(event.dataTransfer?.types ?? []);
+                      if (!types.includes("application/x-bonsai-doc-id")) {
+                        return;
+                      }
+                      event.preventDefault();
+                      event.stopPropagation();
+                      event.dataTransfer.dropEffect = "move";
+                      setSplitPillDragOver(side);
+                    }}
+                    onDragLeave={() =>
+                      setSplitPillDragOver((prev) =>
+                        prev === side ? null : prev,
+                      )
+                    }
+                    onDrop={(event) => {
+                      const types = Array.from(event.dataTransfer?.types ?? []);
+                      if (!types.includes("application/x-bonsai-doc-id")) {
+                        return;
+                      }
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const droppedId = event.dataTransfer.getData(
+                        "application/x-bonsai-doc-id",
+                      );
+                      setSplitPillDragOver(null);
+                      if (droppedId) {
+                        onReplaceSplitSide?.(side, droppedId);
+                      }
+                    }}
+                    className={cn(
+                      "group relative flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors",
+                      isOver
+                        ? "bg-primary-soft ring-1 ring-primary"
+                        : "bg-background/85 hover:bg-surface-hover",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onFocusSplitPair?.()}
+                      title={`${paneDoc.title} (Split View)`}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left"
+                    >
+                      <span
+                        className={cn(
+                          "inline-flex shrink-0 items-center justify-center rounded px-1 py-0.5 font-mono text-[8.5px] font-semibold leading-none",
+                          badge.className,
+                        )}
+                      >
+                        {badge.shortLabel}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-foreground">
+                        {paneDoc.title}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Close ${paneDoc.title} from split view`}
+                      title="Close pane"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onCloseSplitSide?.(side);
+                      }}
+                      className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-surface-elevated hover:text-foreground focus:opacity-100"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
         </div>
 
         <div
@@ -1537,6 +1694,7 @@ function SidebarContent({
                 onDragStartDoc={handleDragStartDoc}
                 onDragEndDoc={handleDragEndDoc}
                 getDraggedDoc={() => draggedDocRef.current}
+                onSplitDocuments={onSplitDocuments}
               />
             );
           })}

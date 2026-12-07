@@ -436,6 +436,7 @@ export async function getMissedQuestions(
       pointsAwarded: row.points_awarded,
       maxPoints: row.max_points,
       feedback: row.feedback,
+      confidence: row.confidence ?? null,
       answeredAt: row.answered_at,
     });
   }

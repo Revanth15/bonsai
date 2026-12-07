@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Columns2 } from "lucide-react";
 import {
   Check,
   ChevronDown,
@@ -41,6 +42,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { FilePreviewStage } from "@/components/file-preview-stage";
 import { PreviewStage } from "@/components/preview-stage";
+import { SplitReferencePane } from "@/components/split-reference-pane";
+import { getFileBadge } from "@/lib/folder-tree";
 const QuizPlayer = lazy(() =>
   import("@/components/quiz/quiz-player").then((m) => ({
     default: m.QuizPlayer,
@@ -111,6 +114,15 @@ interface DocumentDetailProps {
     doc: DocumentMetadata,
     description: string | null,
   ) => void;
+  splitDocumentId?: string | null;
+  splitSide?: "left" | "right";
+  splitInitialDocument?: DocumentMetadata;
+  availableSplitDocs?: DocumentMetadata[];
+  isDraggingBonsaiDoc?: boolean;
+  onOpenSplit?: (documentId: string, side: "left" | "right") => void;
+  onSwapSplit?: () => void;
+  onFocusSplitDoc?: (doc: DocumentMetadata) => void;
+  onCloseSplit?: () => void;
 }
 
 export function DocumentDetail({
@@ -161,12 +173,69 @@ export function DocumentDetail({
   onChangeAttemptId,
   onNavigateFolder,
   onUpdateDescription,
+  splitDocumentId = null,
+  splitSide = "right",
+  splitInitialDocument,
+  availableSplitDocs = [],
+  isDraggingBonsaiDoc = false,
+  onOpenSplit,
+  onSwapSplit,
+  onFocusSplitDoc,
+  onCloseSplit,
 }: DocumentDetailProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [splitPickerOpen, setSplitPickerOpen] = useState(false);
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
   const [metaOpen, setMetaOpen] = useState(false);
   const [zoomDraft, setZoomDraft] = useState(String(previewZoom));
+  const [dropSide, setDropSide] = useState<"left" | "right" | null>(null);
+  const [splitRatio, setSplitRatio] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem("bonsai.splitRatio"));
+      if (Number.isFinite(saved) && saved >= 28 && saved <= 72) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 50;
+  });
+  const [isResizingSplit, setIsResizingSplit] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
   const metaWrapRef = useRef<HTMLDivElement>(null);
+
+  const hasSplit = Boolean(splitDocumentId && splitDocumentId !== doc.id);
+
+  useEffect(() => {
+    if (!isDraggingBonsaiDoc) {
+      setDropSide(null);
+    }
+  }, [isDraggingBonsaiDoc]);
+
+  useEffect(() => {
+    if (!isResizingSplit) return;
+    const handlePointerMove = (event: PointerEvent) => {
+      const el = stageRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = ((event.clientX - rect.left) / rect.width) * 100;
+      const clamped = Math.min(72, Math.max(28, pct));
+      setSplitRatio(clamped);
+    };
+    const handlePointerUp = () => {
+      setIsResizingSplit(false);
+      try {
+        localStorage.setItem("bonsai.splitRatio", String(Math.round(splitRatio)));
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+    };
+  }, [isResizingSplit, splitRatio]);
 
   useEffect(() => {
     setZoomDraft(String(previewZoom));
@@ -726,6 +795,108 @@ export function DocumentDetail({
           ) : null}
 
           <DropdownMenu
+            id="split-picker-wrap"
+            menuId="split-picker-menu"
+            open={splitPickerOpen}
+            onOpenChange={setSplitPickerOpen}
+            menuClassName="min-w-[256px] max-w-[calc(100vw-20px)]"
+            trigger={
+              <Button
+                id="split-view-btn"
+                type="button"
+                variant="default"
+                size="icon"
+                aria-label={hasSplit ? "Split view options" : "Open split view"}
+                title={
+                  hasSplit
+                    ? "Split view active (click to switch or close)"
+                    : "Open a reference side-by-side (or drag any file onto the screen)"
+                }
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setMenuOpen(false);
+                  setMetaOpen(false);
+                  setSyncMenuOpen(false);
+                  setSplitPickerOpen((prev) => !prev);
+                }}
+                className={cn(
+                  "hidden md:inline-flex",
+                  hasSplit || splitPickerOpen
+                    ? "border-primary-border! bg-primary-soft! text-primary-text!"
+                    : "text-secondary! hover:text-foreground!",
+                )}
+              >
+                <Columns2 className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            }
+          >
+            <div className="mb-1 border-b border-border px-2.5 pt-1.5 pb-2">
+              <div className="text-[11.5px] font-semibold text-foreground">
+                Split View Reference
+              </div>
+              <div className="mt-0.5 text-[10.5px] text-muted-foreground">
+                Pick a file or drag any sidebar file onto the screen.
+              </div>
+            </div>
+            {hasSplit && onCloseSplit ? (
+              <>
+                <DropdownMenuItem
+                  onClick={() => {
+                    setSplitPickerOpen(false);
+                    onCloseSplit();
+                  }}
+                >
+                  <span>Close split view</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            ) : null}
+            <div className="max-h-60 overflow-y-auto py-0.5">
+              {availableSplitDocs.filter((d) => d.id !== doc.id).length ===
+              0 ? (
+                <div className="px-2.5 py-2 text-[11.5px] text-muted-foreground">
+                  No other files available yet.
+                </div>
+              ) : (
+                availableSplitDocs
+                  .filter((d) => d.id !== doc.id)
+                  .slice(0, 14)
+                  .map((item) => {
+                    const badge = getFileBadge(item);
+                    const active = splitDocumentId === item.id;
+                    return (
+                      <DropdownMenuItem
+                        key={item.id}
+                        onClick={() => {
+                          setSplitPickerOpen(false);
+                          onOpenSplit?.(item.id, "right");
+                        }}
+                      >
+                        <span
+                          className={cn(
+                            "inline-flex shrink-0 items-center rounded px-1 py-0.5 font-mono text-[9px] font-semibold",
+                            badge.className,
+                          )}
+                        >
+                          {badge.shortLabel}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">
+                          {item.title}
+                        </span>
+                        {active ? (
+                          <Check
+                            className="h-3.5 w-3.5 shrink-0 text-primary-text"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                      </DropdownMenuItem>
+                    );
+                  })
+              )}
+            </div>
+          </DropdownMenu>
+
+          <DropdownMenu
             id="actions-menu-wrap"
             menuId="actions-menu"
             open={menuOpen}
@@ -1029,55 +1200,226 @@ export function DocumentDetail({
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 p-0 md:px-2.5 md:pb-2.5">
-        {isQuiz ? (
-          <Suspense
-            fallback={
-              <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
-                Loading quiz…
-              </div>
-            }
-          >
-            <QuizPlayer
-              key={`${doc.id}:${reloadNonce}`}
-              document={doc}
+      <div
+        ref={stageRef}
+        data-testid="document-stage"
+        onDragOver={(event) => {
+          const types = Array.from(event.dataTransfer?.types ?? []);
+          if (!types.includes("application/x-bonsai-doc-id")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = "move";
+          const rect = event.currentTarget.getBoundingClientRect();
+          const side: "left" | "right" =
+            event.clientX < rect.left + rect.width / 2 ? "left" : "right";
+          setDropSide(side);
+        }}
+        onDragLeave={(event) => {
+          if (
+            event.relatedTarget &&
+            event.currentTarget.contains(event.relatedTarget as Node)
+          ) {
+            return;
+          }
+          setDropSide(null);
+        }}
+        onDrop={(event) => {
+          const types = Array.from(event.dataTransfer?.types ?? []);
+          if (!types.includes("application/x-bonsai-doc-id")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const droppedId = event.dataTransfer.getData(
+            "application/x-bonsai-doc-id",
+          );
+          const rect = event.currentTarget.getBoundingClientRect();
+          const side: "left" | "right" =
+            event.clientX < rect.left + rect.width / 2 ? "left" : "right";
+          setDropSide(null);
+          if (droppedId && droppedId !== doc.id) {
+            onOpenSplit?.(droppedId, side);
+          }
+        }}
+        className="relative flex min-h-0 flex-1 p-0 md:px-2.5 md:pb-2.5"
+      >
+        {(() => {
+          const disableInteractivePointers =
+            isResizingSplit || isDraggingBonsaiDoc || dropSide !== null;
+          const primaryPane = (
+            <div
+              className={cn(
+                "flex min-h-0 min-w-0 flex-1 flex-col",
+                disableInteractivePointers && "pointer-events-none select-none",
+              )}
+            >
+              {isQuiz ? (
+                <Suspense
+                  fallback={
+                    <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
+                      Loading quiz…
+                    </div>
+                  }
+                >
+                  <QuizPlayer
+                    key={`${doc.id}:${reloadNonce}`}
+                    document={doc}
+                    entitlements={entitlements}
+                    featureUsage={featureUsage}
+                    attemptId={attemptId ?? null}
+                    onChangeAttemptId={onChangeAttemptId}
+                    onOpenUpgrade={onOpenUpgrade}
+                  />
+                </Suspense>
+              ) : isDeck ? (
+                <Suspense
+                  fallback={
+                    <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
+                      Loading flashcard deck…
+                    </div>
+                  }
+                >
+                  <DeckPlayer key={`${doc.id}:${reloadNonce}`} document={doc} />
+                </Suspense>
+              ) : isStudyFile ? (
+                <FilePreviewStage
+                  document={doc}
+                  allFolders={allFolders}
+                  previewZoom={previewZoom}
+                  reloadNonce={reloadNonce}
+                  onNavigateFolder={(spaceId, folderId) =>
+                    onNavigateFolder?.(spaceId, folderId)
+                  }
+                  onUpdateDescription={onUpdateDescription}
+                />
+              ) : (
+                <PreviewStage
+                  document={doc}
+                  previewUrl={previewUrl}
+                  stateKey={selectedState?.id ?? "account"}
+                  reloadNonce={reloadNonce}
+                  zoom={previewZoom}
+                />
+              )}
+            </div>
+          );
+
+          if (!hasSplit || !splitDocumentId) {
+            return primaryPane;
+          }
+
+          const secondaryPane = (
+            <SplitReferencePane
+              documentId={splitDocumentId}
+              initialDocument={splitInitialDocument}
+              allFolders={allFolders}
               entitlements={entitlements}
               featureUsage={featureUsage}
-              attemptId={attemptId ?? null}
-              onChangeAttemptId={onChangeAttemptId}
+              disablePointerEvents={disableInteractivePointers}
+              onSwapSides={() => onSwapSplit?.()}
+              onFocusFull={(targetDoc) => onFocusSplitDoc?.(targetDoc)}
+              onClose={() => onCloseSplit?.()}
+              onNavigateFolder={onNavigateFolder}
               onOpenUpgrade={onOpenUpgrade}
             />
-          </Suspense>
-        ) : isDeck ? (
-          <Suspense
-            fallback={
-              <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
-                Loading flashcard deck…
+          );
+
+          const leftNode = splitSide === "left" ? secondaryPane : primaryPane;
+          const rightNode = splitSide === "left" ? primaryPane : secondaryPane;
+
+          return (
+            <div
+              data-testid="split-view-container"
+              className="flex min-h-0 flex-1 flex-col gap-2 md:flex-row md:gap-0"
+            >
+              <div
+                className="flex min-h-0 min-w-0 flex-1 md:flex-none"
+                style={{ width: isMobile ? undefined : `${splitRatio}%` }}
+              >
+                {leftNode}
               </div>
-            }
+
+              {/* Arc-style Resizable Split Divider */}
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize split view"
+                title="Drag to resize · Double-click to reset 50/50"
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  setIsResizingSplit(true);
+                }}
+                onDoubleClick={() => {
+                  setSplitRatio(50);
+                  try {
+                    localStorage.setItem("bonsai.splitRatio", "50");
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="group hidden w-2.5 shrink-0 cursor-col-resize items-center justify-center md:flex"
+              >
+                <div
+                  className={cn(
+                    "h-12 w-1 rounded-full transition-all duration-150",
+                    isResizingSplit
+                      ? "h-20 bg-primary"
+                      : "bg-border-strong group-hover:h-16 group-hover:bg-primary/80",
+                  )}
+                />
+              </div>
+
+              <div className="flex min-h-0 min-w-0 flex-1">{rightNode}</div>
+            </div>
+          );
+        })()}
+
+        {/* Arc-style Drag & Drop Split View Overlay */}
+        {dropSide ? (
+          <div
+            data-testid="split-drop-overlay"
+            className="pointer-events-none absolute inset-0 z-30 flex gap-2.5 p-2.5"
           >
-            <DeckPlayer key={`${doc.id}:${reloadNonce}`} document={doc} />
-          </Suspense>
-        ) : isStudyFile ? (
-          <FilePreviewStage
-            document={doc}
-            allFolders={allFolders}
-            previewZoom={previewZoom}
-            reloadNonce={reloadNonce}
-            onNavigateFolder={(spaceId, folderId) =>
-              onNavigateFolder?.(spaceId, folderId)
-            }
-            onUpdateDescription={onUpdateDescription}
-          />
-        ) : (
-          <PreviewStage
-            document={doc}
-            previewUrl={previewUrl}
-            stateKey={selectedState?.id ?? "account"}
-            reloadNonce={reloadNonce}
-            zoom={previewZoom}
-          />
-        )}
+            <div
+              className={cn(
+                "flex flex-1 flex-col items-center justify-center rounded-xl border-2 transition-all duration-150",
+                dropSide === "left"
+                  ? "border-primary bg-primary-soft/40 backdrop-blur-[2px]"
+                  : "border-dashed border-border-strong/50 bg-background/20",
+              )}
+            >
+              {dropSide === "left" ? (
+                <div className="flex flex-col items-center gap-1.5 rounded-xl border border-primary-border bg-surface-elevated/95 px-4 py-2.5 shadow-lg">
+                  <Columns2
+                    className="h-5 w-5 text-primary-text"
+                    aria-hidden="true"
+                  />
+                  <span className="text-[12.5px] font-semibold text-foreground">
+                    Open in Split View · Left
+                  </span>
+                </div>
+              ) : null}
+            </div>
+            <div
+              className={cn(
+                "flex flex-1 flex-col items-center justify-center rounded-xl border-2 transition-all duration-150",
+                dropSide === "right"
+                  ? "border-primary bg-primary-soft/40 backdrop-blur-[2px]"
+                  : "border-dashed border-border-strong/50 bg-background/20",
+              )}
+            >
+              {dropSide === "right" ? (
+                <div className="flex flex-col items-center gap-1.5 rounded-xl border border-primary-border bg-surface-elevated/95 px-4 py-2.5 shadow-lg">
+                  <Columns2
+                    className="h-5 w-5 text-primary-text"
+                    aria-hidden="true"
+                  />
+                  <span className="text-[12.5px] font-semibold text-foreground">
+                    Open in Split View · Right
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

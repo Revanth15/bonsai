@@ -1876,12 +1876,13 @@ async function route(
       let body: Record<string, unknown> = {};
       if (request.headers.get("content-type")) {
         body = await readJson(request, true, MAX_STATE_BYTES);
-        checkFields(body, ["answers", "durationSec"]);
+        checkFields(body, ["answers", "confidence", "durationSec"]);
       }
       const submitted = await core.submitQuizAttempt(coreCtx, {
         attemptId,
         expectedVersion: version,
         answers: body.answers,
+        confidence: body.confidence,
         durationSec: body.durationSec,
       });
       return json(submitted, 200, { ETag: `"${submitted.version}"` });
@@ -1935,6 +1936,72 @@ async function route(
     }
   }
 
+  const attemptAttachmentItemMatch =
+    /^\/v1\/attempts\/([^/]+)\/attachments\/([^/]+)$/.exec(path);
+  if (attemptAttachmentItemMatch) {
+    const [, attemptId, attachmentId] = attemptAttachmentItemMatch;
+    if (method === "GET") {
+      const loaded = await core.getAttemptWorkAttachmentBytes(coreCtx, {
+        attemptId,
+        attachmentId,
+      });
+      return new Response(loaded.bytes, {
+        status: 200,
+        headers: {
+          "Content-Type": loaded.mimeType,
+          "Cache-Control": "private, max-age=3600",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    if (method === "DELETE") {
+      const result = await core.deleteAttemptWorkAttachment(coreCtx, {
+        attemptId,
+        attachmentId,
+      });
+      return json(result, 200);
+    }
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "GET, DELETE" },
+    });
+  }
+
+  const attemptAttachmentsMatch =
+    /^\/v1\/attempts\/([^/]+)\/attachments$/.exec(path);
+  if (attemptAttachmentsMatch) {
+    const [, attemptId] = attemptAttachmentsMatch;
+    if (method !== "POST") {
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    }
+    const contentType = request.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("multipart/form-data")) {
+      throw new ApiError(
+        400,
+        "INVALID_CONTENT_TYPE",
+        "Expected multipart/form-data with 'file' and 'questionId'.",
+      );
+    }
+    const form = await request.formData();
+    const filePart = form.get("file");
+    const questionIdPart = form.get("questionId");
+    if (!(filePart instanceof File)) {
+      throw new ApiError(400, "INVALID_FIELD", "file is required.");
+    }
+    if (typeof questionIdPart !== "string" || !questionIdPart.trim()) {
+      throw new ApiError(400, "INVALID_FIELD", "questionId is required.");
+    }
+    const bytes = new Uint8Array(await filePart.arrayBuffer());
+    const uploaded = await core.uploadAttemptWorkAttachment(coreCtx, {
+      attemptId,
+      questionId: questionIdPart.trim(),
+      filename: filePart.name || "handwritten-work.png",
+      mimeType: filePart.type || "image/png",
+      bytes,
+    });
+    return json(uploaded, 201);
+  }
+
   const attemptMatch = /^\/v1\/attempts\/([^/]+)$/.exec(path);
   if (attemptMatch) {
     const [, attemptId] = attemptMatch;
@@ -1945,11 +2012,12 @@ async function route(
     if (method === "PATCH") {
       const version = expectedVersion(request);
       const body = await readJson(request, true, MAX_STATE_BYTES);
-      checkFields(body, ["answers", "durationSec"]);
+      checkFields(body, ["answers", "confidence", "durationSec"]);
       const saved = await core.saveAttemptProgress(coreCtx, {
         attemptId,
         expectedVersion: version,
         answers: body.answers,
+        confidence: body.confidence,
         durationSec: body.durationSec,
       });
       return json(saved, 200, { ETag: `"${saved.version}"` });

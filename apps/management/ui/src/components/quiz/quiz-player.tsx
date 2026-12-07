@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Award, BookOpen, ShieldCheck, TriangleAlert } from "kubai-icons-react";
+import { Camera, Image as ImageIcon, Trash2 } from "lucide-react";
 import {
   ArrowDown,
   ArrowUp,
@@ -37,10 +38,12 @@ import {
 } from "kubai-icons-react/line";
 import { toast } from "sonner";
 import type {
+  AttemptWorkAttachment,
   DocumentMetadata,
   PublicQuizDocumentV1,
   PublicQuizItem,
   PublicTier1Question,
+  QuestionConfidence,
   QuizAttemptDetail,
   QuizAttemptItemRecord,
   QuizDocumentResponse,
@@ -60,6 +63,7 @@ import {
 import {
   ApiClientError,
   consumeDocumentPdfExport,
+  deleteAttemptWorkAttachment,
   documentKeys,
   getAttemptDetail,
   getQuizDocument,
@@ -69,6 +73,7 @@ import {
   selfGradeAttemptItem,
   startQuizAttempt,
   submitQuizAttempt,
+  uploadAttemptWorkAttachment,
 } from "@/lib/api";
 import { cn, formatDateTime } from "@/lib/utils";
 
@@ -86,7 +91,14 @@ function formatDuration(sec: number): string {
   return `${mins}:${String(rem).padStart(2, "0")}`;
 }
 
-function isAnswered(q: AnyQuestion, answer: unknown): boolean {
+function isAnswered(
+  q: AnyQuestion,
+  answer: unknown,
+  attachments?: AttemptWorkAttachment[],
+): boolean {
+  if (q.type === "free_response" && attachments && attachments.length > 0) {
+    return true;
+  }
   if (answer === undefined || answer === null) return false;
   switch (q.type) {
     case "mcq_single":
@@ -232,18 +244,51 @@ function questionTypeLabel(type: AnyQuestion["type"]): string {
   }
 }
 
+const CONFIDENCE_OPTIONS: ReadonlyArray<{
+  value: QuestionConfidence;
+  label: string;
+  activeClass: string;
+}> = [
+  {
+    value: "sure",
+    label: "Sure",
+    activeClass: "border-primary-border bg-primary-soft text-primary-text",
+  },
+  {
+    value: "unsure",
+    label: "Unsure",
+    activeClass: "border-amber-500/40 bg-amber-500/12 text-amber-500",
+  },
+  {
+    value: "guessed",
+    label: "Guessed",
+    activeClass: "border-destructive-border bg-destructive-bg text-destructive",
+  },
+];
+
 interface QuestionCardProps {
   question: AnyQuestion;
   displayNumber: string;
   mode: QuizMode;
   submitted: boolean;
   answer: unknown;
+  confidence?: QuestionConfidence | null;
+  attachments?: AttemptWorkAttachment[];
+  canUploadWorkPhoto?: boolean;
+  isUploadingWorkPhoto?: boolean;
   flagged: boolean;
   itemResult?: QuizAttemptItemRecord;
   showHintsInPractice: boolean;
   allowSelfGradeInPractice: boolean;
   isSelfGrading: boolean;
   onToggleFlag: (questionId: string) => void;
+  onChangeConfidence: (
+    questionId: string,
+    next: QuestionConfidence | null,
+  ) => void;
+  onUploadWorkPhoto?: (questionId: string, file: File) => void;
+  onDeleteWorkPhoto?: (attachmentId: string) => void;
+  onPreviewWorkPhoto?: (attachment: AttemptWorkAttachment) => void;
   onChangeAnswer: (questionId: string, value: unknown) => void;
   onSelfGrade: (
     questionId: string,
@@ -258,16 +303,26 @@ function QuestionCard({
   mode,
   submitted,
   answer,
+  confidence = null,
+  attachments = [],
+  canUploadWorkPhoto = false,
+  isUploadingWorkPhoto = false,
   flagged,
   itemResult,
   showHintsInPractice,
   allowSelfGradeInPractice,
   isSelfGrading,
   onToggleFlag,
+  onChangeConfidence,
+  onUploadWorkPhoto,
+  onDeleteWorkPhoto,
+  onPreviewWorkPhoto,
   onChangeAnswer,
   onSelfGrade,
 }: QuestionCardProps) {
   const [hintOpen, setHintOpen] = useState(false);
+  const [photoDragOver, setPhotoDragOver] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [selfPoints, setSelfPoints] = useState<string>(
     itemResult ? String(itemResult.pointsAwarded) : String(q.points),
   );
@@ -376,6 +431,36 @@ function QuestionCard({
               </span>
             </button>
           ) : null}
+          {submitted && (confidence || itemResult?.confidence) ? (() => {
+            const effectiveConf = itemResult?.confidence ?? confidence;
+            if (!effectiveConf) return null;
+            const isLuckyGuess =
+              itemResult?.isCorrect === true && effectiveConf === "guessed";
+            if (isLuckyGuess) {
+              return (
+                <span
+                  data-testid={`lucky-guess-${q.id}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-500"
+                  title="You answered correctly but marked it as a guess — review this concept!"
+                >
+                  Lucky guess
+                </span>
+              );
+            }
+            const meta = CONFIDENCE_OPTIONS.find(
+              (o) => o.value === effectiveConf,
+            );
+            return meta ? (
+              <span
+                className={cn(
+                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-medium",
+                  meta.activeClass,
+                )}
+              >
+                {meta.label}
+              </span>
+            ) : null;
+          })() : null}
           {statusBadge}
         </div>
       </div>
@@ -798,7 +883,7 @@ function QuestionCard({
       ) : null}
 
       {q.type === "free_response" ? (
-        <div>
+        <div className="space-y-2.5">
           <textarea
             data-testid={`q-${q.id}-textarea`}
             rows={4}
@@ -806,17 +891,180 @@ function QuestionCard({
             maxLength={q.maxLength}
             placeholder={
               q.placeholder ??
-              "Write your complete response here. Open-ended answers can be self-graded or graded via Claude / ChatGPT MCP."
+              "Write your complete response here, or paste/attach a photo of your handwritten derivation."
             }
             value={typeof answer === "string" ? answer : ""}
             onChange={(e) => onChangeAnswer(q.id, e.target.value)}
+            onPaste={(e) => {
+              if (submitted || !canUploadWorkPhoto || !onUploadWorkPhoto) return;
+              const items = Array.from(e.clipboardData?.items ?? []);
+              const imgItem = items.find((it) => it.type.startsWith("image/"));
+              const file = imgItem?.getAsFile();
+              if (file) {
+                e.preventDefault();
+                onUploadWorkPhoto(q.id, file);
+              }
+            }}
             className="w-full resize-y rounded-lg border border-border-strong bg-background p-3 text-[13.5px] leading-[1.6] text-foreground focus:border-primary focus:outline-none disabled:opacity-80"
           />
-          <div className="mt-1 flex justify-between text-[11px] text-muted-foreground print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground print:hidden">
             <span>Open-ended response</span>
             <span>
               {typeof answer === "string" ? answer.length : 0} / {q.maxLength}
             </span>
+          </div>
+
+          {/* Handwritten Work Photo Attachments */}
+          {(canUploadWorkPhoto && !submitted) || attachments.length > 0 ? (
+            <div
+              data-testid={`q-${q.id}-work-photos`}
+              onDragOver={(e) => {
+                if (submitted || !canUploadWorkPhoto) return;
+                if (Array.from(e.dataTransfer.types ?? []).includes("Files")) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setPhotoDragOver(true);
+                }
+              }}
+              onDragLeave={() => setPhotoDragOver(false)}
+              onDrop={(e) => {
+                if (submitted || !canUploadWorkPhoto || !onUploadWorkPhoto) {
+                  return;
+                }
+                const files = Array.from(e.dataTransfer.files ?? []).filter(
+                  (f) => f.type.startsWith("image/"),
+                );
+                setPhotoDragOver(false);
+                if (files.length === 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                for (const file of files.slice(0, 4 - attachments.length)) {
+                  onUploadWorkPhoto(q.id, file);
+                }
+              }}
+              className={cn(
+                "rounded-lg border border-dashed p-2.5 transition-colors",
+                photoDragOver
+                  ? "border-primary bg-primary-soft/50"
+                  : "border-border-strong bg-background/60",
+              )}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-secondary">
+                  <Camera className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>
+                    Handwritten work photos
+                    {attachments.length > 0 ? ` (${attachments.length}/4)` : ""}
+                  </span>
+                </div>
+                {canUploadWorkPhoto && !submitted && attachments.length < 4 ? (
+                  <>
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (file && onUploadWorkPhoto) {
+                          onUploadWorkPhoto(q.id, file);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      data-testid={`q-${q.id}-upload-photo`}
+                      disabled={isUploadingWorkPhoto}
+                      onClick={() => photoInputRef.current?.click()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[11.5px] font-medium text-foreground transition-colors hover:bg-surface-hover disabled:opacity-50 print:hidden"
+                    >
+                      <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {isUploadingWorkPhoto
+                          ? "Uploading…"
+                          : "Attach / Snap Photo"}
+                      </span>
+                    </button>
+                  </>
+                ) : null}
+              </div>
+
+              {attachments.length > 0 ? (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {attachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className="group relative overflow-hidden rounded-lg border border-border bg-surface"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onPreviewWorkPhoto?.(att)}
+                        className="block cursor-pointer border-0 bg-transparent p-0"
+                        title={`View ${att.filename}`}
+                      >
+                        <img
+                          src={att.url}
+                          alt={att.filename}
+                          className="h-20 w-24 object-cover transition-transform duration-150 group-hover:scale-105"
+                        />
+                      </button>
+                      {!submitted && onDeleteWorkPhoto ? (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${att.filename}`}
+                          onClick={() => onDeleteWorkPhoto(att.id)}
+                          className="absolute top-1 right-1 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border-0 bg-background/85 text-foreground shadow-sm transition-colors hover:bg-destructive hover:text-white print:hidden"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-1 mb-0 text-[11px] text-muted-foreground print:hidden">
+                  Drop, paste (⌘V), or snap a photo of handwritten math/physics work — AI tutors can inspect it directly via MCP.
+                </p>
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Confidence Tag Toggle (Sure / Unsure / Guessed) */}
+      {!submitted ? (
+        <div
+          data-testid={`confidence-bar-${q.id}`}
+          className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 print:hidden"
+        >
+          <span className="text-[11px] font-medium text-muted-foreground">
+            Confidence
+          </span>
+          <div className="inline-flex items-center gap-1" role="group" aria-label={`Confidence for question ${displayNumber}`}>
+            {CONFIDENCE_OPTIONS.map((opt) => {
+              const selected = confidence === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  data-testid={`confidence-${q.id}-${opt.value}`}
+                  aria-pressed={selected}
+                  onClick={() =>
+                    onChangeConfidence(q.id, selected ? null : opt.value)
+                  }
+                  className={cn(
+                    "cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                    selected
+                      ? opt.activeClass
+                      : "border-border bg-background text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
       ) : null}
@@ -1205,6 +1453,19 @@ export function QuizPlayer({
   const [answers, setAnswers] = useState<Record<string, unknown>>(() =>
     isPublic ? (readStoredPublicAttempt(doc.id)?.answers ?? {}) : {},
   );
+  const [confidenceByQuestion, setConfidenceByQuestion] = useState<
+    Record<string, QuestionConfidence>
+  >(() =>
+    isPublic ? (readStoredPublicAttempt(doc.id)?.confidence ?? {}) : {},
+  );
+  const [attachmentsByQuestion, setAttachmentsByQuestion] = useState<
+    Record<string, AttemptWorkAttachment[]>
+  >({});
+  const [previewAttachment, setPreviewAttachment] =
+    useState<AttemptWorkAttachment | null>(null);
+  const [uploadingPhotoQuestionId, setUploadingPhotoQuestionId] = useState<
+    string | null
+  >(null);
   const [flaggedIds, setFlaggedIds] = useState<Set<string>>(() =>
     readStoredFlags(activeAttemptId),
   );
@@ -1225,7 +1486,14 @@ export function QuizPlayer({
   const pendingSaveRef = useRef<{
     attemptId: string;
     answers: Record<string, unknown>;
+    confidence: Record<string, QuestionConfidence>;
   } | null>(null);
+  const latestAnswersRef = useRef<Record<string, unknown>>(answers);
+  latestAnswersRef.current = answers;
+  const latestConfidenceRef = useRef<Record<string, QuestionConfidence>>(
+    confidenceByQuestion,
+  );
+  latestConfidenceRef.current = confidenceByQuestion;
   const latestElapsedSecRef = useRef(0);
   latestElapsedSecRef.current = elapsedSec;
 
@@ -1238,7 +1506,10 @@ export function QuizPlayer({
     pendingSaveRef.current = null;
     if (!isPublic) {
       setAnswers({});
+      setConfidenceByQuestion({});
+      setAttachmentsByQuestion({});
     }
+    setPreviewAttachment(null);
     setFlaggedIds(readStoredFlags(activeAttemptId));
     setActiveQuestionId(null);
     setMobileMapOpen(false);
@@ -1274,6 +1545,8 @@ export function QuizPlayer({
     if (!activeAttempt) return;
     attemptVersionRef.current = activeAttempt.version;
     setAnswers(activeAttempt.answers ?? {});
+    setConfidenceByQuestion(activeAttempt.confidence ?? {});
+    setAttachmentsByQuestion(activeAttempt.attachments ?? {});
     if (activeAttempt.status === "in_progress") {
       const startMs = Date.parse(activeAttempt.startedAt);
       if (Number.isFinite(startMs)) {
@@ -1429,11 +1702,68 @@ export function QuizPlayer({
       attemptId: string;
       version: number;
       answers: Record<string, unknown>;
+      confidence: Record<string, QuestionConfidence>;
       durationSec: number;
     }) => saveAttemptProgress(payload),
     onSuccess: (saved) => {
       attemptVersionRef.current = saved.version;
       pendingSaveRef.current = null;
+    },
+  });
+
+  const uploadPhotoMutation = useMutation({
+    mutationFn: async (input: { questionId: string; file: File }) => {
+      if (!activeAttempt || isPublic) {
+        throw new Error("Sign in and start an attempt to upload work photos.");
+      }
+      setUploadingPhotoQuestionId(input.questionId);
+      return uploadAttemptWorkAttachment({
+        attemptId: activeAttempt.id,
+        questionId: input.questionId,
+        file: input.file,
+      });
+    },
+    onSuccess: (res) => {
+      setAttachmentsByQuestion(res.attachments);
+      if (activeAttempt) {
+        queryClient.setQueryData<QuizAttemptDetail>(
+          documentKeys.attemptDetail(activeAttempt.id),
+          (prev) => (prev ? { ...prev, attachments: res.attachments } : prev),
+        );
+      }
+      toast.success("Handwritten work photo attached.");
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not upload photo.",
+      );
+    },
+    onSettled: () => {
+      setUploadingPhotoQuestionId(null);
+    },
+  });
+
+  const deletePhotoMutation = useMutation({
+    mutationFn: async (attachmentId: string) => {
+      if (!activeAttempt || isPublic) throw new Error("No active attempt.");
+      return deleteAttemptWorkAttachment({
+        attemptId: activeAttempt.id,
+        attachmentId,
+      });
+    },
+    onSuccess: (res) => {
+      setAttachmentsByQuestion(res.attachments);
+      if (activeAttempt) {
+        queryClient.setQueryData<QuizAttemptDetail>(
+          documentKeys.attemptDetail(activeAttempt.id),
+          (prev) => (prev ? { ...prev, attachments: res.attachments } : prev),
+        );
+      }
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not remove photo.",
+      );
     },
   });
 
@@ -1453,6 +1783,7 @@ export function QuizPlayer({
         attemptId: activeAttempt.id,
         version: attemptVersionRef.current,
         answers,
+        confidence: confidenceByQuestion,
         durationSec: elapsedSec,
       });
     },
@@ -1571,39 +1902,67 @@ export function QuizPlayer({
     },
   });
 
+  const scheduleAttemptAutosave = useCallback(
+    (
+      nextAnswers: Record<string, unknown>,
+      nextConfidence: Record<string, QuestionConfidence>,
+    ) => {
+      if (!activeAttempt || activeAttempt.status !== "in_progress") return;
+      if (isPublic) {
+        const updated: QuizAttemptDetail = {
+          ...activeAttempt,
+          answers: nextAnswers,
+          confidence: nextConfidence,
+        };
+        setLocalPublicAttempt(updated);
+        writeStoredPublicAttempt(doc.id, updated);
+        return;
+      }
+      pendingSaveRef.current = {
+        attemptId: activeAttempt.id,
+        answers: nextAnswers,
+        confidence: nextConfidence,
+      };
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = setTimeout(() => {
+        autosaveTimerRef.current = undefined;
+        autosaveMutation.mutate({
+          attemptId: activeAttempt.id,
+          version: attemptVersionRef.current,
+          answers: nextAnswers,
+          confidence: nextConfidence,
+          durationSec: latestElapsedSecRef.current,
+        });
+      }, 500);
+    },
+    [activeAttempt, autosaveMutation, isPublic, doc.id],
+  );
+
   const handleChangeAnswer = useCallback(
     (questionId: string, value: unknown) => {
       setAnswers((prev) => {
         const next = { ...prev, [questionId]: value };
-        if (activeAttempt && activeAttempt.status === "in_progress") {
-          if (isPublic) {
-            const updated: QuizAttemptDetail = {
-              ...activeAttempt,
-              answers: next,
-            };
-            setLocalPublicAttempt(updated);
-            writeStoredPublicAttempt(doc.id, updated);
-            return next;
-          }
-          pendingSaveRef.current = {
-            attemptId: activeAttempt.id,
-            answers: next,
-          };
-          if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-          autosaveTimerRef.current = setTimeout(() => {
-            autosaveTimerRef.current = undefined;
-            autosaveMutation.mutate({
-              attemptId: activeAttempt.id,
-              version: attemptVersionRef.current,
-              answers: next,
-              durationSec: latestElapsedSecRef.current,
-            });
-          }, 500);
-        }
+        scheduleAttemptAutosave(next, latestConfidenceRef.current);
         return next;
       });
     },
-    [activeAttempt, autosaveMutation, isPublic, doc.id],
+    [scheduleAttemptAutosave],
+  );
+
+  const handleChangeConfidence = useCallback(
+    (questionId: string, nextValue: QuestionConfidence | null) => {
+      setConfidenceByQuestion((prev) => {
+        const next = { ...prev };
+        if (nextValue === null) {
+          delete next[questionId];
+        } else {
+          next[questionId] = nextValue;
+        }
+        scheduleAttemptAutosave(latestAnswersRef.current, next);
+        return next;
+      });
+    },
+    [scheduleAttemptAutosave],
   );
 
   // Flush any pending unsaved answers if the user refreshes or closes the tab.
@@ -1620,6 +1979,7 @@ export function QuizPlayer({
         attemptId: pending.attemptId,
         version: attemptVersionRef.current,
         answers: pending.answers,
+        confidence: pending.confidence,
         durationSec: latestElapsedSecRef.current,
         keepalive: true,
       }).catch(() => {});
@@ -1645,9 +2005,14 @@ export function QuizPlayer({
   const unansweredQuestions = useMemo(
     () =>
       flatQuestions.filter(
-        (entry) => !isAnswered(entry.question, answers[entry.question.id]),
+        (entry) =>
+          !isAnswered(
+            entry.question,
+            answers[entry.question.id],
+            attachmentsByQuestion[entry.question.id],
+          ),
       ),
-    [flatQuestions, answers],
+    [flatQuestions, answers, attachmentsByQuestion],
   );
   const answeredCount = flatQuestions.length - unansweredQuestions.length;
 
@@ -1922,6 +2287,14 @@ export function QuizPlayer({
                   mode={activeAttempt?.mode ?? selectedMode}
                   submitted={submitted}
                   answer={answers[subQ.id]}
+                  confidence={confidenceByQuestion[subQ.id] ?? null}
+                  attachments={
+                    itemsByQuestionId.get(subQ.id)?.attachments ??
+                    attachmentsByQuestion[subQ.id] ??
+                    []
+                  }
+                  canUploadWorkPhoto={!isPublic && Boolean(activeAttempt)}
+                  isUploadingWorkPhoto={uploadingPhotoQuestionId === subQ.id}
                   flagged={flaggedIds.has(subQ.id)}
                   itemResult={itemsByQuestionId.get(subQ.id)}
                   showHintsInPractice={
@@ -1932,6 +2305,14 @@ export function QuizPlayer({
                   }
                   isSelfGrading={selfGradeMutation.isPending}
                   onToggleFlag={handleToggleFlag}
+                  onChangeConfidence={handleChangeConfidence}
+                  onUploadWorkPhoto={(questionId, file) =>
+                    uploadPhotoMutation.mutate({ questionId, file })
+                  }
+                  onDeleteWorkPhoto={(attachmentId) =>
+                    deletePhotoMutation.mutate(attachmentId)
+                  }
+                  onPreviewWorkPhoto={setPreviewAttachment}
                   onChangeAnswer={handleChangeAnswer}
                   onSelfGrade={(questionId, pointsAwarded, feedback) =>
                     selfGradeMutation.mutate({
@@ -1955,6 +2336,14 @@ export function QuizPlayer({
           mode={activeAttempt?.mode ?? selectedMode}
           submitted={submitted}
           answer={answers[item.id]}
+          confidence={confidenceByQuestion[item.id] ?? null}
+          attachments={
+            itemsByQuestionId.get(item.id)?.attachments ??
+            attachmentsByQuestion[item.id] ??
+            []
+          }
+          canUploadWorkPhoto={!isPublic && Boolean(activeAttempt)}
+          isUploadingWorkPhoto={uploadingPhotoQuestionId === item.id}
           flagged={flaggedIds.has(item.id)}
           itemResult={itemsByQuestionId.get(item.id)}
           showHintsInPractice={quizData.settings?.showHintsInPractice ?? true}
@@ -1963,6 +2352,14 @@ export function QuizPlayer({
           }
           isSelfGrading={selfGradeMutation.isPending}
           onToggleFlag={handleToggleFlag}
+          onChangeConfidence={handleChangeConfidence}
+          onUploadWorkPhoto={(questionId, file) =>
+            uploadPhotoMutation.mutate({ questionId, file })
+          }
+          onDeleteWorkPhoto={(attachmentId) =>
+            deletePhotoMutation.mutate(attachmentId)
+          }
+          onPreviewWorkPhoto={setPreviewAttachment}
           onChangeAnswer={handleChangeAnswer}
           onSelfGrade={(questionId, pointsAwarded, feedback) =>
             selfGradeMutation.mutate({ questionId, pointsAwarded, feedback })
@@ -2629,6 +3026,18 @@ export function QuizPlayer({
                     <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-secondary capitalize">
                       {activeAttempt.status.replace("_", " ")}
                     </span>
+                    {(activeAttempt.luckyGuessCount ?? 0) > 0 ? (
+                      <span
+                        data-testid="attempt-lucky-guesses-badge"
+                        className="rounded-full border border-amber-500/40 bg-amber-500/12 px-2 py-0.5 text-[10.5px] font-medium text-amber-500"
+                        title="Questions you got right after marking them as Guessed — worth reviewing!"
+                      >
+                        {activeAttempt.luckyGuessCount} lucky{" "}
+                        {activeAttempt.luckyGuessCount === 1
+                          ? "guess"
+                          : "guesses"}
+                      </span>
+                    ) : null}
                   </div>
                   <div
                     data-testid="quiz-final-score"
@@ -3049,6 +3458,51 @@ export function QuizPlayer({
             <span>Submit anyway</span>
           </Button>
         </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(previewAttachment)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewAttachment(null);
+        }}
+        className="max-w-3xl"
+      >
+        {previewAttachment ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="m-0 truncate text-[14px] font-semibold text-foreground">
+                {previewAttachment.filename}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close photo preview"
+                onClick={() => setPreviewAttachment(null)}
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="overflow-hidden rounded-lg border border-border bg-background">
+              <img
+                src={previewAttachment.url}
+                alt={previewAttachment.filename}
+                className="max-h-[70vh] w-full object-contain"
+              />
+            </div>
+            <div className="flex items-center justify-between text-[12px] text-muted-foreground">
+              <span className="truncate">{previewAttachment.filename}</span>
+              <a
+                href={previewAttachment.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-primary-text hover:underline"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Open original</span>
+              </a>
+            </div>
+          </div>
+        ) : null}
       </Dialog>
     </div>
   );

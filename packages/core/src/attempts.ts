@@ -1,10 +1,16 @@
 import {
+  ATTEMPT_ATTACHMENT_ID_REGEX,
   ATTEMPT_ID_REGEX,
   ApiError,
+  MAX_ATTEMPT_ATTACHMENTS_PER_QUESTION,
+  MAX_ATTEMPT_ATTACHMENT_BYTES,
   MAX_STATE_BYTES,
+  attemptAttachmentKey,
   buildAiTutorDeepLinks,
   type AttemptStatus,
+  type AttemptWorkAttachment,
   type GradedBy,
+  type QuestionConfidence,
   type QuizAttemptDetail,
   type QuizAttemptItemRecord,
   type QuizAttemptList,
@@ -17,7 +23,7 @@ import {
   flattenQuizQuestions,
   stripQuizSolutions,
 } from "../../contracts/src/quiz";
-import { checkStateData } from "../../contracts/src/http";
+import { checkStateData, checksum } from "../../contracts/src/http";
 import * as store from "../../storage/src/index";
 import { assertPermission, hasPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
@@ -96,9 +102,134 @@ function toAttemptSummary(row: store.QuizAttemptRow): QuizAttemptSummary {
   };
 }
 
+function generateAttemptAttachmentId(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return (
+    "attimg_" +
+    Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
+  );
+}
+
+export function validateAttemptAttachmentId(value: unknown): string {
+  if (typeof value !== "string" || !ATTEMPT_ATTACHMENT_ID_REGEX.test(value)) {
+    throw new ApiError(
+      400,
+      "INVALID_ATTACHMENT_ID",
+      "Invalid attachment ID.",
+    );
+  }
+  return value;
+}
+
+const ALLOWED_WORK_PHOTO_MIMES = new Map<string, string>([
+  ["image/png", ".png"],
+  ["image/jpeg", ".jpg"],
+  ["image/webp", ".webp"],
+  ["image/gif", ".gif"],
+]);
+
+interface StoredAttemptAttachment {
+  id: string;
+  questionId: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  r2Key: string;
+  uploadedAt: string;
+}
+
+function toPublicAttachment(
+  attemptId: string,
+  stored: StoredAttemptAttachment,
+): AttemptWorkAttachment {
+  return {
+    id: stored.id,
+    questionId: stored.questionId,
+    filename: stored.filename,
+    mimeType: stored.mimeType,
+    sizeBytes: stored.sizeBytes,
+    url: `/api/v1/attempts/${attemptId}/attachments/${stored.id}`,
+    uploadedAt: stored.uploadedAt,
+  };
+}
+
+function parseAttachmentsMap(
+  raw: string | null | undefined,
+): Record<string, StoredAttemptAttachment[]> {
+  const parsed = parseJsonSafe<unknown>(raw || "{}", {});
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return {};
+  }
+  const out: Record<string, StoredAttemptAttachment[]> = {};
+  for (const [qId, list] of Object.entries(parsed as Record<string, unknown>)) {
+    if (!Array.isArray(list)) continue;
+    const valid = list.filter(
+      (item): item is StoredAttemptAttachment =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof (item as StoredAttemptAttachment).id === "string" &&
+        typeof (item as StoredAttemptAttachment).r2Key === "string",
+    );
+    if (valid.length > 0) {
+      out[qId] = valid;
+    }
+  }
+  return out;
+}
+
+function toPublicAttachmentsMap(
+  attemptId: string,
+  map: Record<string, StoredAttemptAttachment[]>,
+): Record<string, AttemptWorkAttachment[]> {
+  const out: Record<string, AttemptWorkAttachment[]> = {};
+  for (const [qId, list] of Object.entries(map)) {
+    out[qId] = list.map((item) => toPublicAttachment(attemptId, item));
+  }
+  return out;
+}
+
+function sanitizeConfidenceObject(raw: unknown): {
+  confidence: Record<string, QuestionConfidence>;
+  serialized: string;
+} {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new ApiError(
+      400,
+      "INVALID_CONFIDENCE",
+      "confidence must be a JSON object keyed by question ID.",
+    );
+  }
+  const out: Record<string, QuestionConfidence> = {};
+  for (const [qId, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (val === null || val === undefined || val === "") continue;
+    if (val !== "sure" && val !== "unsure" && val !== "guessed") {
+      throw new ApiError(
+        400,
+        "INVALID_CONFIDENCE",
+        `Invalid confidence value for '${qId}'. Must be 'sure', 'unsure', or 'guessed'.`,
+      );
+    }
+    if (qId.length > 64) {
+      throw new ApiError(
+        400,
+        "INVALID_CONFIDENCE",
+        "Question ID in confidence map exceeds 64 characters.",
+      );
+    }
+    out[qId] = val;
+  }
+  const checked = checkStateData(out, MAX_STATE_BYTES);
+  return { confidence: out, serialized: checked.serialized };
+}
+
 function toAttemptItemRecord(
   row: store.QuizAttemptItemRow,
 ): QuizAttemptItemRecord {
+  const storedAttachments = parseJsonSafe<StoredAttemptAttachment[]>(
+    row.attachments_json || "[]",
+    [],
+  );
   return {
     attemptId: row.attempt_id,
     questionId: row.question_id,
@@ -111,6 +242,10 @@ function toAttemptItemRecord(
     maxPoints: row.max_points,
     gradedBy: row.graded_by,
     feedback: row.feedback,
+    confidence: row.confidence ?? null,
+    attachments: Array.isArray(storedAttachments)
+      ? storedAttachments.map((a) => toPublicAttachment(row.attempt_id, a))
+      : [],
     answeredAt: row.answered_at,
   };
 }
@@ -175,14 +310,28 @@ function buildAttemptDetail(
   const pendingManualCount = items.filter(
     (i) => i.gradedBy === "pending",
   ).length;
+  const luckyGuessCount = items.filter(
+    (i) => i.isCorrect === true && i.confidence === "guessed",
+  ).length;
+  const confidenceMap = parseJsonSafe<Record<string, QuestionConfidence>>(
+    attemptRow.confidence_json || "{}",
+    {},
+  );
+  const attachmentsMap = toPublicAttachmentsMap(
+    attemptRow.id,
+    parseAttachmentsMap(attemptRow.attachments_json),
+  );
 
   return {
     ...toAttemptSummary(attemptRow),
     answers: parseJsonSafe<Record<string, unknown>>(attemptRow.answers_json, {}),
+    confidence: confidenceMap,
+    attachments: attachmentsMap,
     items,
     quiz: quizPayload,
     solutionsStripped: shouldStrip,
     pendingManualCount,
+    luckyGuessCount,
     deepLinks:
       isSubmitted && !isAssignedExam
         ? buildAiTutorDeepLinks(attemptRow.id)
@@ -293,6 +442,8 @@ export async function startQuizAttempt(
     final_score: 0,
     max_score: maxScore,
     answers_json: "{}",
+    confidence_json: "{}",
+    attachments_json: "{}",
     overall_feedback: null,
     version: 1,
     updated_at: now,
@@ -323,6 +474,7 @@ export async function saveAttemptProgress(
     attemptId: string;
     expectedVersion: number;
     answers: unknown;
+    confidence?: unknown;
     durationSec?: unknown;
   },
 ): Promise<QuizAttemptSummary> {
@@ -331,6 +483,10 @@ export async function saveAttemptProgress(
   const attemptId = validateAttemptId(input.attemptId);
   const expectedVersion = validatePositiveVersion(input.expectedVersion);
   const { serialized } = sanitizeAnswersObject(input.answers);
+  const confidenceSerialized =
+    input.confidence !== undefined
+      ? sanitizeConfidenceObject(input.confidence).serialized
+      : undefined;
   const durationSec = validateDurationSec(input.durationSec);
 
   const existing = await store.getQuizAttempt(
@@ -362,6 +518,7 @@ export async function saveAttemptProgress(
     userId,
     expectedVersion,
     answersJson: serialized,
+    confidenceJson: confidenceSerialized,
     durationSec,
     now: currentTimestamp(ctx),
   });
@@ -386,6 +543,7 @@ export async function submitQuizAttempt(
     attemptId: string;
     expectedVersion: number;
     answers?: unknown;
+    confidence?: unknown;
     durationSec?: unknown;
   },
 ): Promise<QuizAttemptDetail> {
@@ -445,6 +603,19 @@ export async function submitQuizAttempt(
           serialized: existing.answers_json,
         };
 
+  const { confidence: confidenceMap, serialized: confidenceSerialized } =
+    input.confidence !== undefined
+      ? sanitizeConfidenceObject(input.confidence)
+      : {
+          confidence: parseJsonSafe<Record<string, QuestionConfidence>>(
+            existing.confidence_json || "{}",
+            {},
+          ),
+          serialized: existing.confidence_json || "{}",
+        };
+
+  const attachmentsMap = parseAttachmentsMap(existing.attachments_json);
+
   const graded = gradeQuizAttempt(fullQuiz, answers);
   const now = currentTimestamp(ctx);
   const nextStatus: AttemptStatus = graded.hasPendingManual
@@ -474,6 +645,8 @@ export async function submitQuizAttempt(
     max_points: item.maxPoints,
     graded_by: item.gradedBy,
     feedback: null,
+    confidence: confidenceMap[item.questionId] ?? null,
+    attachments_json: JSON.stringify(attachmentsMap[item.questionId] ?? []),
     answered_at: now,
   }));
 
@@ -490,6 +663,7 @@ export async function submitQuizAttempt(
     finalScore: graded.finalScore,
     maxScore: graded.maxScore,
     answersJson: serialized,
+    confidenceJson: confidenceSerialized,
     items: itemRows,
   });
 
@@ -634,6 +808,7 @@ export async function getAttemptDetailForMcp(
       startedAt: detail.startedAt,
       submittedAt: detail.submittedAt,
       overallFeedback: detail.overallFeedback,
+      luckyGuessCount: detail.luckyGuessCount ?? 0,
     },
     items: detail.items.map((item) => {
       const qEntry = flatById.get(item.questionId);
@@ -648,6 +823,8 @@ export async function getAttemptDetailForMcp(
         maxPoints: item.maxPoints,
         pointsAwarded: item.pointsAwarded,
         isCorrect: item.isCorrect,
+        confidence: item.confidence ?? null,
+        isLuckyGuess: item.isCorrect === true && item.confidence === "guessed",
         gradedBy: item.gradedBy,
         canModifyScore:
           item.gradedBy !== "auto" && detail.assignmentId === null,
@@ -656,9 +833,247 @@ export async function getAttemptDetailForMcp(
         studentResponse: {
           _untrustedData: true,
           content: item.response,
+          handwrittenAttachments: (item.attachments ?? []).map((att) => ({
+            id: att.id,
+            filename: att.filename,
+            mimeType: att.mimeType,
+            sizeBytes: att.sizeBytes,
+          })),
         },
       };
     }),
+  };
+}
+
+export async function uploadAttemptWorkAttachment(
+  ctx: CoreContext,
+  input: {
+    attemptId: string;
+    questionId: string;
+    filename: string;
+    mimeType: string;
+    bytes: Uint8Array;
+  },
+): Promise<{
+  attachment: AttemptWorkAttachment;
+  attachments: Record<string, AttemptWorkAttachment[]>;
+}> {
+  assertPermission(ctx.actor, "attempts:write");
+  const userId = requireUserId(ctx);
+  const attemptId = validateAttemptId(input.attemptId);
+  const questionId = input.questionId.trim();
+  if (!questionId || questionId.length > 64) {
+    throw new ApiError(400, "INVALID_FIELD", "Invalid questionId.");
+  }
+
+  const normalizedMime = input.mimeType.split(";")[0].trim().toLowerCase();
+  const ext = ALLOWED_WORK_PHOTO_MIMES.get(normalizedMime);
+  if (!ext) {
+    throw new ApiError(
+      400,
+      "UNSUPPORTED_MEDIA_TYPE",
+      "Handwritten work photos must be PNG, JPEG, WebP, or GIF images.",
+    );
+  }
+  if (input.bytes.byteLength === 0) {
+    throw new ApiError(400, "EMPTY_FILE", "Uploaded image is empty.");
+  }
+  if (input.bytes.byteLength > MAX_ATTEMPT_ATTACHMENT_BYTES) {
+    throw new ApiError(
+      413,
+      "FILE_TOO_LARGE",
+      `Handwritten work photo must be at most ${Math.round(MAX_ATTEMPT_ATTACHMENT_BYTES / (1024 * 1024))} MiB.`,
+    );
+  }
+
+  const attempt = await store.getQuizAttempt(
+    ctx.db,
+    ctx.actor.workspaceId,
+    attemptId,
+  );
+  if (!attempt || attempt.user_id !== userId) {
+    throw new ApiError(404, "NOT_FOUND", "Attempt not found.");
+  }
+  if (attempt.status !== "in_progress") {
+    throw new ApiError(
+      409,
+      "ATTEMPT_ALREADY_SUBMITTED",
+      "Cannot upload photos after an attempt has been submitted.",
+    );
+  }
+
+  const map = parseAttachmentsMap(attempt.attachments_json);
+  const existingForQ = map[questionId] ?? [];
+  if (existingForQ.length >= MAX_ATTEMPT_ATTACHMENTS_PER_QUESTION) {
+    throw new ApiError(
+      400,
+      "TOO_MANY_ATTACHMENTS",
+      `You can attach up to ${MAX_ATTEMPT_ATTACHMENTS_PER_QUESTION} photos per question.`,
+    );
+  }
+
+  if (!ctx.bucket) {
+    throw new ApiError(
+      503,
+      "STORAGE_UNAVAILABLE",
+      "Object storage is not configured for handwritten photo uploads.",
+    );
+  }
+
+  const attachmentId = generateAttemptAttachmentId();
+  const r2Key = attemptAttachmentKey(
+    ctx.actor.workspaceId,
+    attemptId,
+    `${attachmentId}${ext}`,
+  );
+  const sha = await checksum(input.bytes);
+  await store.putImmutableBlob(ctx.bucket, r2Key, input.bytes, {
+    contentType: normalizedMime,
+    sha256: sha,
+    allowOverwrite: true,
+    customMetadata: {
+      attemptId,
+      questionId,
+      filename: input.filename.slice(0, 120),
+    },
+  });
+
+  const now = currentTimestamp(ctx);
+  const safeName =
+    input.filename.replace(/[/\\]/g, "_").trim().slice(0, 120) ||
+    `work${ext}`;
+  const stored: StoredAttemptAttachment = {
+    id: attachmentId,
+    questionId,
+    filename: safeName,
+    mimeType: normalizedMime,
+    sizeBytes: input.bytes.byteLength,
+    r2Key,
+    uploadedAt: now,
+  };
+
+  map[questionId] = [...existingForQ, stored];
+  const updated = await store.updateQuizAttemptAttachments(ctx.db, {
+    workspaceId: ctx.actor.workspaceId,
+    attemptId,
+    userId,
+    attachmentsJson: JSON.stringify(map),
+    now,
+  });
+  if (!updated) {
+    await store.deleteBlobs(ctx.bucket, [r2Key]).catch(() => undefined);
+    throw new ApiError(
+      409,
+      "ATTEMPT_ALREADY_SUBMITTED",
+      "Cannot upload photos after an attempt has been submitted.",
+    );
+  }
+
+  return {
+    attachment: toPublicAttachment(attemptId, stored),
+    attachments: toPublicAttachmentsMap(attemptId, map),
+  };
+}
+
+export async function getAttemptWorkAttachmentBytes(
+  ctx: CoreContext,
+  input: { attemptId: string; attachmentId: string },
+): Promise<{ bytes: Uint8Array; mimeType: string; filename: string }> {
+  assertPermission(ctx.actor, "attempts:read");
+  const userId = requireUserId(ctx);
+  const attemptId = validateAttemptId(input.attemptId);
+  const attachmentId = validateAttemptAttachmentId(input.attachmentId);
+
+  const attempt = await store.getQuizAttempt(
+    ctx.db,
+    ctx.actor.workspaceId,
+    attemptId,
+  );
+  if (!attempt || attempt.user_id !== userId) {
+    throw new ApiError(404, "NOT_FOUND", "Attempt not found.");
+  }
+
+  const map = parseAttachmentsMap(attempt.attachments_json);
+  let target: StoredAttemptAttachment | undefined;
+  for (const list of Object.values(map)) {
+    const found = list.find((a) => a.id === attachmentId);
+    if (found) {
+      target = found;
+      break;
+    }
+  }
+  if (!target || !ctx.bucket) {
+    throw new ApiError(404, "NOT_FOUND", "Attachment not found.");
+  }
+
+  const bytes = await store.getBlobBytes(ctx.bucket, target.r2Key);
+  if (!bytes) {
+    throw new ApiError(404, "NOT_FOUND", "Attachment file not found.");
+  }
+  return {
+    bytes,
+    mimeType: target.mimeType,
+    filename: target.filename,
+  };
+}
+
+export async function deleteAttemptWorkAttachment(
+  ctx: CoreContext,
+  input: { attemptId: string; attachmentId: string },
+): Promise<{ attachments: Record<string, AttemptWorkAttachment[]> }> {
+  assertPermission(ctx.actor, "attempts:write");
+  const userId = requireUserId(ctx);
+  const attemptId = validateAttemptId(input.attemptId);
+  const attachmentId = validateAttemptAttachmentId(input.attachmentId);
+
+  const attempt = await store.getQuizAttempt(
+    ctx.db,
+    ctx.actor.workspaceId,
+    attemptId,
+  );
+  if (!attempt || attempt.user_id !== userId) {
+    throw new ApiError(404, "NOT_FOUND", "Attempt not found.");
+  }
+  if (attempt.status !== "in_progress") {
+    throw new ApiError(
+      409,
+      "ATTEMPT_ALREADY_SUBMITTED",
+      "Cannot remove photos after an attempt has been submitted.",
+    );
+  }
+
+  const map = parseAttachmentsMap(attempt.attachments_json);
+  let removed: StoredAttemptAttachment | undefined;
+  for (const [qId, list] of Object.entries(map)) {
+    const idx = list.findIndex((a) => a.id === attachmentId);
+    if (idx !== -1) {
+      removed = list[idx];
+      const next = list.filter((a) => a.id !== attachmentId);
+      if (next.length > 0) {
+        map[qId] = next;
+      } else {
+        delete map[qId];
+      }
+      break;
+    }
+  }
+  if (!removed) {
+    throw new ApiError(404, "NOT_FOUND", "Attachment not found.");
+  }
+
+  await store.updateQuizAttemptAttachments(ctx.db, {
+    workspaceId: ctx.actor.workspaceId,
+    attemptId,
+    userId,
+    attachmentsJson: JSON.stringify(map),
+    now: currentTimestamp(ctx),
+  });
+  if (ctx.bucket) {
+    await store.deleteBlobs(ctx.bucket, [removed.r2Key]).catch(() => undefined);
+  }
+
+  return {
+    attachments: toPublicAttachmentsMap(attemptId, map),
   };
 }
 

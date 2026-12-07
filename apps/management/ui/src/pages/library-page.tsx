@@ -165,6 +165,22 @@ export function LibraryPage({
     route.kind === "document" ? route.attemptId : undefined;
   const selectedStateId =
     route.kind === "document" ? (route.stateId ?? null) : null;
+  const splitDocumentId =
+    route.kind === "document" ? (route.splitDocumentId ?? null) : null;
+  const splitSide: "left" | "right" =
+    route.kind === "document" && route.splitSide === "left" ? "left" : "right";
+  const [draggingDocId, setDraggingDocId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!draggingDocId) return;
+    const clear = () => setDraggingDocId(null);
+    window.addEventListener("dragend", clear);
+    window.addEventListener("drop", clear);
+    return () => {
+      window.removeEventListener("dragend", clear);
+      window.removeEventListener("drop", clear);
+    };
+  }, [draggingDocId]);
   const insightsOpen = route.kind === "study";
   const settingsOpen = route.kind === "settings";
   const driveRoute = route.kind === "drive" ? route : null;
@@ -1850,9 +1866,134 @@ export function LibraryPage({
         kind: "document",
         documentId: selectedId,
         ...(attemptId ? { attemptId } : {}),
+        ...(splitDocumentId && splitDocumentId !== selectedId
+          ? { splitDocumentId, splitSide }
+          : {}),
       });
     },
-    [selectedId, onNavigate],
+    [selectedId, splitDocumentId, splitSide, onNavigate],
+  );
+
+  const handleOpenSplit = useCallback(
+    (targetDocId: string, side: "left" | "right") => {
+      if (!selectedId || !targetDocId || targetDocId === selectedId) return;
+      onNavigate({
+        kind: "document",
+        documentId: selectedId,
+        ...(activeAttemptId ? { attemptId: activeAttemptId } : {}),
+        ...(selectedStateId && !activeAttemptId
+          ? { stateId: selectedStateId }
+          : {}),
+        splitDocumentId: targetDocId,
+        splitSide: side,
+      });
+    },
+    [selectedId, activeAttemptId, selectedStateId, onNavigate],
+  );
+
+  const handleSwapSplit = useCallback(() => {
+    if (!selectedId || !splitDocumentId) return;
+    onNavigate({
+      kind: "document",
+      documentId: selectedId,
+      ...(activeAttemptId ? { attemptId: activeAttemptId } : {}),
+      ...(selectedStateId && !activeAttemptId
+        ? { stateId: selectedStateId }
+        : {}),
+      splitDocumentId,
+      splitSide: splitSide === "left" ? "right" : "left",
+    });
+  }, [selectedId, splitDocumentId, splitSide, activeAttemptId, selectedStateId, onNavigate]);
+
+  const handleSplitDocuments = useCallback(
+    (leftDocId: string, rightDocId: string) => {
+      if (!leftDocId || !rightDocId || leftDocId === rightDocId) return;
+      const preserveAttempt =
+        leftDocId === selectedId && activeAttemptId
+          ? { attemptId: activeAttemptId }
+          : {};
+      onNavigate({
+        kind: "document",
+        documentId: leftDocId,
+        ...preserveAttempt,
+        splitDocumentId: rightDocId,
+        splitSide: "right",
+      });
+    },
+    [selectedId, activeAttemptId, onNavigate],
+  );
+
+  const handleCloseSplit = useCallback(() => {
+    if (!selectedId) return;
+    onNavigate({
+      kind: "document",
+      documentId: selectedId,
+      ...(activeAttemptId ? { attemptId: activeAttemptId } : {}),
+      ...(selectedStateId && !activeAttemptId
+        ? { stateId: selectedStateId }
+        : {}),
+    });
+  }, [selectedId, activeAttemptId, selectedStateId, onNavigate]);
+
+  const splitDocQuery = useQuery({
+    queryKey: documentKeys.detail(splitDocumentId ?? ""),
+    queryFn: ({ signal }) => getDocument(splitDocumentId!, signal),
+    enabled: canFetch && Boolean(splitDocumentId && splitDocumentId !== selectedId),
+    initialData: () =>
+      splitDocumentId
+        ? documents.find((d) => d.id === splitDocumentId)
+        : undefined,
+  });
+
+  const splitDocument =
+    splitDocumentId && splitDocumentId !== selectedId
+      ? (splitDocQuery.data ??
+        documents.find((d) => d.id === splitDocumentId) ??
+        null)
+      : null;
+
+  const sidebarSplitPair = useMemo(() => {
+    if (!selected || !splitDocument) return null;
+    return splitSide === "left"
+      ? { left: splitDocument, right: selected }
+      : { left: selected, right: splitDocument };
+  }, [selected, splitDocument, splitSide]);
+
+  const handleCloseSplitSide = useCallback(
+    (side: "left" | "right") => {
+      if (!selected || !splitDocument) return;
+      const closingPrimary =
+        (splitSide === "right" && side === "left") ||
+        (splitSide === "left" && side === "right");
+      if (closingPrimary) {
+        onNavigate({ kind: "document", documentId: splitDocument.id });
+      } else {
+        handleCloseSplit();
+      }
+    },
+    [selected, splitDocument, splitSide, onNavigate, handleCloseSplit],
+  );
+
+  const handleReplaceSplitSide = useCallback(
+    (side: "left" | "right", nextDocId: string) => {
+      if (!selected || !splitDocument || !nextDocId) return;
+      const replacingPrimary =
+        (splitSide === "right" && side === "left") ||
+        (splitSide === "left" && side === "right");
+      if (replacingPrimary) {
+        if (nextDocId === splitDocument.id) return;
+        onNavigate({
+          kind: "document",
+          documentId: nextDocId,
+          splitDocumentId: splitDocument.id,
+          splitSide,
+        });
+      } else {
+        if (nextDocId === selected.id) return;
+        handleOpenSplit(nextDocId, splitSide);
+      }
+    },
+    [selected, splitDocument, splitSide, onNavigate, handleOpenSplit],
   );
 
   const handleOpenAttempt = useCallback(
@@ -2070,6 +2211,22 @@ export function LibraryPage({
           onUploadEntriesToFolder={(entries, targetId) =>
             handleUploadEntries(entries, targetId, false)
           }
+          splitPair={sidebarSplitPair}
+          onFocusSplitPair={() => {
+            if (selectedId && splitDocumentId) {
+              onNavigate({
+                kind: "document",
+                documentId: selectedId,
+                ...(activeAttemptId ? { attemptId: activeAttemptId } : {}),
+                splitDocumentId,
+                splitSide,
+              });
+            }
+          }}
+          onCloseSplitSide={handleCloseSplitSide}
+          onReplaceSplitSide={handleReplaceSplitSide}
+          onSplitDocuments={handleSplitDocuments}
+          onDocDragStateChange={setDraggingDocId}
           onSignOut={() => void onSignOut()}
         />
 
@@ -2148,6 +2305,15 @@ export function LibraryPage({
               onUpdateDescription={(doc, description) =>
                 updateDescriptionMutation.mutate({ doc, description })
               }
+              splitDocumentId={splitDocumentId}
+              splitSide={splitSide}
+              splitInitialDocument={splitDocument ?? undefined}
+              availableSplitDocs={documents}
+              isDraggingBonsaiDoc={Boolean(draggingDocId)}
+              onOpenSplit={handleOpenSplit}
+              onSwapSplit={handleSwapSplit}
+              onFocusSplitDoc={handleSelect}
+              onCloseSplit={handleCloseSplit}
             />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col">

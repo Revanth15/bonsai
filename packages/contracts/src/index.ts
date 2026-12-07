@@ -38,6 +38,9 @@ export const OAUTH_ACCESS_TOKEN_PREFIX = "hd_mcp_";
 export const OAUTH_REFRESH_TOKEN_PREFIX = "hd_rt_";
 export const OAUTH_CLIENT_ID_PREFIX = "mcp_cli_";
 export const ATTEMPT_ID_REGEX = /^att_[0-9a-f]{16,32}$/;
+export const ATTEMPT_ATTACHMENT_ID_REGEX = /^attimg_[0-9a-f]{16,32}$/;
+export const MAX_ATTEMPT_ATTACHMENT_BYTES = 6 * 1024 * 1024; // 6 MiB per handwritten work photo
+export const MAX_ATTEMPT_ATTACHMENTS_PER_QUESTION = 4;
 export const MAX_API_KEY_NAME_LENGTH = 80;
 export const VIEWER_JWT_TTL_SECONDS = 30 * 60; // 30 minutes (15-60 min guardrail)
 
@@ -362,6 +365,18 @@ export type AttemptStatus =
 
 export type GradedBy = "pending" | "auto" | "self" | "mcp_ai_draft" | "teacher";
 
+export type QuestionConfidence = "sure" | "unsure" | "guessed";
+
+export interface AttemptWorkAttachment {
+  id: string;
+  questionId: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+  uploadedAt: string;
+}
+
 export interface QuizDocumentResponse {
   document: DocumentMetadata;
   quiz: import("./quiz").QuizDocumentV1 | import("./quiz").PublicQuizDocumentV1;
@@ -403,6 +418,8 @@ export interface QuizAttemptItemRecord {
   maxPoints: number;
   gradedBy: GradedBy;
   feedback: string | null;
+  confidence?: QuestionConfidence | null;
+  attachments?: AttemptWorkAttachment[];
   answeredAt: string;
 }
 
@@ -414,10 +431,13 @@ export interface AiTutorDeepLinks {
 
 export interface QuizAttemptDetail extends QuizAttemptSummary {
   answers: Record<string, unknown>;
+  confidence?: Record<string, QuestionConfidence>;
+  attachments?: Record<string, AttemptWorkAttachment[]>;
   items: QuizAttemptItemRecord[];
   quiz: import("./quiz").QuizDocumentV1 | import("./quiz").PublicQuizDocumentV1;
   solutionsStripped: boolean;
   pendingManualCount: number;
+  luckyGuessCount?: number;
   deepLinks: AiTutorDeepLinks | null;
 }
 
@@ -447,6 +467,7 @@ export interface MissedQuestionItem {
   pointsAwarded: number;
   maxPoints: number;
   feedback: string | null;
+  confidence?: QuestionConfidence | null;
   answeredAt: string;
 }
 

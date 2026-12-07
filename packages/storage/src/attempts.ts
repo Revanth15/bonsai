@@ -1,6 +1,7 @@
 import type {
   AttemptStatus,
   GradedBy,
+  QuestionConfidence,
   QuizDifficulty,
   QuizMode,
   Tier1QuestionType,
@@ -24,6 +25,8 @@ export interface QuizAttemptRow {
   final_score: number;
   max_score: number;
   answers_json: string;
+  confidence_json: string;
+  attachments_json: string;
   overall_feedback: string | null;
   version: number;
   updated_at: string;
@@ -45,11 +48,13 @@ export interface QuizAttemptItemRow {
   max_points: number;
   graded_by: GradedBy;
   feedback: string | null;
+  confidence: QuestionConfidence | null;
+  attachments_json: string;
   answered_at: string;
 }
 
 const attemptColumns =
-  "id,workspace_id,document_id,document_version,user_id,assignment_id,mode,status,started_at,submitted_at,duration_sec,auto_score,manual_score,final_score,max_score,answers_json,overall_feedback,version,updated_at";
+  "id,workspace_id,document_id,document_version,user_id,assignment_id,mode,status,started_at,submitted_at,duration_sec,auto_score,manual_score,final_score,max_score,answers_json,confidence_json,attachments_json,overall_feedback,version,updated_at";
 
 const attemptColumnsAliased = attemptColumns
   .split(",")
@@ -57,7 +62,7 @@ const attemptColumnsAliased = attemptColumns
   .join(",");
 
 const itemColumns =
-  "attempt_id,workspace_id,question_id,user_id,document_id,question_type,topic,difficulty,response_json,is_correct,points_awarded,max_points,graded_by,feedback,answered_at";
+  "attempt_id,workspace_id,question_id,user_id,document_id,question_type,topic,difficulty,response_json,is_correct,points_awarded,max_points,graded_by,feedback,confidence,attachments_json,answered_at";
 
 export async function insertQuizAttempt(
   db: D1Queryable,
@@ -67,7 +72,7 @@ export async function insertQuizAttempt(
     .prepare(
       `INSERT INTO quiz_attempts (
         ${attemptColumns}
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .bind(
       row.id,
@@ -86,6 +91,8 @@ export async function insertQuizAttempt(
       row.final_score,
       row.max_score,
       row.answers_json,
+      row.confidence_json,
+      row.attachments_json,
       row.overall_feedback,
       row.version,
       row.updated_at,
@@ -151,6 +158,7 @@ export function updateQuizAttemptProgress(
     userId: string;
     expectedVersion: number;
     answersJson: string;
+    confidenceJson?: string;
     durationSec: number | null;
     now: string;
   },
@@ -159,6 +167,7 @@ export function updateQuizAttemptProgress(
     .prepare(
       `UPDATE quiz_attempts
        SET answers_json = ?,
+           confidence_json = COALESCE(?, confidence_json),
            duration_sec = COALESCE(?, duration_sec),
            version = version + 1,
            updated_at = ?
@@ -168,12 +177,42 @@ export function updateQuizAttemptProgress(
     )
     .bind(
       params.answersJson,
+      params.confidenceJson ?? null,
       params.durationSec,
       params.now,
       params.attemptId,
       params.workspaceId,
       params.userId,
       params.expectedVersion,
+    )
+    .first<QuizAttemptRow>();
+}
+
+export function updateQuizAttemptAttachments(
+  db: D1Queryable,
+  params: {
+    workspaceId: string;
+    attemptId: string;
+    userId: string;
+    attachmentsJson: string;
+    now: string;
+  },
+): Promise<QuizAttemptRow | null> {
+  return db
+    .prepare(
+      `UPDATE quiz_attempts
+       SET attachments_json = ?,
+           updated_at = ?
+       WHERE id = ? AND workspace_id = ? AND user_id = ?
+         AND status = 'in_progress'
+       RETURNING ${attemptColumns}`,
+    )
+    .bind(
+      params.attachmentsJson,
+      params.now,
+      params.attemptId,
+      params.workspaceId,
+      params.userId,
     )
     .first<QuizAttemptRow>();
 }
@@ -193,6 +232,7 @@ export async function submitQuizAttemptWithItems(
     finalScore: number;
     maxScore: number;
     answersJson: string;
+    confidenceJson: string;
     items: QuizAttemptItemRow[];
   },
 ): Promise<QuizAttemptRow | null> {
@@ -209,6 +249,7 @@ export async function submitQuizAttemptWithItems(
              final_score = ?,
              max_score = ?,
              answers_json = ?,
+             confidence_json = ?,
              version = version + 1,
              updated_at = ?
          WHERE id = ? AND workspace_id = ? AND user_id = ?
@@ -224,6 +265,7 @@ export async function submitQuizAttemptWithItems(
         params.finalScore,
         params.maxScore,
         params.answersJson,
+        params.confidenceJson,
         params.submittedAt,
         params.attemptId,
         params.workspaceId,
@@ -240,7 +282,7 @@ export async function submitQuizAttemptWithItems(
           `INSERT INTO quiz_attempt_items (
             ${itemColumns}
           )
-          SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+          SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
           WHERE EXISTS (
             SELECT 1 FROM quiz_attempts
             WHERE id = ? AND workspace_id = ? AND version = ?
@@ -261,6 +303,8 @@ export async function submitQuizAttemptWithItems(
           item.max_points,
           item.graded_by,
           item.feedback,
+          item.confidence,
+          item.attachments_json,
           item.answered_at,
           params.attemptId,
           params.workspaceId,
@@ -388,6 +432,7 @@ export interface MistakeQueryRow {
   points_awarded: number;
   max_points: number;
   feedback: string | null;
+  confidence: QuestionConfidence | null;
   answered_at: string;
 }
 
@@ -448,6 +493,7 @@ export async function queryMissedQuestions(
         i.points_awarded,
         i.max_points,
         i.feedback,
+        i.confidence,
         i.answered_at,
         ROW_NUMBER() OVER (
           PARTITION BY i.document_id, i.question_id
@@ -472,6 +518,7 @@ export async function queryMissedQuestions(
       ranked.points_awarded,
       ranked.max_points,
       ranked.feedback,
+      ranked.confidence,
       ranked.answered_at
     FROM ranked
     JOIN documents d ON d.id = ranked.document_id
