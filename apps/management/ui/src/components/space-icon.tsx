@@ -1,14 +1,14 @@
-import { useState, type ComponentType } from "react";
+import { useState } from "react";
 import {
   Atom,
   BookOpen,
   Brain,
   Calculator,
-  Code2,
+  Code,
   Coffee,
   Compass,
   Flame,
-  FlaskConical,
+  Flask,
   Folder,
   Globe,
   GraduationCap,
@@ -19,22 +19,23 @@ import {
   Rocket,
   Sparkles,
   Star,
-  X,
-} from "lucide-react";
+  type KubaiIconComponent,
+} from "kubai-icons-react";
+import { X } from "kubai-icons-react/line";
 import { cn } from "@/lib/utils";
 
 interface BuiltinIconDef {
   id: string;
   label: string;
-  Component: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  Component: KubaiIconComponent;
 }
 
 export const SPACE_BUILTIN_ICONS: BuiltinIconDef[] = [
   { id: "icon:atom", label: "Atom", Component: Atom },
-  { id: "icon:flask", label: "Flask", Component: FlaskConical },
+  { id: "icon:flask", label: "Flask", Component: Flask },
   { id: "icon:book", label: "Book", Component: BookOpen },
   { id: "icon:calculator", label: "Calculator", Component: Calculator },
-  { id: "icon:code", label: "Code", Component: Code2 },
+  { id: "icon:code", label: "Code", Component: Code },
   { id: "icon:brain", label: "Brain", Component: Brain },
   { id: "icon:globe", label: "Globe", Component: Globe },
   { id: "icon:graduation", label: "Graduation", Component: GraduationCap },
@@ -89,14 +90,14 @@ export function SpaceIcon({
   const trimmed = icon?.trim() || "";
   if (!trimmed) {
     return showFallbackFolder ? (
-      <Folder className={className} aria-hidden={true} />
+      <Folder className={className} trigger="parent" aria-hidden={true} />
     ) : null;
   }
 
   const builtin = BUILTIN_ICON_MAP.get(trimmed);
   if (builtin) {
     const IconComp = builtin.Component;
-    return <IconComp className={className} aria-hidden={true} />;
+    return <IconComp className={className} trigger="parent" aria-hidden={true} />;
   }
 
   return (
@@ -183,7 +184,7 @@ export function SpaceIconPicker({ value, onChange }: SpaceIconPickerProps) {
               }}
               className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
             >
-              <X className="h-3 w-3" aria-hidden="true" />
+              <X className="h-3 w-3" trigger="parent" aria-hidden="true" />
             </button>
           </div>
         ) : null}
@@ -248,7 +249,7 @@ export function SpaceIconPicker({ value, onChange }: SpaceIconPickerProps) {
                     : "border-transparent bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground",
                 )}
               >
-                <Component className="h-3.5 w-3.5" aria-hidden={true} />
+                <Component className="h-4 w-4" trigger="parent" aria-hidden={true} />
               </button>
             );
           })}

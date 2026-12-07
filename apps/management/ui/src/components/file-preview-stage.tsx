@@ -1,18 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { FileCode, FileText } from "kubai-icons-react";
 import {
   Check,
   ChevronRight,
   Copy,
   Download,
   ExternalLink,
-  FileCode2,
-  FileText,
   FolderOpen,
   Pencil,
-  Table2,
+  Table,
   X,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import { toast } from "sonner";
 import type {
   DocumentMetadata,
@@ -304,7 +303,7 @@ export function FilePreviewStage({
                       : "bg-transparent text-secondary hover:text-foreground",
                   )}
                 >
-                  <Table2 className="h-3 w-3" aria-hidden="true" />
+                  <Table className="h-3 w-3" trigger="parent" aria-hidden="true" />
                   <span>Table</span>
                 </button>
                 <button
@@ -557,7 +556,7 @@ export function FilePreviewStage({
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
             <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-surface text-secondary">
               {category === "code" ? (
-                <FileCode2 className="h-6 w-6" />
+                <FileCode className="h-6 w-6" />
               ) : (
                 <FileText className="h-6 w-6" />
               )}

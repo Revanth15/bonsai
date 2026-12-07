@@ -7,21 +7,22 @@ import {
   type DragEvent,
 } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { CloudUpload, Folder, FolderPlus } from "kubai-icons-react";
 import {
   ChevronRight,
   Download,
-  Folder,
+  Folder as FolderLine,
   FolderInput,
-  FolderPlus,
-  Grid2x2,
+  FolderOpen,
+  Grid,
   Home,
   List,
+  MoreVertical,
   Pencil,
-  RefreshCw,
-  Trash2,
+  Sync,
+  Trash,
   Upload,
-  UploadCloud,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import type {
   DocumentKind,
   DocumentMetadata,
@@ -30,7 +31,13 @@ import type {
 import { MiniFilePreview } from "@/components/mini-file-preview";
 import { SpaceIcon } from "@/components/space-icon";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import { documentKeys, listDocuments } from "@/lib/api";
+import { setDragPreview } from "@/lib/drag-preview";
 import {
   buildFolderTreeIndex,
   extractDroppedFiles,
@@ -48,6 +55,119 @@ const STARTER_SUBFOLDERS = [
 
 const DRIVE_DOC_DRAG_MIME = "application/x-bonsai-doc-id";
 const DRIVE_FOLDER_DRAG_MIME = "application/x-bonsai-folder-id";
+
+function EmptyFolderIllustration() {
+  return (
+    <svg
+      viewBox="0 0 220 156"
+      fill="none"
+      aria-hidden="true"
+      className="mb-4 h-[132px] w-[186px] select-none"
+    >
+      {/* Green rounded triangle peeking behind top-left */}
+      <path
+        d="M36 22C38.5 17.5 44.8 17.4 47.4 21.8L76.2 70.5C78.8 74.9 75.7 80.5 70.6 80.5H20.4C15.3 80.5 12.1 75 14.7 70.6L36 22Z"
+        transform="rotate(-14 45 52)"
+        fill="#1e8e5a"
+      />
+      {/* Warm amber rounded square floating top-right */}
+      <rect
+        x="146"
+        y="14"
+        width="26"
+        height="26"
+        rx="6"
+        fill="#f5b400"
+      />
+      {/* Soft coral diamond peeking bottom-right */}
+      <rect
+        x="154"
+        y="94"
+        width="32"
+        height="32"
+        rx="7"
+        transform="rotate(42 170 110)"
+        fill="#f28b82"
+        fillOpacity="0.28"
+      />
+
+      {/* Back stacked folder sheets */}
+      <rect
+        x="56"
+        y="46"
+        width="124"
+        height="78"
+        rx="8"
+        fill="#a8d5f7"
+        fillOpacity="0.65"
+        stroke="var(--border-strong)"
+        strokeWidth="1.5"
+      />
+      <rect
+        x="50"
+        y="41"
+        width="124"
+        height="78"
+        rx="8"
+        fill="#c2e7ff"
+        fillOpacity="0.82"
+        stroke="var(--border-strong)"
+        strokeWidth="1.5"
+      />
+
+      {/* Main front folder card with top-left folder tab */}
+      <path
+        d="M44 36C44 31.5817 47.5817 28 52 28H88.5C91.4 28 94.1 29.5 95.5 32L98.8 37.5H160C164.418 37.5 168 41.0817 168 45.5V106C168 110.418 164.418 114 160 114H52C47.5817 114 44 110.418 44 106V36Z"
+        fill="var(--surface-elevated)"
+        stroke="var(--border-strong)"
+        strokeWidth="1.5"
+      />
+
+      {/* Minimalist inner document / upload motif */}
+      <rect
+        x="62"
+        y="52"
+        width="88"
+        height="46"
+        rx="6"
+        fill="var(--surface)"
+        stroke="var(--border)"
+        strokeWidth="1.2"
+      />
+      <circle
+        cx="80"
+        cy="70"
+        r="7"
+        fill="#2ea06a"
+        fillOpacity="0.18"
+        stroke="#2ea06a"
+        strokeWidth="1.4"
+      />
+      <path
+        d="M80 67V73M77 70H83"
+        stroke="#2ea06a"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <rect
+        x="95"
+        y="65"
+        width="40"
+        height="4.5"
+        rx="2.25"
+        fill="var(--border-strong)"
+      />
+      <rect
+        x="95"
+        y="74"
+        width="26"
+        height="4"
+        rx="2"
+        fill="var(--border)"
+      />
+    </svg>
+  );
+}
 
 interface SpaceDriveViewProps {
   space: FolderRecord;
@@ -111,6 +231,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
   const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(
     null,
   );
+  const [openFolderMenuId, setOpenFolderMenuId] = useState<string | null>(null);
   const canvasDragDepthRef = useRef(0);
 
   const tree = useMemo(() => buildFolderTreeIndex(allFolders), [allFolders]);
@@ -323,7 +444,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
         >
           <div className="flex flex-col items-center px-6 py-8 text-center">
             <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-primary-border bg-primary-soft text-primary-text">
-              <UploadCloud className="h-6 w-6" aria-hidden="true" />
+              <CloudUpload className="h-7 w-7" aria-hidden="true" />
             </div>
             <p className="m-0 text-[15px] font-semibold text-foreground">
               Drop files or folders into {currentFolder.name}
@@ -442,7 +563,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                 onClick={() => onCreateSubfolder(currentFolder.id)}
                 className="text-xs"
               >
-                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <FolderPlus className="h-4 w-4" badgeColor="semantic" trigger="parent" aria-hidden="true" />
                 <span>New Folder</span>
               </Button>
 
@@ -454,7 +575,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                 onClick={() => onTriggerUploadToFolder(currentFolder.id)}
                 className="text-xs"
               >
-                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                <Upload className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                 <span>{isUploading ? "Uploading…" : "Upload"}</span>
               </Button>
             </div>
@@ -505,11 +626,12 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                 onClick={handleRefresh}
                 className="text-muted-foreground hover:text-foreground"
               >
-                <RefreshCw
+                <Sync
                   className={cn(
                     "h-3.5 w-3.5",
                     directDocsQuery.isRefetching && "animate-spin",
                   )}
+                  trigger="parent"
                   aria-hidden="true"
                 />
               </Button>
@@ -526,7 +648,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                       : "bg-transparent text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <Grid2x2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Grid className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -540,7 +662,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                       : "bg-transparent text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <List className="h-3.5 w-3.5" aria-hidden="true" />
+                  <List className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -562,6 +684,16 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                   tree.childrenByParent.get(sub.id)?.length ?? 0;
                 const subDocCount = subfolderDocCounts.get(sub.id) ?? 0;
                 const isDropOver = dropTargetFolderId === sub.id;
+                const isMenuOpen = openFolderMenuId === sub.id;
+                const isHighlighted = isDropOver || isMenuOpen;
+                const countSummary = [
+                  subChildFolders > 0
+                    ? `${subChildFolders} ${subChildFolders === 1 ? "folder" : "folders"}`
+                    : null,
+                  `${subDocCount} ${subDocCount === 1 ? "file" : "files"}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
 
                 return (
                   <div
@@ -569,11 +701,19 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                     data-testid={`drive-subfolder-${sub.id}`}
                     draggable
                     onDragStart={(event) => {
+                      setOpenFolderMenuId(null);
                       event.dataTransfer.setData(
                         DRIVE_FOLDER_DRAG_MIME,
                         sub.id,
                       );
                       event.dataTransfer.effectAllowed = "move";
+                      setDragPreview(event, {
+                        title: sub.name,
+                        iconText:
+                          sub.icon && !sub.icon.startsWith("lucide:")
+                            ? sub.icon
+                            : "📁",
+                      });
                     }}
                     onDragOver={(event) => handleTargetDragOver(event, sub.id)}
                     onDragLeave={() =>
@@ -582,65 +722,134 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                       )
                     }
                     onDrop={(event) => void handleTargetDrop(event, sub.id)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      setOpenFolderMenuId(sub.id);
+                    }}
                     className={cn(
-                      "group/sub relative flex items-center gap-3 rounded-xl border px-3.5 py-3 transition-all",
-                      isDropOver
-                        ? "border-primary bg-primary-soft/80 ring-2 ring-primary/35"
-                        : "border-border bg-surface hover:border-border-hover hover:bg-surface-elevated",
+                      "group/sub relative isolate flex h-12 items-center gap-2 rounded-xl border pr-1.5 pl-3.5 transition-colors select-none",
+                      isHighlighted
+                        ? "z-20 border-primary-border bg-primary-soft text-primary-text ring-1 ring-primary/25"
+                        : "border-border/80 bg-surface-elevated/70 hover:border-border-hover hover:bg-surface-hover/85",
                     )}
                   >
                     <button
                       type="button"
-                      onClick={() => onNavigateFolder(space.id, sub.id)}
+                      data-kubai-trigger
+                      title={`${sub.name} (${countSummary})`}
+                      onClick={() => {
+                        setOpenFolderMenuId(null);
+                        onNavigateFolder(space.id, sub.id);
+                      }}
                       className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left"
                     >
-                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-strong bg-surface-elevated text-primary-text">
-                        <SpaceIcon
-                          icon={sub.icon}
-                          className="h-4 w-4"
-                          emojiClassName="text-[16px] leading-none"
-                          showFallbackFolder
-                        />
+                      <span
+                        className={cn(
+                          "inline-flex h-5 w-5 shrink-0 items-center justify-center",
+                          isHighlighted
+                            ? "text-primary-text"
+                            : "text-secondary",
+                        )}
+                      >
+                        {sub.icon ? (
+                          <SpaceIcon
+                            icon={sub.icon}
+                            className="h-[18px] w-[18px]"
+                            emojiClassName="text-[17px] leading-none"
+                          />
+                        ) : (
+                          <Folder
+                            className="h-5 w-5"
+                            trigger="parent"
+                            aria-hidden="true"
+                          />
+                        )}
                       </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium text-foreground">
-                          {sub.name}
-                        </span>
-                        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground tabular-nums">
-                          {subChildFolders > 0
-                            ? `${subChildFolders} ${subChildFolders === 1 ? "folder" : "folders"} · `
-                            : ""}
-                          {subDocCount} {subDocCount === 1 ? "file" : "files"}
-                        </span>
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate text-[13.5px] font-medium",
+                          isHighlighted
+                            ? "text-primary-text"
+                            : "text-foreground",
+                        )}
+                      >
+                        {sub.name}
                       </span>
                     </button>
 
-                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/sub:opacity-100 focus-within:opacity-100">
-                      <button
-                        type="button"
-                        aria-label={`Rename ${sub.name}`}
-                        title="Rename folder"
+                    <DropdownMenu
+                      menuId={`drive-folder-menu-${sub.id}`}
+                      open={isMenuOpen}
+                      onOpenChange={(nextOpen) =>
+                        setOpenFolderMenuId(nextOpen ? sub.id : null)
+                      }
+                      menuClassName="min-w-[180px] rounded-xl p-1.5"
+                      trigger={
+                        <button
+                          type="button"
+                          aria-label={`Folder actions for ${sub.name}`}
+                          aria-haspopup="menu"
+                          aria-expanded={isMenuOpen}
+                          title="More actions"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setOpenFolderMenuId((prev) =>
+                              prev === sub.id ? null : sub.id,
+                            );
+                          }}
+                          className={cn(
+                            "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent transition-colors",
+                            isHighlighted
+                              ? "text-primary-text hover:bg-primary/15"
+                              : "text-muted-foreground hover:bg-surface-active hover:text-foreground",
+                          )}
+                        >
+                          <MoreVertical
+                            className="h-4 w-4"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      }
+                    >
+                      <DropdownMenuItem
                         onClick={(event) => {
                           event.stopPropagation();
+                          setOpenFolderMenuId(null);
+                          onNavigateFolder(space.id, sub.id);
+                        }}
+                      >
+                        <FolderOpen
+                          className="h-3.5 w-3.5 text-secondary"
+                          aria-hidden="true"
+                        />
+                        <span>Open</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setOpenFolderMenuId(null);
                           onRenameFolder(sub);
                         }}
-                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
                       >
-                        <Pencil className="h-3 w-3" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Delete ${sub.name}`}
-                        title="Delete folder"
+                        <Pencil
+                          className="h-3.5 w-3.5 text-secondary"
+                          aria-hidden="true"
+                        />
+                        <span>Rename</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        destructive
                         onClick={(event) => {
                           event.stopPropagation();
+                          setOpenFolderMenuId(null);
                           onDeleteFolder(sub);
                         }}
-                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-bg hover:text-destructive"
                       >
-                        <Trash2 className="h-3 w-3" aria-hidden="true" />
-                      </button>
-                    </div>
+                        <Trash className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
+                        <span>Delete</span>
+                      </DropdownMenuItem>
+                    </DropdownMenu>
                   </div>
                 );
               })}
@@ -653,7 +862,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[12px] text-secondary">
-                <Folder
+                <FolderLine
                   className="h-3.5 w-3.5 text-primary-text"
                   aria-hidden="true"
                 />
@@ -707,41 +916,32 @@ export const SpaceDriveView = memo(function SpaceDriveView({
           ) : filteredDocs.length === 0 ? (
             <div
               data-testid="drive-empty-dropzone"
-              className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border-strong bg-surface/40 px-6 py-10 text-center transition-colors hover:border-primary-border/70"
+              className="flex flex-col items-center justify-center px-6 py-12 text-center"
             >
-              <div className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-border-strong bg-surface-elevated text-secondary">
-                <UploadCloud className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <p className="m-0 text-[14px] font-medium text-foreground">
+              <EmptyFolderIllustration />
+              <p className="m-0 text-[18px] font-medium tracking-[-0.015em] text-foreground">
                 {kindFilter === "all"
-                  ? `Drop study materials into ${currentFolder.name}`
-                  : `No matching ${kindFilter === "file" ? "study files" : kindFilter === "quiz" ? "quizzes" : "HTML guides"} in this folder`}
+                  ? "Drop files here"
+                  : `No matching ${kindFilter === "file" ? "study files" : kindFilter === "quiz" ? "quizzes" : "HTML guides"}`}
               </p>
-              <p className="mt-1 mb-4 max-w-md text-[12.5px] leading-[1.55] text-secondary">
-                Drag &amp; drop rubrics, past year papers (PDF, DOCX, PPTX,
-                Markdown, Images), HTML guides, or entire folders.
+              <p className="mt-1.5 mb-0 text-[13.5px] text-secondary">
+                {kindFilter === "all" ? (
+                  <>
+                    or use the{" "}
+                    <button
+                      type="button"
+                      disabled={isUploading}
+                      onClick={() => onTriggerUploadToFolder(currentFolder.id)}
+                      className="cursor-pointer border-0 bg-transparent p-0 font-medium text-primary-text underline-offset-2 hover:underline disabled:cursor-wait disabled:opacity-50"
+                    >
+                      &ldquo;Upload&rdquo;
+                    </button>{" "}
+                    button.
+                  </>
+                ) : (
+                  "Try switching filters or uploading a new file."
+                )}
               </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled={isUploading}
-                  onClick={() => onTriggerUploadToFolder(currentFolder.id)}
-                  className="text-xs"
-                >
-                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Browse files</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="default"
-                  onClick={() => onCreateSubfolder(currentFolder.id)}
-                  className="text-xs"
-                >
-                  <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>New subfolder</span>
-                </Button>
-              </div>
             </div>
           ) : viewMode === "grid" ? (
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
@@ -756,8 +956,13 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                       event.dataTransfer.setData(DRIVE_DOC_DRAG_MIME, doc.id);
                       event.dataTransfer.setData("text/plain", doc.id);
                       event.dataTransfer.effectAllowed = "move";
+                      setDragPreview(event, {
+                        title: doc.title,
+                        badgeLabel: badge.label,
+                        badgeClassName: badge.className,
+                      });
                     }}
-                    className="group/file relative flex flex-col overflow-hidden rounded-xl border border-border bg-surface transition-all hover:border-border-hover hover:bg-surface-elevated hover:shadow-sm"
+                    className="group/file relative isolate flex flex-col overflow-hidden rounded-xl border border-border bg-surface transition-all select-none hover:border-border-hover hover:bg-surface-elevated hover:shadow-sm"
                   >
                     <button
                       type="button"
@@ -815,6 +1020,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                       <a
                         href={doc.downloadUrl}
                         download={doc.filename}
+                        draggable={false}
                         aria-label={`Download ${doc.title}`}
                         title="Download file"
                         onClick={(event) => event.stopPropagation()}
@@ -832,7 +1038,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                         }}
                         className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-destructive-bg hover:text-destructive"
                       >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Trash className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                       </button>
                     </div>
                   </article>
@@ -853,8 +1059,13 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                         event.dataTransfer.setData(DRIVE_DOC_DRAG_MIME, doc.id);
                         event.dataTransfer.setData("text/plain", doc.id);
                         event.dataTransfer.effectAllowed = "move";
+                        setDragPreview(event, {
+                          title: doc.title,
+                          badgeLabel: badge.shortLabel,
+                          badgeClassName: badge.className,
+                        });
                       }}
-                      className="group/row flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-surface-elevated"
+                      className="group/row flex items-center gap-3 px-3.5 py-2.5 transition-colors select-none hover:bg-surface-elevated"
                     >
                       <button
                         type="button"
@@ -903,6 +1114,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                         <a
                           href={doc.downloadUrl}
                           download={doc.filename}
+                          draggable={false}
                           aria-label={`Download ${doc.title}`}
                           title="Download file"
                           className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground no-underline transition-colors hover:bg-surface-hover hover:text-foreground"
@@ -919,7 +1131,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                           onClick={() => onDeleteDocument(doc)}
                           className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-bg hover:text-destructive"
                         >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Trash className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                         </button>
                       </div>
                     </div>

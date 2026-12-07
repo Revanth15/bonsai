@@ -1,4 +1,4 @@
-import { UploadCloud } from "lucide-react";
+import { CloudUpload } from "kubai-icons-react";
 
 interface DropUploadOverlayProps {
   visible: boolean;
@@ -18,7 +18,7 @@ export function DropUploadOverlay({
     >
       <div className="flex max-w-md flex-col items-center rounded-2xl border-2 border-dashed border-primary bg-surface-elevated/95 px-8 py-9 text-center shadow-2xl">
         <div className="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-primary-border bg-primary-soft text-primary-text">
-          <UploadCloud className="h-7 w-7" aria-hidden="true" />
+          <CloudUpload className="h-8 w-8" aria-hidden="true" />
         </div>
         <h2 className="m-0 text-[17px] font-semibold tracking-[-0.02em] text-foreground">
           Drop files or folders to upload

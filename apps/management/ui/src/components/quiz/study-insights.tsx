@@ -1,28 +1,33 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertCircle,
+  ChartBar,
+  CircleCheck,
+  Layers,
+  Lightbulb,
+  Lock,
+  Sparkles,
+  Target,
+} from "kubai-icons-react";
+import {
   ArrowUpRight,
-  BarChart3,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CircleAlert,
   Clock,
   Eye,
   EyeOff,
   Hash,
-  Layers,
-  Lightbulb,
-  Lock,
+  Lightbulb as LightbulbLine,
+  Lock as LockLine,
   Play,
-  RefreshCw,
   Search,
-  Sparkles,
-  Target,
+  Sparkles as SparklesLine,
+  Sync,
   TrendingDown,
   TrendingUp,
   X,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import { toast } from "sonner";
 import type {
   DocumentMetadata,
@@ -473,10 +478,10 @@ export function StudyInsights({
       >
         <div className="mx-auto flex max-w-[440px] flex-col items-center">
           <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-primary-border bg-primary-soft text-primary-text">
-            <Lock className="h-5 w-5" aria-hidden="true" />
+            <Lock className="h-6 w-6" aria-hidden="true" />
           </div>
           <span className="mb-2 inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary-text">
-            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            <SparklesLine className="h-3 w-3" aria-hidden="true" />
             Bloom
           </span>
           <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-foreground">
@@ -494,7 +499,7 @@ export function StudyInsights({
               className="h-10 rounded-xl px-5 text-[13px]"
               onClick={onOpenUpgrade}
             >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <SparklesLine className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
               <span>Upgrade to Bloom</span>
             </Button>
           ) : null}
@@ -562,12 +567,13 @@ export function StudyInsights({
                 void mistakesQuery.refetch();
               }}
             >
-              <RefreshCw
+              <Sync
                 className={cn(
                   "h-3.5 w-3.5 text-secondary",
                   (growthQuery.isFetching || mistakesQuery.isFetching) &&
                     "animate-spin",
                 )}
+                trigger="parent"
                 aria-hidden="true"
               />
             </Button>
@@ -615,7 +621,7 @@ export function StudyInsights({
                 onClick={onOpenUpgrade}
                 className="shrink-0 rounded-lg"
               >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <SparklesLine className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                 <span>Upgrade to Bloom</span>
               </Button>
             ) : null}
@@ -726,8 +732,8 @@ export function StudyInsights({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
-                <BarChart3
-                  className="h-4 w-4 text-primary-text"
+                <ChartBar
+                  className="h-4.5 w-4.5 text-primary-text"
                   aria-hidden="true"
                 />
                 <h2 className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-foreground">
@@ -1169,7 +1175,7 @@ export function StudyInsights({
           <div className="flex flex-wrap items-end justify-between gap-3 px-0.5">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <AlertCircle
+                <CircleAlert
                   className="h-4 w-4 text-destructive"
                   aria-hidden="true"
                 />
@@ -1285,7 +1291,7 @@ export function StudyInsights({
               >
                 {retryDrillLocked ? (
                   <>
-                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <LockLine className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                     <span>Unlock Unlimited Drills</span>
                     <span
                       data-testid="retry-drill-bloom-badge"
@@ -1297,7 +1303,9 @@ export function StudyInsights({
                 ) : (
                   <>
                     <Play
-                      className="h-3.5 w-3.5 fill-current"
+                      className="h-3.5 w-3.5"
+                      variant="fill"
+                      trigger="parent"
                       aria-hidden="true"
                     />
                     <span>{retryButtonLabel}</span>
@@ -1323,7 +1331,7 @@ export function StudyInsights({
           ) : visibleMistakes.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-border bg-surface px-6 py-10 text-center">
               <span className="mb-2.5 inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-primary-border bg-primary-soft text-primary-text">
-                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                <CircleCheck className="h-6 w-6" aria-hidden="true" />
               </span>
               <p className="m-0 text-[14px] font-medium text-foreground">
                 No missed questions
@@ -1584,7 +1592,7 @@ function MissedReviewCard({
       {/* Inline Explanation Footer (no nested box) */}
       {revealed && hasGuidance ? (
         <div className="mt-2.5 flex items-start gap-2 text-[12.5px] leading-[1.5] text-secondary">
-          <Lightbulb
+          <LightbulbLine
             className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-text/85"
             aria-hidden="true"
           />

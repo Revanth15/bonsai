@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { KeyRound, Lock, Moon, Sun } from "lucide-react";
+import { KeyRound, Lock, Moon, Sun } from "kubai-icons-react/line";
 import { Toaster } from "sonner";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { NotFoundState } from "@/components/not-found-state";
@@ -113,9 +113,9 @@ export function PublicQuizPage({
             onClick={toggleTheme}
           >
             {theme === "light" ? (
-              <Moon className="h-4 w-4" aria-hidden="true" />
+              <Moon className="h-4 w-4" trigger="parent" aria-hidden="true" />
             ) : (
-              <Sun className="h-4 w-4" aria-hidden="true" />
+              <Sun className="h-4 w-4" trigger="parent" aria-hidden="true" />
             )}
           </Button>
           {authenticated ? (

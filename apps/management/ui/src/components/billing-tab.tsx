@@ -1,14 +1,7 @@
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import {
-  Check,
-  CreditCard,
-  ExternalLink,
-  Minus,
-  ShieldCheck,
-  Sparkles,
-  Zap,
-} from "lucide-react";
+import { CreditCard, ShieldCheck, Sparkles, Zap } from "kubai-icons-react";
+import { Check, ExternalLink, Minus } from "kubai-icons-react/line";
 import { toast } from "sonner";
 import type { CheckoutPlanId } from "../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
@@ -647,7 +640,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
                     onClick={() => portalMutation.mutate()}
                     className="w-full justify-center"
                   >
-                    <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                    <CreditCard className="h-4 w-4" trigger="parent" aria-hidden="true" />
                     <span>
                       {portalMutation.isPending ? "Opening…" : "Manage billing"}
                     </span>
@@ -807,7 +800,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
                   disabled
                   className="billing-cta-btn inline-flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold opacity-65"
                 >
-                  <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Zap className="h-4 w-4" trigger="parent" aria-hidden="true" />
                   <span>{activeOption.ctaLabel}</span>
                 </button>
               ) : !isPaid || isSemesterPass ? (
@@ -821,7 +814,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
                     onClick={() => checkoutMutation.mutate(selectedPlan)}
                     className="billing-cta-btn inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-65"
                   >
-                    <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Zap className="h-4 w-4" trigger="parent" aria-hidden="true" />
                     <span>
                       {checkoutMutation.isPending
                         ? "Redirecting to Stripe…"
@@ -841,7 +834,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
                   onClick={() => portalMutation.mutate()}
                   className="h-9 w-full justify-center rounded-lg text-[12.5px]"
                 >
-                  <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                  <CreditCard className="h-4 w-4" trigger="parent" aria-hidden="true" />
                   <span>
                     {portalMutation.isPending
                       ? "Opening Stripe…"

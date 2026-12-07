@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Clock, Lock } from "lucide-react";
+import { Clock, Lock } from "kubai-icons-react/line";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 

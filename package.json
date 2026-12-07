@@ -43,6 +43,7 @@
     "better-auth": "^1.7.29",
     "class-variance-authority": "^0.7.1",
     "katex": "^0.19.1",
+    "kubai-icons-react": "^0.21.1",
     "kysely": "^0.29.9",
     "lowlight": "^3.3.0",
     "lucide-react": "^1.81.0",

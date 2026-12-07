@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { common, createLowlight } from "lowlight";
-import { Check, Code2, Copy } from "lucide-react";
+import { Check, Code, Copy } from "kubai-icons-react/line";
 import { cn } from "@/lib/utils";
 
 const lowlight = createLowlight(common);
@@ -469,7 +469,7 @@ export function CodeBlock({
     >
       <div className="quiz-code-header flex items-center justify-between gap-2 border-b border-border px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
-          <Code2
+          <Code
             className="h-3.5 w-3.5 shrink-0 text-primary-text"
             aria-hidden="true"
           />
@@ -489,12 +489,12 @@ export function CodeBlock({
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-primary-text" aria-hidden="true" />
+              <Check className="h-3 w-3 text-primary-text" trigger="parent" aria-hidden="true" />
               <span className="text-primary-text">Copied</span>
             </>
           ) : (
             <>
-              <Copy className="h-3 w-3" aria-hidden="true" />
+              <Copy className="h-3 w-3" trigger="parent" aria-hidden="true" />
               <span>Copy</span>
             </>
           )}

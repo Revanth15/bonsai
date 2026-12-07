@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus } from "lucide-react";
+import { Plus } from "kubai-icons-react/line";
 import type { FolderRecord } from "../../../../../packages/contracts/src/index";
 import { SpaceIcon } from "@/components/space-icon";
 import { cn } from "@/lib/utils";
@@ -250,7 +250,7 @@ export function SpaceSwitcher({
         onBlur={hideTooltip}
         className="ml-0.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50"
       >
-        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+        <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
       </button>
 
       {tooltip

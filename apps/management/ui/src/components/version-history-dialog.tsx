@@ -1,12 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Download,
-  History,
-  Lock,
-  RotateCcw,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { History, Sparkles } from "kubai-icons-react";
+import { Download, Lock, RotateCcw, X } from "kubai-icons-react/line";
 import { toast } from "sonner";
 import type {
   DocumentMetadata,
@@ -109,7 +103,7 @@ export function VersionHistoryDialog({
           aria-label="Close version history"
           onClick={() => onOpenChange(false)}
         >
-          <X className="h-4 w-4" aria-hidden="true" />
+          <X className="h-4 w-4" trigger="parent" aria-hidden="true" />
         </Button>
       </div>
 
@@ -189,7 +183,7 @@ export function VersionHistoryDialog({
                         aria-label={`Download v${item.version}`}
                         className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface text-secondary no-underline transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground"
                       >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Download className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                       </a>
                     ) : null}
                     {!isCurrent ? (
@@ -204,6 +198,7 @@ export function VersionHistoryDialog({
                         >
                           <RotateCcw
                             className="h-3 w-3"
+                            trigger="parent"
                             aria-hidden="true"
                           />
                           <span>Restore</span>

@@ -1,5 +1,14 @@
 import { useState, type FormEvent } from "react";
-import { Eye, EyeOff, Loader2, Lock, Mail, Moon, Sun, User } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  Lock,
+  Mail,
+  Moon,
+  Sun,
+  User,
+} from "kubai-icons-react/line";
 import type { AuthProvidersInfo } from "../../../../../packages/contracts/src/index";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
@@ -202,9 +211,9 @@ export function AuthScreen({
           className="rounded-xl"
         >
           {theme === "light" ? (
-            <Moon className="h-4 w-4" aria-hidden="true" />
+            <Moon className="h-4 w-4" trigger="parent" aria-hidden="true" />
           ) : (
-            <Sun className="h-4 w-4" aria-hidden="true" />
+            <Sun className="h-4 w-4" trigger="parent" aria-hidden="true" />
           )}
         </Button>
       </div>
@@ -304,9 +313,9 @@ export function AuthScreen({
                 className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted-foreground transition-colors hover:text-foreground"
               >
                 {showPassword ? (
-                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  <EyeOff className="h-4 w-4" trigger="parent" aria-hidden="true" />
                 ) : (
-                  <Eye className="h-4 w-4" aria-hidden="true" />
+                  <Eye className="h-4 w-4" trigger="parent" aria-hidden="true" />
                 )}
               </button>
             </label>
@@ -338,7 +347,7 @@ export function AuthScreen({
               >
                 {submitting ? (
                   <>
-                    <Loader2
+                    <LoaderCircle
                       className="h-4 w-4 animate-spin"
                       aria-hidden="true"
                     />
@@ -383,7 +392,7 @@ export function AuthScreen({
             className="auth-social-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl text-[13.5px] font-medium disabled:cursor-not-allowed disabled:opacity-60"
           >
             {googlePending ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
             ) : (
               <GoogleIcon />
             )}

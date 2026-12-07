@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Image as ImageIcon } from "kubai-icons-react";
 import {
   BookOpen,
-  FileCode2,
+  FileCode,
   FileSpreadsheet,
   FileText,
-  Image as ImageIcon,
   LayoutGrid,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
 import {
   documentKeys,
@@ -90,7 +90,7 @@ function MiniHtmlPreview({
       >
         <div className="flex items-center gap-1">
           <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center rounded-[3px] border border-border bg-surface-elevated text-muted-foreground">
-            <FileCode2 className="h-2 w-2" aria-hidden="true" />
+            <FileCode className="h-2 w-2" aria-hidden="true" />
           </span>
           <span className="truncate text-[7.5px] font-medium tracking-[0.01em] text-muted-foreground uppercase">
             HTML
@@ -138,7 +138,7 @@ function MiniHtmlPreview({
             transformOrigin: "top left",
           }}
           className={cn(
-            "pointer-events-none block border-0 bg-white transition-opacity duration-300 select-none",
+            "pointer-events-none absolute top-0 left-0 block border-0 bg-white transition-opacity duration-300 select-none",
             isLoaded ? "opacity-100" : "opacity-0",
           )}
         />
@@ -255,6 +255,7 @@ function MiniImagePreview({
           src={objectUrl}
           alt={doc.title}
           loading="lazy"
+          draggable={false}
           className="h-full w-full object-cover"
         />
       ) : (
@@ -289,7 +290,7 @@ function MiniStudyFilePreview({
     category === "csv"
       ? FileSpreadsheet
       : category === "code"
-        ? FileCode2
+        ? FileCode
         : FileText;
 
   return (

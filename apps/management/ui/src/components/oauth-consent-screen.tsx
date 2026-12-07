@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Check, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { ShieldAlert, ShieldCheck } from "kubai-icons-react";
+import { Check, X } from "kubai-icons-react/line";
 import type { SessionResponse } from "../../../../../packages/contracts/src/index";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
@@ -109,7 +110,7 @@ export function OAuthConsentScreen({ session }: { session: SessionResponse }) {
         ) : infoQuery.error || !info ? (
           <div className="rounded-lg border border-destructive-border bg-destructive-bg p-4 text-[12.5px] text-destructive">
             <div className="mb-1 flex items-center gap-1.5 font-semibold">
-              <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+              <ShieldAlert className="h-4 w-4" badgeColor="semantic" aria-hidden="true" />
               <span>Invalid authorization request</span>
             </div>
             <p className="m-0">
@@ -211,7 +212,7 @@ export function OAuthConsentScreen({ session }: { session: SessionResponse }) {
                 disabled={decisionMutation.isPending}
                 onClick={() => decisionMutation.mutate("deny")}
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <X className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                 <span>Deny</span>
               </Button>
               <Button
@@ -221,7 +222,7 @@ export function OAuthConsentScreen({ session }: { session: SessionResponse }) {
                 disabled={decisionMutation.isPending || !selectedWorkspaceId}
                 onClick={() => decisionMutation.mutate("approve")}
               >
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                <Check className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                 <span>
                   {decisionMutation.isPending ? "Authorizing…" : "Approve"}
                 </span>

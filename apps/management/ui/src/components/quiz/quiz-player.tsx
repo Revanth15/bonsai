@@ -7,35 +7,34 @@ import {
   useState,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Award, BookOpen, ShieldCheck, TriangleAlert } from "kubai-icons-react";
 import {
-  AlertTriangle,
   ArrowDown,
   ArrowUp,
-  Award,
   Ban,
-  BookOpen,
+  BookOpen as BookOpenLine,
   Check,
-  CheckCircle2,
   ChevronRight,
+  CircleCheck,
+  CircleHelp,
+  CircleX,
   Clock,
   Copy,
   ExternalLink,
   Flag,
-  HelpCircle,
   LayoutGrid,
   Lightbulb,
   Lock,
   Play,
   Printer,
-  RefreshCw,
   RotateCcw,
   Send,
-  ShieldCheck,
+  ShieldCheck as ShieldCheckLine,
   Sparkles,
+  Sync,
   Timer,
   X,
-  XCircle,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import { toast } from "sonner";
 import type {
   DocumentMetadata,
@@ -314,12 +313,12 @@ function QuestionCard({
         </span>
       ) : itemResult.isCorrect ? (
         <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-text">
-          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+          <CircleCheck className="h-3 w-3" aria-hidden="true" />
           Correct · {itemResult.pointsAwarded} / {itemResult.maxPoints} pts
         </span>
       ) : (
         <span className="inline-flex items-center gap-1 rounded-full border border-destructive-border bg-destructive-bg px-2 py-0.5 text-[11px] font-medium text-destructive">
-          <XCircle className="h-3 w-3" aria-hidden="true" />
+          <CircleX className="h-3 w-3" aria-hidden="true" />
           {itemResult.pointsAwarded > 0 ? "Partial" : "Incorrect"} ·{" "}
           {itemResult.pointsAwarded} / {itemResult.maxPoints} pts
         </span>
@@ -404,7 +403,7 @@ function QuestionCard({
             onClick={() => setHintOpen((v) => !v)}
             className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[12px] font-medium text-primary-text hover:underline print:hidden"
           >
-            <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+            <CircleHelp className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
             <span>{hintOpen ? "Hide hint" : "Show hint"}</span>
           </button>
           {hintOpen ? (
@@ -985,6 +984,7 @@ function QuestionMiniMap({
               <Clock
                 className="h-3.5 w-3.5 text-secondary"
                 aria-label="Pending grading"
+                aria-hidden={undefined}
               />
             );
           } else if (result.isCorrect) {
@@ -995,6 +995,7 @@ function QuestionMiniMap({
                 className="h-3.5 w-3.5 text-primary-text"
                 strokeWidth={2.6}
                 aria-label="Correct"
+                aria-hidden={undefined}
               />
             );
           } else if (result.pointsAwarded > 0) {
@@ -1016,6 +1017,7 @@ function QuestionMiniMap({
                 className="h-3.5 w-3.5 text-destructive"
                 strokeWidth={2.5}
                 aria-label="Incorrect"
+                aria-hidden={undefined}
               />
             );
           }
@@ -1027,6 +1029,7 @@ function QuestionMiniMap({
               className="h-3.5 w-3.5 text-primary-text"
               strokeWidth={2.6}
               aria-label="Answered"
+              aria-hidden={undefined}
             />
           );
         }
@@ -1996,7 +1999,7 @@ export function QuizPlayer({
                 <div className="min-w-0 flex-1">
                   <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                     <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-text">
-                      <BookOpen className="h-3 w-3" aria-hidden="true" />
+                      <BookOpenLine className="h-3 w-3" aria-hidden="true" />
                       Quiz · {flatQuestions.length}{" "}
                       {flatQuestions.length === 1 ? "question" : "questions"}
                     </span>
@@ -2076,7 +2079,7 @@ export function QuizPlayer({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2 text-[12px]">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-medium text-primary-text">
-                      <BookOpen className="h-3 w-3" aria-hidden="true" />
+                      <BookOpenLine className="h-3 w-3" aria-hidden="true" />
                       Quiz
                     </span>
                     {doc.subject ? (
@@ -2224,6 +2227,7 @@ export function QuizPlayer({
                   {/* Practice Mode Card */}
                   <button
                     type="button"
+                    data-kubai-trigger
                     data-testid="mode-practice"
                     aria-pressed={selectedMode === "practice"}
                     onClick={() => setSelectedMode("practice")}
@@ -2244,7 +2248,7 @@ export function QuizPlayer({
                               : "border-border bg-background text-secondary group-hover:text-foreground",
                           )}
                         >
-                          <BookOpen className="h-4 w-4" aria-hidden="true" />
+                          <BookOpen className="h-5 w-5" trigger="parent" aria-hidden="true" />
                         </span>
                         <div>
                           <div className="text-[14.5px] font-semibold tracking-[-0.01em] text-foreground">
@@ -2266,7 +2270,7 @@ export function QuizPlayer({
                         aria-hidden="true"
                       >
                         {selectedMode === "practice" ? (
-                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                          <Check className="h-2.5 w-2.5" strokeWidth={3} />
                         ) : null}
                       </span>
                     </div>
@@ -2299,6 +2303,7 @@ export function QuizPlayer({
                   {/* Exam Mode Card */}
                   <button
                     type="button"
+                    data-kubai-trigger
                     data-testid="mode-exam"
                     aria-pressed={selectedMode === "exam" && !examModeLocked}
                     onClick={() => {
@@ -2331,7 +2336,7 @@ export function QuizPlayer({
                               : "border-border bg-background text-secondary group-hover:text-foreground",
                           )}
                         >
-                          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                          <ShieldCheck className="h-5 w-5" trigger="parent" aria-hidden="true" />
                         </span>
                         <div>
                           <div className="text-[14.5px] font-semibold tracking-[-0.01em] text-foreground">
@@ -2372,7 +2377,7 @@ export function QuizPlayer({
                             aria-hidden="true"
                           >
                             {selectedMode === "exam" ? (
-                              <Check className="h-2.5 w-2.5 stroke-[3]" />
+                              <Check className="h-2.5 w-2.5" strokeWidth={3} />
                             ) : null}
                           </span>
                         ) : null}
@@ -2428,7 +2433,9 @@ export function QuizPlayer({
                     onClick={() => startMutation.mutate(selectedMode)}
                   >
                     <Play
-                      className="h-3.5 w-3.5 fill-current"
+                      className="h-3.5 w-3.5"
+                      variant="fill"
+                      trigger="parent"
                       aria-hidden="true"
                     />
                     <span>
@@ -2488,12 +2495,12 @@ export function QuizPlayer({
                               )}
                             >
                               {att.mode === "exam" ? (
-                                <ShieldCheck
+                                <ShieldCheckLine
                                   className="h-3 w-3"
                                   aria-hidden="true"
                                 />
                               ) : (
-                                <BookOpen
+                                <BookOpenLine
                                   className="h-3 w-3"
                                   aria-hidden="true"
                                 />
@@ -2650,11 +2657,12 @@ export function QuizPlayer({
                       disabled={attemptDetailQuery.isFetching}
                       onClick={() => void attemptDetailQuery.refetch()}
                     >
-                      <RefreshCw
+                      <Sync
                         className={cn(
                           "h-3.5 w-3.5",
                           attemptDetailQuery.isFetching && "animate-spin",
                         )}
+                        trigger="parent"
                         aria-hidden="true"
                       />
                       <span>Refresh feedback</span>
@@ -2960,7 +2968,7 @@ export function QuizPlayer({
       >
         <div className="flex items-start gap-3">
           <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-destructive-border bg-destructive-bg text-destructive">
-            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+            <TriangleAlert className="h-5 w-5" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
             <h2 className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-foreground">

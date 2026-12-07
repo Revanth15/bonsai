@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { User } from "kubai-icons-react";
 import {
   ArrowLeft,
   Check,
@@ -7,9 +8,8 @@ import {
   Copy,
   Link2,
   Plus,
-  Trash2,
-  User,
-} from "lucide-react";
+  Trash,
+} from "kubai-icons-react/line";
 import { toast } from "sonner";
 import {
   STATE_TOKEN,
@@ -317,7 +317,7 @@ export function SettingsPage({
                 onClick={onExitSettings}
                 className="gap-1.5 text-secondary hover:text-foreground"
               >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <ArrowLeft className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                 <span>Back</span>
               </Button>
             </>
@@ -558,7 +558,7 @@ export function SettingsPage({
                         }
                         className="shrink-0"
                       >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                         <span>Create</span>
                       </Button>
                     </div>
@@ -620,7 +620,7 @@ export function SettingsPage({
                         variant="primary"
                         disabled={claimMutation.isPending || !claimInput.trim()}
                       >
-                        <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Link2 className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                         <span>
                           {claimMutation.isPending
                             ? "Claiming…"
@@ -675,7 +675,7 @@ export function SettingsPage({
                         }
                         className="shrink-0"
                       >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                         <span>Create key</span>
                       </Button>
                     </div>
@@ -767,8 +767,9 @@ export function SettingsPage({
                                 onClick={() => revokeKeyMutation.mutate(key.id)}
                                 className="shrink-0 text-muted-foreground hover:text-destructive"
                               >
-                                <Trash2
+                                <Trash
                                   className="h-3.5 w-3.5"
+                                  trigger="parent"
                                   aria-hidden="true"
                                 />
                               </Button>
@@ -811,7 +812,7 @@ export function SettingsPage({
                         }
                       }}
                     >
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Copy className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                       <span>Copy</span>
                     </Button>
                   </div>
@@ -858,8 +859,9 @@ export function SettingsPage({
                               onClick={() => revokeOAuthMutation.mutate(tok.id)}
                               className="shrink-0 text-muted-foreground hover:text-destructive"
                             >
-                              <Trash2
+                              <Trash
                                 className="h-3.5 w-3.5"
+                                trigger="parent"
                                 aria-hidden="true"
                               />
                             </Button>

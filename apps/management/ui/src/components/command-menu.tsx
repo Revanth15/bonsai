@@ -9,28 +9,27 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Layers } from "kubai-icons-react";
 import {
   Check,
   Copy,
   Download,
   ExternalLink,
-  Folder,
   FolderInput,
   Home,
-  Layers,
   Link2,
   Moon,
   Pencil,
   Plus,
-  RefreshCw,
   RotateCcw,
   Search,
   Sun,
-  Trash2,
+  Sync,
+  Trash,
   Upload,
   ZoomIn,
   ZoomOut,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import type {
   DocumentMetadata,
   FolderRecord,
@@ -404,7 +403,7 @@ export function CommandMenu({
           onSelect: () => run(onOpenDelete),
           render: () => (
             <>
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <Trash className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Delete document</span>
             </>
           ),
@@ -438,7 +437,7 @@ export function CommandMenu({
         onSelect: () => run(onRefresh),
         render: () => (
           <>
-            <RefreshCw
+            <Sync
               className="h-3.5 w-3.5 text-secondary"
               aria-hidden="true"
             />

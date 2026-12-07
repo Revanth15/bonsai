@@ -18,11 +18,11 @@ import {
   MoreVertical,
   Pencil,
   Plus,
-  RefreshCw,
   Sun,
-  Trash2,
+  Sync,
+  Trash,
   Upload,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import type {
   DocumentMetadata,
   DocumentStateSummary,
@@ -502,11 +502,12 @@ export function DocumentDetail({
                 }}
                 className="shrink-0 text-muted-foreground hover:text-foreground"
               >
-                <RefreshCw
+                <Sync
                   className={cn(
                     "h-3.5 w-3.5",
                     isLoadingStates && "animate-spin",
                   )}
+                  trigger="parent"
                   aria-hidden="true"
                 />
               </Button>
@@ -633,7 +634,7 @@ export function DocumentDetail({
                           }}
                           className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-bg hover:text-destructive"
                         >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          <Trash className="h-3 w-3" trigger="parent" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
@@ -1015,7 +1016,7 @@ export function DocumentDetail({
                 onOpenDelete();
               }}
             >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <Trash className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
               <span>Delete document</span>
             </DropdownMenuItem>
           </DropdownMenu>

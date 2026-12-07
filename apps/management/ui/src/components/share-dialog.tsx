@@ -1,15 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  Clock,
-  Copy,
-  Globe,
-  KeyRound,
-  Lock,
-  Sparkles,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Globe, KeyRound, Lock } from "kubai-icons-react";
+import { Clock, Copy, Sparkles, Trash, X } from "kubai-icons-react/line";
 import { toast } from "sonner";
 import type {
   DocumentMetadata,
@@ -135,7 +127,7 @@ function ShareDialogForm({
           aria-label="Close share settings"
           onClick={onClose}
         >
-          <X className="h-4 w-4" aria-hidden="true" />
+          <X className="h-4 w-4" trigger="parent" aria-hidden="true" />
         </Button>
       </div>
 
@@ -154,6 +146,7 @@ function ShareDialogForm({
           >
             <Lock
               className="mt-0.5 h-4 w-4 shrink-0 text-primary-text"
+              trigger="parent"
               aria-hidden="true"
             />
             <div className="min-w-0">
@@ -178,6 +171,7 @@ function ShareDialogForm({
           >
             <Globe
               className="mt-0.5 h-4 w-4 shrink-0 text-primary-text"
+              trigger="parent"
               aria-hidden="true"
             />
             <div className="min-w-0">
@@ -203,7 +197,7 @@ function ShareDialogForm({
               onClick={() => void handleCopyLink()}
               className="h-7 shrink-0 px-2.5 text-[11.5px]"
             >
-              <Copy className="h-3 w-3" aria-hidden="true" />
+              <Copy className="h-3 w-3" trigger="parent" aria-hidden="true" />
               <span>Copy</span>
             </Button>
           </div>
@@ -267,7 +261,7 @@ function ShareDialogForm({
                         }}
                         className="inline-flex cursor-pointer items-center gap-0.5 border-0 bg-transparent p-0 text-[11px] text-destructive hover:underline"
                       >
-                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        <Trash className="h-3 w-3" trigger="parent" aria-hidden="true" />
                         Remove
                       </button>
                     </span>

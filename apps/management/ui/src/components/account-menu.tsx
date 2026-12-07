@@ -9,13 +9,13 @@ import {
 import { createPortal } from "react-dom";
 import {
   ChevronDown,
-  CircleDollarSign,
+  CurrencyDollar,
   Info,
   LogOut,
   Moon,
   Settings,
   User,
-} from "lucide-react";
+} from "kubai-icons-react/line";
 import type { SessionResponse } from "../../../../../packages/contracts/src/index";
 import { useDismissable } from "@/hooks/use-dismissable";
 import type { Theme } from "@/hooks/use-theme";
@@ -319,6 +319,7 @@ export function AccountMenu({
               open && "rotate-180",
               !session && "opacity-40",
             )}
+            trigger="parent"
             aria-hidden="true"
           />
         </button>
@@ -341,6 +342,7 @@ export function AccountMenu({
           <Info
             className="h-[17px] w-[17px]"
             strokeWidth={1.75}
+            trigger="parent"
             aria-hidden="true"
           />
         </button>
@@ -387,6 +389,7 @@ export function AccountMenu({
                 </span>
                 <Settings
                   className="h-4 w-4 shrink-0 text-muted-foreground"
+                  trigger="parent"
                   aria-hidden="true"
                 />
               </button>
@@ -403,8 +406,9 @@ export function AccountMenu({
                 }}
                 className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
               >
-                <CircleDollarSign
+                <CurrencyDollar
                   className="h-4 w-4 shrink-0 text-secondary"
+                  trigger="parent"
                   aria-hidden="true"
                 />
                 <span className="flex-1">Plan &amp; billing</span>
@@ -422,6 +426,7 @@ export function AccountMenu({
               >
                 <Moon
                   className="h-4 w-4 shrink-0 text-secondary"
+                  trigger="parent"
                   aria-hidden="true"
                 />
                 <span className="flex-1">Dark mode</span>
@@ -455,6 +460,7 @@ export function AccountMenu({
               >
                 <LogOut
                   className="h-4 w-4 shrink-0 text-destructive"
+                  trigger="parent"
                   aria-hidden="true"
                 />
                 <span className="flex-1">Log out</span>

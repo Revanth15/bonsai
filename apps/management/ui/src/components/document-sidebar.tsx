@@ -13,9 +13,9 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
+import { BarChart3 } from "lucide-react";
 import {
   ArrowLeft,
-  BarChart3,
   ChevronDown,
   ChevronRight,
   FolderInput,
@@ -23,10 +23,10 @@ import {
   FolderPlus,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
-  Trash2,
-} from "lucide-react";
+  Sync,
+  Trash,
+} from "kubai-icons-react/line";
 import type {
   DocumentList,
   DocumentMetadata,
@@ -42,6 +42,7 @@ import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import { useDismissable } from "@/hooks/use-dismissable";
 import type { Theme } from "@/hooks/use-theme";
 import { documentKeys, listDocuments } from "@/lib/api";
+import { setDragPreview } from "@/lib/drag-preview";
 import {
   buildFolderTreeIndex,
   extractDroppedFiles,
@@ -572,6 +573,11 @@ const SpacePane = memo(function SpacePane({
           event.dataTransfer.setData("application/x-bonsai-doc-id", item.id);
           event.dataTransfer.setData("text/plain", item.id);
           event.dataTransfer.effectAllowed = "move";
+          setDragPreview(event, {
+            title: item.title,
+            badgeLabel: badge.shortLabel,
+            badgeClassName: badge.className,
+          });
           onDragStartDoc(item);
         }}
         onDragEnd={onDragEndDoc}
@@ -693,6 +699,7 @@ const SpacePane = memo(function SpacePane({
 
             <button
               type="button"
+              data-kubai-trigger
               onClick={() => {
                 if (spaceId && onOpenDrive) {
                   onOpenDrive(spaceId, folder.id);
@@ -763,7 +770,7 @@ const SpacePane = memo(function SpacePane({
                   }}
                   className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-destructive-bg hover:text-destructive"
                 >
-                  <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+                  <Trash className="h-2.5 w-2.5" trigger="parent" aria-hidden="true" />
                 </button>
               ) : null}
             </div>
@@ -841,6 +848,7 @@ const SpacePane = memo(function SpacePane({
         {space && onOpenDrive ? (
           <button
             type="button"
+            data-kubai-trigger
             title={`Open ${space.name} Drive`}
             onClick={() => onOpenDrive(space.id)}
             className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded border-0 bg-transparent p-0 text-left transition-colors hover:text-foreground"
@@ -922,7 +930,7 @@ const SpacePane = memo(function SpacePane({
                 onClick={() => onDeleteSpace(space)}
                 className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-bg hover:text-destructive"
               >
-                <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+                <Trash className="h-2.5 w-2.5" trigger="parent" aria-hidden="true" />
               </button>
             </div>
           ) : null}
@@ -1465,8 +1473,9 @@ function SidebarContent({
             onClick={onRefresh}
             className="shrink-0"
           >
-            <RefreshCw
+            <Sync
               className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin")}
+              trigger="parent"
               aria-hidden="true"
             />
           </Button>

@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Check, Layers, Plus } from "lucide-react";
+import { Layers } from "kubai-icons-react";
+import { Check, Plus } from "kubai-icons-react/line";
 import type {
   DocumentMetadata,
   FolderRecord,
@@ -296,6 +297,7 @@ export function MoveToSpaceDialog({
           <div className="flex max-h-[300px] flex-col gap-1 overflow-y-auto pr-0.5">
             <button
               type="button"
+              data-kubai-trigger
               disabled={isPending}
               onClick={() => onSelectSpace(null)}
               className={cn(
@@ -306,7 +308,7 @@ export function MoveToSpaceDialog({
               )}
             >
               <span className="flex min-w-0 items-center gap-2.5">
-                <Layers className="h-4 w-4 shrink-0 opacity-80" />
+                <Layers className="h-4 w-4 shrink-0 opacity-80" trigger="parent" />
                 <span className="truncate font-medium">
                   No Space (All Documents)
                 </span>
@@ -368,7 +370,7 @@ export function MoveToSpaceDialog({
               }}
               className="text-xs"
             >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
               <span>New Space</span>
             </Button>
             <Button type="button" onClick={() => onOpenChange(false)}>

@@ -55,6 +55,28 @@ test.describe("Digital Study Drive: Hierarchical Folders, Drag & Drop & R2 Previ
     await expect(subfolderDialog).toBeHidden();
     await expect(driveView).toContainText("Grading Rubrics");
 
+    // 2b. Verify Google Drive-style folder 3-dot menu opens with Open / Rename / Delete
+    const rubricsFolderTile = driveView.locator(
+      '[data-testid^="drive-subfolder-"]',
+      { hasText: "Grading Rubrics" },
+    );
+    await rubricsFolderTile
+      .getByRole("button", { name: "Folder actions for Grading Rubrics" })
+      .click();
+    await expect(
+      rubricsFolderTile.getByRole("menuitem", { name: "Open" }),
+    ).toBeVisible();
+    await expect(
+      rubricsFolderTile.getByRole("menuitem", { name: "Rename" }),
+    ).toBeVisible();
+    await expect(
+      rubricsFolderTile.getByRole("menuitem", { name: "Delete" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      rubricsFolderTile.getByRole("menuitem", { name: "Rename" }),
+    ).toBeHidden();
+
     // 3. Drill into "Past Year Papers" subfolder
     await driveView
       .locator('[data-testid^="drive-subfolder-"]', {
@@ -118,6 +140,53 @@ endobj
     await expect(driveView).toContainText("2024-exam-paper");
     await expect(driveView).toContainText("MD");
     await expect(driveView).toContainText("PDF");
+
+    // 4b. Dragging a non-leftmost file card uses an isolated drag preview ghost
+    //     so Chromium/WebKit never snapshots the adjacent card to the left.
+    const dragCheck = await driveView.evaluate(async (root) => {
+      const cards = Array.from(
+        root.querySelectorAll<HTMLElement>('[data-testid^="drive-file-card-"]'),
+      );
+      if (cards.length < 2) {
+        return { cardCount: cards.length, called: false, ghostText: "", leftoverGhosts: 0 };
+      }
+      const secondCard = cards[1];
+      const expectedTitle = secondCard.querySelector("h3")?.textContent?.trim() ?? "";
+      const leftTitle = cards[0].querySelector("h3")?.textContent?.trim() ?? "";
+
+      const dt = new DataTransfer();
+      let ghostText = "";
+      let ghostIsIsolated = false;
+      dt.setDragImage = (el: Element) => {
+        ghostText = el.textContent?.trim() ?? "";
+        ghostIsIsolated =
+          el.getAttribute("data-drag-preview-ghost") === "true" &&
+          el.parentElement === document.body;
+      };
+
+      secondCard.dispatchEvent(
+        new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: dt }),
+      );
+
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+
+      return {
+        cardCount: cards.length,
+        called: ghostText.length > 0,
+        ghostIsIsolated,
+        ghostText,
+        expectedTitle,
+        leftTitle,
+        leftoverGhosts: document.querySelectorAll('[data-drag-preview-ghost="true"]').length,
+      };
+    });
+
+    expect(dragCheck.cardCount).toBeGreaterThanOrEqual(2);
+    expect(dragCheck.called).toBe(true);
+    expect(dragCheck.ghostIsIsolated).toBe(true);
+    expect(dragCheck.ghostText).toContain(dragCheck.expectedTitle);
+    expect(dragCheck.ghostText).not.toContain(dragCheck.leftTitle);
+    expect(dragCheck.leftoverGhosts).toBe(0);
 
     // 5. Open the Markdown markscheme and verify FilePreviewStage renders it with AI Ready badge
     await driveView

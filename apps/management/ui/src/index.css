@@ -178,6 +178,15 @@
   }
 }
 
+.kubai-icon {
+  flex-shrink: 0;
+}
+
+/* Deepen layered icon outlines in dark mode so foreground layers keep crisp separation */
+:root:not([data-theme="light"]) .kubai-icon:not(.kubai-line):not(.kubai-duotone) {
+  --ki-e: color-mix(in srgb, currentColor 72%, #000);
+}
+
 .library-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;

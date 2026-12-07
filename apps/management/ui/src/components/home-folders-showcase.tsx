@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { FolderPlus, Plus, Upload } from "lucide-react";
+import { FolderPlus } from "kubai-icons-react";
+import { Plus, Upload } from "kubai-icons-react/line";
 import type {
   DocumentMetadata,
   FolderRecord,
@@ -180,7 +181,7 @@ export function HomeFoldersShowcase({
               onClick={onCreateSpace}
               className="px-4 py-2"
             >
-              <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <FolderPlus className="h-4 w-4" badgeColor="semantic" trigger="parent" aria-hidden="true" />
               <span>New Space</span>
             </Button>
             <Button
@@ -189,7 +190,7 @@ export function HomeFoldersShowcase({
               onClick={() => onTriggerUploadToFolder(null)}
               className="px-4 py-2"
             >
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <Upload className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
               <span>Upload Files</span>
             </Button>
           </div>
@@ -231,7 +232,7 @@ export function HomeFoldersShowcase({
               onClick={() => onTriggerUploadToFolder(activeSpace?.id ?? null)}
               className="shrink-0"
             >
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <Upload className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
               <span>Upload Files</span>
             </Button>
             <Button
@@ -240,7 +241,7 @@ export function HomeFoldersShowcase({
               onClick={onCreateSpace}
               className="shrink-0"
             >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
               <span>New Space</span>
             </Button>
           </div>

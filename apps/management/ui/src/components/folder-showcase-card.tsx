@@ -12,7 +12,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { FolderOpen } from "lucide-react";
+import { FolderOpen } from "kubai-icons-react/line";
 import type {
   DocumentList,
   DocumentMetadata,
@@ -463,7 +463,7 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
               }}
               className="pointer-events-auto absolute right-4 bottom-2.5 z-30 inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/15 bg-black/55 px-2 py-0.5 text-[10.5px] font-medium text-white/90 opacity-0 backdrop-blur-sm transition-opacity group-hover/folder:opacity-100 hover:border-primary/70 hover:bg-black/75 focus:opacity-100"
             >
-              <FolderOpen className="h-2.5 w-2.5" aria-hidden="true" />
+              <FolderOpen className="h-2.5 w-2.5" trigger="parent" aria-hidden="true" />
               <span>Drive</span>
             </button>
           ) : null}

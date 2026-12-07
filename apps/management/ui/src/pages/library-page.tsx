@@ -13,7 +13,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Moon, Plus, Sun } from "lucide-react";
+import { Moon, Plus, Sun } from "kubai-icons-react/line";
 import { Toaster, toast } from "sonner";
 import type {
   DocumentMetadata,
@@ -2196,9 +2196,9 @@ export function LibraryPage({
                         onClick={toggleTheme}
                       >
                         {theme === "light" ? (
-                          <Moon className="h-4 w-4" aria-hidden="true" />
+                          <Moon className="h-4 w-4" trigger="parent" aria-hidden="true" />
                         ) : (
-                          <Sun className="h-4 w-4" aria-hidden="true" />
+                          <Sun className="h-4 w-4" trigger="parent" aria-hidden="true" />
                         )}
                       </Button>
                       <Button
@@ -2209,7 +2209,7 @@ export function LibraryPage({
                         disabled={uploadBatchMutation.isPending}
                         onClick={handleTriggerUpload}
                       >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                         <span>Upload Files</span>
                       </Button>
                     </div>
