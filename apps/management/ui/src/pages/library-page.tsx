@@ -66,6 +66,11 @@ const StudyInsights = lazy(() =>
     default: m.StudyInsights,
   })),
 );
+const DueReviewSession = lazy(() =>
+  import("@/components/deck/due-review-session").then((m) => ({
+    default: m.DueReviewSession,
+  })),
+);
 import { usePreviewZoom } from "@/hooks/use-preview-zoom";
 import { useSidebar } from "@/hooks/use-sidebar";
 import { useTheme } from "@/hooks/use-theme";
@@ -80,6 +85,7 @@ import {
   deleteFolder,
   documentKeys,
   getDocument,
+  getDueFlashcards,
   listDocumentStates,
   listDocuments,
   listFolders,
@@ -182,7 +188,29 @@ export function LibraryPage({
     };
   }, [draggingDocId]);
   const insightsOpen = route.kind === "study";
+  const reviewOpen = route.kind === "review";
+  const reviewSubject = route.kind === "review" ? route.subject : undefined;
   const settingsOpen = route.kind === "settings";
+
+  const dueFlashcardsQuery = useQuery({
+    queryKey: [...documentKeys.dueDecks(), "summary"],
+    queryFn: ({ signal }) =>
+      getDueFlashcards({ includeNew: true, limit: 1 }, signal),
+    enabled: canFetch,
+    staleTime: 60_000,
+  });
+  const totalDueFlashcards = dueFlashcardsQuery.data?.totalDue ?? 0;
+
+  const handleOpenReviewDue = useCallback(
+    (subject?: string) => {
+      onNavigate({
+        kind: "review",
+        ...(subject ? { subject } : {}),
+      });
+      if (isMobile) setCollapsed(true);
+    },
+    [onNavigate, isMobile, setCollapsed],
+  );
   const driveRoute = route.kind === "drive" ? route : null;
   const settingsSection: SettingsSectionId =
     route.kind === "settings" ? route.section : DEFAULT_SETTINGS_SECTION;
@@ -2434,6 +2462,27 @@ export function LibraryPage({
                       </p>
                     </div>
                   )
+                ) : reviewOpen ? (
+                  <Suspense
+                    fallback={
+                      <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
+                        Loading daily review…
+                      </div>
+                    }
+                  >
+                    <DueReviewSession
+                      initialSubject={reviewSubject}
+                      onBack={handleGoHome}
+                      onOpenDeck={(documentId) => {
+                        onNavigate({ kind: "document", documentId });
+                        if (isMobile) setCollapsed(true);
+                      }}
+                      onOpenStudyInsights={() => {
+                        onNavigate({ kind: "study", days: 30 });
+                        if (isMobile) setCollapsed(true);
+                      }}
+                    />
+                  </Suspense>
                 ) : insightsOpen ? (
                   <Suspense
                     fallback={
@@ -2450,6 +2499,8 @@ export function LibraryPage({
                       entitlements={session?.entitlements}
                       featureUsage={session?.featureUsage}
                       canFetch={canFetch}
+                      dueFlashcardsCount={totalDueFlashcards}
+                      onOpenReviewDue={handleOpenReviewDue}
                       onChangeFilters={handleChangeStudyFilters}
                       onOpenQuiz={handleSelect}
                       onOpenAttempt={handleOpenAttempt}
@@ -2513,6 +2564,8 @@ export function LibraryPage({
                       isFoldersLoading={foldersQuery.isPending}
                       isUploading={uploadBatchMutation.isPending}
                       userName={session?.user?.name ?? null}
+                      dueFlashcardsCount={totalDueFlashcards}
+                      onOpenReviewDue={() => handleOpenReviewDue()}
                       onSelectSpace={(spaceId) => {
                         handleSelectSpace(spaceId);
                         if (collapsed) {

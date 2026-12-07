@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Layers } from "lucide-react";
 import { FolderPlus } from "kubai-icons-react";
 import { Plus, Upload } from "kubai-icons-react/line";
 import type {
@@ -26,6 +27,8 @@ interface HomeFoldersShowcaseProps {
   isFoldersLoading: boolean;
   isUploading?: boolean;
   userName?: string | null;
+  dueFlashcardsCount?: number;
+  onOpenReviewDue?: () => void;
   onSelectSpace: (spaceId: string) => void;
   onOpenDrive: (spaceId: string, folderId?: string) => void;
   onPrefetchSpace?: (spaceId: string) => void;
@@ -81,6 +84,8 @@ export function HomeFoldersShowcase({
   isFoldersLoading,
   isUploading = false,
   userName,
+  dueFlashcardsCount = 0,
+  onOpenReviewDue,
   onSelectSpace,
   onOpenDrive,
   onPrefetchSpace,
@@ -175,9 +180,21 @@ export function HomeFoldersShowcase({
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-2">
+            {dueFlashcardsCount > 0 && onOpenReviewDue ? (
+              <Button
+                type="button"
+                variant="primary"
+                data-testid="home-review-due-btn"
+                onClick={onOpenReviewDue}
+                className="px-4 py-2"
+              >
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Review Due ({dueFlashcardsCount})</span>
+              </Button>
+            ) : null}
             <Button
               type="button"
-              variant="primary"
+              variant={dueFlashcardsCount > 0 ? "default" : "primary"}
               onClick={onCreateSpace}
               className="px-4 py-2"
             >
@@ -224,7 +241,19 @@ export function HomeFoldersShowcase({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {dueFlashcardsCount > 0 && onOpenReviewDue ? (
+              <Button
+                type="button"
+                variant="primary"
+                data-testid="home-review-due-btn"
+                onClick={onOpenReviewDue}
+                className="shrink-0"
+              >
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Review Due ({dueFlashcardsCount})</span>
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="default"
@@ -237,7 +266,7 @@ export function HomeFoldersShowcase({
             </Button>
             <Button
               type="button"
-              variant="primary"
+              variant={dueFlashcardsCount > 0 ? "default" : "primary"}
               onClick={onCreateSpace}
               className="shrink-0"
             >

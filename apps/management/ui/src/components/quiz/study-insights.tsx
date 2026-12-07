@@ -58,6 +58,8 @@ interface StudyInsightsProps {
   selectedTopic?: string;
   entitlements?: WorkspaceEntitlementsSummary;
   featureUsage?: WorkspaceFeatureUsageSummary;
+  dueFlashcardsCount?: number;
+  onOpenReviewDue?: (subject?: string) => void;
   onChangeFilters: (next: {
     days: StudyDaysWindow;
     subject?: string;
@@ -130,6 +132,8 @@ export function StudyInsights({
   selectedTopic,
   entitlements,
   featureUsage,
+  dueFlashcardsCount = 0,
+  onOpenReviewDue,
   onChangeFilters,
   onOpenQuiz,
   onOpenAttempt,
@@ -544,7 +548,19 @@ export function StudyInsights({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {dueFlashcardsCount > 0 && onOpenReviewDue ? (
+              <Button
+                type="button"
+                variant="primary"
+                data-testid="study-review-due-btn"
+                onClick={() => onOpenReviewDue(selectedSubject)}
+                className="h-[34px] rounded-xl px-3.5 text-[12.5px]"
+              >
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Review Due ({dueFlashcardsCount})</span>
+              </Button>
+            ) : null}
             <div
               role="group"
               aria-label="Time window"

@@ -98,4 +98,58 @@ test.describe("Native Flashcard Decks Player", () => {
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+
+  test("aggregates due cards across multiple decks via Home Review Due (N) into Daily Review", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    await signUpFreshUser(page);
+
+    for (const [title, subject, front, back] of [
+      ["Physics — Kinematics", "Physics", "Formula for velocity under constant acceleration?", "$v = u + at$"],
+      ["Chemistry — Acids", "Chemistry", "What is the pH of a neutral solution at 25°C?", "7"],
+    ]) {
+      const res = await page.request.post("/v1/decks", {
+        data: {
+          deck: {
+            schemaVersion: 1,
+            kind: "deck",
+            title,
+            subject,
+            cards: [{ id: "c1", front, back }],
+          },
+        },
+      });
+      expect(res.status()).toBe(201);
+    }
+
+    await page.goto("/");
+    const reviewBtn = page.getByTestId("home-review-due-btn");
+    await expect(reviewBtn).toBeVisible();
+    await expect(reviewBtn).toContainText("Review Due (2)");
+
+    await reviewBtn.click();
+    await expect(page.getByTestId("due-review-session")).toBeVisible();
+    await expect(page.getByText("DAILY REVIEW")).toBeVisible();
+    await expect(page.getByText("Card 1 of 2")).toBeVisible();
+
+    // Flip and rate both cards across the two decks
+    await page.keyboard.press("Space");
+    await page.keyboard.press("3");
+    await expect(page.getByText("Card 2 of 2")).toBeVisible();
+
+    await page.keyboard.press("Space");
+    await page.keyboard.press("4");
+    await expect(page.getByText("Daily review complete!")).toBeVisible();
+    await expect(page.getByText("You reviewed 2 cards across your decks.")).toBeVisible();
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });

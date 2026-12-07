@@ -10,6 +10,7 @@ export type StudyDaysWindow = 7 | 30 | 90;
 export type AppRoute =
   | { kind: "home" }
   | { kind: "drive"; spaceId: string; folderId?: string }
+  | { kind: "review"; subject?: string }
   | {
       kind: "study";
       days: StudyDaysWindow;
@@ -75,6 +76,15 @@ export function parseAppRoute(pathname: string, search: string): AppRoute {
     return {
       kind: "drive",
       spaceId: safeDecode(spaceMatch[1]),
+    };
+  }
+
+  if (normalized === "/review") {
+    const params = new URLSearchParams(search);
+    const rawSubject = params.get("subject")?.trim();
+    return {
+      kind: "review",
+      ...(rawSubject ? { subject: rawSubject } : {}),
     };
   }
 
@@ -162,6 +172,10 @@ export function buildAppUrl(route: AppRoute): string {
       return route.folderId && route.folderId !== route.spaceId
         ? `/spaces/${encodeURIComponent(route.spaceId)}/folders/${encodeURIComponent(route.folderId)}`
         : `/spaces/${encodeURIComponent(route.spaceId)}`;
+    case "review":
+      return route.subject
+        ? `/review?subject=${encodeURIComponent(route.subject)}`
+        : "/review";
     case "study": {
       const params = new URLSearchParams();
       if (route.days !== 30) {
@@ -211,6 +225,9 @@ export function routesEqual(a: AppRoute, b: AppRoute): boolean {
       a.spaceId === b.spaceId &&
       (a.folderId ?? undefined) === (b.folderId ?? undefined)
     );
+  }
+  if (a.kind === "review" && b.kind === "review") {
+    return (a.subject ?? undefined) === (b.subject ?? undefined);
   }
   if (a.kind === "study" && b.kind === "study") {
     const aTags = a.tags ?? [];
