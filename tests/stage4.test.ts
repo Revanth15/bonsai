@@ -150,6 +150,7 @@ beforeEach(async () => {
     bindings.DB.prepare("DELETE FROM oauth_clients"),
     bindings.DB.prepare("DELETE FROM quiz_attempt_items"),
     bindings.DB.prepare("DELETE FROM quiz_attempts"),
+    bindings.DB.prepare("DELETE FROM document_content_fts"),
     bindings.DB.prepare("DELETE FROM documents_fts"),
     bindings.DB.prepare("DELETE FROM document_states"),
     bindings.DB.prepare("DELETE FROM document_versions"),

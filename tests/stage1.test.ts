@@ -92,6 +92,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await bindings.DB.batch([
+    bindings.DB.prepare("DELETE FROM document_content_fts"),
     bindings.DB.prepare("DELETE FROM documents_fts"),
     bindings.DB.prepare("DELETE FROM document_states"),
     bindings.DB.prepare("DELETE FROM document_versions"),

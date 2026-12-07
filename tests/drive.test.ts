@@ -116,6 +116,7 @@ beforeEach(async () => {
     bindings.DB.prepare("DELETE FROM quiz_attempts"),
     bindings.DB.prepare("DELETE FROM document_states"),
     bindings.DB.prepare("DELETE FROM document_versions"),
+    bindings.DB.prepare("DELETE FROM document_content_fts"),
     bindings.DB.prepare("DELETE FROM documents_fts"),
     bindings.DB.prepare("DELETE FROM documents"),
     bindings.DB.prepare("DELETE FROM folders"),
@@ -356,7 +357,10 @@ describe("Digital Study Drive: Hierarchical Folders, R2 Reference Files & MCP Ac
     expect(toolNames).toContain("list_folders");
     expect(toolNames).toContain("create_folder");
     expect(toolNames).toContain("get_space_context");
+    expect(toolNames).toContain("inspect_documents");
     expect(toolNames).toContain("read_file");
+    expect(toolNames).toContain("create_note");
+    expect(toolNames).toContain("update_note");
 
     // 2. Create Space and subfolder via MCP create_folder
     const createSpaceRes = await callMcp(apiKey, "tools/call", {
@@ -482,5 +486,267 @@ describe("Digital Study Drive: Hierarchical Folders, R2 Reference Files & MCP Ac
     expect(imgBlock?.mimeType).toBe("image/png");
     expect(typeof imgBlock?.data).toBe("string");
     expect(imgBlock!.data!.length).toBeGreaterThan(20);
+  });
+
+  it("supports 3-tier MCP retrieval (lightweight space context, content FTS search with snippets/offsets, inspect_documents) and create_note/update_note", async () => {
+    const { cookie } = await signUpUser("mcp-3tier@example.com");
+
+    const keyRes = await mgmtFetch("/v1/api-keys", {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "MCP 3-Tier Assistant",
+        scopes: [
+          "documents:read",
+          "documents:write",
+          "documents:delete",
+          "folders:write",
+        ],
+      }),
+    });
+    expect(keyRes.status).toBe(201);
+    const apiKey = ((await keyRes.json()) as CreatedApiKey).key;
+
+    // 1. Create a Space
+    const spaceRes = await callMcp(apiKey, "tools/call", {
+      name: "create_folder",
+      arguments: { name: "Chemistry", icon: "⚗️" },
+    });
+    expect(spaceRes.result?.isError).toBe(false);
+    const chemSpace = spaceRes.result?.structuredContent as unknown as FolderRecord;
+
+    // 2. Upload a vaguely named PDF containing a specific concept
+    const pdfBytes = buildMinimalPdfBytes(
+      "Slide 1: Review. Later in class we cover Le Chatelier's principle and how equilibrium shifts under pressure.",
+    );
+    const pdfForm = new FormData();
+    pdfForm.append(
+      "file",
+      new File([pdfBytes], "Lecture 3.pdf", { type: "application/pdf" }),
+    );
+    pdfForm.append("folderId", chemSpace.id);
+    const pdfDoc = (await (
+      await mgmtFetch("/v1/files", {
+        method: "POST",
+        headers: { Cookie: cookie },
+        body: pdfForm,
+      })
+    ).json()) as DocumentMetadata;
+
+    // 3. Create a Markdown note via MCP create_note
+    const noteRes = await callMcp(apiKey, "tools/call", {
+      name: "create_note",
+      arguments: {
+        title: "Equilibrium Cheat Sheet",
+        folderId: chemSpace.id,
+        subject: "Chemistry",
+        tags: ["equilibrium", "summary"],
+        content:
+          "# Chemical Equilibrium\n\n## Reaction Quotient\nCompare Q with K to predict direction.\n\n## Haber Process\nHigh pressure favors ammonia yield.\n",
+      },
+    });
+    expect(noteRes.result?.isError).toBe(false);
+    const noteDoc = (
+      noteRes.result?.structuredContent as { document: DocumentMetadata }
+    ).document;
+    expect(noteDoc.kind).toBe("file");
+    expect(noteDoc.filename).toBe("equilibrium-cheat-sheet.md");
+    expect(noteDoc.mimeType).toBe("text/markdown");
+
+    // 4. Create an HTML guide and a structured Quiz in the same Space
+    const htmlRes = await callMcp(apiKey, "tools/call", {
+      name: "upload_html",
+      arguments: {
+        title: "Acid Base Visualizer",
+        filename: "acid-base.html",
+        folderId: chemSpace.id,
+        html: "<!doctype html><html><head><title>Acid Base Curves</title></head><body><h1>Titration Curves</h1><h2>Buffer Region</h2><p>Henderson-Hasselbalch equation governs buffer pH.</p></body></html>",
+      },
+    });
+    expect(htmlRes.result?.isError).toBe(false);
+    const htmlDoc = htmlRes.result?.structuredContent as unknown as DocumentMetadata;
+
+    const quizRes = await callMcp(apiKey, "tools/call", {
+      name: "create_quiz",
+      arguments: {
+        folderId: chemSpace.id,
+        quiz: {
+          title: "Equilibrium Check",
+          subject: "Chemistry",
+          items: [
+            {
+              id: "q1",
+              type: "mcq_single",
+              topic: "Equilibrium",
+              difficulty: "medium",
+              prompt: "What happens when temperature increases in an exothermic reaction?",
+              options: [
+                { id: "a", text: "Shifts toward reactants" },
+                { id: "b", text: "Shifts toward products" },
+              ],
+              solution: { optionId: "a" },
+            },
+          ],
+        },
+      },
+    });
+    expect(quizRes.result?.isError).toBe(false);
+    const quizDoc = (
+      quizRes.result?.structuredContent as { document: DocumentMetadata }
+    ).document;
+
+    // 5. Tier 1 (Discover): get_space_context is metadata-only by default (no textPreview)
+    const lightCtxRes = await callMcp(apiKey, "tools/call", {
+      name: "get_space_context",
+      arguments: { spaceId: chemSpace.id },
+    });
+    expect(lightCtxRes.result?.isError).toBe(false);
+    const lightDocs = (
+      lightCtxRes.result?.structuredContent as {
+        documents: Array<{ id: string; textPreview?: string }>;
+      }
+    ).documents;
+    expect(lightDocs).toHaveLength(4);
+    expect(lightDocs.every((d) => d.textPreview === undefined)).toBe(true);
+
+    // 6. Tier 1 (Discover): search_documents finds vaguely named PDF by inner content + returns snippet & offset
+    const pdfSearchRes = await callMcp(apiKey, "tools/call", {
+      name: "search_documents",
+      arguments: {
+        query: "Le Chatelier",
+        folderId: chemSpace.id,
+      },
+    });
+    expect(pdfSearchRes.result?.isError).toBe(false);
+    const pdfSearchDocs = (
+      pdfSearchRes.result?.structuredContent as {
+        documents: Array<{
+          id: string;
+          matchSource: string;
+          matchSnippet: string | null;
+          matchOffset?: number;
+        }>;
+      }
+    ).documents;
+    expect(pdfSearchDocs.map((d) => d.id)).toEqual([pdfDoc.id]);
+    expect(pdfSearchDocs[0].matchSource).toBe("content");
+    expect(pdfSearchDocs[0].matchSnippet).toContain("Le Chatelier");
+    expect(typeof pdfSearchDocs[0].matchOffset).toBe("number");
+
+    // Jumping to matchOffset via read_file lands directly on the matched concept
+    const jumpReadRes = await callMcp(apiKey, "tools/call", {
+      name: "read_file",
+      arguments: {
+        documentId: pdfDoc.id,
+        offset: pdfSearchDocs[0].matchOffset,
+        maxChars: 120,
+      },
+    });
+    expect(jumpReadRes.result?.isError).toBe(false);
+    expect(
+      (jumpReadRes.result?.structuredContent as { text: string }).text,
+    ).toContain("Le Chatelier");
+
+    // Content search also finds HTML guide & quiz body terms
+    const htmlSearchRes = await callMcp(apiKey, "tools/call", {
+      name: "search_documents",
+      arguments: { query: "Henderson-Hasselbalch", folderId: chemSpace.id },
+    });
+    expect(
+      (
+        htmlSearchRes.result?.structuredContent as {
+          documents: Array<{ id: string }>;
+        }
+      ).documents.map((d) => d.id),
+    ).toEqual([htmlDoc.id]);
+
+    const quizSearchRes = await callMcp(apiKey, "tools/call", {
+      name: "search_documents",
+      arguments: { query: "exothermic", folderId: chemSpace.id },
+    });
+    expect(
+      (
+        quizSearchRes.result?.structuredContent as {
+          documents: Array<{ id: string }>;
+        }
+      ).documents.map((d) => d.id),
+    ).toEqual([quizDoc.id]);
+
+    // 7. Tier 2 (Inspect): inspect_documents returns outlines/headings/topics without full dumps
+    const missingId = "00000000-0000-4000-8000-000000000000";
+    const inspectRes = await callMcp(apiKey, "tools/call", {
+      name: "inspect_documents",
+      arguments: {
+        documentIds: [pdfDoc.id, noteDoc.id, htmlDoc.id, quizDoc.id, missingId],
+        previewChars: 200,
+      },
+    });
+    expect(inspectRes.result?.isError).toBe(false);
+    const inspectData = inspectRes.result?.structuredContent as {
+      documents: Array<Record<string, unknown>>;
+      notFoundIds?: string[];
+    };
+    expect(inspectData.notFoundIds).toEqual([missingId]);
+    expect(inspectData.documents).toHaveLength(4);
+
+    const inspectedNote = inspectData.documents.find((d) => d.id === noteDoc.id);
+    expect(inspectedNote?.headings).toEqual([
+      "Chemical Equilibrium",
+      "Reaction Quotient",
+      "Haber Process",
+    ]);
+    expect(inspectedNote?.preview).toContain("Chemical Equilibrium");
+
+    const inspectedHtml = inspectData.documents.find((d) => d.id === htmlDoc.id);
+    expect(inspectedHtml?.headings).toEqual([
+      "Acid Base Curves",
+      "Titration Curves",
+      "Buffer Region",
+    ]);
+
+    const inspectedQuiz = inspectData.documents.find((d) => d.id === quizDoc.id);
+    expect(inspectedQuiz?.questionCount).toBe(1);
+    expect(inspectedQuiz?.topics).toEqual(["Equilibrium"]);
+    expect(inspectedQuiz?.questionTypes).toEqual({ mcq_single: 1 });
+    expect(inspectedQuiz?.difficulties).toEqual({ medium: 1 });
+
+    // 8. update_note increments version and refreshes content FTS index
+    const updateNoteRes = await callMcp(apiKey, "tools/call", {
+      name: "update_note",
+      arguments: {
+        documentId: noteDoc.id,
+        expectedVersion: noteDoc.version,
+        content: "# Chemical Equilibrium\n\n## Van't Hoff Equation\nLinks K to enthalpy.\n",
+      },
+    });
+    expect(updateNoteRes.result?.isError).toBe(false);
+    const updatedNote = (
+      updateNoteRes.result?.structuredContent as { document: DocumentMetadata }
+    ).document;
+    expect(updatedNote.version).toBe(2);
+
+    const newTermSearch = await callMcp(apiKey, "tools/call", {
+      name: "search_documents",
+      arguments: { query: "enthalpy", folderId: chemSpace.id },
+    });
+    expect(
+      (
+        newTermSearch.result?.structuredContent as {
+          documents: Array<{ id: string }>;
+        }
+      ).documents.map((d) => d.id),
+    ).toEqual([noteDoc.id]);
+
+    const oldTermSearch = await callMcp(apiKey, "tools/call", {
+      name: "search_documents",
+      arguments: { query: "Haber", folderId: chemSpace.id },
+    });
+    expect(
+      (
+        oldTermSearch.result?.structuredContent as {
+          documents: Array<{ id: string }>;
+        }
+      ).documents,
+    ).toHaveLength(0);
   });
 });

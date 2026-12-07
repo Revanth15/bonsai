@@ -213,16 +213,19 @@ export async function countWorkspaceDocuments(
   return row?.count ?? 0;
 }
 
+const MAX_CONTENT_FTS_CHARS = 200_000;
+
 export async function insertDocumentWithVersion(
   db: D1Queryable,
   params: {
     doc: DocumentRow;
     version: DocumentVersionRow;
     ftsTags: string;
+    contentText?: string | null;
   },
 ) {
-  const { doc, version, ftsTags } = params;
-  await db.batch([
+  const { doc, version, ftsTags, contentText } = params;
+  const statements = [
     db
       .prepare(
         `INSERT INTO documents (
@@ -293,7 +296,24 @@ export async function insertDocumentWithVersion(
         "UPDATE workspaces SET storage_used_bytes = storage_used_bytes + ?, updated_at = ? WHERE id = ?",
       )
       .bind(doc.size_bytes, doc.updated_at, doc.workspace_id),
-  ]);
+  ];
+
+  const normalizedContent = contentText?.trim();
+  if (normalizedContent) {
+    statements.push(
+      db
+        .prepare(
+          "INSERT INTO document_content_fts (document_id,workspace_id,content) VALUES (?,?,?)",
+        )
+        .bind(
+          doc.id,
+          doc.workspace_id,
+          normalizedContent.slice(0, MAX_CONTENT_FTS_CHARS),
+        ),
+    );
+  }
+
+  await db.batch(statements);
 }
 
 export async function listDocuments(
@@ -382,6 +402,84 @@ export async function listDocuments(
   ).results;
 }
 
+export interface ContentSearchMatchRow extends DocumentMetadataRow {
+  match_snippet: string | null;
+}
+
+export async function searchDocumentContent(
+  db: D1Queryable,
+  query: Omit<ListDocumentsQuery, "cursor"> & { search: string },
+): Promise<ContentSearchMatchRow[]> {
+  const {
+    workspaceId,
+    limit,
+    search,
+    kind,
+    folderId,
+    includeSubfolders = false,
+    subject,
+  } = query;
+  const trimmedSearch = search.trim();
+  if (!trimmedSearch) return [];
+
+  const { ftsQuery, requiresLiteralCheck } = buildFtsMatchQuery(trimmedSearch);
+
+  let ctePrefix = "";
+  const cteBindings: (string | number)[] = [];
+  if (folderId && folderId !== "root" && includeSubfolders) {
+    ctePrefix =
+      "WITH RECURSIVE folder_tree(id) AS (SELECT id FROM folders WHERE id = ? AND workspace_id = ? UNION ALL SELECT cf.id FROM folders cf JOIN folder_tree ft ON cf.parent_id = ft.id WHERE cf.workspace_id = ?) ";
+    cteBindings.push(folderId, workspaceId, workspaceId);
+  }
+
+  const conditions: string[] = ["d.workspace_id = ?", "cf.workspace_id = ?"];
+  const bindings: (string | number)[] = [...cteBindings, workspaceId, workspaceId];
+
+  let snippetExpr = "substr(cf.content, 1, 240) AS match_snippet";
+  let orderBy = "d.updated_at DESC, d.id DESC";
+
+  if (ftsQuery) {
+    conditions.push("document_content_fts MATCH ?");
+    bindings.push(ftsQuery);
+    snippetExpr =
+      "snippet(document_content_fts, 2, '', '', '…', 24) AS match_snippet";
+    orderBy = "bm25(document_content_fts) ASC, d.updated_at DESC";
+  }
+
+  if (requiresLiteralCheck || !ftsQuery) {
+    conditions.push("instr(lower(cf.content), lower(?)) > 0");
+    bindings.push(trimmedSearch);
+  }
+
+  if (kind) {
+    conditions.push("d.kind = ?");
+    bindings.push(kind);
+  }
+
+  if (folderId === "root") {
+    conditions.push("d.folder_id IS NULL");
+  } else if (folderId && includeSubfolders) {
+    conditions.push("d.folder_id IN (SELECT id FROM folder_tree)");
+  } else if (folderId) {
+    conditions.push("d.folder_id = ?");
+    bindings.push(folderId);
+  }
+
+  if (subject) {
+    conditions.push("lower(COALESCE(d.subject, '')) = lower(?)");
+    bindings.push(subject);
+  }
+
+  const sql = `${ctePrefix}SELECT ${metadataColumnsAliased}, ${snippetExpr} FROM document_content_fts cf JOIN documents d ON d.id = cf.document_id WHERE ${conditions.join(" AND ")} ORDER BY ${orderBy} LIMIT ?`;
+
+  return (
+    await db
+      .prepare(sql)
+      .bind(...bindings, limit)
+      .all<ContentSearchMatchRow>()
+  ).results;
+}
+
 export async function replaceDocumentContentVersion(
   db: D1Queryable,
   params: {
@@ -404,6 +502,8 @@ export async function replaceDocumentContentVersion(
     subject?: string | null;
     hasTags?: boolean;
     tagsJson?: string;
+    hasContentText?: boolean;
+    contentText?: string | null;
     now: string;
   },
 ): Promise<DocumentMetadataRow | null> {
@@ -500,6 +600,13 @@ export async function replaceDocumentContentVersion(
     (params.title !== undefined || params.hasSubject || params.hasTags)
   ) {
     await syncDocumentFts(db, updated);
+  }
+  if (updated && params.hasContentText) {
+    await syncDocumentContentFts(db, {
+      documentId: updated.id,
+      workspaceId: updated.workspace_id,
+      content: params.contentText ?? null,
+    });
   }
   return updated;
 }
@@ -606,6 +713,36 @@ export async function syncDocumentFts(
   ]);
 }
 
+export async function syncDocumentContentFts(
+  db: D1Queryable,
+  params: {
+    documentId: string;
+    workspaceId: string;
+    content: string | null | undefined;
+  },
+) {
+  const normalized = params.content?.trim();
+  const statements = [
+    db
+      .prepare("DELETE FROM document_content_fts WHERE document_id = ?")
+      .bind(params.documentId),
+  ];
+  if (normalized) {
+    statements.push(
+      db
+        .prepare(
+          "INSERT INTO document_content_fts (document_id,workspace_id,content) VALUES (?,?,?)",
+        )
+        .bind(
+          params.documentId,
+          params.workspaceId,
+          normalized.slice(0, MAX_CONTENT_FTS_CHARS),
+        ),
+    );
+  }
+  await db.batch(statements);
+}
+
 export async function listDocumentVersions(
   db: D1Queryable,
   documentId: string,
@@ -684,6 +821,9 @@ export async function deleteDocumentRow(
   await db.batch([
     db
       .prepare("DELETE FROM documents_fts WHERE document_id = ?")
+      .bind(documentId),
+    db
+      .prepare("DELETE FROM document_content_fts WHERE document_id = ?")
       .bind(documentId),
     db
       .prepare(

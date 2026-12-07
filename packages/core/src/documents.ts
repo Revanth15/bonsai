@@ -164,6 +164,22 @@ export interface CreateDocumentInput {
   changeSummary?: unknown;
 }
 
+export function extractSearchableHtmlText(html: string): string {
+  return html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export async function createDocument(
   ctx: CoreContext,
   input: CreateDocumentInput,
@@ -172,7 +188,7 @@ export async function createDocument(
 
   const title = validateTextField(input.title, "title");
   const filename = validateTextField(input.filename, "filename");
-  const { bytes } = validateHtmlContent(
+  const { html, bytes } = validateHtmlContent(
     input.html,
     ctx.entitlements.maxHtmlBytes,
   );
@@ -278,6 +294,7 @@ export async function createDocument(
       doc: docRow,
       version: versionRow,
       ftsTags: store.formatTagsForFts(tags),
+      contentText: extractSearchableHtmlText(html),
     });
   } catch (err) {
     await store.deleteBlobs(ctx.bucket, [r2Key]).catch(() => undefined);
@@ -355,6 +372,122 @@ export async function listDocuments(
       more && last
         ? encodeDocumentCursor({ date: last.created_at, id: last.id })
         : null,
+  };
+}
+
+export interface SearchDocumentsInput {
+  query: string;
+  limit?: number;
+  kind?: string | null;
+  folderId?: string | null;
+  includeSubfolders?: boolean;
+  subject?: string | null;
+  includeContent?: boolean;
+}
+
+export interface SearchDocumentMatch extends DocumentMetadata {
+  matchSource: "metadata" | "content" | "both";
+  matchSnippet: string | null;
+}
+
+export async function searchDocumentsWithContent(
+  ctx: CoreContext,
+  input: SearchDocumentsInput,
+): Promise<{ documents: SearchDocumentMatch[] }> {
+  assertPermission(ctx.actor, "documents:read");
+
+  const limit = input.limit ?? 25;
+  const search = input.query.trim();
+  if (
+    !search ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 100 ||
+    search.length > 200
+  ) {
+    throw new ApiError(
+      400,
+      "INVALID_QUERY",
+      "query must be 1–200 characters; limit must be 1–100.",
+    );
+  }
+
+  const kind: DocumentKind | undefined = input.kind
+    ? validateDocumentKind(input.kind)
+    : undefined;
+  let folderId: string | "root" | undefined = undefined;
+  if (input.folderId === "root") {
+    folderId = "root";
+  } else if (input.folderId) {
+    folderId = validateUuid(input.folderId, "INVALID_FOLDER_ID", "folder ID");
+  }
+  const subject = input.subject
+    ? (validateSubject(input.subject) ?? undefined)
+    : undefined;
+  const includeContent = input.includeContent !== false;
+
+  const baseQuery = {
+    workspaceId: ctx.actor.workspaceId,
+    limit,
+    search,
+    kind,
+    folderId,
+    includeSubfolders: Boolean(input.includeSubfolders),
+    subject,
+  };
+
+  const [metaRows, contentRows] = await Promise.all([
+    store.listDocuments(ctx.db, baseQuery),
+    includeContent
+      ? store.searchDocumentContent(ctx.db, baseQuery)
+      : Promise.resolve([]),
+  ]);
+
+  const merged = new Map<
+    string,
+    {
+      row: store.DocumentMetadataRow;
+      matchSource: "metadata" | "content" | "both";
+      matchSnippet: string | null;
+      priority: number;
+    }
+  >();
+
+  for (const row of metaRows.slice(0, limit)) {
+    merged.set(row.id, {
+      row,
+      matchSource: "metadata",
+      matchSnippet: null,
+      priority: 1,
+    });
+  }
+
+  for (const row of contentRows) {
+    const existing = merged.get(row.id);
+    if (existing) {
+      existing.matchSource = "both";
+      existing.matchSnippet = row.match_snippet;
+      existing.priority = 0;
+    } else {
+      merged.set(row.id, {
+        row,
+        matchSource: "content",
+        matchSnippet: row.match_snippet,
+        priority: 2,
+      });
+    }
+  }
+
+  const ordered = Array.from(merged.values())
+    .sort((a, b) => a.priority - b.priority)
+    .slice(0, limit);
+
+  return {
+    documents: ordered.map((entry) => ({
+      ...toDocumentMetadata(entry.row, ctx.contentBaseUrl, ctx.appBaseUrl),
+      matchSource: entry.matchSource,
+      matchSnippet: entry.matchSnippet,
+    })),
   };
 }
 
@@ -891,7 +1024,7 @@ export async function replaceDocumentContent(
   assertPermission(ctx.actor, "documents:write");
   const id = validateUuid(input.documentId);
   const expectedVersion = validatePositiveVersion(input.expectedVersion);
-  const { bytes } = validateHtmlContent(
+  const { html, bytes } = validateHtmlContent(
     input.html,
     ctx.entitlements.maxHtmlBytes,
     input.preEncodedBytes,
@@ -972,6 +1105,8 @@ export async function replaceDocumentContent(
       versionId: crypto.randomUUID(),
       createdBy: ctx.actor.userId,
       changeSummary: changeSummary ?? `Updated to v${nextVersion}`,
+      hasContentText: true,
+      contentText: extractSearchableHtmlText(html),
       now,
     });
   } catch (err) {

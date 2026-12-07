@@ -171,6 +171,46 @@ export interface CreateQuizInput {
   changeSummary?: unknown;
 }
 
+function extractSearchableQuizText(quiz: QuizDocumentV1): string {
+  const parts: string[] = [quiz.title];
+  if (quiz.description) parts.push(quiz.description);
+  if (quiz.subject) parts.push(quiz.subject);
+  if (quiz.tags?.length) parts.push(quiz.tags.join(" "));
+
+  const pushQuestion = (q: Record<string, unknown>) => {
+    if (typeof q.topic === "string" && q.topic) parts.push(q.topic);
+    if (typeof q.prompt === "string" && q.prompt) parts.push(q.prompt);
+    if (typeof q.hint === "string" && q.hint) parts.push(q.hint);
+    if (typeof q.explanation === "string" && q.explanation) {
+      parts.push(q.explanation);
+    }
+    if (typeof q.template === "string" && q.template) parts.push(q.template);
+    if (Array.isArray(q.options)) {
+      for (const opt of q.options) {
+        if (opt && typeof opt === "object") {
+          const rec = opt as Record<string, unknown>;
+          if (typeof rec.text === "string") parts.push(rec.text);
+          if (typeof rec.explanation === "string") parts.push(rec.explanation);
+        }
+      }
+    }
+  };
+
+  for (const item of quiz.items) {
+    if (item.type === "stimulus_group") {
+      if (item.title) parts.push(item.title);
+      if (item.stimulus?.markdown) parts.push(item.stimulus.markdown);
+      for (const q of item.questions) {
+        pushQuestion(q as unknown as Record<string, unknown>);
+      }
+    } else {
+      pushQuestion(item as unknown as Record<string, unknown>);
+    }
+  }
+
+  return parts.join("\n").trim();
+}
+
 export async function createQuiz(
   ctx: CoreContext,
   input: CreateQuizInput,
@@ -324,6 +364,7 @@ export async function createQuiz(
       doc: docRow,
       version: versionRow,
       ftsTags: store.formatTagsForFts(tags),
+      contentText: extractSearchableQuizText(normalizedQuiz),
     });
   } catch (err) {
     await store
@@ -556,6 +597,8 @@ async function saveNewQuizVersion(
       subject: nextQuiz.subject ?? null,
       hasTags: nextQuiz.tags !== undefined,
       tagsJson: JSON.stringify(nextQuiz.tags ?? []),
+      hasContentText: true,
+      contentText: extractSearchableQuizText(nextQuiz),
       now,
     });
   } catch (err) {

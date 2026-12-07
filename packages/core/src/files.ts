@@ -625,6 +625,26 @@ export interface CreateFileInput {
   extractedText?: unknown;
 }
 
+function resolveIndexableFileText(
+  bytes: Uint8Array,
+  mimeType: string,
+  extractedText: string | null,
+): string | null {
+  if (extractedText && extractedText.trim().length > 0) {
+    return extractedText.trim();
+  }
+  if (isPlainTextMime(mimeType)) {
+    const decoded = new TextDecoder("utf-8", {
+      fatal: false,
+      ignoreBOM: true,
+    })
+      .decode(bytes)
+      .trim();
+    return decoded.length > 0 ? decoded : null;
+  }
+  return null;
+}
+
 export async function createFileDocument(
   ctx: CoreContext,
   input: CreateFileInput,
@@ -778,11 +798,18 @@ export async function createFileDocument(
     created_at: now,
   };
 
+  const contentText = resolveIndexableFileText(
+    input.bytes,
+    mimeType,
+    extractedText,
+  );
+
   try {
     await store.insertDocumentWithVersion(ctx.db, {
       doc: docRow,
       version: versionRow,
       ftsTags: store.formatTagsForFts(tags),
+      contentText,
     });
   } catch (err) {
     await store.deleteBlobs(ctx.bucket, writtenKeys).catch(() => undefined);
@@ -909,6 +936,12 @@ export async function replaceFileDocumentContent(
     }
   }
 
+  const contentText = resolveIndexableFileText(
+    input.bytes,
+    mimeType,
+    extractedText,
+  );
+
   const now = currentTimestamp(ctx);
   try {
     const updated = await store.replaceDocumentContentVersion(ctx.db, {
@@ -925,6 +958,8 @@ export async function replaceFileDocumentContent(
       versionId: crypto.randomUUID(),
       createdBy: ctx.actor.userId,
       changeSummary: changeSummary ?? `Updated file (v${nextVersion})`,
+      hasContentText: true,
+      contentText,
       now,
     });
     if (!updated) {
