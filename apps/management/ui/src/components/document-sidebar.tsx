@@ -371,7 +371,10 @@ const SpacePane = memo(function SpacePane({
     () => new Set(),
   );
   const [dropFolderId, setDropFolderId] = useState<string | null>(null);
-  const [dropSplitDocId, setDropSplitDocId] = useState<string | null>(null);
+  const [dropSplitTarget, setDropSplitTarget] = useState<{
+    docId: string;
+    side: "left" | "right";
+  } | null>(null);
   const [paneFileDropOver, setPaneFileDropOver] = useState(false);
 
   const isTempSpace = Boolean(spaceId?.startsWith("__optimistic_space_:"));
@@ -577,7 +580,10 @@ const SpacePane = memo(function SpacePane({
         ? itemFolder.name
         : null;
 
-    const isSplitDropTarget = dropSplitDocId === item.id;
+    const isSplitDropTarget = dropSplitTarget?.docId === item.id;
+    const splitDropSide = isSplitDropTarget ? dropSplitTarget.side : null;
+    const draggedDoc = isSplitDropTarget ? getDraggedDoc() : null;
+    const draggedBadge = draggedDoc ? getFileBadge(draggedDoc) : null;
 
     return (
       <div
@@ -596,7 +602,7 @@ const SpacePane = memo(function SpacePane({
           onDragStartDoc(item);
         }}
         onDragEnd={() => {
-          setDropSplitDocId(null);
+          setDropSplitTarget(null);
           onDragEndDoc();
         }}
         onDragOver={(event) => {
@@ -607,7 +613,14 @@ const SpacePane = memo(function SpacePane({
           event.preventDefault();
           event.stopPropagation();
           event.dataTransfer.dropEffect = "move";
-          setDropSplitDocId(item.id);
+          const rect = event.currentTarget.getBoundingClientRect();
+          const side: "left" | "right" =
+            event.clientX < rect.left + rect.width / 2 ? "left" : "right";
+          setDropSplitTarget((prev) =>
+            prev?.docId === item.id && prev.side === side
+              ? prev
+              : { docId: item.id, side },
+          );
         }}
         onDragLeave={(event) => {
           if (
@@ -616,7 +629,7 @@ const SpacePane = memo(function SpacePane({
           ) {
             return;
           }
-          setDropSplitDocId((prev) => (prev === item.id ? null : prev));
+          setDropSplitTarget((prev) => (prev?.docId === item.id ? null : prev));
         }}
         onDrop={(event) => {
           const types = Array.from(event.dataTransfer?.types ?? []);
@@ -624,85 +637,142 @@ const SpacePane = memo(function SpacePane({
           const droppedId = event.dataTransfer.getData(
             "application/x-bonsai-doc-id",
           );
-          setDropSplitDocId(null);
+          const rect = event.currentTarget.getBoundingClientRect();
+          const side: "left" | "right" =
+            event.clientX < rect.left + rect.width / 2 ? "left" : "right";
+          setDropSplitTarget(null);
           if (!droppedId || droppedId === item.id) return;
           event.preventDefault();
           event.stopPropagation();
-          onSplitDocuments?.(item.id, droppedId);
+          if (side === "left") {
+            onSplitDocuments?.(droppedId, item.id);
+          } else {
+            onSplitDocuments?.(item.id, droppedId);
+          }
         }}
         style={indentPx > 0 ? { paddingLeft: `${indentPx}px` } : undefined}
         className="group/doc relative"
       >
-        <button
-          type="button"
-          aria-pressed={active}
-          onClick={() => onSelect(item)}
-          onMouseEnter={() => onPrefetch?.(item)}
-          onFocus={() => onPrefetch?.(item)}
-          className={cn(
-            "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[8px] pr-8 text-left whitespace-normal transition-colors",
-            isSplitDropTarget
-              ? "border-primary bg-primary-soft/60 ring-1 ring-primary/40"
-              : active
+        {isSplitDropTarget ? (
+          <div
+            data-testid={`sidebar-doc-split-preview-${item.id}`}
+            className="flex items-center gap-1 rounded-[9px] border border-border-strong bg-surface-elevated/95 p-1 shadow-xs transition-all duration-150"
+          >
+            {(() => {
+              const targetHalf = (
+                <div
+                  key="target"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[6px] bg-surface-active/80 px-2 py-2 transition-all duration-150"
+                >
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-[4px] border px-1 py-0.5 font-mono text-[9px] leading-none font-semibold",
+                      active
+                        ? "border-primary-border bg-primary-soft text-primary-text"
+                        : badge.className,
+                    )}
+                  >
+                    {badge.shortLabel}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-foreground">
+                    {item.title}
+                  </span>
+                </div>
+              );
+
+              const incomingHalf = (
+                <div
+                  key="incoming"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[6px] border border-primary/70 bg-primary-soft/85 px-2 py-2 shadow-xs ring-1 ring-primary/30 transition-all duration-150"
+                >
+                  {draggedBadge ? (
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-[4px] border px-1 py-0.5 font-mono text-[9px] leading-none font-semibold",
+                        draggedBadge.className,
+                      )}
+                    >
+                      {draggedBadge.shortLabel}
+                    </span>
+                  ) : null}
+                  <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary-text">
+                    {draggedDoc?.title ?? "Split view"}
+                  </span>
+                </div>
+              );
+
+              return splitDropSide === "left"
+                ? [incomingHalf, targetHalf]
+                : [targetHalf, incomingHalf];
+            })()}
+          </div>
+        ) : (
+          <button
+            type="button"
+            aria-pressed={active}
+            onClick={() => onSelect(item)}
+            onMouseEnter={() => onPrefetch?.(item)}
+            onFocus={() => onPrefetch?.(item)}
+            className={cn(
+              "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[8px] pr-8 text-left whitespace-normal transition-colors",
+              active
                 ? "border-border-strong bg-surface-active"
                 : "border-transparent bg-transparent hover:bg-surface-elevated",
-          )}
-        >
-          {isSplitDropTarget ? (
-            <span className="pointer-events-none absolute top-1.5 right-2 z-10 rounded-full border border-primary-border bg-surface-elevated px-1.5 py-0.5 text-[9.5px] font-semibold text-primary-text shadow-xs">
-              Split
-            </span>
-          ) : null}
-          <span className="flex items-center gap-[9px] text-[12.5px] leading-[1.35] font-medium [overflow-wrap:anywhere] text-foreground">
-            <span
-              className={cn(
-                "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[9.5px] leading-none font-semibold",
-                active
-                  ? "border-primary-border bg-primary-soft text-primary-text"
-                  : badge.className,
-              )}
-            >
-              {badge.shortLabel}
-            </span>
-            <span>{item.title}</span>
-          </span>
-          <div className="mt-1 ml-[34px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground">
-            <span>
-              {isQuiz && item.questionCount !== null
-                ? `${item.questionCount} Qs`
-                : formatBytes(item.sizeBytes)}{" "}
-              · {formatDate(item.updatedAt)}
-            </span>
-            {itemSpace ? (
-              <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
-                <SpaceIcon
-                  icon={itemSpace.icon}
-                  className="h-2.5 w-2.5 shrink-0 opacity-75"
-                  emojiClassName="text-[10px] leading-none"
-                  showFallbackFolder
-                />
-                <span className="truncate">{itemSpace.name}</span>
+            )}
+          >
+            <span className="flex items-center gap-[9px] text-[12.5px] leading-[1.35] font-medium [overflow-wrap:anywhere] text-foreground">
+              <span
+                className={cn(
+                  "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[9.5px] leading-none font-semibold",
+                  active
+                    ? "border-primary-border bg-primary-soft text-primary-text"
+                    : badge.className,
+                )}
+              >
+                {badge.shortLabel}
               </span>
-            ) : subPathLabel ? (
-              <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
-                <span className="truncate">{subPathLabel}</span>
+              <span>{item.title}</span>
+            </span>
+            <div className="mt-1 ml-[34px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground">
+              <span>
+                {isQuiz && item.questionCount !== null
+                  ? `${item.questionCount} Qs`
+                  : formatBytes(item.sizeBytes)}{" "}
+                · {formatDate(item.updatedAt)}
               </span>
-            ) : null}
-          </div>
-        </button>
+              {itemSpace ? (
+                <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
+                  <SpaceIcon
+                    icon={itemSpace.icon}
+                    className="h-2.5 w-2.5 shrink-0 opacity-75"
+                    emojiClassName="text-[10px] leading-none"
+                    showFallbackFolder
+                  />
+                  <span className="truncate">{itemSpace.name}</span>
+                </span>
+              ) : subPathLabel ? (
+                <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
+                  <span className="truncate">{subPathLabel}</span>
+                </span>
+              ) : null}
+            </div>
+          </button>
+        )}
 
-        <button
-          type="button"
-          aria-label="Move to folder"
-          title={`Move ${item.title} to a folder`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpenMoveDocumentDialog(item);
-          }}
-          className="absolute top-2 right-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity group-hover/doc:opacity-100 hover:bg-surface-hover hover:text-foreground focus:opacity-100"
-        >
-          <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        {!isSplitDropTarget ? (
+          <button
+            type="button"
+            aria-label="Move to folder"
+            title={`Move ${item.title} to a folder`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenMoveDocumentDialog(item);
+            }}
+            className="absolute top-2 right-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity group-hover/doc:opacity-100 hover:bg-surface-hover hover:text-foreground focus:opacity-100"
+          >
+            <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
     );
   };
