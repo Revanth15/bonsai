@@ -6,9 +6,13 @@ import {
   Check,
   ChevronRight,
   Copy,
+  Eye,
+  EyeOff,
   Link2,
+  Lock,
   Plus,
   Trash,
+  TriangleAlert,
 } from "kubai-icons-react/line";
 import { toast } from "sonner";
 import {
@@ -23,13 +27,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import {
+  changeAccountPassword,
   claimLegacyState,
   createApiKey,
+  deleteAccount,
   documentKeys,
   listApiKeys,
   listConnectedOAuthTokens,
   revokeApiKey,
   revokeConnectedOAuthToken,
+  updateAccountProfile,
 } from "@/lib/api";
 import {
   getSettingsNavItem,
@@ -102,6 +109,7 @@ interface SettingsPageProps {
   onToggleSidebar: () => void;
   onExitSettings: () => void;
   onSwitchWorkspace: (workspace: WorkspaceMembershipSummary) => void;
+  onAccountDeleted: () => Promise<void>;
 }
 
 export function SettingsPage({
@@ -113,16 +121,46 @@ export function SettingsPage({
   onToggleSidebar,
   onExitSettings,
   onSwitchWorkspace,
+  onAccountDeleted,
 }: SettingsPageProps) {
   const queryClient = useQueryClient();
   const [newKeyName, setNewKeyName] = useState("");
   const [revealedKey, setRevealedKey] = useState<CreatedApiKey | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedUserId, setCopiedUserId] = useState(false);
+  const [displayNameInput, setDisplayNameInput] = useState(
+    session?.user?.name ?? "",
+  );
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [deleteFlowOpen, setDeleteFlowOpen] = useState(false);
+  const [deleteAck, setDeleteAck] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [claimInput, setClaimInput] = useState("");
   const [claimOverwrite, setClaimOverwrite] = useState(false);
 
   useEffect(() => {
+    setDisplayNameInput(session?.user?.name ?? "");
+  }, [session?.user?.name]);
+
+  useEffect(() => {
+    if (section !== "profile") {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setShowPasswords(false);
+      setPasswordError(null);
+      setDeleteFlowOpen(false);
+      setDeleteAck(false);
+      setDeleteConfirmText("");
+      setDeletePassword("");
+      setDeleteError(null);
+    }
     if (section !== "api-keys") {
       setRevealedKey(null);
       setCopiedKey(false);
@@ -185,6 +223,62 @@ export function SettingsPage({
     },
   });
 
+  const updateProfileMutation = useMutation({
+    mutationFn: (name: string) => updateAccountProfile({ name }),
+    onSuccess: async (res) => {
+      setDisplayNameInput(res.user.name);
+      await queryClient.invalidateQueries({ queryKey: documentKeys.session() });
+      toast.success("Display name updated.");
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Unable to update display name.",
+      );
+    },
+  });
+
+  const changePasswordMutation = useMutation({
+    mutationFn: (input: {
+      currentPassword?: string;
+      newPassword: string;
+    }) =>
+      changeAccountPassword({
+        ...input,
+        revokeOtherSessions: true,
+      }),
+    onSuccess: async () => {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setPasswordError(null);
+      await queryClient.invalidateQueries({ queryKey: documentKeys.session() });
+      toast.success("Password updated.");
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof Error ? err.message : "Unable to update password.";
+      setPasswordError(msg);
+      toast.error(msg);
+    },
+  });
+
+  const deleteAccountMutation = useMutation({
+    mutationFn: (input: { confirmation: string; password?: string }) =>
+      deleteAccount(input),
+    onSuccess: async () => {
+      toast.success(
+        "Your account, files, and all associated data have been permanently deleted.",
+      );
+      await onAccountDeleted();
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof Error ? err.message : "Unable to delete account.";
+      setDeleteError(msg);
+      toast.error(msg);
+    },
+  });
+
   const claimMutation = useMutation({
     mutationFn: (input: {
       documentId: string;
@@ -205,6 +299,59 @@ export function SettingsPage({
       );
     },
   });
+
+  const handleUpdateDisplayName = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = displayNameInput.trim();
+    if (!trimmed || trimmed === (session?.user?.name ?? "").trim()) return;
+    updateProfileMutation.mutate(trimmed);
+  };
+
+  const handleChangePassword = (event: FormEvent) => {
+    event.preventDefault();
+    setPasswordError(null);
+    const hasExistingPassword = session?.user?.hasPassword !== false;
+    if (hasExistingPassword && !currentPassword) {
+      setPasswordError("Enter your current password.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError("New passwords do not match.");
+      return;
+    }
+    changePasswordMutation.mutate({
+      ...(hasExistingPassword ? { currentPassword } : {}),
+      newPassword,
+    });
+  };
+
+  const handleDeleteAccount = (event: FormEvent) => {
+    event.preventDefault();
+    setDeleteError(null);
+    const hasExistingPassword = session?.user?.hasPassword !== false;
+    if (!deleteAck) {
+      setDeleteError(
+        "Please acknowledge that all your files and account data will be permanently deleted.",
+      );
+      return;
+    }
+    if (deleteConfirmText.trim() !== "DELETE") {
+      setDeleteError('Type "DELETE" in all caps to confirm.');
+      return;
+    }
+    if (hasExistingPassword && !deletePassword) {
+      setDeleteError("Enter your current password to confirm deletion.");
+      return;
+    }
+    deleteAccountMutation.mutate({
+      confirmation: deleteConfirmText.trim(),
+      ...(hasExistingPassword ? { password: deletePassword } : {}),
+    });
+  };
 
   const handleCreateKey = (event: FormEvent) => {
     event.preventDefault();
@@ -367,18 +514,62 @@ export function SettingsPage({
                 </div>
 
                 <div className="overflow-hidden rounded-xl border border-border bg-surface-sub">
+                  <form onSubmit={handleUpdateDisplayName}>
+                    <div className="p-5">
+                      <label
+                        htmlFor="profile-name-input"
+                        className="block text-[14.5px] font-semibold text-foreground"
+                      >
+                        Display name
+                      </label>
+                      <p className="mt-1 mb-3.5 text-[12px] text-muted-foreground">
+                        Shown in your sidebar account menu and workspace
+                        activity.
+                      </p>
+                      <Input
+                        id="profile-name-input"
+                        type="text"
+                        maxLength={120}
+                        placeholder="Your name"
+                        value={displayNameInput}
+                        onChange={(e) => setDisplayNameInput(e.target.value)}
+                        disabled={updateProfileMutation.isPending}
+                        className="max-w-md"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3 border-t border-border bg-surface/60 px-5 py-3">
+                      <span className="text-[11.5px] text-muted-foreground">
+                        Changes apply immediately across your session.
+                      </span>
+                      <Button
+                        id="profile-name-save"
+                        type="submit"
+                        variant="primary"
+                        disabled={
+                          updateProfileMutation.isPending ||
+                          !displayNameInput.trim() ||
+                          displayNameInput.trim() ===
+                            (session?.user?.name ?? "").trim()
+                        }
+                        className="shrink-0"
+                      >
+                        <span>
+                          {updateProfileMutation.isPending
+                            ? "Saving…"
+                            : "Save name"}
+                        </span>
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+
+                <div className="overflow-hidden rounded-xl border border-border bg-surface-sub">
                   <div className="border-b border-border px-5 py-3.5">
                     <h2 className="m-0 text-[14px] font-semibold text-foreground">
                       Account details
                     </h2>
                   </div>
                   <dl className="m-0 divide-y divide-border/75 text-[13px]">
-                    <div className="flex items-center justify-between gap-4 px-5 py-3.5">
-                      <dt className="shrink-0 text-muted-foreground">Name</dt>
-                      <dd className="m-0 truncate text-right font-medium text-foreground">
-                        {session?.user?.name || "—"}
-                      </dd>
-                    </div>
                     <div className="flex items-center justify-between gap-4 px-5 py-3.5">
                       <dt className="shrink-0 text-muted-foreground">Email</dt>
                       <dd className="m-0 flex min-w-0 items-center justify-end gap-2 font-medium text-foreground">
@@ -441,6 +632,357 @@ export function SettingsPage({
                       </div>
                     ) : null}
                   </dl>
+                </div>
+
+                <div
+                  id="profile-password-section"
+                  className="overflow-hidden rounded-xl border border-border bg-surface-sub"
+                >
+                  <form onSubmit={handleChangePassword} noValidate>
+                    <div className="p-5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="m-0 flex items-center gap-2 text-[14.5px] font-semibold text-foreground">
+                          <Lock
+                            className="h-4 w-4 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {session?.user?.hasPassword === false
+                              ? "Set a password"
+                              : "Change password"}
+                          </span>
+                        </h2>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setShowPasswords((prev) => !prev)}
+                          className="h-7 gap-1.5 text-[11.5px] text-muted-foreground hover:text-foreground"
+                        >
+                          {showPasswords ? (
+                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>{showPasswords ? "Hide" : "Show"}</span>
+                        </Button>
+                      </div>
+                      <p className="mt-1 mb-4 text-[12px] leading-relaxed text-muted-foreground">
+                        {session?.user?.hasPassword === false
+                          ? "You currently sign in with Google. Set a password below if you would also like to sign in with email and password."
+                          : "Use at least 8 characters. Updating your password signs out all other active sessions."}
+                      </p>
+
+                      <div className="flex max-w-md flex-col gap-3">
+                        {session?.user?.hasPassword !== false ? (
+                          <div>
+                            <label
+                              htmlFor="current-password-input"
+                              className="mb-1.5 block text-[12px] font-medium text-secondary"
+                            >
+                              Current password
+                            </label>
+                            <Input
+                              id="current-password-input"
+                              type={showPasswords ? "text" : "password"}
+                              autoComplete="current-password"
+                              placeholder="Enter current password"
+                              value={currentPassword}
+                              onChange={(e) => {
+                                setCurrentPassword(e.target.value);
+                                setPasswordError(null);
+                              }}
+                              disabled={changePasswordMutation.isPending}
+                            />
+                          </div>
+                        ) : null}
+
+                        <div>
+                          <label
+                            htmlFor="new-password-input"
+                            className="mb-1.5 block text-[12px] font-medium text-secondary"
+                          >
+                            New password
+                          </label>
+                          <Input
+                            id="new-password-input"
+                            type={showPasswords ? "text" : "password"}
+                            autoComplete="new-password"
+                            placeholder="At least 8 characters"
+                            value={newPassword}
+                            onChange={(e) => {
+                              setNewPassword(e.target.value);
+                              setPasswordError(null);
+                            }}
+                            disabled={changePasswordMutation.isPending}
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="confirm-password-input"
+                            className="mb-1.5 block text-[12px] font-medium text-secondary"
+                          >
+                            Confirm new password
+                          </label>
+                          <Input
+                            id="confirm-password-input"
+                            type={showPasswords ? "text" : "password"}
+                            autoComplete="new-password"
+                            placeholder="Re-enter new password"
+                            value={confirmNewPassword}
+                            onChange={(e) => {
+                              setConfirmNewPassword(e.target.value);
+                              setPasswordError(null);
+                            }}
+                            disabled={changePasswordMutation.isPending}
+                          />
+                        </div>
+
+                        {passwordError ? (
+                          <div
+                            id="profile-password-error"
+                            role="alert"
+                            className="rounded-lg border border-destructive-border bg-destructive-bg px-3 py-2 text-[12px] text-destructive"
+                          >
+                            {passwordError}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 border-t border-border bg-surface/60 px-5 py-3">
+                      <span className="text-[11.5px] text-muted-foreground">
+                        {session?.user?.hasPassword === false
+                          ? "Your Google sign-in remains linked."
+                          : "Other devices will need to sign in again."}
+                      </span>
+                      <Button
+                        id="change-password-submit"
+                        type="submit"
+                        variant="primary"
+                        disabled={
+                          changePasswordMutation.isPending ||
+                          !newPassword ||
+                          !confirmNewPassword ||
+                          (session?.user?.hasPassword !== false &&
+                            !currentPassword)
+                        }
+                        className="shrink-0"
+                      >
+                        <span>
+                          {changePasswordMutation.isPending
+                            ? "Updating…"
+                            : session?.user?.hasPassword === false
+                              ? "Set password"
+                              : "Update password"}
+                        </span>
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+
+                <div
+                  id="delete-account-section"
+                  className="overflow-hidden rounded-xl border border-destructive-border bg-surface-sub"
+                >
+                  <div className="p-5">
+                    <div className="flex items-start gap-2.5">
+                      <TriangleAlert
+                        className="mt-0.5 h-4 w-4 shrink-0 text-destructive"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <h2 className="m-0 text-[14.5px] font-semibold text-destructive">
+                          Delete account
+                        </h2>
+                        <p className="mt-1 mb-0 text-[12.5px] leading-relaxed text-secondary">
+                          Permanently delete your Bonsai account and wipe all
+                          stored data.{" "}
+                          <strong className="font-semibold text-foreground">
+                            Once deleted, all of your files and everything
+                            related to your account are permanently erased and
+                            cannot be recovered.
+                          </strong>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div
+                      data-testid="delete-account-warning"
+                      className="mt-4 rounded-lg border border-destructive-border bg-destructive-bg px-4 py-3 text-[12px] leading-relaxed text-foreground"
+                    >
+                      <div className="mb-1.5 font-semibold text-destructive">
+                        Everything below will be permanently deleted immediately:
+                      </div>
+                      <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-secondary">
+                        <li>
+                          <strong className="font-medium text-foreground">
+                            All your files &amp; study materials:
+                          </strong>{" "}
+                          every uploaded PDF, image, HTML study guide, quiz,
+                          flashcard deck, and saved version history.
+                        </li>
+                        <li>
+                          <strong className="font-medium text-foreground">
+                            All your study progress &amp; notes:
+                          </strong>{" "}
+                          every quiz attempt, score, handwritten work photo, PDF
+                          highlight &amp; annotation, SM-2 flashcard review
+                          schedule, exam syllabus, and cloud-synced state.
+                        </li>
+                        <li>
+                          <strong className="font-medium text-foreground">
+                            Everything linked to your account:
+                          </strong>{" "}
+                          your profile, personal workspace (and any solo
+                          organization workspaces), shared links, API keys,
+                          connected AI/MCP apps, and active recurring
+                          subscriptions.
+                        </li>
+                      </ul>
+                    </div>
+
+                    {deleteFlowOpen ? (
+                      <form
+                        id="delete-account-confirm-panel"
+                        onSubmit={handleDeleteAccount}
+                        noValidate
+                        className="mt-4 flex max-w-md flex-col gap-3 border-t border-destructive-border/60 pt-4"
+                      >
+                        <label className="flex cursor-pointer items-start gap-2.5 text-[12px] leading-snug text-foreground">
+                          <input
+                            id="delete-account-ack"
+                            type="checkbox"
+                            checked={deleteAck}
+                            onChange={(e) => {
+                              setDeleteAck(e.target.checked);
+                              setDeleteError(null);
+                            }}
+                            disabled={deleteAccountMutation.isPending}
+                            className="mt-0.5 shrink-0"
+                          />
+                          <span>
+                            I understand that once deleted, all my files, study
+                            progress, and everything related to my account will
+                            be permanently erased and cannot be recovered.
+                          </span>
+                        </label>
+
+                        {session?.user?.hasPassword !== false ? (
+                          <div>
+                            <label
+                              htmlFor="delete-account-password"
+                              className="mb-1.5 block text-[12px] font-medium text-secondary"
+                            >
+                              Current password
+                            </label>
+                            <Input
+                              id="delete-account-password"
+                              type="password"
+                              autoComplete="current-password"
+                              placeholder="Enter your password"
+                              value={deletePassword}
+                              onChange={(e) => {
+                                setDeletePassword(e.target.value);
+                                setDeleteError(null);
+                              }}
+                              disabled={deleteAccountMutation.isPending}
+                            />
+                          </div>
+                        ) : null}
+
+                        <div>
+                          <label
+                            htmlFor="delete-account-confirm-input"
+                            className="mb-1.5 block text-[12px] font-medium text-secondary"
+                          >
+                            Type{" "}
+                            <code className="rounded border border-destructive-border bg-destructive-bg px-1.5 py-0.5 font-mono text-[11px] font-semibold text-destructive">
+                              DELETE
+                            </code>{" "}
+                            to confirm
+                          </label>
+                          <Input
+                            id="delete-account-confirm-input"
+                            type="text"
+                            autoComplete="off"
+                            placeholder="DELETE"
+                            value={deleteConfirmText}
+                            onChange={(e) => {
+                              setDeleteConfirmText(e.target.value);
+                              setDeleteError(null);
+                            }}
+                            disabled={deleteAccountMutation.isPending}
+                          />
+                        </div>
+
+                        {deleteError ? (
+                          <div
+                            id="delete-account-error"
+                            role="alert"
+                            className="rounded-lg border border-destructive-border bg-destructive-bg px-3 py-2 text-[12px] text-destructive"
+                          >
+                            {deleteError}
+                          </div>
+                        ) : null}
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <Button
+                            id="delete-account-submit"
+                            type="submit"
+                            variant="destructive"
+                            disabled={
+                              deleteAccountMutation.isPending ||
+                              !deleteAck ||
+                              deleteConfirmText.trim() !== "DELETE" ||
+                              (session?.user?.hasPassword !== false &&
+                                !deletePassword)
+                            }
+                          >
+                            <Trash className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              {deleteAccountMutation.isPending
+                                ? "Deleting account & files…"
+                                : "Permanently delete account"}
+                            </span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="default"
+                            disabled={deleteAccountMutation.isPending}
+                            onClick={() => {
+                              setDeleteFlowOpen(false);
+                              setDeleteAck(false);
+                              setDeleteConfirmText("");
+                              setDeletePassword("");
+                              setDeleteError(null);
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </form>
+                    ) : null}
+                  </div>
+
+                  {!deleteFlowOpen ? (
+                    <div className="flex items-center justify-between gap-3 border-t border-destructive-border/60 bg-destructive-bg/50 px-5 py-3">
+                      <span className="text-[11.5px] text-secondary">
+                        This action is irreversible. Download any files you want
+                        to keep first.
+                      </span>
+                      <Button
+                        id="open-delete-account-btn"
+                        type="button"
+                        variant="destructive"
+                        onClick={() => setDeleteFlowOpen(true)}
+                        className="shrink-0"
+                      >
+                        <Trash className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Delete account…</span>
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             ) : null}

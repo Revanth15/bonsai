@@ -156,6 +156,7 @@ export interface BillingProvider {
     input: CreateCheckoutInput,
   ): Promise<CreateCheckoutResult>;
   createPortalSession(input: CreatePortalInput): Promise<CreatePortalResult>;
+  cancelSubscription?(subscriptionId: string): Promise<void>;
   verifyAndParseWebhook(
     rawBody: string,
     signatureHeader: string | null,
@@ -654,6 +655,36 @@ export class StripeBillingProvider implements BillingProvider {
       );
     }
     return { url: session.url };
+  }
+
+  async cancelSubscription(subscriptionId: string): Promise<void> {
+    if (!this.env.STRIPE_SECRET_KEY?.trim()) return;
+    const secretKey = this.requireSecretKey();
+    const init: RequestInit = {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        "Stripe-Version": STRIPE_API_VERSION,
+      },
+    };
+    const path = `/subscriptions/${encodeURIComponent(subscriptionId)}`;
+    const fetcher = this.fetchImpl;
+    const res = await (fetcher
+      ? fetcher(`${STRIPE_API_BASE}${path}`, init)
+      : fetch(`${STRIPE_API_BASE}${path}`, init));
+
+    if (res.ok || res.status === 404) return;
+    const data = (await res.json().catch(() => null)) as {
+      error?: { message?: string; code?: string };
+    } | null;
+    if (data?.error?.code === "resource_missing") return;
+    throw new ApiError(
+      502,
+      "BILLING_PROVIDER_ERROR",
+      data?.error?.message
+        ? `Unable to cancel active Stripe subscription: ${data.error.message}`
+        : "Unable to cancel active Stripe subscription before deleting account.",
+    );
   }
 
   async verifyAndParseWebhook(

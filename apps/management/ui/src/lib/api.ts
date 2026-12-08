@@ -5,6 +5,7 @@ import {
   type ApiKeyList,
   type AttemptWorkAttachment,
   type BillingStatusResponse,
+  type ChangePasswordResponse,
   type CheckoutPlanId,
   type CheckoutSessionResponse,
   type ClaimStateResponse,
@@ -12,6 +13,7 @@ import {
   type CreatedApiKey,
   type DeckDocumentResponse,
   type DeckPatchOperation,
+  type DeleteAccountResponse,
   type DocumentKind,
   type DocumentList,
   type DocumentMetadata,
@@ -47,6 +49,7 @@ import {
   type QuizMode,
   type ReviewFlashcardResponse,
   type SessionResponse,
+  type UpdateProfileResponse,
   type ViewerMode,
   type ViewerTokenResponse,
   type WorkspaceMembershipSummary,
@@ -251,6 +254,41 @@ export async function signOut(): Promise<void> {
     body: JSON.stringify({}),
   });
   resetApiClientState();
+}
+
+export function updateAccountProfile(input: {
+  name: string;
+}): Promise<UpdateProfileResponse> {
+  return apiFetch<UpdateProfileResponse>("/v1/account/profile", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function changeAccountPassword(input: {
+  currentPassword?: string;
+  newPassword: string;
+  revokeOtherSessions?: boolean;
+}): Promise<ChangePasswordResponse> {
+  return apiFetch<ChangePasswordResponse>("/v1/account/password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteAccount(input: {
+  confirmation: string;
+  password?: string;
+}): Promise<DeleteAccountResponse> {
+  const result = await apiFetch<DeleteAccountResponse>("/v1/account/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  resetApiClientState();
+  return result;
 }
 
 // --- Workspaces & API Keys ---

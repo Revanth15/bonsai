@@ -140,6 +140,22 @@ function App() {
     qc.setQueryData(documentKeys.session(), freshSession);
   }, [qc]);
 
+  const handleAccountDeleted = useCallback(async () => {
+    writeAuthHint(false);
+    try {
+      window.localStorage.removeItem("bonsai:last-workspace-id");
+      window.localStorage.removeItem("bonsai:last-active-space");
+    } catch {
+      // Ignore storage errors.
+    }
+    navigate({ kind: "home" }, { replace: true });
+    qc.removeQueries({
+      predicate: (query) => query.queryKey[0] !== "session",
+    });
+    const freshSession = await getSession();
+    qc.setQueryData(documentKeys.session(), freshSession);
+  }, [qc, navigate]);
+
   const publicQuizId = parsePublicQuizId(window.location.pathname);
   if (publicQuizId) {
     return (
@@ -206,6 +222,7 @@ function App() {
       route={route}
       onNavigate={navigate}
       onSignOut={handleSignOut}
+      onAccountDeleted={handleAccountDeleted}
     />
   );
 }

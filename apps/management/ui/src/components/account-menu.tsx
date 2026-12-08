@@ -11,6 +11,7 @@ import {
   ChevronDown,
   CurrencyDollar,
   Info,
+  Lifebuoy,
   LogOut,
   Moon,
   Settings,
@@ -236,6 +237,19 @@ export function AccountMenu({
   const workspaceLabel = session?.activeWorkspace?.name ?? "Personal Library";
   const planTier = session?.activeWorkspace?.planTier ?? "free";
   const initials = getInitials(session?.user?.name, session?.user?.email);
+  const supportHref = (() => {
+    const subject = encodeURIComponent("Bonsai Support / Feedback");
+    const lines = [
+      "Hi Bonsai team,",
+      "",
+      "[Describe your question, feedback, or bug report here]",
+      "",
+      `---`,
+      `App version: v${__APP_VERSION__}`,
+      ...(session?.user?.id ? [`Account ID: ${session.user.id}`] : []),
+    ];
+    return `mailto:support@mybonsai.space?subject=${subject}&body=${encodeURIComponent(lines.join("\n"))}`;
+  })();
 
   const renderAvatar = (variant: "bar" | "menu") => {
     const sizeClass =
@@ -446,6 +460,21 @@ export function AccountMenu({
                 </span>
               </button>
 
+              <a
+                id={activeIdPrefix ? "account-support-link" : undefined}
+                href={supportHref}
+                role="menuitem"
+                onClick={() => setMenuOpen(false)}
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground no-underline transition-colors hover:bg-surface-hover"
+              >
+                <Lifebuoy
+                  className="h-4 w-4 shrink-0 text-secondary"
+                  trigger="parent"
+                  aria-hidden="true"
+                />
+                <span className="flex-1">Support &amp; feedback</span>
+              </a>
+
               <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />
 
               <button
@@ -599,6 +628,13 @@ export function AccountMenu({
                     className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
                   >
                     Refunds
+                  </a>
+                  <a
+                    href={supportHref}
+                    onClick={() => setInfoPopoverOpen(false)}
+                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
+                  >
+                    Support &amp; bug report
                   </a>
                   <a
                     href="https://mybonsai.space"

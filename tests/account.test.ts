@@ -1,0 +1,530 @@
+import { env, applyD1Migrations } from "cloudflare:test";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import management from "../apps/management/src/index";
+import {
+  type ChangePasswordResponse,
+  type CreatedApiKey,
+  type DeleteAccountResponse,
+  type DocumentMetadata,
+  type SessionResponse,
+  type UpdateProfileResponse,
+} from "../packages/contracts/src/index";
+import * as core from "../packages/core/src/index";
+
+const bindings = env as ManagementEnv & {
+  TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
+};
+
+const origin = "http://localhost:8787";
+
+function getSetCookies(headers: Headers): string[] {
+  const fn = (headers as Headers & { getSetCookie?: () => string[] })
+    .getSetCookie;
+  if (typeof fn === "function") return fn.call(headers);
+  const single = headers.get("set-cookie");
+  return single ? [single] : [];
+}
+
+function extractCookieHeader(response: Response): string {
+  return getSetCookies(response.headers)
+    .map((c) => c.split(";")[0].trim())
+    .filter(Boolean)
+    .join("; ");
+}
+
+function mgmtFetch(
+  path: string,
+  init: RequestInit = {},
+  envOverride: Partial<ManagementEnv> = {},
+) {
+  return management.fetch(new Request(origin + path, init), {
+    ...bindings,
+    ...envOverride,
+  });
+}
+
+async function signUpUser(input: {
+  name: string;
+  email: string;
+  password: string;
+}) {
+  const res = await mgmtFetch("/api/auth/sign-up/email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  expect(res.status).toBe(200);
+  const cookie = extractCookieHeader(res);
+  const sessionRes = await mgmtFetch("/v1/session", {
+    headers: { Cookie: cookie },
+  });
+  const session = (await sessionRes.json()) as SessionResponse;
+  expect(session.authenticated).toBe(true);
+  return {
+    cookie,
+    userId: session.user!.id,
+    workspaceId: session.activeWorkspace!.id,
+    session,
+  };
+}
+
+async function signInUser(email: string, password: string) {
+  return mgmtFetch("/api/auth/sign-in/email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+beforeAll(async () => {
+  await applyD1Migrations(bindings.DB, bindings.TEST_MIGRATIONS);
+});
+
+beforeEach(async () => {
+  const tables = [
+    "file_annotations",
+    "exam_syllabus_topics",
+    "space_exams",
+    "flashcard_review_logs",
+    "flashcard_reviews",
+    "quiz_attempt_items",
+    "quiz_attempts",
+    "oauth_tokens",
+    "oauth_authorization_codes",
+    "oauth_clients",
+    "api_keys",
+    "subscriptions",
+    "workspace_feature_usage",
+    "document_states",
+    "document_versions",
+    "documents",
+    "documents_fts",
+    "document_content_fts",
+    "folders",
+    "workspace_members",
+    "workspaces",
+    "session",
+    "account",
+    "verification",
+    "user",
+  ];
+  for (const t of tables) {
+    await bindings.DB.prepare(`DELETE FROM ${t}`).run();
+  }
+  const listing = await bindings.CONTENT_BUCKET.list();
+  if (listing.objects.length > 0) {
+    await bindings.CONTENT_BUCKET.delete(listing.objects.map((o) => o.key));
+  }
+});
+
+describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 Cleanup)", () => {
+  it("edits display name, rejects invalid values & API-key auth, and reflects in /v1/session", async () => {
+    const alice = await signUpUser({
+      name: "Alice Original",
+      email: "alice-profile@example.com",
+      password: "initial-password-123",
+    });
+
+    expect(alice.session.user?.hasPassword).toBe(true);
+
+    // Reject empty name
+    const badRes = await mgmtFetch("/v1/account/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ name: "   " }),
+    });
+    expect(badRes.status).toBe(400);
+
+    // Reject API key auth
+    const apiKey = (await (
+      await mgmtFetch("/v1/api-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+        body: JSON.stringify({ name: "CLI" }),
+      })
+    ).json()) as CreatedApiKey;
+
+    const apiKeyProfileRes = await mgmtFetch("/v1/account/profile", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey.key}`,
+      },
+      body: JSON.stringify({ name: "Via API Key" }),
+    });
+    expect(apiKeyProfileRes.status).toBe(403);
+
+    // Update display name via session
+    const okRes = await mgmtFetch("/v1/account/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ name: "Alice Renamed" }),
+    });
+    expect(okRes.status).toBe(200);
+    const updated = (await okRes.json()) as UpdateProfileResponse;
+    expect(updated.user.name).toBe("Alice Renamed");
+
+    // Verify /v1/session reflects updated name
+    const afterSession = (await (
+      await mgmtFetch("/v1/session", { headers: { Cookie: alice.cookie } })
+    ).json()) as SessionResponse;
+    expect(afterSession.user?.name).toBe("Alice Renamed");
+  });
+
+  it("changes password, revokes other active sessions, and allows OAuth-only users to set a password", async () => {
+    const email = "alice-pass@example.com";
+    const alice = await signUpUser({
+      name: "Alice Pass",
+      email,
+      password: "old-password-123",
+    });
+
+    // Open a second device session
+    const secondLogin = await signInUser(email, "old-password-123");
+    expect(secondLogin.status).toBe(200);
+    const secondCookie = extractCookieHeader(secondLogin);
+
+    // Reject wrong current password
+    const wrongCurrent = await mgmtFetch("/v1/account/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({
+        currentPassword: "wrong-password-123",
+        newPassword: "new-password-456",
+      }),
+    });
+    expect(wrongCurrent.status).toBe(400);
+    expect(
+      ((await wrongCurrent.json()) as { error: { code: string } }).error.code,
+    ).toBe("INVALID_PASSWORD");
+
+    // Reject short password
+    const shortNew = await mgmtFetch("/v1/account/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({
+        currentPassword: "old-password-123",
+        newPassword: "short",
+      }),
+    });
+    expect(shortNew.status).toBe(400);
+
+    // Change password cleanly
+    const changeRes = await mgmtFetch("/v1/account/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({
+        currentPassword: "old-password-123",
+        newPassword: "new-password-456",
+      }),
+    });
+    expect(changeRes.status).toBe(200);
+    const changeData = (await changeRes.json()) as ChangePasswordResponse;
+    expect(changeData.updated).toBe(true);
+    expect(changeData.hasPassword).toBe(true);
+
+    // Current session stays valid; second device session is revoked
+    const currentSess = (await (
+      await mgmtFetch("/v1/session", { headers: { Cookie: alice.cookie } })
+    ).json()) as SessionResponse;
+    expect(currentSess.authenticated).toBe(true);
+
+    const revokedSess = (await (
+      await mgmtFetch("/v1/session", { headers: { Cookie: secondCookie } })
+    ).json()) as SessionResponse;
+    expect(revokedSess.authenticated).toBe(false);
+
+    // Old password rejected, new password accepted
+    expect((await signInUser(email, "old-password-123")).status).not.toBe(200);
+    expect((await signInUser(email, "new-password-456")).status).toBe(200);
+
+    // Simulate OAuth-only user (no credential account row) setting a password
+    await bindings.DB.prepare(
+      "DELETE FROM account WHERE userId = ? AND providerId = 'credential'",
+    )
+      .bind(alice.userId)
+      .run();
+
+    const oauthSess = (await (
+      await mgmtFetch("/v1/session", { headers: { Cookie: alice.cookie } })
+    ).json()) as SessionResponse;
+    expect(oauthSess.user?.hasPassword).toBe(false);
+
+    const setRes = await mgmtFetch("/v1/account/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ newPassword: "oauth-set-password-789" }),
+    });
+    expect(setRes.status).toBe(200);
+    expect((await signInUser(email, "oauth-set-password-789")).status).toBe(
+      200,
+    );
+  });
+
+  it("permanently deletes account, workspaces, D1/FTS rows, API keys, and all R2 blobs while leaving other users untouched", async () => {
+    const alice = await signUpUser({
+      name: "Alice Delete",
+      email: "alice-delete@example.com",
+      password: "delete-secret-123",
+    });
+    const bob = await signUpUser({
+      name: "Bob Keep",
+      email: "bob-keep@example.com",
+      password: "bob-secret-123",
+    });
+
+    // Alice creates an HTML doc (v1 + v2), a file upload, a flashcard deck, and an API key
+    const docRes = await mgmtFetch("/v1/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({
+        title: "Alice Chemistry Notes",
+        filename: "chem.html",
+        html: "<!doctype html><html><body><h1>Organic Chem</h1></body></html>",
+      }),
+    });
+    expect(docRes.status).toBe(201);
+    const aliceDoc = (await docRes.json()) as DocumentMetadata;
+
+    const putV2 = await mgmtFetch(`/v1/documents/${aliceDoc.id}/content`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "If-Match": '"1"',
+        Cookie: alice.cookie,
+      },
+      body: "<!doctype html><html><body><h1>Organic Chem v2</h1></body></html>",
+    });
+    expect(putV2.status).toBe(200);
+
+    const deckRes = await mgmtFetch("/v1/decks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({
+        deck: {
+          schemaVersion: 1,
+          kind: "deck",
+          title: "Alice Chem Deck",
+          cards: [{ id: "c1", front: "SN1", back: "Carbocation intermediate" }],
+        },
+      }),
+    });
+    expect(deckRes.status).toBe(201);
+
+    // Put an extra attachment-style blob under Alice's workspace prefix to verify prefix purge
+    await bindings.CONTENT_BUCKET.put(
+      `w/${alice.workspaceId}/a/att_deadbeef12345678/photo.png`,
+      new Uint8Array([137, 80, 78, 71]),
+    );
+
+    const aliceKey = (await (
+      await mgmtFetch("/v1/api-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+        body: JSON.stringify({ name: "Alice CLI" }),
+      })
+    ).json()) as CreatedApiKey;
+
+    // Bob also creates a document so we verify strict isolation
+    const bobDocRes = await mgmtFetch("/v1/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: bob.cookie },
+      body: JSON.stringify({
+        title: "Bob Safe Notes",
+        filename: "bob.html",
+        html: "<!doctype html><html><body><h1>Bob</h1></body></html>",
+      }),
+    });
+    expect(bobDocRes.status).toBe(201);
+
+    const preDeleteBlobs = await bindings.CONTENT_BUCKET.list({
+      prefix: `w/${alice.workspaceId}/`,
+    });
+    expect(preDeleteBlobs.objects.length).toBeGreaterThanOrEqual(4);
+
+    // Reject missing confirmation
+    const badConfirm = await mgmtFetch("/v1/account/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({
+        confirmation: "delete",
+        password: "delete-secret-123",
+      }),
+    });
+    expect(badConfirm.status).toBe(400);
+
+    // Reject wrong password
+    const badPass = await mgmtFetch("/v1/account/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({
+        confirmation: "DELETE",
+        password: "wrong-password",
+      }),
+    });
+    expect(badPass.status).toBe(400);
+
+    // Reject API key auth
+    const apiKeyDelete = await mgmtFetch("/v1/account/delete", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${aliceKey.key}`,
+      },
+      body: JSON.stringify({
+        confirmation: "DELETE",
+        password: "delete-secret-123",
+      }),
+    });
+    expect(apiKeyDelete.status).toBe(403);
+
+    // Permanently delete Alice's account
+    const delRes = await mgmtFetch("/v1/account/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({
+        confirmation: "DELETE",
+        password: "delete-secret-123",
+      }),
+    });
+    expect(delRes.status).toBe(200);
+    const delBody = (await delRes.json()) as DeleteAccountResponse;
+    expect(delBody.deleted).toBe(true);
+    expect(delBody.deletedWorkspaces).toBe(1);
+    expect(delBody.deletedBlobs).toBeGreaterThanOrEqual(4);
+
+    // Cookie cleared in response
+    expect(
+      getSetCookies(delRes.headers).some((c) => c.includes("Max-Age=0")),
+    ).toBe(true);
+
+    // Session, API key, and login are all immediately dead
+    const afterSession = (await (
+      await mgmtFetch("/v1/session", { headers: { Cookie: alice.cookie } })
+    ).json()) as SessionResponse;
+    expect(afterSession.authenticated).toBe(false);
+
+    const afterApiKey = await mgmtFetch("/v1/documents", {
+      headers: { Authorization: `Bearer ${aliceKey.key}` },
+    });
+    expect(afterApiKey.status).toBe(401);
+
+    expect(
+      (await signInUser("alice-delete@example.com", "delete-secret-123"))
+        .status,
+    ).not.toBe(200);
+
+    // Zero D1 & FTS rows remain for Alice or her workspace
+    const remainingUser = await bindings.DB.prepare(
+      "SELECT COUNT(*) AS c FROM user WHERE id = ?",
+    )
+      .bind(alice.userId)
+      .first<{ c: number }>();
+    const remainingWs = await bindings.DB.prepare(
+      "SELECT COUNT(*) AS c FROM workspaces WHERE id = ?",
+    )
+      .bind(alice.workspaceId)
+      .first<{ c: number }>();
+    const remainingDocs = await bindings.DB.prepare(
+      "SELECT COUNT(*) AS c FROM documents WHERE workspace_id = ?",
+    )
+      .bind(alice.workspaceId)
+      .first<{ c: number }>();
+    const remainingFts = await bindings.DB.prepare(
+      "SELECT COUNT(*) AS c FROM documents_fts WHERE workspace_id = ?",
+    )
+      .bind(alice.workspaceId)
+      .first<{ c: number }>();
+    const remainingContentFts = await bindings.DB.prepare(
+      "SELECT COUNT(*) AS c FROM document_content_fts WHERE workspace_id = ?",
+    )
+      .bind(alice.workspaceId)
+      .first<{ c: number }>();
+    expect(remainingUser?.c).toBe(0);
+    expect(remainingWs?.c).toBe(0);
+    expect(remainingDocs?.c).toBe(0);
+    expect(remainingFts?.c).toBe(0);
+    expect(remainingContentFts?.c).toBe(0);
+
+    // Zero R2 objects remain under Alice's workspace prefix
+    const postDeleteBlobs = await bindings.CONTENT_BUCKET.list({
+      prefix: `w/${alice.workspaceId}/`,
+    });
+    expect(postDeleteBlobs.objects.length).toBe(0);
+
+    // Bob's workspace, document, and R2 blobs remain completely intact
+    const bobBlobs = await bindings.CONTENT_BUCKET.list({
+      prefix: `w/${bob.workspaceId}/`,
+    });
+    expect(bobBlobs.objects.length).toBeGreaterThanOrEqual(1);
+    const bobSess = (await (
+      await mgmtFetch("/v1/session", { headers: { Cookie: bob.cookie } })
+    ).json()) as SessionResponse;
+    expect(bobSess.authenticated).toBe(true);
+  });
+
+  it("cancels active recurring Stripe subscription when deleting account", async () => {
+    const alice = await signUpUser({
+      name: "Alice Stripe",
+      email: "alice-stripe-del@example.com",
+      password: "stripe-delete-123",
+    });
+
+    const now = new Date().toISOString();
+    await bindings.DB.prepare(
+      `INSERT INTO subscriptions (id, workspace_id, provider, provider_customer_id, provider_sub_id, plan_tier, billing_cycle, status, seat_limit, current_period_start, current_period_end, cancel_at_period_end, last_event_created, updated_at)
+       VALUES (?, ?, 'stripe', 'cus_test_123', 'sub_test_cancel_me', 'bloom', 'monthly', 'active', 1, ?, ?, 0, 1000, ?)`,
+    )
+      .bind(
+        "subrow_1",
+        alice.workspaceId,
+        now,
+        new Date(Date.now() + 86_400_000 * 30).toISOString(),
+        now,
+      )
+      .run();
+
+    const canceledSubIds: string[] = [];
+    const ctx = core.createCoreContext({
+      db: bindings.DB,
+      bucket: bindings.CONTENT_BUCKET,
+      actor: {
+        userId: alice.userId,
+        workspaceId: alice.workspaceId,
+        role: "owner",
+        authMethod: "session",
+        scopes: ["*"],
+      },
+      contentBaseUrl: "http://localhost:8788/d/{id}",
+    });
+
+    const res = await core.deleteAccount(
+      ctx,
+      { confirmation: "DELETE", password: "stripe-delete-123" },
+      bindings,
+      origin,
+      {
+        billingProvider: {
+          name: "stripe",
+          isCheckoutConfigured: () => true,
+          getPlanOffers: () => [],
+          createCheckoutSession: async () => {
+            throw new Error("unused");
+          },
+          createPortalSession: async () => {
+            throw new Error("unused");
+          },
+          cancelSubscription: async (subId: string) => {
+            canceledSubIds.push(subId);
+          },
+          verifyAndParseWebhook: async () => {
+            throw new Error("unused");
+          },
+        },
+      },
+    );
+
+    expect(res.deleted).toBe(true);
+    expect(canceledSubIds).toEqual(["sub_test_cancel_me"]);
+  });
+});

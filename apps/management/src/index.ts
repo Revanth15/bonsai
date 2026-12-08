@@ -884,6 +884,76 @@ async function route(
     waitUntil,
   });
 
+  if (path === "/v1/account/profile") {
+    if (method === "PATCH") {
+      const body = await readJson(request);
+      checkFields(body, ["name"]);
+      return json(
+        await core.updateAccountProfile(coreCtx, { name: body.name }),
+      );
+    }
+    return new Response(null, { status: 405, headers: { Allow: "PATCH" } });
+  }
+
+  if (path === "/v1/account/password") {
+    if (method === "POST") {
+      const body = await readJson(request);
+      checkFields(body, [
+        "currentPassword",
+        "newPassword",
+        "revokeOtherSessions",
+      ]);
+      return json(
+        await core.changeAccountPassword(
+          coreCtx,
+          {
+            currentPassword: body.currentPassword,
+            newPassword: body.newPassword,
+            revokeOtherSessions: body.revokeOtherSessions,
+          },
+          { currentSessionId: resolvedAuth.sessionId },
+        ),
+      );
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
+  if (path === "/v1/account/delete" || path === "/v1/account") {
+    if (
+      (path === "/v1/account/delete" && method === "POST") ||
+      (path === "/v1/account" && method === "DELETE")
+    ) {
+      const body = await readJson(request);
+      checkFields(body, ["confirmation", "password"]);
+      const result = await core.deleteAccount(
+        coreCtx,
+        {
+          confirmation: body.confirmation,
+          password: body.password,
+        },
+        env,
+        authBaseOrigin,
+      );
+      const res = json(result, 200);
+      const isHttps = authBaseOrigin.startsWith("https://");
+      res.headers.append(
+        "Set-Cookie",
+        "better-auth.session_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+      );
+      if (isHttps) {
+        res.headers.append(
+          "Set-Cookie",
+          "__Secure-better-auth.session_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
+        );
+      }
+      return res;
+    }
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: path === "/v1/account" ? "DELETE" : "POST" },
+    });
+  }
+
   if (path === "/v1/workspace") {
     if (method === "GET") {
       return json(await core.getWorkspace(coreCtx));
@@ -2426,6 +2496,7 @@ export default {
       requestPath.startsWith("/oauth/") ||
       requestPath === "/mcp" ||
       requestPath === "/v1/session" ||
+      requestPath.startsWith("/v1/account") ||
       requestPath.startsWith("/v1/billing");
     const session = openDbSession(env.DB, {
       bookmark: extractRequestBookmark(request),

@@ -6,6 +6,7 @@ export * from "./password";
 export * from "./viewer-jwt";
 export * from "./rate-limit";
 export * from "./workspaces";
+export * from "./account";
 export * from "./api-keys";
 export * from "./documents";
 export * from "./files";

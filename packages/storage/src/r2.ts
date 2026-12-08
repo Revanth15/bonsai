@@ -78,3 +78,19 @@ export async function deleteBlobs(
     await bucket.delete(chunk.length === 1 ? chunk[0] : chunk);
   }
 }
+
+export async function listBlobKeysByPrefix(
+  bucket: R2Bucket,
+  prefix: string,
+): Promise<string[]> {
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const listing = await bucket.list({ prefix, cursor, limit: 1000 });
+    for (const obj of listing.objects) {
+      if (obj.key) keys.push(obj.key);
+    }
+    cursor = listing.truncated ? listing.cursor : undefined;
+  } while (cursor);
+  return keys;
+}

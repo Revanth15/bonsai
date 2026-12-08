@@ -97,6 +97,22 @@ export interface UserProfile {
   name: string;
   image: string | null;
   emailVerified: boolean;
+  hasPassword?: boolean;
+}
+
+export interface UpdateProfileResponse {
+  user: UserProfile;
+}
+
+export interface ChangePasswordResponse {
+  updated: boolean;
+  hasPassword: boolean;
+}
+
+export interface DeleteAccountResponse {
+  deleted: boolean;
+  deletedWorkspaces: number;
+  deletedBlobs: number;
 }
 
 export interface WorkspaceMembershipSummary extends WorkspaceSummary {

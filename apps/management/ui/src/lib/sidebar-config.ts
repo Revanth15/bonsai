@@ -46,9 +46,17 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
         label: "Profile",
         title: "Profile",
         description:
-          "Your personal details, verified email address, and account identifier.",
+          "Manage your display name, password, account details, and account deletion.",
         icon: User,
-        keywords: ["avatar", "email", "name", "account", "id"],
+        keywords: [
+          "avatar",
+          "email",
+          "name",
+          "password",
+          "delete",
+          "account",
+          "id",
+        ],
       },
       {
         id: "billing",

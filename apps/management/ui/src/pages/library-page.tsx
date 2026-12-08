@@ -175,6 +175,7 @@ interface LibraryPageProps {
   route: AppRoute;
   onNavigate: (route: AppRoute, options?: { replace?: boolean }) => void;
   onSignOut: () => Promise<void>;
+  onAccountDeleted: () => Promise<void>;
 }
 
 export function LibraryPage({
@@ -183,6 +184,7 @@ export function LibraryPage({
   route,
   onNavigate,
   onSignOut,
+  onAccountDeleted,
 }: LibraryPageProps) {
   const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
@@ -2476,6 +2478,7 @@ export function LibraryPage({
                 onToggleSidebar={toggleSidebar}
                 onExitSettings={handleExitSettings}
                 onSwitchWorkspace={handleSwitchWorkspace}
+                onAccountDeleted={onAccountDeleted}
               />
             </Suspense>
           ) : selected ? (

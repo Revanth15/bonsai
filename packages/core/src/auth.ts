@@ -284,6 +284,7 @@ export function createBetterAuth(options: {
 
 export interface ResolvedRequestAuth {
   authenticated: boolean;
+  sessionId?: string;
   actor: ActorContext | null;
   user: UserProfile | null;
   activeWorkspace: WorkspaceMembershipSummary | null;
@@ -463,6 +464,7 @@ export async function resolveRequestAuth(options: {
     name: sessionRow.name,
     image: sessionRow.image ?? null,
     emailVerified: Boolean(sessionRow.email_verified),
+    hasPassword: Boolean(sessionRow.has_password),
   };
 
   let workspaceRows = initialWorkspaceRows;
@@ -512,6 +514,7 @@ export async function resolveRequestAuth(options: {
 
   return {
     authenticated: true,
+    sessionId: sessionRow.session_id,
     actor,
     user,
     activeWorkspace,

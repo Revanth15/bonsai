@@ -147,9 +147,11 @@ const LEGAL_PAGES: Record<LegalPageSlug, LegalPageContent> = {
           state from your workspace. You may revoke connected MCP apps or API keys immediately in <strong>Settings</strong>.
         </p>
         <p>
-          To request a copy of your account data or permanent deletion of your account and all associated study content, email
+          You can permanently delete your account—including all workspaces, uploaded files, quizzes, flashcards, annotations, and study progress—directly
+          from <strong>Settings &rarr; Profile &rarr; Delete account</strong>. Once deleted, your files and account data cannot be recovered.
+          To request a copy of your account data or assistance with deletion, email
           <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> from your registered email address (or include your Account ID from
-          <strong>Settings &rarr; Profile</strong>). We fulfill verified deletion requests within 30 days, except where minimal billing records
+          <strong>Settings &rarr; Profile</strong>). We fulfill verified email requests within 30 days, except where minimal billing records
           must be retained for tax or accounting obligations.
         </p>
       </section>
