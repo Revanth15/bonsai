@@ -81,24 +81,21 @@ test("BON-6 E2E: Support link, edit display name, change password, and permanent
     "Student Updated",
   );
 
-  // 5. Open Profile settings -> verify permanent-deletion warning and complete account deletion
+  // 5. Open Profile settings -> open confirm dialog, verify warning, and complete account deletion
   await page.locator("#account-menu-trigger").click();
   await page.getByRole("menuitem", { name: "Settings" }).click();
   await expect(page.locator("#delete-account-section")).toBeVisible();
-  await expect(
-    page.locator('[data-testid="delete-account-warning"]'),
-  ).toContainText("All your files");
-  await expect(
-    page.locator('[data-testid="delete-account-warning"]'),
-  ).toContainText("Everything linked to your account");
 
   await page.locator("#open-delete-account-btn").click();
+  await expect(page.locator("#delete-account-dialog")).toBeVisible();
   await expect(page.locator("#delete-account-confirm-panel")).toBeVisible();
+  await expect(
+    page.locator('[data-testid="delete-account-warning"]'),
+  ).toContainText("Everything will be permanently deleted");
   await expect(page.locator("#delete-account-submit")).toBeDisabled();
 
-  await page.locator("#delete-account-ack").check();
   await page.locator("#delete-account-password").fill(updatedPassword);
-  await page.locator("#delete-account-confirm-input").fill("DELETE");
+  await page.locator("#delete-account-confirm-input").fill("CONFIRM");
   await expect(page.locator("#delete-account-submit")).toBeEnabled();
 
   await page.locator("#delete-account-submit").click();

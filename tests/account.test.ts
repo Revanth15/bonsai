@@ -347,7 +347,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: alice.cookie },
       body: JSON.stringify({
-        confirmation: "delete",
+        confirmation: "confirm",
         password: "delete-secret-123",
       }),
     });
@@ -358,7 +358,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: alice.cookie },
       body: JSON.stringify({
-        confirmation: "DELETE",
+        confirmation: "CONFIRM",
         password: "wrong-password",
       }),
     });
@@ -372,7 +372,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
         Authorization: `Bearer ${aliceKey.key}`,
       },
       body: JSON.stringify({
-        confirmation: "DELETE",
+        confirmation: "CONFIRM",
         password: "delete-secret-123",
       }),
     });
@@ -383,7 +383,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: alice.cookie },
       body: JSON.stringify({
-        confirmation: "DELETE",
+        confirmation: "CONFIRM",
         password: "delete-secret-123",
       }),
     });
@@ -500,7 +500,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
 
     const res = await core.deleteAccount(
       ctx,
-      { confirmation: "DELETE", password: "stripe-delete-123" },
+      { confirmation: "CONFIRM", password: "stripe-delete-123" },
       bindings,
       origin,
       {

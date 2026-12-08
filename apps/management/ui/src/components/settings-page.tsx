@@ -24,6 +24,7 @@ import {
 } from "../../../../../packages/contracts/src/index";
 import { BillingTabPanel } from "@/components/billing-tab";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import {
@@ -137,7 +138,6 @@ export function SettingsPage({
   const [showPasswords, setShowPasswords] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [deleteFlowOpen, setDeleteFlowOpen] = useState(false);
-  const [deleteAck, setDeleteAck] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -156,7 +156,6 @@ export function SettingsPage({
       setShowPasswords(false);
       setPasswordError(null);
       setDeleteFlowOpen(false);
-      setDeleteAck(false);
       setDeleteConfirmText("");
       setDeletePassword("");
       setDeleteError(null);
@@ -238,10 +237,7 @@ export function SettingsPage({
   });
 
   const changePasswordMutation = useMutation({
-    mutationFn: (input: {
-      currentPassword?: string;
-      newPassword: string;
-    }) =>
+    mutationFn: (input: { currentPassword?: string; newPassword: string }) =>
       changeAccountPassword({
         ...input,
         revokeOtherSessions: true,
@@ -266,9 +262,8 @@ export function SettingsPage({
     mutationFn: (input: { confirmation: string; password?: string }) =>
       deleteAccount(input),
     onSuccess: async () => {
-      toast.success(
-        "Your account, files, and all associated data have been permanently deleted.",
-      );
+      setDeleteFlowOpen(false);
+      toast.success("Account deleted.");
       await onAccountDeleted();
     },
     onError: (err) => {
@@ -329,22 +324,26 @@ export function SettingsPage({
     });
   };
 
+  const handleDeleteDialogOpenChange = (open: boolean) => {
+    if (!open && deleteAccountMutation.isPending) return;
+    setDeleteFlowOpen(open);
+    if (!open) {
+      setDeleteConfirmText("");
+      setDeletePassword("");
+      setDeleteError(null);
+    }
+  };
+
   const handleDeleteAccount = (event: FormEvent) => {
     event.preventDefault();
     setDeleteError(null);
     const hasExistingPassword = session?.user?.hasPassword !== false;
-    if (!deleteAck) {
-      setDeleteError(
-        "Please acknowledge that all your files and account data will be permanently deleted.",
-      );
-      return;
-    }
-    if (deleteConfirmText.trim() !== "DELETE") {
-      setDeleteError('Type "DELETE" in all caps to confirm.');
+    if (deleteConfirmText.trim() !== "CONFIRM") {
+      setDeleteError('Type "CONFIRM" to continue.');
       return;
     }
     if (hasExistingPassword && !deletePassword) {
-      setDeleteError("Enter your current password to confirm deletion.");
+      setDeleteError("Enter your current password.");
       return;
     }
     deleteAccountMutation.mutate({
@@ -440,7 +439,11 @@ export function SettingsPage({
                 onClick={onExitSettings}
                 className="gap-1.5 text-secondary hover:text-foreground"
               >
-                <ArrowLeft className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
+                <ArrowLeft
+                  className="h-3.5 w-3.5"
+                  trigger="parent"
+                  aria-hidden="true"
+                />
                 <span>Back</span>
               </Button>
             </>
@@ -660,7 +663,10 @@ export function SettingsPage({
                           className="h-7 gap-1.5 text-[11.5px] text-muted-foreground hover:text-foreground"
                         >
                           {showPasswords ? (
-                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                            <EyeOff
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
                           ) : (
                             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                           )}
@@ -783,91 +789,62 @@ export function SettingsPage({
 
                 <div
                   id="delete-account-section"
-                  className="overflow-hidden rounded-xl border border-destructive-border bg-surface-sub"
+                  className="flex flex-col gap-3 rounded-xl border border-destructive-border bg-surface-sub p-5 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <div className="p-5">
-                    <div className="flex items-start gap-2.5">
-                      <TriangleAlert
-                        className="mt-0.5 h-4 w-4 shrink-0 text-destructive"
-                        aria-hidden="true"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <h2 className="m-0 text-[14.5px] font-semibold text-destructive">
-                          Delete account
-                        </h2>
-                        <p className="mt-1 mb-0 text-[12.5px] leading-relaxed text-secondary">
-                          Permanently delete your Bonsai account and wipe all
-                          stored data.{" "}
-                          <strong className="font-semibold text-foreground">
-                            Once deleted, all of your files and everything
-                            related to your account are permanently erased and
-                            cannot be recovered.
-                          </strong>
+                  <div className="min-w-0">
+                    <h2 className="m-0 text-[14.5px] font-semibold text-destructive">
+                      Delete account
+                    </h2>
+                    <p className="mt-1 mb-0 text-[12.5px] leading-relaxed text-secondary">
+                      Permanently delete your account and all of your data.
+                    </p>
+                  </div>
+                  <Button
+                    id="open-delete-account-btn"
+                    type="button"
+                    variant="destructive"
+                    onClick={() => handleDeleteDialogOpenChange(true)}
+                    className="shrink-0 self-start sm:self-center"
+                  >
+                    <Trash className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Delete account</span>
+                  </Button>
+                </div>
+
+                <Dialog
+                  id="delete-account-dialog"
+                  open={deleteFlowOpen}
+                  onOpenChange={handleDeleteDialogOpenChange}
+                >
+                  {deleteFlowOpen ? (
+                    <form
+                      id="delete-account-confirm-panel"
+                      onSubmit={handleDeleteAccount}
+                      noValidate
+                    >
+                      <p className="mt-0 mb-2 text-[10px] font-semibold tracking-[1.6px] text-destructive">
+                        DELETE ACCOUNT
+                      </p>
+                      <h2 className="mt-0 mb-3 text-[19px] font-semibold tracking-[-0.3px] text-foreground">
+                        Delete your account?
+                      </h2>
+
+                      <div
+                        data-testid="delete-account-warning"
+                        className="mb-4 flex items-start gap-2.5 rounded-lg border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-[12.5px] leading-relaxed text-secondary"
+                      >
+                        <TriangleAlert
+                          className="mt-0.5 h-4 w-4 shrink-0 text-destructive"
+                          aria-hidden="true"
+                        />
+                        <p className="m-0">
+                          Everything will be permanently deleted, including your
+                          files, study progress, and workspaces. This cannot be
+                          undone.
                         </p>
                       </div>
-                    </div>
 
-                    <div
-                      data-testid="delete-account-warning"
-                      className="mt-4 rounded-lg border border-destructive-border bg-destructive-bg px-4 py-3 text-[12px] leading-relaxed text-foreground"
-                    >
-                      <div className="mb-1.5 font-semibold text-destructive">
-                        Everything below will be permanently deleted immediately:
-                      </div>
-                      <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-secondary">
-                        <li>
-                          <strong className="font-medium text-foreground">
-                            All your files &amp; study materials:
-                          </strong>{" "}
-                          every uploaded PDF, image, HTML study guide, quiz,
-                          flashcard deck, and saved version history.
-                        </li>
-                        <li>
-                          <strong className="font-medium text-foreground">
-                            All your study progress &amp; notes:
-                          </strong>{" "}
-                          every quiz attempt, score, handwritten work photo, PDF
-                          highlight &amp; annotation, SM-2 flashcard review
-                          schedule, exam syllabus, and cloud-synced state.
-                        </li>
-                        <li>
-                          <strong className="font-medium text-foreground">
-                            Everything linked to your account:
-                          </strong>{" "}
-                          your profile, personal workspace (and any solo
-                          organization workspaces), shared links, API keys,
-                          connected AI/MCP apps, and active recurring
-                          subscriptions.
-                        </li>
-                      </ul>
-                    </div>
-
-                    {deleteFlowOpen ? (
-                      <form
-                        id="delete-account-confirm-panel"
-                        onSubmit={handleDeleteAccount}
-                        noValidate
-                        className="mt-4 flex max-w-md flex-col gap-3 border-t border-destructive-border/60 pt-4"
-                      >
-                        <label className="flex cursor-pointer items-start gap-2.5 text-[12px] leading-snug text-foreground">
-                          <input
-                            id="delete-account-ack"
-                            type="checkbox"
-                            checked={deleteAck}
-                            onChange={(e) => {
-                              setDeleteAck(e.target.checked);
-                              setDeleteError(null);
-                            }}
-                            disabled={deleteAccountMutation.isPending}
-                            className="mt-0.5 shrink-0"
-                          />
-                          <span>
-                            I understand that once deleted, all my files, study
-                            progress, and everything related to my account will
-                            be permanently erased and cannot be recovered.
-                          </span>
-                        </label>
-
+                      <div className="flex flex-col gap-3">
                         {session?.user?.hasPassword !== false ? (
                           <div>
                             <label
@@ -881,6 +858,7 @@ export function SettingsPage({
                               type="password"
                               autoComplete="current-password"
                               placeholder="Enter your password"
+                              data-autofocus=""
                               value={deletePassword}
                               onChange={(e) => {
                                 setDeletePassword(e.target.value);
@@ -898,15 +876,20 @@ export function SettingsPage({
                           >
                             Type{" "}
                             <code className="rounded border border-destructive-border bg-destructive-bg px-1.5 py-0.5 font-mono text-[11px] font-semibold text-destructive">
-                              DELETE
+                              CONFIRM
                             </code>{" "}
-                            to confirm
+                            to delete
                           </label>
                           <Input
                             id="delete-account-confirm-input"
                             type="text"
                             autoComplete="off"
-                            placeholder="DELETE"
+                            placeholder="CONFIRM"
+                            data-autofocus={
+                              session?.user?.hasPassword === false
+                                ? ""
+                                : undefined
+                            }
                             value={deleteConfirmText}
                             onChange={(e) => {
                               setDeleteConfirmText(e.target.value);
@@ -925,65 +908,39 @@ export function SettingsPage({
                             {deleteError}
                           </div>
                         ) : null}
+                      </div>
 
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <Button
-                            id="delete-account-submit"
-                            type="submit"
-                            variant="destructive"
-                            disabled={
-                              deleteAccountMutation.isPending ||
-                              !deleteAck ||
-                              deleteConfirmText.trim() !== "DELETE" ||
-                              (session?.user?.hasPassword !== false &&
-                                !deletePassword)
-                            }
-                          >
-                            <Trash className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>
-                              {deleteAccountMutation.isPending
-                                ? "Deleting account & files…"
-                                : "Permanently delete account"}
-                            </span>
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="default"
-                            disabled={deleteAccountMutation.isPending}
-                            onClick={() => {
-                              setDeleteFlowOpen(false);
-                              setDeleteAck(false);
-                              setDeleteConfirmText("");
-                              setDeletePassword("");
-                              setDeleteError(null);
-                            }}
-                          >
-                            Cancel
-                          </Button>
-                        </div>
-                      </form>
-                    ) : null}
-                  </div>
-
-                  {!deleteFlowOpen ? (
-                    <div className="flex items-center justify-between gap-3 border-t border-destructive-border/60 bg-destructive-bg/50 px-5 py-3">
-                      <span className="text-[11.5px] text-secondary">
-                        This action is irreversible. Download any files you want
-                        to keep first.
-                      </span>
-                      <Button
-                        id="open-delete-account-btn"
-                        type="button"
-                        variant="destructive"
-                        onClick={() => setDeleteFlowOpen(true)}
-                        className="shrink-0"
-                      >
-                        <Trash className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Delete account…</span>
-                      </Button>
-                    </div>
+                      <div className="mt-[22px] flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="default"
+                          disabled={deleteAccountMutation.isPending}
+                          onClick={() => handleDeleteDialogOpenChange(false)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          id="delete-account-submit"
+                          type="submit"
+                          variant="destructive"
+                          disabled={
+                            deleteAccountMutation.isPending ||
+                            deleteConfirmText.trim() !== "CONFIRM" ||
+                            (session?.user?.hasPassword !== false &&
+                              !deletePassword)
+                          }
+                        >
+                          <Trash className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            {deleteAccountMutation.isPending
+                              ? "Deleting…"
+                              : "Delete account"}
+                          </span>
+                        </Button>
+                      </div>
+                    </form>
                   ) : null}
-                </div>
+                </Dialog>
               </div>
             ) : null}
 
@@ -1098,7 +1055,11 @@ export function SettingsPage({
                         variant="primary"
                         disabled={claimMutation.isPending || !claimInput.trim()}
                       >
-                        <Link2 className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
+                        <Link2
+                          className="h-3.5 w-3.5"
+                          trigger="parent"
+                          aria-hidden="true"
+                        />
                         <span>
                           {claimMutation.isPending
                             ? "Claiming…"
@@ -1153,7 +1114,11 @@ export function SettingsPage({
                         }
                         className="shrink-0"
                       >
-                        <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
+                        <Plus
+                          className="h-3.5 w-3.5"
+                          trigger="parent"
+                          aria-hidden="true"
+                        />
                         <span>Create key</span>
                       </Button>
                     </div>
@@ -1290,7 +1255,11 @@ export function SettingsPage({
                         }
                       }}
                     >
-                      <Copy className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
+                      <Copy
+                        className="h-3.5 w-3.5"
+                        trigger="parent"
+                        aria-hidden="true"
+                      />
                       <span>Copy</span>
                     </Button>
                   </div>

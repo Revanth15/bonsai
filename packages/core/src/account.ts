@@ -47,11 +47,7 @@ export async function updateAccountProfile(
   const userId = requireSignedInSession(ctx);
 
   if (typeof input.name !== "string") {
-    throw new ApiError(
-      400,
-      "INVALID_FIELD",
-      "Display name must be a string.",
-    );
+    throw new ApiError(400, "INVALID_FIELD", "Display name must be a string.");
   }
   const name = input.name.trim();
   if (
@@ -91,11 +87,7 @@ export async function changeAccountPassword(
   const userId = requireSignedInSession(ctx);
 
   if (typeof input.newPassword !== "string") {
-    throw new ApiError(
-      400,
-      "INVALID_FIELD",
-      "New password must be a string.",
-    );
+    throw new ApiError(400, "INVALID_FIELD", "New password must be a string.");
   }
   if (
     input.newPassword.length < MIN_PASSWORD_LENGTH ||
@@ -204,14 +196,13 @@ export async function deleteAccount(
 ): Promise<DeleteAccountResponse> {
   const userId = requireSignedInSession(ctx);
 
-  if (
-    typeof input.confirmation !== "string" ||
-    input.confirmation.trim() !== "DELETE"
-  ) {
+  const confirmation =
+    typeof input.confirmation === "string" ? input.confirmation.trim() : "";
+  if (confirmation !== "CONFIRM" && confirmation !== "DELETE") {
     throw new ApiError(
       400,
       "CONFIRMATION_REQUIRED",
-      'Type "DELETE" to confirm permanent deletion of your account and all files.',
+      'Type "CONFIRM" to permanently delete your account.',
     );
   }
 
@@ -238,11 +229,7 @@ export async function deleteAccount(
       password: input.password,
     });
     if (!valid) {
-      throw new ApiError(
-        400,
-        "INVALID_PASSWORD",
-        "Password is incorrect.",
-      );
+      throw new ApiError(400, "INVALID_PASSWORD", "Password is incorrect.");
     }
   }
 
