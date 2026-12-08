@@ -1,0 +1,186 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-instrument), Georgia, serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --color-surface: var(--surface);
+  --color-surface-sub: var(--surface-sub);
+  --color-border: var(--line);
+  --color-border-strong: var(--line-strong);
+  --color-muted: var(--muted);
+  --color-secondary: var(--text-secondary);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-hanko: var(--hanko);
+}
+
+:root {
+  color-scheme: light;
+  --bg: #f6f3ec;
+  --surface: #fcfaf5;
+  --surface-sub: #ede9df;
+  --ink: #102018;
+  --text-secondary: #3c4d44;
+  --muted: #6c7a72;
+  --line: rgba(16, 32, 24, 0.1);
+  --line-strong: rgba(16, 32, 24, 0.18);
+  --accent: #1f8a58;
+  --accent-hover: #187047;
+  --accent-soft: rgba(31, 138, 88, 0.11);
+  --accent-border: rgba(31, 138, 88, 0.28);
+  --accent-text: #166c44;
+  --hanko: #b5402f;
+  --forest: #122019;
+  --forest-deep: #0b1510;
+  --forest-soft: #1a2d23;
+  --sage: #8fd4b0;
+  --gold: #d9bf86;
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-window: 0 36px 90px -28px rgba(10, 24, 17, 0.42), 0 0 0 1px rgba(16, 32, 24, 0.08);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0c1410;
+  --surface: #131e18;
+  --surface-sub: #0f1813;
+  --ink: #f1efe8;
+  --text-secondary: #a8b5ad;
+  --muted: #76857c;
+  --line: rgba(241, 239, 232, 0.1);
+  --line-strong: rgba(241, 239, 232, 0.18);
+  --accent: #2ea06a;
+  --accent-hover: #38b57a;
+  --accent-soft: rgba(46, 160, 106, 0.16);
+  --accent-border: rgba(46, 160, 106, 0.36);
+  --accent-text: #62d49c;
+  --hanko: #d45d4a;
+  --forest: #0e1913;
+  --forest-deep: #08100c;
+  --forest-soft: #17271e;
+  --sage: #9be0bc;
+  --gold: #dfc690;
+  --shadow-window: 0 40px 96px -24px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  position: relative;
+  isolation: isolate;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  transition: background-color 0.3s var(--ease-out-expo), color 0.3s var(--ease-out-expo);
+}
+
+/* Subtle washi paper / sumi grain texture */
+.washi-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
+}
+
+/* Dark forest editorial band (inspired by OpenBoard's deep contrasting bands, tuned to Bonsai pine) */
+.forest-band {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--forest);
+  color: #f3f1eb;
+}
+
+.editorial-sans {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.editorial-serif {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+/* Japanese Hanko seal stamp */
+.hanko-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--hanko);
+  color: var(--hanko);
+  border-radius: 5px;
+  font-family: var(--font-serif);
+  line-height: 1;
+  user-select: none;
+}
+
+/* Rolling price digit animation */
+.numeric-digit-window {
+  display: inline-block;
+  height: 1.12em;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+.numeric-digit-reel {
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.numeric-digit-cell {
+  height: 1.12em;
+  line-height: 1.12em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Gentle floating drift for subtle botanical accents */
+@keyframes leaf-sway {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(6px, -5px, 0) rotate(2.5deg);
+  }
+}
+
+.animate-leaf-sway {
+  animation: leaf-sway 8s ease-in-out infinite;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-leaf-sway {
+    animation: none;
+  }
+}

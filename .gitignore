@@ -2,6 +2,9 @@ node_modules/
 .wrangler/
 dist/
 apps/management/dist
+apps/marketing/.next
+apps/marketing/out
+*.tsbuildinfo
 playwright-report/
 test-results/
 .dev.vars*
