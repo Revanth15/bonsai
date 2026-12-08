@@ -60,43 +60,43 @@ const BLOOM_CYCLE_OPTIONS: ReadonlyArray<BloomCycleOption> = [
 
 const FREE_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
   {
-    title: "20 docs & quizzes",
-    detail: "1 MB HTML · 25 MB storage",
+    title: "20 study items",
+    detail: "Docs, quizzes, decks & PDFs · 25 MB storage",
   },
   {
-    title: "Remote MCP & CLI",
-    detail: "Claude & ChatGPT deep links",
+    title: "Flashcard Decks & SM-2 Review",
+    detail: "Daily spaced repetition & Review Due",
   },
   {
-    title: "3 cloud-synced docs",
-    detail: "128 KB saved state",
+    title: "Study Drive & PDF Active Reading",
+    detail: "10 MB PDFs, highlights & Split View",
   },
   {
-    title: "Practice & Exam Mode",
-    detail: "Unlimited practice & timed exams",
+    title: "Practice, Exam Mode & Space Rubrics",
+    detail: "Unlimited runs & syllabus checklists",
   },
   {
-    title: "Free study samples",
-    detail: "1 retry drill · 2 PDF exports",
+    title: "Remote MCP & 3 cloud-synced docs",
+    detail: "128 KB state · 1 active API key",
   },
   {
-    title: "5-version history",
-    detail: "Plus 1 active API key",
+    title: "Free Bloom samples",
+    detail: "1 retry drill · 2 PDF exports · 5 versions",
   },
 ];
 
 const BLOOM_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
   {
-    title: "2,000 docs & quizzes",
-    detail: "10 MB HTML · 5 GB storage",
+    title: "2,000 study items & 5 GB storage",
+    detail: "25 MB PDFs · 10 MB HTML docs",
   },
   {
     title: "Unlimited cloud sync",
-    detail: "1 MB state per doc",
+    detail: "1 MB saved state per doc",
   },
   {
     title: "Unlimited Retry Drills",
-    detail: "Plus MCP growth tools",
+    detail: "Plus MCP growth & mistake tools",
   },
   {
     title: "Unbranded Print & PDF",
@@ -108,7 +108,7 @@ const BLOOM_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
   },
   {
     title: "Protected share links",
-    detail: "Passcodes & 10 API keys",
+    detail: "Passcodes, expiry & 10 API keys",
   },
 ];
 
@@ -125,9 +125,10 @@ interface ComparisonSection {
 
 const PLAN_COMPARISON: ReadonlyArray<ComparisonSection> = [
   {
-    category: "Library & storage",
+    category: "Library, Study Drive & storage",
     rows: [
-      { label: "Documents & quizzes", free: "20", bloom: "2,000" },
+      { label: "Documents, quizzes, decks & files", free: "20", bloom: "2,000" },
+      { label: "Max PDF & study file upload", free: "10 MB", bloom: "25 MB" },
       { label: "Max HTML file size", free: "1 MB", bloom: "10 MB" },
       { label: "Workspace storage", free: "25 MB", bloom: "5 GB" },
       { label: "Cloud-synced docs", free: "3", bloom: "Unlimited" },
@@ -135,10 +136,13 @@ const PLAN_COMPARISON: ReadonlyArray<ComparisonSection> = [
     ],
   },
   {
-    category: "Study & quizzes",
+    category: "Study, exams & active reading",
     rows: [
-      { label: "Interactive practice mode", free: true, bloom: true },
-      { label: "Exam Mode", free: true, bloom: true },
+      { label: "Interactive practice & Exam Mode", free: true, bloom: true },
+      { label: "Flashcard Decks & SM-2 Review", free: true, bloom: true },
+      { label: "Study Drive & PDF Active Reading", free: true, bloom: true },
+      { label: "Space Exams, syllabi & rubrics", free: true, bloom: true },
+      { label: "Side-by-side Split View", free: true, bloom: true },
       { label: "Weak-topic & mistake insights", free: true, bloom: true },
       {
         label: "Retry Missed drills",
@@ -159,7 +163,7 @@ const PLAN_COMPARISON: ReadonlyArray<ComparisonSection> = [
       { label: "Version history snapshots", free: "5", bloom: "30" },
       { label: "1-click version restore", free: false, bloom: true },
       { label: "Passcode & expiring share links", free: false, bloom: true },
-      { label: "Remote MCP, deep links & CLI", free: true, bloom: true },
+      { label: "Remote MCP, AI deep links & CLI", free: true, bloom: true },
       { label: "Active API keys", free: "1", bloom: "10" },
     ],
   },
@@ -680,8 +684,8 @@ export function BillingTabPanel({ open }: { open: boolean }) {
               ) : null}
             </div>
             <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-muted-foreground">
-              Essential HTML hosting, practice quizzes, and MCP tools to get
-              started.
+              Quizzes, SM-2 flashcards, PDF active reading, space exams, and MCP
+              tools to get started.
             </p>
 
             <div className="mt-4 mb-4">
@@ -759,8 +763,8 @@ export function BillingTabPanel({ open }: { open: boolean }) {
               </span>
             </div>
             <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-secondary">
-              Built for serious study, exam simulation, and virtually unlimited
-              scale.
+              Built for full semesters — 5 GB for lecture PDFs, unlimited drills,
+              AI growth tools, and scale.
             </p>
 
             <div className="mt-4 mb-4">
@@ -940,16 +944,49 @@ export function BillingTabPanel({ open }: { open: boolean }) {
           </div>
         </div>
 
-        {/* Trust Footer */}
-        <div className="flex flex-wrap items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
-          <ShieldCheck
-            className="h-3.5 w-3.5 text-primary-text"
-            aria-hidden="true"
-          />
-          <span>
-            Secured by Stripe · Switch or cancel anytime · Instant workspace
-            activation
-          </span>
+        {/* Trust & Legal Footer */}
+        <div className="flex flex-col items-center gap-2 text-center text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <ShieldCheck
+              className="h-3.5 w-3.5 text-primary-text"
+              aria-hidden="true"
+            />
+            <span>
+              Secured by Stripe · 14-day refund guarantee · Switch or cancel
+              anytime · Instant workspace activation
+            </span>
+          </div>
+          <nav
+            aria-label="Billing legal links"
+            className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px]"
+          >
+            <a
+              href="/terms"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+            >
+              Terms of Service
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+            >
+              Privacy Policy
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/refunds"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+            >
+              Refund Policy
+            </a>
+          </nav>
         </div>
       </div>
     </div>

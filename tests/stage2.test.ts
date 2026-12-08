@@ -385,7 +385,32 @@ describe("Stage 2: Email + Password Auth, Google OAuth, Host-Only Cookies & Mult
       ).status,
     ).toBe(403);
 
-    // Alice can create an organization workspace and isolate docs inside it.
+    // Free plan users cannot create organization workspaces (prevents free quota multiplication).
+    const freeOrgRes = await mgmtFetch("/v1/workspaces", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: alice.cookie,
+      },
+      body: JSON.stringify({ name: "Free Bypass Attempt", slug: "free-bypass" }),
+    });
+    expect(freeOrgRes.status).toBe(403);
+    const freeOrgErr = (await freeOrgRes.json()) as {
+      error: { code: string };
+    };
+    expect(freeOrgErr.error.code).toBe("PLAN_UPGRADE_REQUIRED");
+
+    // Once upgraded to Bloom, Alice can create an organization workspace and isolate docs inside it.
+    await bindings.DB.prepare(
+      "UPDATE workspaces SET plan_tier = 'bloom' WHERE id = ?",
+    )
+      .bind(aliceDoc.workspaceId)
+      .run();
+    await core.invalidateWorkspaceEntitlementsCache(
+      bindings.AUTH_KV,
+      aliceDoc.workspaceId,
+    );
+
     const orgRes = await mgmtFetch("/v1/workspaces", {
       method: "POST",
       headers: {

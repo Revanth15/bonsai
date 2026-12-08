@@ -25,7 +25,6 @@ import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import {
   claimLegacyState,
   createApiKey,
-  createOrganizationWorkspace,
   documentKeys,
   listApiKeys,
   listConnectedOAuthTokens,
@@ -120,7 +119,6 @@ export function SettingsPage({
   const [revealedKey, setRevealedKey] = useState<CreatedApiKey | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedUserId, setCopiedUserId] = useState(false);
-  const [orgName, setOrgName] = useState("");
   const [claimInput, setClaimInput] = useState("");
   const [claimOverwrite, setClaimOverwrite] = useState(false);
 
@@ -187,21 +185,6 @@ export function SettingsPage({
     },
   });
 
-  const createWorkspaceMutation = useMutation({
-    mutationFn: (name: string) => createOrganizationWorkspace({ name }),
-    onSuccess: async (workspace) => {
-      setOrgName("");
-      await queryClient.invalidateQueries({ queryKey: documentKeys.session() });
-      onSwitchWorkspace(workspace);
-      toast.success(`Workspace "${workspace.name}" created.`);
-    },
-    onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Unable to create workspace.",
-      );
-    },
-  });
-
   const claimMutation = useMutation({
     mutationFn: (input: {
       documentId: string;
@@ -228,13 +211,6 @@ export function SettingsPage({
     const trimmed = newKeyName.trim();
     if (!trimmed) return;
     createKeyMutation.mutate(trimmed);
-  };
-
-  const handleCreateWorkspace = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = orgName.trim();
-    if (!trimmed) return;
-    createWorkspaceMutation.mutate(trimmed);
   };
 
   const handleClaim = (event: FormEvent) => {
@@ -523,46 +499,6 @@ export function SettingsPage({
                       );
                     })}
                   </div>
-                </div>
-
-                <div className="overflow-hidden rounded-xl border border-border bg-surface-sub">
-                  <form onSubmit={handleCreateWorkspace}>
-                    <div className="p-5">
-                      <h2 className="m-0 text-[14.5px] font-semibold text-foreground">
-                        Create organization workspace
-                      </h2>
-                      <p className="mt-1 mb-3.5 text-[12px] text-muted-foreground">
-                        Organize shared study materials, quizzes, and API keys
-                        under a separate workspace.
-                      </p>
-                      <Input
-                        id="new-workspace-name"
-                        type="text"
-                        placeholder="e.g. Physics Study Group"
-                        value={orgName}
-                        onChange={(e) => setOrgName(e.target.value)}
-                        disabled={createWorkspaceMutation.isPending}
-                        className="max-w-md"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-3 border-t border-border bg-surface/60 px-5 py-3">
-                      <span className="text-[11.5px] text-muted-foreground">
-                        You&apos;ll be switched to the new workspace
-                        automatically.
-                      </span>
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={
-                          createWorkspaceMutation.isPending || !orgName.trim()
-                        }
-                        className="shrink-0"
-                      >
-                        <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-                        <span>Create</span>
-                      </Button>
-                    </div>
-                  </form>
                 </div>
 
                 <details

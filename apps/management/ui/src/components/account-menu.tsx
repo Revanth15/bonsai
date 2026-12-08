@@ -466,8 +466,42 @@ export function AccountMenu({
                 <span className="flex-1">Log out</span>
               </button>
 
-              <div className="px-2.5 pt-1.5 pb-1 text-[11px] leading-none text-muted-foreground select-none">
-                v{__APP_VERSION__}
+              <div className="flex items-center justify-between gap-2 px-2.5 pt-1.5 pb-1 text-[11px] leading-none text-muted-foreground">
+                <span className="select-none">v{__APP_VERSION__}</span>
+                <nav
+                  aria-label="Legal links"
+                  className="flex items-center gap-1.5"
+                >
+                  <a
+                    href="/privacy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMenuOpen(false)}
+                    className="text-muted-foreground no-underline transition-colors hover:text-foreground hover:underline"
+                  >
+                    Privacy
+                  </a>
+                  <span aria-hidden="true">·</span>
+                  <a
+                    href="/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMenuOpen(false)}
+                    className="text-muted-foreground no-underline transition-colors hover:text-foreground hover:underline"
+                  >
+                    Terms
+                  </a>
+                  <span aria-hidden="true">·</span>
+                  <a
+                    href="/refunds"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMenuOpen(false)}
+                    className="text-muted-foreground no-underline transition-colors hover:text-foreground hover:underline"
+                  >
+                    Refunds
+                  </a>
+                </nav>
               </div>
             </div>,
             document.body,
@@ -530,6 +564,52 @@ export function AccountMenu({
                     </kbd>
                   </div>
                 </div>
+              </div>
+              <div className="border-t border-border pt-2">
+                <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  Legal &amp; Links
+                </div>
+                <nav
+                  aria-label="About legal links"
+                  className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px]"
+                >
+                  <a
+                    href="/privacy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setInfoPopoverOpen(false)}
+                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
+                  >
+                    Privacy
+                  </a>
+                  <a
+                    href="/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setInfoPopoverOpen(false)}
+                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
+                  >
+                    Terms
+                  </a>
+                  <a
+                    href="/refunds"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setInfoPopoverOpen(false)}
+                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
+                  >
+                    Refunds
+                  </a>
+                  <a
+                    href="https://mybonsai.space"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setInfoPopoverOpen(false)}
+                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
+                  >
+                    mybonsai.space
+                  </a>
+                </nav>
               </div>
             </div>,
             document.body,

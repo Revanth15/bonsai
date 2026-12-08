@@ -26,6 +26,10 @@ import {
   toSessionResponse,
 } from "../../../packages/core/src/auth";
 import {
+  legalPageResponse,
+  resolveLegalPageSlug,
+} from "./legal-pages";
+import {
   checkFields,
   checkSameOriginMutation,
   encodeAttachmentFilename,
@@ -2382,6 +2386,16 @@ export default {
     const requestPath = requestUrl.pathname;
     const isReadMethod = ["GET", "HEAD"].includes(request.method);
     const publicCacheControl = STATIC_PUBLIC_CACHE_CONTROL.get(requestPath);
+
+    const legalSlug = isReadMethod ? resolveLegalPageSlug(requestPath) : null;
+    if (legalSlug) {
+      return legalPageResponse({
+        slug: legalSlug,
+        appOrigin: resolveAuthBaseUrl(env, requestUrl),
+        method: request.method,
+        requestId,
+      });
+    }
 
     // Fast path for static assets if they reach the Worker directly (no D1 session needed).
     if (

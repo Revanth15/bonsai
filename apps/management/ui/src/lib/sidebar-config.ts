@@ -70,7 +70,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
         label: "Workspaces",
         title: "Workspaces",
         description:
-          "Switch workspaces, create organization workspaces, and claim legacy sync links.",
+          "Switch active workspaces and claim legacy sync links into your account.",
         icon: Building2,
         keywords: ["organization", "team", "switch", "legacy", "claim"],
       },

@@ -141,6 +141,40 @@ export async function createOrganizationWorkspace(
     slug = cleaned;
   }
 
+  if (ctx.entitlements.enforceQuotas) {
+    if (ctx.entitlements.tier === "free") {
+      throw new ApiError(
+        403,
+        "PLAN_UPGRADE_REQUIRED",
+        "Organization workspaces are not available on the Free plan. Upgrade to Bloom or Centre to create organization workspaces.",
+        {
+          feature: "organization_workspaces",
+          tier: ctx.entitlements.tier,
+          requiredTier: "bloom",
+        },
+      );
+    }
+    const existingWorkspaces = await store.listUserWorkspaces(
+      ctx.db,
+      ctx.actor.userId,
+    );
+    const ownedOrgCount = existingWorkspaces.filter(
+      (ws) => ws.type === "organization" && ws.role === "owner",
+    ).length;
+    const maxOrgWorkspaces = ctx.entitlements.tier === "centre" ? 20 : 5;
+    if (ownedOrgCount >= maxOrgWorkspaces) {
+      throw new ApiError(
+        403,
+        "ORG_WORKSPACE_QUOTA_EXCEEDED",
+        `Plan limit of ${maxOrgWorkspaces} organization workspaces reached.`,
+        {
+          tier: ctx.entitlements.tier,
+          maxOrgWorkspaces,
+        },
+      );
+    }
+  }
+
   const now = currentTimestamp(ctx);
   const workspaceId = `ws_${crypto.randomUUID()}`;
   const row: store.WorkspaceRow = {

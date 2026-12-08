@@ -1691,4 +1691,83 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
     });
     expect(expiredQuiz.status).toBe(410);
   });
+
+  it("serves public SSR legal pages (/privacy, /terms, /refunds) without authentication", async () => {
+    const privacyRes = await mgmtFetch("/privacy");
+    expect(privacyRes.status).toBe(200);
+    expect(privacyRes.headers.get("content-type")).toContain("text/html");
+    expect(privacyRes.headers.get("x-content-type-options")).toBe("nosniff");
+    const privacyHtml = await privacyRes.text();
+    expect(privacyHtml).toContain("<title>Privacy Policy · Bonsai</title>");
+    expect(privacyHtml).toContain("Google API Services User Data Policy");
+    expect(privacyHtml).toContain("support@mybonsai.space");
+
+    const termsRes = await mgmtFetch("/terms/");
+    expect(termsRes.status).toBe(200);
+    const termsHtml = await termsRes.text();
+    expect(termsHtml).toContain("<title>Terms of Service · Bonsai</title>");
+    expect(termsHtml).toContain("4-Month Semester Pass");
+
+    const refundsRes = await mgmtFetch("/refunds");
+    expect(refundsRes.status).toBe(200);
+    const refundsHtml = await refundsRes.text();
+    expect(refundsHtml).toContain(
+      "<title>Refund &amp; Cancellation Policy · Bonsai</title>",
+    );
+    expect(refundsHtml).toContain("14 days of your first purchase");
+
+    const headRes = await mgmtFetch("/privacy", { method: "HEAD" });
+    expect(headRes.status).toBe(200);
+    expect(await headRes.text()).toBe("");
+  });
+
+  it("blocks Free org workspace creation and caps Bloom owned org workspaces at 5", async () => {
+    const user = await signUpUser({
+      name: "Org Cap User",
+      email: "org-cap@example.com",
+      password: "org-cap-password-123",
+    });
+
+    // Free user is blocked from creating org workspaces.
+    const freeRes = await mgmtFetch("/v1/workspaces", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: user.cookie },
+      body: JSON.stringify({ name: "Free Org Attempt" }),
+    });
+    expect(freeRes.status).toBe(403);
+    expect(
+      ((await freeRes.json()) as { error: { code: string } }).error.code,
+    ).toBe("PLAN_UPGRADE_REQUIRED");
+
+    // Upgrade personal workspace to Bloom.
+    await bindings.DB.prepare(
+      "UPDATE workspaces SET plan_tier = 'bloom' WHERE id = ?",
+    )
+      .bind(user.workspaceId)
+      .run();
+    await core.invalidateWorkspaceEntitlementsCache(
+      bindings.AUTH_KV,
+      user.workspaceId,
+    );
+
+    // Bloom user can create up to 5 org workspaces; 6th returns 403 ORG_WORKSPACE_QUOTA_EXCEEDED.
+    for (let i = 1; i <= 5; i++) {
+      const ok = await mgmtFetch("/v1/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: user.cookie },
+        body: JSON.stringify({ name: `Study Group ${i}` }),
+      });
+      expect(ok.status).toBe(201);
+    }
+
+    const sixth = await mgmtFetch("/v1/workspaces", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: user.cookie },
+      body: JSON.stringify({ name: "Study Group 6" }),
+    });
+    expect(sixth.status).toBe(403);
+    expect(
+      ((await sixth.json()) as { error: { code: string } }).error.code,
+    ).toBe("ORG_WORKSPACE_QUOTA_EXCEEDED");
+  });
 });

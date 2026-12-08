@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import {
+  ArrowLeft,
   Eye,
   EyeOff,
   LoaderCircle,
@@ -24,6 +25,14 @@ interface AuthScreenProps {
   initialMode?: "signin" | "signup";
   onAuthenticated: () => Promise<void> | void;
 }
+
+const MARKETING_URL = "https://mybonsai.space";
+
+const VALUE_PROP_PILLS = [
+  "Quizzes & Timed Exams",
+  "SM-2 Flashcards",
+  "PDF Notes & MCP",
+] as const;
 
 const LAST_AUTH_METHOD_KEY = "html-daemon:last-auth-method";
 
@@ -199,6 +208,17 @@ export function AuthScreen({
         />
       </svg>
 
+      <div className="fixed top-4 left-4 z-10">
+        <a
+          id="auth-marketing-link"
+          href={MARKETING_URL}
+          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-surface/80 px-3 text-[12.5px] font-medium text-secondary no-underline backdrop-blur-md transition-colors hover:border-border-strong hover:bg-surface hover:text-foreground"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>mybonsai.space</span>
+        </a>
+      </div>
+
       <div className="fixed top-4 right-4 z-10">
         <Button
           id="auth-toggle-theme"
@@ -219,14 +239,18 @@ export function AuthScreen({
       </div>
 
       {/* Floating brand lockup above the card */}
-      <div className="relative z-10 mb-5 flex items-center gap-2.5">
+      <a
+        href={MARKETING_URL}
+        aria-label="Bonsai home"
+        className="relative z-10 mb-5 flex items-center gap-2.5 text-foreground no-underline transition-opacity hover:opacity-85"
+      >
         <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
           <BonsaiMark className="h-4 w-4" />
         </span>
         <span className="text-[18px] font-semibold tracking-[-0.4px] text-foreground">
           Bonsai
         </span>
-      </div>
+      </a>
 
       {/* Elevated frosted card */}
       <div className="auth-card relative z-10 w-full max-w-[404px] rounded-[24px] px-7 pt-8 pb-7 sm:px-8">
@@ -236,12 +260,12 @@ export function AuthScreen({
             <BonsaiMark className="h-6 w-6" />
           </div>
           <h1 className="m-0 text-[22px] leading-tight font-semibold tracking-[-0.45px] text-foreground">
-            {isSignUp ? "Create your workspace" : "Sign in with email"}
+            {isSignUp ? "Create your workspace" : "Sign in to Bonsai"}
           </h1>
-          <p className="mt-2 mb-0 max-w-[300px] text-[13px] leading-[1.55] text-secondary">
+          <p className="mt-2 mb-0 max-w-[310px] text-[13px] leading-[1.55] text-secondary">
             {isSignUp
-              ? "Interactive quizzes, private study docs, and automatic cloud sync."
-              : "Keep your quizzes, study pages, and progress synced everywhere."}
+              ? "Start free with quizzes, SM-2 flashcards, PDF active reading, and Claude or ChatGPT via MCP."
+              : "Your quizzes, flashcard decks, PDF notes, and AI study tools — synced everywhere."}
           </p>
         </div>
 
@@ -444,6 +468,71 @@ export function AuthScreen({
             </>
           )}
         </div>
+
+        <p className="mt-4 mb-0 text-center text-[11px] leading-relaxed text-muted-foreground">
+          By continuing, you agree to our{" "}
+          <a
+            href="/terms"
+            className="text-secondary underline decoration-border-strong underline-offset-2 transition-colors hover:text-foreground"
+          >
+            Terms of Service
+          </a>{" "}
+          and{" "}
+          <a
+            href="/privacy"
+            className="text-secondary underline decoration-border-strong underline-offset-2 transition-colors hover:text-foreground"
+          >
+            Privacy Policy
+          </a>
+          .
+        </p>
+      </div>
+
+      {/* Concise value prop & legal footer below card */}
+      <div className="relative z-10 mt-6 flex w-full max-w-[404px] flex-col items-center gap-3 text-center">
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          {VALUE_PROP_PILLS.map((label) => (
+            <span
+              key={label}
+              className="rounded-full border border-border bg-surface/75 px-2.5 py-1 text-[11px] font-medium text-secondary backdrop-blur-sm"
+            >
+              {label}
+            </span>
+          ))}
+        </div>
+
+        <a
+          href={MARKETING_URL}
+          className="text-[12px] font-medium text-secondary no-underline underline-offset-4 transition-colors hover:text-foreground hover:underline"
+        >
+          Explore features &amp; pricing on mybonsai.space →
+        </a>
+
+        <nav
+          aria-label="Legal"
+          className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground"
+        >
+          <a
+            href="/privacy"
+            className="text-muted-foreground no-underline underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          >
+            Privacy Policy
+          </a>
+          <span aria-hidden="true">·</span>
+          <a
+            href="/terms"
+            className="text-muted-foreground no-underline underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          >
+            Terms of Service
+          </a>
+          <span aria-hidden="true">·</span>
+          <a
+            href="/refunds"
+            className="text-muted-foreground no-underline underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          >
+            Refund Policy
+          </a>
+        </nav>
       </div>
     </div>
   );
