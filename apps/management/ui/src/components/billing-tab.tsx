@@ -961,7 +961,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
             className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px]"
           >
             <a
-              href="/terms"
+              href="https://mybonsai.space/terms"
               target="_blank"
               rel="noopener noreferrer"
               className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
@@ -970,7 +970,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
             </a>
             <span aria-hidden="true">·</span>
             <a
-              href="/privacy"
+              href="https://mybonsai.space/privacy"
               target="_blank"
               rel="noopener noreferrer"
               className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
@@ -979,7 +979,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
             </a>
             <span aria-hidden="true">·</span>
             <a
-              href="/refunds"
+              href="https://mybonsai.space/refunds"
               target="_blank"
               rel="noopener noreferrer"
               className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"

@@ -472,14 +472,18 @@ export function AuthScreen({
         <p className="mt-4 mb-0 text-center text-[11px] leading-relaxed text-muted-foreground">
           By continuing, you agree to our{" "}
           <a
-            href="/terms"
+            href={`${MARKETING_URL}/terms`}
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-secondary underline decoration-border-strong underline-offset-2 transition-colors hover:text-foreground"
           >
             Terms of Service
           </a>{" "}
           and{" "}
           <a
-            href="/privacy"
+            href={`${MARKETING_URL}/privacy`}
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-secondary underline decoration-border-strong underline-offset-2 transition-colors hover:text-foreground"
           >
             Privacy Policy
@@ -513,21 +517,27 @@ export function AuthScreen({
           className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground"
         >
           <a
-            href="/privacy"
+            href={`${MARKETING_URL}/privacy`}
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-muted-foreground no-underline underline-offset-4 transition-colors hover:text-foreground hover:underline"
           >
             Privacy Policy
           </a>
           <span aria-hidden="true">·</span>
           <a
-            href="/terms"
+            href={`${MARKETING_URL}/terms`}
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-muted-foreground no-underline underline-offset-4 transition-colors hover:text-foreground hover:underline"
           >
             Terms of Service
           </a>
           <span aria-hidden="true">·</span>
           <a
-            href="/refunds"
+            href={`${MARKETING_URL}/refunds`}
+            target="_blank"
+            rel="noopener noreferrer"
             className="text-muted-foreground no-underline underline-offset-4 transition-colors hover:text-foreground hover:underline"
           >
             Refund Policy

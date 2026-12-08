@@ -3,9 +3,9 @@ export const APP_URLS = {
   app: "https://app.mybonsai.space",
   signup: "https://app.mybonsai.space/signup",
   login: "https://app.mybonsai.space/login",
-  privacy: "https://app.mybonsai.space/privacy",
-  terms: "https://app.mybonsai.space/terms",
-  refunds: "https://app.mybonsai.space/refunds",
+  privacy: "https://mybonsai.space/privacy",
+  terms: "https://mybonsai.space/terms",
+  refunds: "https://mybonsai.space/refunds",
   support: "mailto:support@mybonsai.space",
 } as const;
 

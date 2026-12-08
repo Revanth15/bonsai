@@ -26,10 +26,6 @@ import {
   toSessionResponse,
 } from "../../../packages/core/src/auth";
 import {
-  legalPageResponse,
-  resolveLegalPageSlug,
-} from "./legal-pages";
-import {
   checkFields,
   checkSameOriginMutation,
   encodeAttachmentFilename,
@@ -2431,6 +2427,12 @@ async function route(
   throw new ApiError(404, "NOT_FOUND", "API route not found.");
 }
 
+const MARKETING_LEGAL_REDIRECTS = new Map<string, string>([
+  ["/privacy", "https://mybonsai.space/privacy"],
+  ["/terms", "https://mybonsai.space/terms"],
+  ["/refunds", "https://mybonsai.space/refunds"],
+]);
+
 const STATIC_PUBLIC_CACHE_CONTROL = new Map<string, string>([
   ["/favicon.ico", "public, max-age=86400"],
   ["/favicon-32x32.png", "public, max-age=86400"],
@@ -2457,13 +2459,19 @@ export default {
     const isReadMethod = ["GET", "HEAD"].includes(request.method);
     const publicCacheControl = STATIC_PUBLIC_CACHE_CONTROL.get(requestPath);
 
-    const legalSlug = isReadMethod ? resolveLegalPageSlug(requestPath) : null;
-    if (legalSlug) {
-      return legalPageResponse({
-        slug: legalSlug,
-        appOrigin: resolveAuthBaseUrl(env, requestUrl),
-        method: request.method,
-        requestId,
+    const normalizedPath =
+      requestPath.length > 1 ? requestPath.replace(/\/+$/, "") : requestPath;
+    const legalRedirect = isReadMethod
+      ? MARKETING_LEGAL_REDIRECTS.get(normalizedPath)
+      : undefined;
+    if (legalRedirect) {
+      return new Response(null, {
+        status: 301,
+        headers: {
+          Location: legalRedirect,
+          "Cache-Control": "public, max-age=86400",
+          "X-Request-Id": requestId,
+        },
       });
     }
 

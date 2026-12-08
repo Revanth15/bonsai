@@ -502,7 +502,7 @@ export function AccountMenu({
                   className="flex items-center gap-1.5"
                 >
                   <a
-                    href="/privacy"
+                    href="https://mybonsai.space/privacy"
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setMenuOpen(false)}
@@ -512,7 +512,7 @@ export function AccountMenu({
                   </a>
                   <span aria-hidden="true">·</span>
                   <a
-                    href="/terms"
+                    href="https://mybonsai.space/terms"
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setMenuOpen(false)}
@@ -522,7 +522,7 @@ export function AccountMenu({
                   </a>
                   <span aria-hidden="true">·</span>
                   <a
-                    href="/refunds"
+                    href="https://mybonsai.space/refunds"
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setMenuOpen(false)}
@@ -603,7 +603,7 @@ export function AccountMenu({
                   className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px]"
                 >
                   <a
-                    href="/privacy"
+                    href="https://mybonsai.space/privacy"
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setInfoPopoverOpen(false)}
@@ -612,7 +612,7 @@ export function AccountMenu({
                     Privacy
                   </a>
                   <a
-                    href="/terms"
+                    href="https://mybonsai.space/terms"
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setInfoPopoverOpen(false)}
@@ -621,7 +621,7 @@ export function AccountMenu({
                     Terms
                   </a>
                   <a
-                    href="/refunds"
+                    href="https://mybonsai.space/refunds"
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setInfoPopoverOpen(false)}

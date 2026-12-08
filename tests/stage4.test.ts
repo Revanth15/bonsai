@@ -1692,33 +1692,30 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
     expect(expiredQuiz.status).toBe(410);
   });
 
-  it("serves public SSR legal pages (/privacy, /terms, /refunds) without authentication", async () => {
+  it("redirects legacy app legal paths (/privacy, /terms, /refunds) to mybonsai.space", async () => {
     const privacyRes = await mgmtFetch("/privacy");
-    expect(privacyRes.status).toBe(200);
-    expect(privacyRes.headers.get("content-type")).toContain("text/html");
-    expect(privacyRes.headers.get("x-content-type-options")).toBe("nosniff");
-    const privacyHtml = await privacyRes.text();
-    expect(privacyHtml).toContain("<title>Privacy Policy · Bonsai</title>");
-    expect(privacyHtml).toContain("Google API Services User Data Policy");
-    expect(privacyHtml).toContain("support@mybonsai.space");
+    expect(privacyRes.status).toBe(301);
+    expect(privacyRes.headers.get("location")).toBe(
+      "https://mybonsai.space/privacy",
+    );
 
     const termsRes = await mgmtFetch("/terms/");
-    expect(termsRes.status).toBe(200);
-    const termsHtml = await termsRes.text();
-    expect(termsHtml).toContain("<title>Terms of Service · Bonsai</title>");
-    expect(termsHtml).toContain("4-Month Semester Pass");
+    expect(termsRes.status).toBe(301);
+    expect(termsRes.headers.get("location")).toBe(
+      "https://mybonsai.space/terms",
+    );
 
     const refundsRes = await mgmtFetch("/refunds");
-    expect(refundsRes.status).toBe(200);
-    const refundsHtml = await refundsRes.text();
-    expect(refundsHtml).toContain(
-      "<title>Refund &amp; Cancellation Policy · Bonsai</title>",
+    expect(refundsRes.status).toBe(301);
+    expect(refundsRes.headers.get("location")).toBe(
+      "https://mybonsai.space/refunds",
     );
-    expect(refundsHtml).toContain("14 days of your first purchase");
 
     const headRes = await mgmtFetch("/privacy", { method: "HEAD" });
-    expect(headRes.status).toBe(200);
-    expect(await headRes.text()).toBe("");
+    expect(headRes.status).toBe(301);
+    expect(headRes.headers.get("location")).toBe(
+      "https://mybonsai.space/privacy",
+    );
   });
 
   it("blocks Free org workspace creation and caps Bloom owned org workspaces at 5", async () => {
