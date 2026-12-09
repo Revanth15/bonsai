@@ -361,7 +361,12 @@ describe("Digital Study Drive: Hierarchical Folders, R2 Reference Files & MCP Ac
     expect(toolNames).toContain("inspect_documents");
     expect(toolNames).toContain("read_file");
     expect(toolNames).toContain("create_note");
-    expect(toolNames).toContain("update_note");
+    expect(toolNames).toContain("update_document_content");
+    expect(toolNames).not.toContain("list_documents");
+    expect(toolNames).not.toContain("get_document");
+    expect(toolNames).not.toContain("update_note");
+    expect(toolNames).not.toContain("replace_html");
+    expect(toolNames).not.toContain("get_exam");
 
     // 2. Create Space and subfolder via MCP create_folder
     const createSpaceRes = await callMcp(apiKey, "tools/call", {
@@ -711,9 +716,9 @@ describe("Digital Study Drive: Hierarchical Folders, R2 Reference Files & MCP Ac
     expect(inspectedQuiz?.questionTypes).toEqual({ mcq_single: 1 });
     expect(inspectedQuiz?.difficulties).toEqual({ medium: 1 });
 
-    // 8. update_note increments version and refreshes content FTS index
+    // 8. update_document_content increments version and refreshes content FTS index
     const updateNoteRes = await callMcp(apiKey, "tools/call", {
-      name: "update_note",
+      name: "update_document_content",
       arguments: {
         documentId: noteDoc.id,
         expectedVersion: noteDoc.version,
@@ -725,6 +730,20 @@ describe("Digital Study Drive: Hierarchical Folders, R2 Reference Files & MCP Ac
       updateNoteRes.result?.structuredContent as { document: DocumentMetadata }
     ).document;
     expect(updatedNote.version).toBe(2);
+
+    // Query-less search_documents lists/filters documents
+    const listAllRes = await callMcp(apiKey, "tools/call", {
+      name: "search_documents",
+      arguments: { folderId: chemSpace.id, includeSubfolders: true },
+    });
+    expect(listAllRes.result?.isError).toBe(false);
+    expect(
+      (
+        listAllRes.result?.structuredContent as {
+          documents: Array<{ id: string }>;
+        }
+      ).documents.map((d) => d.id),
+    ).toContain(noteDoc.id);
 
     const newTermSearch = await callMcp(apiKey, "tools/call", {
       name: "search_documents",

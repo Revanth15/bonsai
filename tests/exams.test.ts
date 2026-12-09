@@ -377,6 +377,12 @@ describe("Space Exams, Rubrics, Syllabus Checklists & Mark-Gain Prioritization",
     })) as unknown as ExamListResponse;
     expect(mcpListed.exams).toHaveLength(2);
 
+    const mcpFetchedById = (await mcpCall(apiKey, "list_exams", {
+      examId: mcpCreated.id,
+    })) as unknown as ExamDetail;
+    expect(mcpFetchedById.id).toBe(mcpCreated.id);
+    expect(mcpFetchedById.title).toBe("Final Exam");
+
     const mcpUpdated = (await mcpCall(apiKey, "update_exam", {
       examId: mcpCreated.id,
       addTopics: [{ title: "Quantum Mechanics", marksWeight: 30 }],

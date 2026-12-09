@@ -45,12 +45,11 @@ export interface McpToolDefinition {
 const QUIZ_ITEM_INPUT_SCHEMA: Record<string, unknown> = {
   type: "object",
   description:
-    "A Tier-1 question object or stimulus_group. Call get_quiz_schema for complete worked examples of every question type.",
+    "A Tier-1 quiz item or stimulus_group ({ id, type, prompt, ...typeFields, solution }). Call get_quiz_schema for complete field specs and worked examples.",
   properties: {
     id: {
       type: "string",
       pattern: "^[A-Za-z0-9_-]{1,64}$",
-      description: "Unique ID across the quiz (1-64 chars: A-Za-z0-9_-).",
     },
     type: {
       type: "string",
@@ -66,181 +65,6 @@ const QUIZ_ITEM_INPUT_SCHEMA: Record<string, unknown> = {
         "free_response",
         "stimulus_group",
       ],
-    },
-    prompt: {
-      type: "string",
-      description:
-        "Question prompt (Markdown + KaTeX $inline$). Required for all types except stimulus_group.",
-    },
-    points: { type: "number", exclusiveMinimum: 0, maximum: 1000, default: 1 },
-    topic: { type: "string", maxLength: 80 },
-    difficulty: { type: "string", enum: ["easy", "medium", "hard"] },
-    hint: { type: "string", maxLength: 2000 },
-    explanation: { type: "string", maxLength: 5000 },
-    code: {
-      type: "object",
-      properties: {
-        language: { type: "string", maxLength: 40 },
-        filename: { type: "string", maxLength: 120 },
-        content: { type: "string" },
-      },
-      required: ["content"],
-    },
-    svg: { type: "string" },
-    options: {
-      type: "array",
-      description:
-        "For mcq_single / mcq_multi: at least 2 objects of { id, text, explanation? }.",
-      items: {
-        type: "object",
-        properties: {
-          id: { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" },
-          text: { type: "string" },
-          explanation: { type: "string" },
-        },
-        required: ["id", "text"],
-      },
-    },
-    shuffle: { type: "boolean" },
-    scoring: {
-      type: "string",
-      enum: ["all_or_nothing", "partial", "exact"],
-      description:
-        "mcq_multi: 'all_or_nothing'|'partial'; ordering: 'exact'|'partial'.",
-    },
-    allowNotGiven: {
-      type: "boolean",
-      description: "true_false: allow solution.answer='not_given'.",
-    },
-    template: {
-      type: "string",
-      description: "fill_blank: text with {{blankId}} placeholders.",
-    },
-    blanks: {
-      type: "array",
-      description:
-        "fill_blank: [{ id, mode: 'text'|'select', options?, wordBank? }].",
-      items: {
-        type: "object",
-        properties: {
-          id: { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" },
-          mode: { type: "string", enum: ["text", "select"], default: "text" },
-          options: { type: "array", items: { type: "string" } },
-          wordBank: { type: "array", items: { type: "string" } },
-          placeholder: { type: "string" },
-          caseSensitive: { type: "boolean" },
-          trim: { type: "boolean" },
-        },
-        required: ["id"],
-      },
-    },
-    grading: {
-      type: "string",
-      enum: ["auto", "manual"],
-      description:
-        "short_answer: 'auto' (requires acceptedAnswers or regex) or 'manual'.",
-    },
-    caseSensitive: { type: "boolean" },
-    trim: { type: "boolean" },
-    maxLength: { type: "integer" },
-    placeholder: { type: "string" },
-    unit: { type: "string" },
-    allowFractions: { type: "boolean" },
-    left: {
-      type: "array",
-      description: "matching: [{ id, text }].",
-      items: {
-        type: "object",
-        properties: {
-          id: { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" },
-          text: { type: "string" },
-        },
-        required: ["id", "text"],
-      },
-    },
-    right: {
-      type: "array",
-      description: "matching: [{ id, text }].",
-      items: {
-        type: "object",
-        properties: {
-          id: { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" },
-          text: { type: "string" },
-        },
-        required: ["id", "text"],
-      },
-    },
-    shuffleRight: { type: "boolean" },
-    items: {
-      type: "array",
-      description: "ordering: [{ id, text }] (2-12 entries).",
-      items: {
-        type: "object",
-        properties: {
-          id: { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" },
-          text: { type: "string" },
-        },
-        required: ["id", "text"],
-      },
-    },
-    title: {
-      type: "string",
-      description: "stimulus_group: optional section title.",
-    },
-    stimulus: {
-      type: "object",
-      description:
-        "stimulus_group: { markdown?, svg?, code? } (at least one required).",
-      properties: {
-        markdown: { type: "string" },
-        svg: { type: "string" },
-        code: {
-          type: "object",
-          properties: {
-            language: { type: "string" },
-            filename: { type: "string" },
-            content: { type: "string" },
-          },
-          required: ["content"],
-        },
-      },
-    },
-    questions: {
-      type: "array",
-      description: "stimulus_group: array of Tier-1 questions.",
-      items: { type: "object" },
-    },
-    solution: {
-      type: "object",
-      description:
-        "Type-specific solution: mcq_single={optionId}; mcq_multi={optionIds}; true_false={answer:'true'|'false'|'not_given'}; fill_blank={answers:{[blankId]:string|string[]}}; short_answer={acceptedAnswers?,regex?,modelAnswer?,rubric?}; numeric={value,tolerance?,toleranceType?}; matching={pairs:{[leftId]:rightId}}; ordering={correctOrder:string[]}; free_response={modelAnswer,rubric:[{criterion,points}],keywords?}.",
-      properties: {
-        optionId: { type: "string" },
-        optionIds: { type: "array", items: { type: "string" } },
-        answer: { type: "string", enum: ["true", "false", "not_given"] },
-        answers: { type: "object" },
-        acceptedAnswers: { type: "array", items: { type: "string" } },
-        regex: { type: "string" },
-        value: { type: "number" },
-        tolerance: { type: "number", minimum: 0 },
-        toleranceType: { type: "string", enum: ["abs", "percent"] },
-        pairs: { type: "object" },
-        correctOrder: { type: "array", items: { type: "string" } },
-        modelAnswer: { type: "string" },
-        rubric: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              criterion: { type: "string" },
-              points: { type: "number" },
-            },
-            required: ["criterion", "points"],
-          },
-        },
-        keywords: { type: "array", items: { type: "string" } },
-        explanation: { type: "string" },
-      },
     },
   },
   required: ["id", "type"],
@@ -419,7 +243,7 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "read_file",
     description:
-      "Read the full content of an uploaded Study Drive file (PDF, DOCX, PPTX, XLSX, Markdown, TXT, CSV, code, images) or document from R2. Returns extracted/native text with pagination (offset, maxChars) and native image blocks for diagrams/scans so you can reference rubrics and past year papers accurately.",
+      "Read the full content of any document, quiz, flashcard deck, HTML guide, or uploaded Study Drive file (PDF, DOCX, PPTX, XLSX, Markdown, TXT, CSV, code, images) by documentId. Returns structured JSON for quizzes/decks, paginated text (offset, maxChars) + student annotations for files/HTML, and native image blocks for diagrams/scans.",
     inputSchema: {
       type: "object",
       properties: {
@@ -572,81 +396,43 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: "list_documents",
+    name: "search_documents",
     description:
-      "List documents, structured quizzes, and uploaded Study Drive files in the active workspace with optional kind, folder (and recursive subfolder), subject, or search filters.",
+      "List, filter, or full-text search documents, quizzes, flashcard decks, and uploaded Study Drive files. Omit query to browse/filter by folder, kind, or subject (with cursor pagination). Provide query to run full-text search across BOTH metadata and extracted body content (PDFs, Office docs, notes, HTML, quizzes), returning matchSnippet and matchOffset for read_file(documentId, offset).",
     inputSchema: {
       type: "object",
       properties: {
-        limit: { type: "integer", minimum: 1, maximum: 100, default: 25 },
-        search: { type: "string", maxLength: 200 },
+        query: {
+          type: "string",
+          maxLength: 200,
+          description:
+            "Optional search query. Omit to list/filter documents without full-text search.",
+        },
         kind: { type: "string", enum: ["html", "quiz", "file", "deck"] },
         folderId: { type: "string" },
         includeSubfolders: {
           type: "boolean",
-          default: false,
+          default: true,
           description:
-            "When folderId is set, recursively include documents inside all nested subfolders.",
+            "When folderId is set, include documents in nested subfolders (default true when searching, false when listing without query unless explicitly set).",
         },
-        subject: { type: "string", maxLength: 80 },
-        cursor: { type: "string" },
-      },
-      additionalProperties: false,
-    },
-    annotations: {
-      title: "List Documents",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false,
-    },
-  },
-  {
-    name: "search_documents",
-    description:
-      "Full-text search across BOTH document metadata (titles, descriptions, subjects, tags, filenames) AND extracted body content (PDFs, Office docs, Markdown notes, HTML guides, and quiz questions). Returns ranked matches with matchSource ('metadata'|'content'|'both'), short matchSnippet, and matchOffset so you can jump straight to read_file(documentId, offset).",
-    inputSchema: {
-      type: "object",
-      properties: {
-        query: { type: "string", minLength: 1, maxLength: 200 },
-        kind: { type: "string", enum: ["html", "quiz", "file", "deck"] },
-        folderId: { type: "string" },
-        includeSubfolders: { type: "boolean", default: true },
         subject: { type: "string", maxLength: 80 },
         includeContent: {
           type: "boolean",
           default: true,
           description:
-            "Search inside extracted file/HTML/quiz body text in addition to metadata (default true).",
+            "When query is provided, search inside extracted file/HTML/quiz body text in addition to metadata (default true).",
         },
         limit: { type: "integer", minimum: 1, maximum: 100, default: 25 },
+        cursor: {
+          type: "string",
+          description: "Pagination cursor when listing without a query.",
+        },
       },
-      required: ["query"],
       additionalProperties: false,
     },
     annotations: {
-      title: "Search Documents & File Contents",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false,
-    },
-  },
-  {
-    name: "get_document",
-    description:
-      "Retrieve metadata for a document, quiz, or Study Drive file by ID. Optionally includes quiz JSON, HTML, or extracted file text.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        documentId: { type: "string" },
-        includeContent: { type: "boolean", default: false },
-      },
-      required: ["documentId"],
-      additionalProperties: false,
-    },
-    annotations: {
-      title: "Get Document",
+      title: "Search & List Documents",
       readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: true,
@@ -756,7 +542,6 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
               index: { type: "integer", minimum: 0 },
               groupId: { type: "string" },
               questionId: { type: "string" },
-              question: QUIZ_ITEM_INPUT_SCHEMA,
               itemIds: { type: "array", items: { type: "string" } },
             },
             required: ["op"],
@@ -817,29 +602,6 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: "update_note",
-    description:
-      "Replace the Markdown/text content of an existing plain-text/Markdown Study Drive note, creating a new immutable version and refreshing its search index (requires expectedVersion).",
-    inputSchema: {
-      type: "object",
-      properties: {
-        documentId: { type: "string" },
-        expectedVersion: { type: "integer", minimum: 1 },
-        content: { type: "string", minLength: 1 },
-        changeSummary: { type: "string" },
-      },
-      required: ["documentId", "expectedVersion", "content"],
-      additionalProperties: false,
-    },
-    annotations: {
-      title: "Update Markdown Note",
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: false,
-      openWorldHint: false,
-    },
-  },
-  {
     name: "upload_html",
     description:
       "Upload a standalone self-contained HTML document (CSS/JS inline) to the active workspace. Share document.appUrl (/documents/<id>) with the user to open private documents in Bonsai (document.viewUrl is the standalone content viewer for unlisted links).",
@@ -870,22 +632,26 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: "replace_html",
+    name: "update_document_content",
     description:
-      "Replace the HTML content of an existing HTML document, creating a new immutable version (requires expectedVersion).",
+      "Replace the content of an existing Markdown/plain-text Study Drive note OR standalone HTML document, creating a new immutable version and refreshing its search index (requires expectedVersion).",
     inputSchema: {
       type: "object",
       properties: {
         documentId: { type: "string" },
         expectedVersion: { type: "integer", minimum: 1 },
-        html: { type: "string", minLength: 1 },
+        content: {
+          type: "string",
+          minLength: 1,
+          description: "Full replacement Markdown/plain-text or HTML content.",
+        },
         changeSummary: { type: "string" },
       },
-      required: ["documentId", "expectedVersion", "html"],
+      required: ["documentId", "expectedVersion", "content"],
       additionalProperties: false,
     },
     annotations: {
-      title: "Replace HTML Content",
+      title: "Update Note or HTML Content",
       readOnlyHint: false,
       destructiveHint: false,
       idempotentHint: false,
@@ -1252,10 +1018,15 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "list_exams",
     description:
-      "List exams in the workspace or a specific Space along with countdowns, exam rubrics, syllabus checklists, topic-by-topic mastery percentages, and highest-ROI potential marks to gain.",
+      "List exams in the workspace or a specific Space (or fetch full details for a single exam by passing examId) along with countdowns, exam rubrics, syllabus checklists, topic-by-topic mastery percentages, unresolved mistakes, and highest-ROI potential marks to gain.",
     inputSchema: {
       type: "object",
       properties: {
+        examId: {
+          type: "string",
+          description:
+            "Optional exam UUID. When provided, returns full rubric, syllabus checklist, mastery %, and priority topics for that single exam.",
+        },
         spaceId: {
           type: "string",
           description: "Optional Space (or folder) UUID to filter exams.",
@@ -1273,27 +1044,7 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     annotations: {
-      title: "List Exams & Readiness",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false,
-    },
-  },
-  {
-    name: "get_exam",
-    description:
-      "Fetch full details for an exam: exam date countdown, total marks, grade weight, rubricNotes (what is tested & grading criteria), syllabus topic checklist with live mastery %, unresolved mistakes, and top priority topics that will gain the student the most marks.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        examId: { type: "string" },
-      },
-      required: ["examId"],
-      additionalProperties: false,
-    },
-    annotations: {
-      title: "Get Exam Rubric & Readiness",
+      title: "List or Get Exams & Readiness",
       readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: true,
@@ -2213,11 +1964,25 @@ async function dispatchMcpTool(
     case "search_documents": {
       const query = asString(args.query)?.trim();
       if (!query) {
-        throw new ApiError(
-          400,
-          "INVALID_QUERY",
-          "query must be a non-empty string.",
-        );
+        const [list, hierarchy] = await Promise.all([
+          docs.listDocuments(ctx, {
+            limit: asNumber(args.limit),
+            kind: asString(args.kind),
+            folderId: asString(args.folderId),
+            includeSubfolders: Boolean(args.includeSubfolders),
+            subject: asString(args.subject),
+            cursor: asString(args.cursor),
+          }),
+          workspaces.listFolderHierarchy(ctx),
+        ]);
+        const pathById = new Map(hierarchy.folders.map((f) => [f.id, f.path]));
+        return {
+          ...list,
+          documents: list.documents.map((d) => ({
+            ...d,
+            folderPath: d.folderId ? (pathById.get(d.folderId) ?? null) : null,
+          })),
+        };
       }
       const includeContent = args.includeContent !== false;
       const [searchResult, hierarchy] = await Promise.all([
@@ -2435,6 +2200,53 @@ async function dispatchMcpTool(
         changeSummary: args.changeSummary ?? "Created note via MCP",
       });
       return { document };
+    }
+
+    case "update_document_content": {
+      const documentId = asString(args.documentId);
+      const expectedVersion = asNumber(args.expectedVersion);
+      const content = asString(args.content) ?? asString(args.html);
+      if (
+        !documentId ||
+        expectedVersion === undefined ||
+        !content ||
+        content.trim().length === 0
+      ) {
+        throw new ApiError(
+          400,
+          "INVALID_FIELD",
+          "documentId, expectedVersion, and non-empty content are required.",
+        );
+      }
+      const existing = await docs.getDocument(ctx, documentId);
+      if (existing.kind === "html") {
+        return docs.replaceDocumentContent(ctx, {
+          documentId,
+          expectedVersion,
+          html: content,
+          changeSummary: args.changeSummary,
+        });
+      }
+      if (
+        existing.kind === "file" &&
+        files.isPlainTextMime(existing.mimeType)
+      ) {
+        const bytes = new TextEncoder().encode(content);
+        const document = await files.replaceFileDocumentContent(ctx, {
+          documentId,
+          expectedVersion,
+          bytes,
+          mimeType: existing.mimeType ?? "text/markdown",
+          filename: existing.filename,
+          changeSummary: args.changeSummary ?? "Updated note via MCP",
+        });
+        return { document };
+      }
+      throw new ApiError(
+        400,
+        "INVALID_DOCUMENT_KIND",
+        "update_document_content can only update HTML documents or plain-text/Markdown Study Drive notes.",
+      );
     }
 
     case "update_note": {
@@ -2657,6 +2469,10 @@ async function dispatchMcpTool(
       });
 
     case "list_exams": {
+      const examId = asString(args.examId);
+      if (examId) {
+        return exams.getExam(ctx, examId);
+      }
       let resolvedSpaceId = asString(args.spaceId);
       const requestedSpaceName = asString(args.spaceName)?.trim();
       if (!resolvedSpaceId && requestedSpaceName) {

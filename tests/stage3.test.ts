@@ -992,13 +992,13 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
     const toolNames = toolsList.result.tools.map((t) => t.name);
     for (const expected of [
       "get_quiz_schema",
-      "list_documents",
       "search_documents",
-      "get_document",
+      "inspect_documents",
+      "read_file",
       "create_quiz",
       "patch_quiz",
       "upload_html",
-      "replace_html",
+      "update_document_content",
       "rename_document",
       "delete_document",
       "list_attempts",

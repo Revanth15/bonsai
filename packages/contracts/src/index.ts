@@ -783,7 +783,7 @@ export function buildExamStudyDeepLinks(input: {
           )
           .join(", ")}.`
       : "";
-  const prompt = `Use the Bonsai MCP to call get_exam for exam ${input.examId} ("${input.examTitle}" in ${input.spaceName}${countdown}) and get_space_context for "${input.spaceName}".${rubricFilePart} Review the exam rubric and syllabus, identify where I can gain the most marks, and generate a rubric-aligned practice quiz targeting my weakest/unpracticed topics.${priorityPart}`;
+  const prompt = `Use the Bonsai MCP to call list_exams with examId ${input.examId} ("${input.examTitle}" in ${input.spaceName}${countdown}) and get_space_context for "${input.spaceName}".${rubricFilePart} Review the exam rubric and syllabus, identify where I can gain the most marks, and generate a rubric-aligned practice quiz targeting my weakest/unpracticed topics.${priorityPart}`;
   const encoded = encodeURIComponent(prompt);
   return {
     prompt,
