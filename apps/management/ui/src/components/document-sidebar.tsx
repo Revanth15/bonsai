@@ -298,6 +298,36 @@ function getPaneOffsetLeft(track: HTMLDivElement, index: number): number {
   return index * track.clientWidth;
 }
 
+// Exact cubic-bezier(0.16, 1, 0.3, 1) ease-out curve for crisp Arc-style snap.
+function createCubicBezier(x1: number, y1: number, x2: number, y2: number) {
+  const cx = 3 * x1;
+  const bx = 3 * (x2 - x1) - cx;
+  const ax = 1 - cx - bx;
+  const cy = 3 * y1;
+  const by = 3 * (y2 - y1) - cy;
+  const ay = 1 - cy - by;
+
+  const sampleX = (t: number) => ((ax * t + bx) * t + cx) * t;
+  const sampleY = (t: number) => ((ay * t + by) * t + cy) * t;
+  const sampleDerivX = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
+
+  return (x: number): number => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 6; i++) {
+      const err = sampleX(t) - x;
+      if (Math.abs(err) < 1e-6) break;
+      const d = sampleDerivX(t);
+      if (Math.abs(d) < 1e-6) break;
+      t = Math.max(0, Math.min(1, t - err / d));
+    }
+    return sampleY(t);
+  };
+}
+
+const snapEaseOut = createCubicBezier(0.16, 1, 0.3, 1);
+
 interface SpacePaneProps {
   space: FolderRecord | null;
   folderTree: FolderTreeIndex;
@@ -1298,7 +1328,11 @@ function SidebarContent({
   }, []);
 
   const scrollToSlot = useCallback(
-    (slotIndex: number, behavior: "instant" | "smooth") => {
+    (
+      slotIndex: number,
+      behavior: "instant" | "smooth",
+      onComplete?: () => void,
+    ) => {
       const track = carouselRef.current;
       if (!track) return;
       const width = track.clientWidth;
@@ -1314,12 +1348,14 @@ function SidebarContent({
         window.matchMedia("(prefers-reduced-motion: reduce)").matches
       ) {
         track.scrollLeft = targetLeft;
+        onComplete?.();
         return;
       }
 
       const startLeft = track.scrollLeft;
       const delta = targetLeft - startLeft;
-      const duration = 165;
+      const distanceRatio = Math.min(1, Math.abs(delta) / width);
+      const duration = Math.max(95, Math.min(165, Math.round(distanceRatio * 175)));
       const startTime = performance.now();
 
       isProgrammaticRef.current = true;
@@ -1328,7 +1364,7 @@ function SidebarContent({
       const tick = (now: number) => {
         const elapsed = now - startTime;
         const progress = Math.min(1, elapsed / duration);
-        const eased = 1 - Math.pow(1 - progress, 3);
+        const eased = snapEaseOut(progress);
         track.scrollLeft = startLeft + delta * eased;
 
         if (progress < 1) {
@@ -1338,6 +1374,7 @@ function SidebarContent({
           track.style.scrollSnapType = "";
           isProgrammaticRef.current = false;
           animFrameRef.current = null;
+          onComplete?.();
         }
       };
 
@@ -1411,7 +1448,9 @@ function SidebarContent({
   // Native compositor scroll-snap over the [prev?, active, next?] window:
   // - Tracks fingers 1:1 until the user physically lets go (NSEventPhase.ended)
   // - Strictly limits any single swipe to at most 1 space left or right
-  // - Only commits the space change on `scrollend` after release & snap
+  // - Once native scroll-snap begins after release (scroll without recent wheel
+  //   or on touchend), takes over with a fast cubic-bezier ease-out snap and
+  //   commits the space change on completion.
   useEffect(() => {
     if (mode !== "library") return;
     const track = carouselRef.current;
@@ -1420,6 +1459,8 @@ function SidebarContent({
     const supportsScrollEnd = "onscrollend" in window;
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
     let lastWidth = track.clientWidth;
+    let lastWheelTime = 0;
+    let isTouchDown = false;
 
     const clearSettleTimer = () => {
       if (settleTimer !== null) {
@@ -1436,12 +1477,9 @@ function SidebarContent({
       return Math.max(0, Math.min(order.length - 1, raw));
     };
 
-    const commitSettled = () => {
-      clearSettleTimer();
-      if (isProgrammaticRef.current) return;
+    const commitSlot = (settledSlot: number) => {
       const order = windowOrderRef.current;
       if (order.length <= 1) return;
-      const settledSlot = getNearestSlot();
       const targetSpaceId = order[settledSlot] ?? null;
       setVisualSpaceId((prev) =>
         prev === targetSpaceId ? prev : targetSpaceId,
@@ -1450,6 +1488,27 @@ function SidebarContent({
         committedSwipeSpaceIdRef.current = targetSpaceId;
         onSelectSpaceRef.current(targetSpaceId);
       }
+    };
+
+    const commitSettled = () => {
+      clearSettleTimer();
+      if (isProgrammaticRef.current) return;
+      commitSlot(getNearestSlot());
+    };
+
+    const startFastSnapToNearest = () => {
+      const order = windowOrderRef.current;
+      const width = track.clientWidth;
+      if (width <= 0 || order.length <= 1) return;
+      const targetSlot = getNearestSlot();
+      const targetLeft = getPaneOffsetLeft(track, targetSlot);
+      if (Math.abs(track.scrollLeft - targetLeft) <= 2) return;
+      clearSettleTimer();
+      const targetSpaceId = order[targetSlot] ?? null;
+      setVisualSpaceId((prev) =>
+        prev === targetSpaceId ? prev : targetSpaceId,
+      );
+      scrollToSlot(targetSlot, "smooth", () => commitSlot(targetSlot));
     };
 
     const handleScroll = () => {
@@ -1466,13 +1525,44 @@ function SidebarContent({
         prev === nearestSpaceId ? prev : nearestSpaceId,
       );
 
+      // When native scroll-snap starts moving after the user lets go of the
+      // trackpad (scroll event firing with no recent wheel input), immediately
+      // take over with our fast cubic-bezier ease-out snap.
+      const now = performance.now();
+      if (!isTouchDown && lastWheelTime > 0 && now - lastWheelTime > 40) {
+        const targetLeft = getPaneOffsetLeft(track, nearestSlot);
+        if (Math.abs(track.scrollLeft - targetLeft) > 2) {
+          startFastSnapToNearest();
+          return;
+        }
+      }
+
       if (!supportsScrollEnd) {
         clearSettleTimer();
         settleTimer = setTimeout(commitSettled, 130);
       }
     };
 
-    const handleUserInterrupt = () => {
+    const handleWheel = () => {
+      lastWheelTime = performance.now();
+      if (isProgrammaticRef.current) {
+        cancelProgrammaticScroll();
+      }
+    };
+
+    const handleTouchStart = () => {
+      isTouchDown = true;
+      if (isProgrammaticRef.current) {
+        cancelProgrammaticScroll();
+      }
+    };
+
+    const handleTouchEnd = () => {
+      isTouchDown = false;
+      startFastSnapToNearest();
+    };
+
+    const handlePointerDown = () => {
       if (isProgrammaticRef.current) {
         cancelProgrammaticScroll();
       }
@@ -1490,13 +1580,11 @@ function SidebarContent({
 
     track.addEventListener("scroll", handleScroll, { passive: true });
     track.addEventListener("scrollend", commitSettled, { passive: true });
-    track.addEventListener("wheel", handleUserInterrupt, { passive: true });
-    track.addEventListener("touchstart", handleUserInterrupt, {
-      passive: true,
-    });
-    track.addEventListener("pointerdown", handleUserInterrupt, {
-      passive: true,
-    });
+    track.addEventListener("wheel", handleWheel, { passive: true });
+    track.addEventListener("touchstart", handleTouchStart, { passive: true });
+    track.addEventListener("touchend", handleTouchEnd, { passive: true });
+    track.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+    track.addEventListener("pointerdown", handlePointerDown, { passive: true });
 
     return () => {
       clearSettleTimer();
@@ -1504,11 +1592,13 @@ function SidebarContent({
       cancelProgrammaticScroll();
       track.removeEventListener("scroll", handleScroll);
       track.removeEventListener("scrollend", commitSettled);
-      track.removeEventListener("wheel", handleUserInterrupt);
-      track.removeEventListener("touchstart", handleUserInterrupt);
-      track.removeEventListener("pointerdown", handleUserInterrupt);
+      track.removeEventListener("wheel", handleWheel);
+      track.removeEventListener("touchstart", handleTouchStart);
+      track.removeEventListener("touchend", handleTouchEnd);
+      track.removeEventListener("touchcancel", handleTouchEnd);
+      track.removeEventListener("pointerdown", handlePointerDown);
     };
-  }, [mode, cancelProgrammaticScroll]);
+  }, [mode, cancelProgrammaticScroll, scrollToSlot]);
 
   const handleDragStartDoc = useCallback(
     (doc: DocumentMetadata) => {
