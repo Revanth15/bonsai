@@ -823,82 +823,89 @@ const SpacePane = memo(function SpacePane({
               )}
             </button>
 
-            <button
-              type="button"
-              data-kubai-trigger
-              onClick={() => {
-                if (spaceId && onOpenDrive) {
-                  onOpenDrive(spaceId, folder.id);
-                } else {
-                  toggleExpandFolder(folder.id);
-                }
-              }}
+            <div
               className={cn(
-                "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 rounded-[7px] border px-2 py-1.5 pr-12 text-left text-[12.5px] font-medium transition-colors",
+                "flex min-w-0 flex-1 items-center rounded-[7px] border transition-colors",
                 isDropOver
                   ? "border-primary bg-primary-soft text-primary-text"
                   : isCurrentDrive
                     ? "border-border-strong bg-surface-active text-foreground"
-                    : "border-transparent bg-transparent text-secondary hover:bg-surface-elevated hover:text-foreground",
+                    : "border-transparent bg-transparent text-secondary group-hover/sfolder:bg-surface-elevated group-hover/sfolder:text-foreground",
               )}
             >
-              <span className="flex min-w-0 items-center gap-1.5">
-                <SpaceIcon
-                  icon={folder.icon}
-                  className="h-3.5 w-3.5 shrink-0 text-primary-text/85"
-                  emojiClassName="text-[12px] leading-none"
-                  showFallbackFolder
-                />
-                <span className="truncate">{folder.name}</span>
-              </span>
-              {totalInSubtree > 0 ? (
-                <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
-                  {totalInSubtree}
+              <button
+                type="button"
+                data-kubai-trigger
+                onClick={() => {
+                  if (spaceId && onOpenDrive) {
+                    onOpenDrive(spaceId, folder.id);
+                  } else {
+                    toggleExpandFolder(folder.id);
+                  }
+                }}
+                className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 border-0 bg-transparent px-2 py-1.5 text-left text-[12.5px] font-medium text-inherit"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <SpaceIcon
+                    icon={folder.icon}
+                    className="h-3.5 w-3.5 shrink-0 text-primary-text/85"
+                    emojiClassName="text-[12px] leading-none"
+                    showFallbackFolder
+                  />
+                  <span className="truncate">{folder.name}</span>
                 </span>
-              ) : null}
-            </button>
+                {totalInSubtree > 0 ? (
+                  <span
+                    data-testid={`sidebar-folder-count-${folder.id}`}
+                    className="shrink-0 text-[10px] text-muted-foreground tabular-nums"
+                  >
+                    {totalInSubtree}
+                  </span>
+                ) : null}
+              </button>
 
-            <div className="absolute top-1 right-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/sfolder:opacity-100 focus-within:opacity-100">
-              {onCreateSubfolder ? (
+              <div className="flex w-0 shrink-0 items-center gap-0.5 overflow-hidden opacity-0 transition-opacity group-hover/sfolder:w-auto group-hover/sfolder:pr-1 group-hover/sfolder:opacity-100 group-focus-within/sfolder:w-auto group-focus-within/sfolder:pr-1 group-focus-within/sfolder:opacity-100">
+                {onCreateSubfolder ? (
+                  <button
+                    type="button"
+                    aria-label={`New subfolder in ${folder.name}`}
+                    title="New subfolder"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onCreateSubfolder(folder.id);
+                    }}
+                    className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                  >
+                    <Plus className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                ) : null}
                 <button
                   type="button"
-                  aria-label={`New subfolder in ${folder.name}`}
-                  title="New subfolder"
+                  aria-label={`Edit ${folder.name}`}
+                  title="Rename folder"
                   onClick={(event) => {
                     event.stopPropagation();
-                    onCreateSubfolder(folder.id);
+                    onRenameSpace(folder);
                   }}
                   className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground"
                 >
-                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
                 </button>
-              ) : null}
-              <button
-                type="button"
-                aria-label={`Edit ${folder.name}`}
-                title="Rename folder"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onRenameSpace(folder);
-                }}
-                className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-              >
-                <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
-              </button>
-              {onDeleteSubfolder ? (
-                <button
-                  type="button"
-                  aria-label={`Delete ${folder.name}`}
-                  title="Delete folder"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onDeleteSubfolder(folder);
-                  }}
-                  className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-destructive-bg hover:text-destructive"
-                >
-                  <Trash className="h-2.5 w-2.5" trigger="parent" aria-hidden="true" />
-                </button>
-              ) : null}
+                {onDeleteSubfolder ? (
+                  <button
+                    type="button"
+                    aria-label={`Delete ${folder.name}`}
+                    title="Delete folder"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onDeleteSubfolder(folder);
+                    }}
+                    className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-destructive-bg hover:text-destructive"
+                  >
+                    <Trash className="h-2.5 w-2.5" trigger="parent" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
 
@@ -1250,15 +1257,28 @@ function SidebarContent({
   }, [spaceOrder, visualSpaceId, activeSpaceIndex]);
   const resolvedVisualSpaceId = spaceOrder[visualIndex] ?? null;
 
-  const spaceOrderRef = useRef(spaceOrder);
-  const activeSpaceIndexRef = useRef(activeSpaceIndex);
+  const windowStart = Math.max(0, activeSpaceIndex - 1);
+  const windowEnd = Math.min(spacePanes.length - 1, activeSpaceIndex + 1);
+  const windowPanes = useMemo<Array<FolderRecord | null>>(
+    () => spacePanes.slice(windowStart, windowEnd + 1),
+    [spacePanes, windowStart, windowEnd],
+  );
+  const windowOrder = useMemo<Array<string | null>>(
+    () => windowPanes.map((s) => s?.id ?? null),
+    [windowPanes],
+  );
+  const activeSlotIndex = activeSpaceIndex - windowStart;
+
+  const windowOrderRef = useRef(windowOrder);
+  const activeSlotIndexRef = useRef(activeSlotIndex);
   const onSelectSpaceRef = useRef(onSelectSpace);
-  spaceOrderRef.current = spaceOrder;
-  activeSpaceIndexRef.current = activeSpaceIndex;
+  windowOrderRef.current = windowOrder;
+  activeSlotIndexRef.current = activeSlotIndex;
   onSelectSpaceRef.current = onSelectSpace;
 
-  const syncedIndexRef = useRef(activeSpaceIndex);
   const prevActiveSpaceIdRef = useRef(activeSpaceId);
+  const prevActiveSpaceIndexRef = useRef(activeSpaceIndex);
+  const committedSwipeSpaceIdRef = useRef<string | null | undefined>(undefined);
   const hasMountedCarouselRef = useRef(false);
   const animFrameRef = useRef<number | null>(null);
   const isProgrammaticRef = useRef(false);
@@ -1277,8 +1297,8 @@ function SidebarContent({
     }
   }, []);
 
-  const scrollToIndex = useCallback(
-    (index: number, behavior: "instant" | "smooth") => {
+  const scrollToSlot = useCallback(
+    (slotIndex: number, behavior: "instant" | "smooth") => {
       const track = carouselRef.current;
       if (!track) return;
       const width = track.clientWidth;
@@ -1286,8 +1306,7 @@ function SidebarContent({
 
       cancelProgrammaticScroll();
 
-      const targetLeft = getPaneOffsetLeft(track, index);
-      syncedIndexRef.current = index;
+      const targetLeft = getPaneOffsetLeft(track, slotIndex);
 
       if (
         behavior === "instant" ||
@@ -1300,8 +1319,7 @@ function SidebarContent({
 
       const startLeft = track.scrollLeft;
       const delta = targetLeft - startLeft;
-      const paneSteps = Math.max(1, Math.abs(delta) / width);
-      const duration = Math.min(340, 210 + (paneSteps - 1) * 55);
+      const duration = 165;
       const startTime = performance.now();
 
       isProgrammaticRef.current = true;
@@ -1310,7 +1328,7 @@ function SidebarContent({
       const tick = (now: number) => {
         const elapsed = now - startTime;
         const progress = Math.min(1, elapsed / duration);
-        const eased = 1 - Math.pow(1 - progress, 4);
+        const eased = 1 - Math.pow(1 - progress, 3);
         track.scrollLeft = startLeft + delta * eased;
 
         if (progress < 1) {
@@ -1328,8 +1346,9 @@ function SidebarContent({
     [cancelProgrammaticScroll],
   );
 
-  // Sync carousel position with external activeSpaceId changes (dot click,
-  // keyboard, CommandMenu, Space creation/deletion, initial hydration).
+  // Sync the 3-pane carousel window ([prev?, active, next?]) synchronously before
+  // paint so completed swipes re-center with zero flash, while external changes
+  // (dot click, keyboard, CommandMenu, Back/Forward) animate cleanly by 1 slot.
   useLayoutEffect(() => {
     if (mode !== "library") {
       hasMountedCarouselRef.current = false;
@@ -1337,7 +1356,9 @@ function SidebarContent({
     }
 
     const prevSpaceId = prevActiveSpaceIdRef.current;
+    const prevIndex = prevActiveSpaceIndexRef.current;
     prevActiveSpaceIdRef.current = activeSpaceId;
+    prevActiveSpaceIndexRef.current = activeSpaceIndex;
     setVisualSpaceId(activeSpaceId);
 
     const track = carouselRef.current;
@@ -1345,31 +1366,52 @@ function SidebarContent({
 
     if (!hasMountedCarouselRef.current) {
       hasMountedCarouselRef.current = true;
-      scrollToIndex(activeSpaceIndex, "instant");
+      scrollToSlot(activeSlotIndex, "instant");
       return;
     }
 
     if (prevSpaceId === activeSpaceId) {
-      const targetLeft = getPaneOffsetLeft(track, activeSpaceIndex);
+      const targetLeft = getPaneOffsetLeft(track, activeSlotIndex);
       if (
         !isProgrammaticRef.current &&
         Math.abs(track.scrollLeft - targetLeft) > 1
       ) {
-        scrollToIndex(activeSpaceIndex, "instant");
-      } else {
-        syncedIndexRef.current = activeSpaceIndex;
+        scrollToSlot(activeSlotIndex, "instant");
       }
       return;
     }
 
-    if (syncedIndexRef.current === activeSpaceIndex) {
+    if (committedSwipeSpaceIdRef.current === activeSpaceId) {
+      committedSwipeSpaceIdRef.current = undefined;
+      scrollToSlot(activeSlotIndex, "instant");
       return;
     }
 
-    scrollToIndex(activeSpaceIndex, "smooth");
-  }, [mode, activeSpaceId, activeSpaceIndex, scrollToIndex]);
+    // External navigation: position at the adjacent incoming slot and slide in.
+    const direction = activeSpaceIndex > prevIndex ? 1 : -1;
+    const startSlot =
+      direction > 0
+        ? Math.max(0, activeSlotIndex - 1)
+        : Math.min(windowPanes.length - 1, activeSlotIndex + 1);
+    if (startSlot !== activeSlotIndex) {
+      track.scrollLeft = getPaneOffsetLeft(track, startSlot);
+      scrollToSlot(activeSlotIndex, "smooth");
+    } else {
+      scrollToSlot(activeSlotIndex, "instant");
+    }
+  }, [
+    mode,
+    activeSpaceId,
+    activeSpaceIndex,
+    activeSlotIndex,
+    windowPanes.length,
+    scrollToSlot,
+  ]);
 
-  // Listen to native compositor horizontal scroll & snap settlement.
+  // Native compositor scroll-snap over the [prev?, active, next?] window:
+  // - Tracks fingers 1:1 until the user physically lets go (NSEventPhase.ended)
+  // - Strictly limits any single swipe to at most 1 space left or right
+  // - Only commits the space change on `scrollend` after release & snap
   useEffect(() => {
     if (mode !== "library") return;
     const track = carouselRef.current;
@@ -1386,9 +1428,9 @@ function SidebarContent({
       }
     };
 
-    const getNearestIndex = (): number => {
+    const getNearestSlot = (): number => {
       const width = track.clientWidth;
-      const order = spaceOrderRef.current;
+      const order = windowOrderRef.current;
       if (width <= 0 || order.length <= 1) return 0;
       const raw = Math.round(track.scrollLeft / width);
       return Math.max(0, Math.min(order.length - 1, raw));
@@ -1397,38 +1439,32 @@ function SidebarContent({
     const commitSettled = () => {
       clearSettleTimer();
       if (isProgrammaticRef.current) return;
-      const order = spaceOrderRef.current;
+      const order = windowOrderRef.current;
       if (order.length <= 1) return;
-      const settledIndex = getNearestIndex();
-      const targetSpaceId = order[settledIndex] ?? null;
+      const settledSlot = getNearestSlot();
+      const targetSpaceId = order[settledSlot] ?? null;
       setVisualSpaceId((prev) =>
         prev === targetSpaceId ? prev : targetSpaceId,
       );
-      syncedIndexRef.current = settledIndex;
-      if (settledIndex !== activeSpaceIndexRef.current) {
+      if (settledSlot !== activeSlotIndexRef.current) {
+        committedSwipeSpaceIdRef.current = targetSpaceId;
         onSelectSpaceRef.current(targetSpaceId);
       }
     };
 
     const handleScroll = () => {
       if (isProgrammaticRef.current) return;
-      const order = spaceOrderRef.current;
+      const order = windowOrderRef.current;
       if (order.length <= 1) return;
 
       const width = track.clientWidth;
       if (width <= 0) return;
 
-      const nearestIndex = getNearestIndex();
-      const nearestSpaceId = order[nearestIndex] ?? null;
+      const nearestSlot = getNearestSlot();
+      const nearestSpaceId = order[nearestSlot] ?? null;
       setVisualSpaceId((prev) =>
         prev === nearestSpaceId ? prev : nearestSpaceId,
       );
-
-      const targetLeft = getPaneOffsetLeft(track, nearestIndex);
-      if (Math.abs(track.scrollLeft - targetLeft) <= 1) {
-        commitSettled();
-        return;
-      }
 
       if (!supportsScrollEnd) {
         clearSettleTimer();
@@ -1447,9 +1483,7 @@ function SidebarContent({
       if (nextWidth <= 0 || nextWidth === lastWidth) return;
       lastWidth = nextWidth;
       if (!isProgrammaticRef.current) {
-        const targetIndex = activeSpaceIndexRef.current;
-        track.scrollLeft = getPaneOffsetLeft(track, targetIndex);
-        syncedIndexRef.current = targetIndex;
+        track.scrollLeft = getPaneOffsetLeft(track, activeSlotIndexRef.current);
       }
     });
     resizeObserver.observe(track);
@@ -1740,8 +1774,9 @@ function SidebarContent({
           data-testid={activeIds ? "space-carousel" : undefined}
           className="space-carousel-track min-h-0 flex-1"
         >
-          {spacePanes.map((paneSpace, index) => {
+          {windowPanes.map((paneSpace, slotIndex) => {
             const paneId = paneSpace?.id ?? null;
+            const globalIndex = windowStart + slotIndex;
             return (
               <SpacePane
                 key={paneId ?? "__all__"}
@@ -1751,13 +1786,14 @@ function SidebarContent({
                 canFetch={canFetch}
                 shouldFetch={
                   isVisible &&
-                  (index === visualIndex ||
-                    (warmAdjacentPanes && Math.abs(index - visualIndex) === 1))
+                  (globalIndex === visualIndex ||
+                    (warmAdjacentPanes &&
+                      Math.abs(globalIndex - visualIndex) === 1))
                 }
                 search={search}
                 debouncedSearch={debouncedSearch}
                 activeIds={activeIds}
-                isActiveSpace={index === activeSpaceIndex}
+                isActiveSpace={globalIndex === activeSpaceIndex}
                 selectedId={selectedId}
                 insightsOpen={insightsOpen}
                 spaceById={spaceById}

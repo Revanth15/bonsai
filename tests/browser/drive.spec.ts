@@ -275,4 +275,213 @@ endobj
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+
+  test("sidebar subfolder count does not overlap hover action buttons", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    await signUpFreshUser(page);
+
+    const spaceRes = await page.request.post("/v1/folders", {
+      data: { name: "Physics", icon: "⚛️" },
+    });
+    expect(spaceRes.status()).toBe(201);
+    const space = (await spaceRes.json()) as { id: string };
+
+    const subRes = await page.request.post("/v1/folders", {
+      data: { name: "Lecture Notes", icon: "📚", parentId: space.id },
+    });
+    expect(subRes.status()).toBe(201);
+    const subfolder = (await subRes.json()) as { id: string; name: string };
+
+    const docRes = await page.request.post("/v1/documents", {
+      data: {
+        title: "Kinematics Notes",
+        filename: "kinematics.html",
+        folderId: subfolder.id,
+        html: "<!doctype html><html><body><h1>Kinematics</h1></body></html>",
+      },
+    });
+    expect(docRes.status()).toBe(201);
+
+    await page.goto(`/spaces/${space.id}`);
+
+    const sidebarRow = page.getByTestId(`sidebar-folder-${subfolder.id}`);
+    await expect(sidebarRow).toBeVisible();
+
+    await sidebarRow.hover();
+
+    const countBadge = page.getByTestId(`sidebar-folder-count-${subfolder.id}`);
+    const newSubBtn = sidebarRow.getByRole("button", {
+      name: `New subfolder in ${subfolder.name}`,
+    });
+    await expect(countBadge).toBeVisible();
+    await expect(newSubBtn).toBeVisible();
+
+    const [countBox, btnBox] = await Promise.all([
+      countBadge.boundingBox(),
+      newSubBtn.boundingBox(),
+    ]);
+    expect(countBox).not.toBeNull();
+    expect(btnBox).not.toBeNull();
+    expect(countBox!.x + countBox!.width).toBeLessThanOrEqual(btnBox!.x + 0.5);
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("swiping through spaces in sidebar navigates between space views when looking at a space, but stays on root when in root", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    await signUpFreshUser(page);
+
+    const createdSpaces: Array<{ id: string; name: string }> = [];
+    for (const space of [
+      { name: "Alpha Space", icon: "⚛️" },
+      { name: "Beta Space", icon: "🧬" },
+      { name: "Gamma Space", icon: "🧪" },
+    ]) {
+      const res = await page.request.post("/v1/folders", { data: space });
+      expect(res.status()).toBe(201);
+      createdSpaces.push((await res.json()) as { id: string; name: string });
+    }
+    const [alpha, beta, gamma] = createdSpaces;
+
+    const swipeCarouselStep = async (direction: -1 | 1) => {
+      await page.evaluate((dir) => {
+        const track = document.querySelector<HTMLElement>(
+          '[data-testid="space-carousel"]',
+        );
+        if (!track) throw new Error("space-carousel not found");
+        const width = track.clientWidth;
+        const currentSlot = Math.round(track.scrollLeft / width);
+        const targetSlot = Math.max(
+          0,
+          Math.min(track.children.length - 1, currentSlot + dir),
+        );
+        const pane = track.children[targetSlot] as HTMLElement | undefined;
+        if (!pane) throw new Error(`slot ${targetSlot} not found`);
+        track.scrollTo({ left: pane.offsetLeft, behavior: "instant" });
+      }, direction);
+    };
+
+    const getCarouselWindowStats = async () =>
+      page.evaluate(() => {
+        const track = document.querySelector<HTMLElement>(
+          '[data-testid="space-carousel"]',
+        );
+        if (!track) throw new Error("space-carousel not found");
+        const width = track.clientWidth;
+        return {
+          paneCount: track.children.length,
+          slotIndex: Math.round(track.scrollLeft / width),
+          scrollLeft: track.scrollLeft,
+          maxScrollLeft: track.scrollWidth - width,
+        };
+      });
+
+    // 1. In the root (/): swiping through spaces updates sidebar without leaving /
+    await page.goto("/");
+    const showcase = page.getByTestId("home-folders-showcase");
+    await expect(showcase).toBeVisible();
+    await expect(page.getByTestId("space-carousel")).toBeVisible();
+    await expect(page.getByTestId(`space-dot-${gamma.id}`)).toBeVisible();
+
+    // At leftmost pane (Documents): only [Documents, Alpha Space] exist (cannot swipe left)
+    await expect.poll(getCarouselWindowStats).toMatchObject({
+      paneCount: 2,
+      slotIndex: 0,
+    });
+
+    await swipeCarouselStep(1);
+    await expect(page.getByTestId("active-space-name")).toHaveText(
+      "Alpha Space",
+    );
+    await expect(page).toHaveURL(/\/$/);
+    await expect(showcase).toBeVisible();
+    await expect.poll(getCarouselWindowStats).toMatchObject({
+      paneCount: 3,
+      slotIndex: 1,
+    });
+
+    await swipeCarouselStep(1);
+    await expect(page.getByTestId("active-space-name")).toHaveText("Beta Space");
+    await expect(page).toHaveURL(/\/$/);
+    await expect(showcase).toBeVisible();
+
+    // 2. Looking at a space (/spaces/:id): swiping through spaces brings user to those space views
+    await page.goto(`/spaces/${alpha.id}`);
+    const driveView = page.getByTestId("space-drive-view");
+    await expect(driveView).toBeVisible();
+    await expect(driveView).toContainText("Alpha Space");
+    await expect(page.getByTestId("active-space-name")).toHaveText(
+      "Alpha Space",
+    );
+    await expect(page.getByTestId(`space-dot-${gamma.id}`)).toBeVisible();
+
+    // Even attempting to scroll far past the right edge is physically clamped to 1 space (Beta)
+    await page.evaluate(() => {
+      const track = document.querySelector<HTMLElement>(
+        '[data-testid="space-carousel"]',
+      );
+      if (!track) throw new Error("space-carousel not found");
+      track.scrollTo({ left: track.scrollWidth * 3, behavior: "instant" });
+    });
+    await expect(page).toHaveURL(new RegExp(`/spaces/${beta.id}$`));
+    await expect(driveView).toContainText("Beta Space");
+    await expect(page.getByTestId("active-space-name")).toHaveText("Beta Space");
+
+    await swipeCarouselStep(1);
+    await expect(page).toHaveURL(new RegExp(`/spaces/${gamma.id}$`));
+    await expect(driveView).toContainText("Gamma Space");
+    await expect(page.getByTestId("active-space-name")).toHaveText(
+      "Gamma Space",
+    );
+
+    // At rightmost space (Gamma): only [Beta Space, Gamma Space] exist (cannot swipe right)
+    await expect.poll(getCarouselWindowStats).toMatchObject({
+      paneCount: 2,
+      slotIndex: 1,
+    });
+
+    // Swiping left steps 1 space at a time: Gamma -> Beta -> Alpha -> All Documents (/)
+    await swipeCarouselStep(-1);
+    await expect(page).toHaveURL(new RegExp(`/spaces/${beta.id}$`));
+    await expect(page.getByTestId("active-space-name")).toHaveText("Beta Space");
+
+    await swipeCarouselStep(-1);
+    await expect(page).toHaveURL(new RegExp(`/spaces/${alpha.id}$`));
+    await expect(page.getByTestId("active-space-name")).toHaveText(
+      "Alpha Space",
+    );
+
+    await swipeCarouselStep(-1);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(showcase).toBeVisible();
+    await expect(page.getByTestId("active-space-name")).toHaveText("Documents");
+
+    // Browser Back returns to Alpha space view and re-syncs the sidebar
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/spaces/${alpha.id}$`));
+    await expect(driveView).toContainText("Alpha Space");
+    await expect(page.getByTestId("active-space-name")).toHaveText(
+      "Alpha Space",
+    );
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });

@@ -440,6 +440,22 @@ export function LibraryPage({
     [workspaceId],
   );
 
+  const handleSelectSpaceFromSidebar = useCallback(
+    (spaceId: string | null) => {
+      handleSelectSpace(spaceId);
+      if (driveRoute) {
+        if (spaceId) {
+          if (spaceId !== driveRoute.spaceId) {
+            onNavigate({ kind: "drive", spaceId });
+          }
+        } else {
+          onNavigate({ kind: "home" });
+        }
+      }
+    },
+    [handleSelectSpace, driveRoute, onNavigate],
+  );
+
   const foldersQuery = useQuery({
     queryKey: documentKeys.folders(),
     queryFn: ({ signal }) => listFolders(signal),
@@ -476,9 +492,14 @@ export function LibraryPage({
     return driveRoute.spaceId;
   }, [driveRoute, folderTree]);
 
+  const prevDriveSpaceIdRef = useRef<string | undefined>(driveRoute?.spaceId);
+
   useEffect(() => {
-    if (driveRoute?.spaceId && driveRoute.spaceId !== activeSpaceId) {
-      handleSelectSpace(driveRoute.spaceId);
+    const nextDriveSpaceId = driveRoute?.spaceId;
+    if (nextDriveSpaceId === prevDriveSpaceIdRef.current) return;
+    prevDriveSpaceIdRef.current = nextDriveSpaceId;
+    if (nextDriveSpaceId && nextDriveSpaceId !== activeSpaceId) {
+      handleSelectSpace(nextDriveSpaceId);
     }
   }, [driveRoute?.spaceId, activeSpaceId, handleSelectSpace]);
 
@@ -1420,6 +1441,9 @@ export function LibraryPage({
       setDeleteSpaceTarget(null);
       if (activeSpaceIdRef.current === id) {
         handleSelectSpace(null);
+      }
+      if (driveRoute?.spaceId === id) {
+        onNavigate({ kind: "home" }, { replace: true });
       }
       removeFolderFromCache(queryClient, id);
       clearFolderFromDocumentsInCache(queryClient, id);
@@ -2422,7 +2446,7 @@ export function LibraryPage({
           onOpenAccountSettings={handleOpenAccountSettings}
           onSelectSettingsSection={handleSelectSettingsSection}
           onExitSettings={handleExitSettings}
-          onSelectSpace={handleSelectSpace}
+          onSelectSpace={handleSelectSpaceFromSidebar}
           onOpenDrive={handleOpenDrive}
           onPrefetchSpace={handlePrefetchSpace}
           onCreateSpace={() => setCreateSpaceOpen(true)}
@@ -2705,6 +2729,7 @@ export function LibraryPage({
                 ) : driveRoute && activeDriveSpace && activeDriveFolderId ? (
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background">
                     <SpaceDriveView
+                      key={activeDriveSpace.id}
                       space={activeDriveSpace}
                       currentFolderId={activeDriveFolderId}
                       allFolders={allFolders}
@@ -2872,7 +2897,7 @@ export function LibraryPage({
         theme={theme}
         sidebarCollapsed={collapsed}
         onSelectDocument={handleSelect}
-        onSelectSpace={handleSelectSpace}
+        onSelectSpace={handleSelectSpaceFromSidebar}
         onCreateSpace={() => setCreateSpaceOpen(true)}
         onOpenMoveToSpace={
           selected ? () => setMoveDocTarget(selected) : undefined
