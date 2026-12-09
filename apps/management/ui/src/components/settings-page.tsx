@@ -23,6 +23,7 @@ import {
   type WorkspaceMembershipSummary,
 } from "../../../../../packages/contracts/src/index";
 import { BillingTabPanel } from "@/components/billing-tab";
+import { McpIntegrationsPanel } from "@/components/mcp-integrations-panel";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -637,50 +638,45 @@ export function SettingsPage({
                   </dl>
                 </div>
 
-                <div
-                  id="profile-password-section"
-                  className="overflow-hidden rounded-xl border border-border bg-surface-sub"
-                >
-                  <form onSubmit={handleChangePassword} noValidate>
-                    <div className="p-5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h2 className="m-0 flex items-center gap-2 text-[14.5px] font-semibold text-foreground">
-                          <Lock
-                            className="h-4 w-4 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            {session?.user?.hasPassword === false
-                              ? "Set a password"
-                              : "Change password"}
-                          </span>
-                        </h2>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setShowPasswords((prev) => !prev)}
-                          className="h-7 gap-1.5 text-[11.5px] text-muted-foreground hover:text-foreground"
-                        >
-                          {showPasswords ? (
-                            <EyeOff
-                              className="h-3.5 w-3.5"
+                {session?.user?.hasPassword !== false ? (
+                  <div
+                    id="profile-password-section"
+                    className="overflow-hidden rounded-xl border border-border bg-surface-sub"
+                  >
+                    <form onSubmit={handleChangePassword} noValidate>
+                      <div className="p-5">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="m-0 flex items-center gap-2 text-[14.5px] font-semibold text-foreground">
+                            <Lock
+                              className="h-4 w-4 text-muted-foreground"
                               aria-hidden="true"
                             />
-                          ) : (
-                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          <span>{showPasswords ? "Hide" : "Show"}</span>
-                        </Button>
-                      </div>
-                      <p className="mt-1 mb-4 text-[12px] leading-relaxed text-muted-foreground">
-                        {session?.user?.hasPassword === false
-                          ? "You currently sign in with Google. Set a password below if you would also like to sign in with email and password."
-                          : "Use at least 8 characters. Updating your password signs out all other active sessions."}
-                      </p>
+                            <span>Change password</span>
+                          </h2>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setShowPasswords((prev) => !prev)}
+                            className="h-7 gap-1.5 text-[11.5px] text-muted-foreground hover:text-foreground"
+                          >
+                            {showPasswords ? (
+                              <EyeOff
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            <span>{showPasswords ? "Hide" : "Show"}</span>
+                          </Button>
+                        </div>
+                        <p className="mt-1 mb-4 text-[12px] leading-relaxed text-muted-foreground">
+                          Use at least 8 characters. Updating your password signs
+                          out all other active sessions.
+                        </p>
 
-                      <div className="flex max-w-md flex-col gap-3">
-                        {session?.user?.hasPassword !== false ? (
+                        <div className="flex max-w-md flex-col gap-3">
                           <div>
                             <label
                               htmlFor="current-password-input"
@@ -701,91 +697,86 @@ export function SettingsPage({
                               disabled={changePasswordMutation.isPending}
                             />
                           </div>
-                        ) : null}
 
-                        <div>
-                          <label
-                            htmlFor="new-password-input"
-                            className="mb-1.5 block text-[12px] font-medium text-secondary"
-                          >
-                            New password
-                          </label>
-                          <Input
-                            id="new-password-input"
-                            type={showPasswords ? "text" : "password"}
-                            autoComplete="new-password"
-                            placeholder="At least 8 characters"
-                            value={newPassword}
-                            onChange={(e) => {
-                              setNewPassword(e.target.value);
-                              setPasswordError(null);
-                            }}
-                            disabled={changePasswordMutation.isPending}
-                          />
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor="confirm-password-input"
-                            className="mb-1.5 block text-[12px] font-medium text-secondary"
-                          >
-                            Confirm new password
-                          </label>
-                          <Input
-                            id="confirm-password-input"
-                            type={showPasswords ? "text" : "password"}
-                            autoComplete="new-password"
-                            placeholder="Re-enter new password"
-                            value={confirmNewPassword}
-                            onChange={(e) => {
-                              setConfirmNewPassword(e.target.value);
-                              setPasswordError(null);
-                            }}
-                            disabled={changePasswordMutation.isPending}
-                          />
-                        </div>
-
-                        {passwordError ? (
-                          <div
-                            id="profile-password-error"
-                            role="alert"
-                            className="rounded-lg border border-destructive-border bg-destructive-bg px-3 py-2 text-[12px] text-destructive"
-                          >
-                            {passwordError}
+                          <div>
+                            <label
+                              htmlFor="new-password-input"
+                              className="mb-1.5 block text-[12px] font-medium text-secondary"
+                            >
+                              New password
+                            </label>
+                            <Input
+                              id="new-password-input"
+                              type={showPasswords ? "text" : "password"}
+                              autoComplete="new-password"
+                              placeholder="At least 8 characters"
+                              value={newPassword}
+                              onChange={(e) => {
+                                setNewPassword(e.target.value);
+                                setPasswordError(null);
+                              }}
+                              disabled={changePasswordMutation.isPending}
+                            />
                           </div>
-                        ) : null}
+
+                          <div>
+                            <label
+                              htmlFor="confirm-password-input"
+                              className="mb-1.5 block text-[12px] font-medium text-secondary"
+                            >
+                              Confirm new password
+                            </label>
+                            <Input
+                              id="confirm-password-input"
+                              type={showPasswords ? "text" : "password"}
+                              autoComplete="new-password"
+                              placeholder="Re-enter new password"
+                              value={confirmNewPassword}
+                              onChange={(e) => {
+                                setConfirmNewPassword(e.target.value);
+                                setPasswordError(null);
+                              }}
+                              disabled={changePasswordMutation.isPending}
+                            />
+                          </div>
+
+                          {passwordError ? (
+                            <div
+                              id="profile-password-error"
+                              role="alert"
+                              className="rounded-lg border border-destructive-border bg-destructive-bg px-3 py-2 text-[12px] text-destructive"
+                            >
+                              {passwordError}
+                            </div>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 border-t border-border bg-surface/60 px-5 py-3">
-                      <span className="text-[11.5px] text-muted-foreground">
-                        {session?.user?.hasPassword === false
-                          ? "Your Google sign-in remains linked."
-                          : "Other devices will need to sign in again."}
-                      </span>
-                      <Button
-                        id="change-password-submit"
-                        type="submit"
-                        variant="primary"
-                        disabled={
-                          changePasswordMutation.isPending ||
-                          !newPassword ||
-                          !confirmNewPassword ||
-                          (session?.user?.hasPassword !== false &&
-                            !currentPassword)
-                        }
-                        className="shrink-0"
-                      >
-                        <span>
-                          {changePasswordMutation.isPending
-                            ? "Updating…"
-                            : session?.user?.hasPassword === false
-                              ? "Set password"
-                              : "Update password"}
+                      <div className="flex items-center justify-between gap-3 border-t border-border bg-surface/60 px-5 py-3">
+                        <span className="text-[11.5px] text-muted-foreground">
+                          Other devices will need to sign in again.
                         </span>
-                      </Button>
-                    </div>
-                  </form>
-                </div>
+                        <Button
+                          id="change-password-submit"
+                          type="submit"
+                          variant="primary"
+                          disabled={
+                            changePasswordMutation.isPending ||
+                            !newPassword ||
+                            !confirmNewPassword ||
+                            !currentPassword
+                          }
+                          className="shrink-0"
+                        >
+                          <span>
+                            {changePasswordMutation.isPending
+                              ? "Updating…"
+                              : "Update password"}
+                          </span>
+                        </Button>
+                      </div>
+                    </form>
+                  </div>
+                ) : null}
 
                 <div
                   id="delete-account-section"
@@ -1227,115 +1218,12 @@ export function SettingsPage({
             ) : null}
 
             {section === "integrations" ? (
-              <div className="flex flex-col gap-5">
-                <div className="overflow-hidden rounded-xl border border-border bg-surface-sub p-5">
-                  <h2 className="m-0 text-[14.5px] font-semibold text-foreground">
-                    Remote MCP Server (OAuth 2.1)
-                  </h2>
-                  <p className="mt-1 mb-3.5 text-[12px] leading-[1.5] text-muted-foreground">
-                    Connect Claude.ai, ChatGPT, or Claude Desktop using this
-                    Streamable HTTP MCP URL. Clients automatically discover
-                    OAuth 2.1 PKCE endpoints.
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[12px] text-foreground">
-                      {window.location.origin}/mcp
-                    </code>
-                    <Button
-                      type="button"
-                      variant="default"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(
-                            `${window.location.origin}/mcp`,
-                          );
-                          toast.success("MCP server URL copied.");
-                        } catch {
-                          toast.error("Unable to copy MCP URL.");
-                        }
-                      }}
-                    >
-                      <Copy
-                        className="h-3.5 w-3.5"
-                        trigger="parent"
-                        aria-hidden="true"
-                      />
-                      <span>Copy</span>
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="overflow-hidden rounded-xl border border-border bg-surface-sub">
-                  <div className="border-b border-border px-5 py-3.5">
-                    <h2 className="m-0 text-[14px] font-semibold text-foreground">
-                      Connected OAuth 2.1 Clients
-                    </h2>
-                  </div>
-                  <div className="p-4">
-                    {oauthTokensQuery.isLoading ? (
-                      <div className="flex flex-col gap-2">
-                        <div className="skeleton-block h-14 rounded-lg" />
-                      </div>
-                    ) : (oauthTokensQuery.data?.tokens.length ?? 0) === 0 ? (
-                      <p className="m-0 py-5 text-center text-[12.5px] text-muted-foreground">
-                        No active OAuth 2.1 MCP connections yet.
-                      </p>
-                    ) : (
-                      <div className="flex flex-col gap-2">
-                        {oauthTokensQuery.data!.tokens.map((tok) => (
-                          <div
-                            key={tok.id}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3.5 py-3"
-                          >
-                            <div className="min-w-0">
-                              <div className="truncate text-[13px] font-medium text-foreground">
-                                {tok.clientName}
-                              </div>
-                              <div className="mt-0.5 text-[11.5px] text-muted-foreground">
-                                Scopes: {tok.scopes.join(", ")} · Connected{" "}
-                                {formatDate(tok.createdAt)}
-                              </div>
-                            </div>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Revoke ${tok.clientName}`}
-                              title="Revoke OAuth connection"
-                              disabled={revokeOAuthMutation.isPending}
-                              onClick={() => revokeOAuthMutation.mutate(tok.id)}
-                              className="shrink-0 text-muted-foreground hover:text-destructive"
-                            >
-                              <Trash
-                                className="h-3.5 w-3.5"
-                                trigger="parent"
-                                aria-hidden="true"
-                              />
-                            </Button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="overflow-hidden rounded-xl border border-border bg-surface-sub p-5">
-                  <h2 className="m-0 text-[14.5px] font-semibold text-foreground">
-                    Public CLI &amp; Agent Skill
-                  </h2>
-                  <p className="mt-1 mb-3 text-[12px] leading-[1.5] text-muted-foreground">
-                    Create an API key in the{" "}
-                    <strong className="font-medium text-foreground">
-                      API keys
-                    </strong>{" "}
-                    section, then run:
-                  </p>
-                  <pre className="m-0 overflow-x-auto rounded-lg border border-border bg-background p-3 font-mono text-[11.5px] text-foreground">
-                    {`python3 skills/html-daemon/scripts/html_daemon.py login --api-key hd_live_...
-python3 skills/html-daemon/scripts/html_daemon.py upload-quiz ./quiz.json`}
-                  </pre>
-                </div>
-              </div>
+              <McpIntegrationsPanel
+                tokens={oauthTokensQuery.data?.tokens ?? []}
+                isLoadingTokens={oauthTokensQuery.isLoading}
+                isRevokingToken={revokeOAuthMutation.isPending}
+                onRevokeToken={(tokenId) => revokeOAuthMutation.mutate(tokenId)}
+              />
             ) : null}
           </div>
         </div>
