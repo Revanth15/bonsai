@@ -8,7 +8,6 @@ import {
   type ChangePasswordResponse,
   type CheckoutPlanId,
   type CheckoutSessionResponse,
-  type ClaimStateResponse,
   type CloneDocumentResponse,
   type CreatedApiKey,
   type DeckDocumentResponse,
@@ -544,26 +543,6 @@ export function listDocumentStates(
   signal?: AbortSignal,
 ): Promise<DocumentStateList> {
   return apiFetch<DocumentStateList>(`/v1/documents/${id}/states`, { signal });
-}
-
-export function claimLegacyState(input: {
-  documentId: string;
-  token: string;
-  revokeLinkToken?: boolean;
-  overwrite?: boolean;
-}): Promise<ClaimStateResponse> {
-  return apiFetch<ClaimStateResponse>(
-    `/v1/documents/${input.documentId}/states/claim`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        token: input.token,
-        revokeLinkToken: input.revokeLinkToken ?? true,
-        overwrite: input.overwrite ?? false,
-      }),
-    },
-  );
 }
 
 export function createDocument(input: {

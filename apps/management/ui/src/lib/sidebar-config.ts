@@ -76,9 +76,9 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
         label: "Workspaces",
         title: "Workspaces",
         description:
-          "Switch active workspaces and claim legacy sync links into your account.",
+          "Switch active workspaces for your library and billing context.",
         icon: Building2,
-        keywords: ["organization", "team", "switch", "legacy", "claim"],
+        keywords: ["organization", "team", "switch"],
       },
       {
         id: "integrations",

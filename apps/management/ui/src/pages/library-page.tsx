@@ -2468,11 +2468,6 @@ export function LibraryPage({
               <SettingsPage
                 section={settingsSection}
                 session={session}
-                selectedDocumentId={
-                  lastNonSettingsRouteRef.current.kind === "document"
-                    ? lastNonSettingsRouteRef.current.documentId
-                    : undefined
-                }
                 sidebarCollapsed={collapsed}
                 isMobile={isMobile}
                 onToggleSidebar={toggleSidebar}

@@ -138,46 +138,25 @@ test("Stage 2 auth UI: Email+Password sign-up/sign-out, Continue with Google but
   }
 });
 
-test("Stage 2 UI: API key lifecycle and legacy #s= link claim into account", async ({
+test("Stage 2 UI: API key lifecycle and Workspaces settings", async ({
   browser,
 }) => {
   const ctxUser = await browser.newContext();
   const ctxAnon = await browser.newContext();
   const ts = Date.now();
-  const email = `claim-ui-${ts}@example.com`;
+  const email = `api-key-ui-${ts}@example.com`;
 
   try {
     const page = await ctxUser.newPage();
     await page.request.post("/api/auth/sign-up/email", {
       data: {
-        name: "Claim Tester",
+        name: "API Key Tester",
         email,
         password: "claim-password-12345",
       },
     });
 
-    // Create an unlisted doc so an anonymous user can create a legacy #s= link state.
-    const created = await (
-      await page.request.post("/v1/documents", {
-        data: {
-          title: "Legacy Claim Doc",
-          filename: "legacy-claim.html",
-          html: syncQuizHtml,
-          visibility: "unlisted",
-        },
-      })
-    ).json();
-
-    // Anonymous user saves progress into a legacy #s= link.
-    const anonPage = await ctxAnon.newPage();
-    await anonPage.goto(created.viewUrl);
-    await anonPage.locator("#note").fill("Legacy Progress From #s");
-    await anonPage.getByRole("button", { name: "Bonsai storage" }).click();
-    await anonPage.getByRole("button", { name: "Sync to cloud" }).click();
-    await expect(anonPage).toHaveURL(/#s=[A-Za-z0-9_-]{32,}/);
-    const legacySyncUrl = anonPage.url();
-
-    // Signed-in user opens management UI, creates & tests & revokes an API key, then claims the #s= link.
+    // Signed-in user opens management UI, creates, tests, and revokes an API key.
     await page.goto("/");
     await page.locator("#account-menu-trigger").click();
     await page.getByRole("menuitem", { name: "Settings" }).click();
@@ -213,25 +192,9 @@ test("Stage 2 UI: API key lifecycle and legacy #s= link claim into account", asy
     );
     expect(afterRevoke.status()).toBe(401);
 
-    // Switch to Workspaces section, expand Advanced disclosure, and claim the legacy URL.
+    // Switch to Workspaces section and verify legacy claim disclosure is absent.
     await page.locator("#settings-nav-workspace").click();
-    await page.locator("#legacy-claim-section summary").click();
-    await page.locator("#claim-link-input").fill(legacySyncUrl);
-    await page.locator("#claim-link-submit").click();
-    await expect(
-      page.locator("[data-sonner-toast]", {
-        hasText: "Legacy cloud state claimed into your account.",
-      }),
-    ).toBeVisible();
-
-    // Close dialog, open the document -> edge-hydrated account state shows the claimed value!
-    await page.keyboard.press("Escape");
-    await page
-      .getByRole("button", { name: "Legacy Claim Doc", exact: false })
-      .click();
-    await expect(page.frameLocator("#preview").locator("#note")).toHaveValue(
-      "Legacy Progress From #s",
-    );
+    await expect(page.locator("#legacy-claim-section")).toHaveCount(0);
   } finally {
     await ctxUser.close();
     await ctxAnon.close();

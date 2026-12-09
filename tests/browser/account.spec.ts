@@ -52,6 +52,11 @@ test("BON-6 E2E: Support link, edit display name, change password, and permanent
   await expect(page.locator("#profile-name-input")).toHaveValue(
     "Student Initial",
   );
+  const nameInputBox = await page.locator("#profile-name-input").boundingBox();
+  const nameSaveBox = await page.locator("#profile-name-save").boundingBox();
+  expect(nameInputBox).not.toBeNull();
+  expect(nameSaveBox).not.toBeNull();
+  expect(Math.abs(nameInputBox!.height - nameSaveBox!.height)).toBeLessThanOrEqual(1);
   await page.locator("#profile-name-input").fill("Student Updated");
   await page.locator("#profile-name-save").click();
   await expect(

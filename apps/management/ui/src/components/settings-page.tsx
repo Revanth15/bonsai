@@ -4,11 +4,9 @@ import { User } from "kubai-icons-react";
 import {
   ArrowLeft,
   Check,
-  ChevronRight,
   Copy,
   Eye,
   EyeOff,
-  Link2,
   Lock,
   Plus,
   Trash,
@@ -16,21 +14,19 @@ import {
 } from "kubai-icons-react/line";
 import { toast } from "sonner";
 import {
-  STATE_TOKEN,
-  UUID,
   type CreatedApiKey,
   type SessionResponse,
   type WorkspaceMembershipSummary,
 } from "../../../../../packages/contracts/src/index";
 import { BillingTabPanel } from "@/components/billing-tab";
 import { McpIntegrationsPanel } from "@/components/mcp-integrations-panel";
+import { SettingsCardSection } from "@/components/settings-card";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
 import {
   changeAccountPassword,
-  claimLegacyState,
   createApiKey,
   deleteAccount,
   documentKeys,
@@ -59,53 +55,9 @@ function getInitials(
   return source.slice(0, 2).toUpperCase();
 }
 
-function parseLegacyLinkOrToken(
-  rawInput: string,
-  fallbackDocumentId?: string,
-): { documentId: string; token: string } | null {
-  const trimmed = rawInput.trim();
-  if (!trimmed) return null;
-
-  if (STATE_TOKEN.test(trimmed)) {
-    if (!fallbackDocumentId || !UUID.test(fallbackDocumentId)) return null;
-    return { documentId: fallbackDocumentId, token: trimmed };
-  }
-
-  try {
-    const parsed = new URL(trimmed);
-    const pathId = parsed.pathname.match(/^\/d\/([^/]+)$/)?.[1];
-    const hostId = parsed.hostname.split(".")[0];
-    const documentId =
-      pathId && UUID.test(pathId)
-        ? pathId
-        : hostId && UUID.test(hostId)
-          ? hostId
-          : fallbackDocumentId;
-    const rawHash = parsed.hash.startsWith("#")
-      ? parsed.hash.slice(1)
-      : parsed.hash;
-    const token = new URLSearchParams(rawHash).get("s");
-    if (
-      documentId &&
-      UUID.test(documentId) &&
-      token &&
-      STATE_TOKEN.test(token)
-    ) {
-      return { documentId, token };
-    }
-  } catch {
-    const match = /#?s=([A-Za-z0-9_-]{32,128})/.exec(trimmed);
-    if (match && fallbackDocumentId && UUID.test(fallbackDocumentId)) {
-      return { documentId: fallbackDocumentId, token: match[1] };
-    }
-  }
-  return null;
-}
-
 interface SettingsPageProps {
   section: SettingsSectionId;
   session: SessionResponse | null;
-  selectedDocumentId?: string;
   sidebarCollapsed: boolean;
   isMobile: boolean;
   onToggleSidebar: () => void;
@@ -117,7 +69,6 @@ interface SettingsPageProps {
 export function SettingsPage({
   section,
   session,
-  selectedDocumentId,
   sidebarCollapsed,
   isMobile,
   onToggleSidebar,
@@ -142,8 +93,6 @@ export function SettingsPage({
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [claimInput, setClaimInput] = useState("");
-  const [claimOverwrite, setClaimOverwrite] = useState(false);
 
   useEffect(() => {
     setDisplayNameInput(session?.user?.name ?? "");
@@ -275,27 +224,6 @@ export function SettingsPage({
     },
   });
 
-  const claimMutation = useMutation({
-    mutationFn: (input: {
-      documentId: string;
-      token: string;
-      overwrite: boolean;
-    }) => claimLegacyState(input),
-    onSuccess: async (_, vars) => {
-      setClaimInput("");
-      setClaimOverwrite(false);
-      await queryClient.invalidateQueries({
-        queryKey: documentKeys.states(vars.documentId),
-      });
-      toast.success("Legacy cloud state claimed into your account.");
-    },
-    onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Unable to claim cloud state.",
-      );
-    },
-  });
-
   const handleUpdateDisplayName = (event: FormEvent) => {
     event.preventDefault();
     const trimmed = displayNameInput.trim();
@@ -358,22 +286,6 @@ export function SettingsPage({
     const trimmed = newKeyName.trim();
     if (!trimmed) return;
     createKeyMutation.mutate(trimmed);
-  };
-
-  const handleClaim = (event: FormEvent) => {
-    event.preventDefault();
-    const parsed = parseLegacyLinkOrToken(claimInput, selectedDocumentId);
-    if (!parsed) {
-      toast.error(
-        "Paste a full viewing link with #s=... (or a token while the document is open).",
-      );
-      return;
-    }
-    claimMutation.mutate({
-      documentId: parsed.documentId,
-      token: parsed.token,
-      overwrite: claimOverwrite,
-    });
   };
 
   const handleCopyRevealedKey = async () => {
@@ -482,26 +394,32 @@ export function SettingsPage({
             {section === "billing" ? <BillingTabPanel open /> : null}
 
             {section === "profile" ? (
-              <div className="flex flex-col gap-5">
-                <div className="overflow-hidden rounded-3xl border border-border bg-surface-sub">
-                  <div className="flex items-center justify-between gap-4 p-5">
+              <div className="flex flex-col gap-6">
+                <SettingsCardSection
+                  title="Avatar & identity"
+                  caption="Managed through your sign-in provider."
+                >
+                  <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0">
-                      <h2 className="m-0 text-[15px] font-semibold text-foreground">
-                        Avatar &amp; identity
-                      </h2>
-                      <p className="mt-1 mb-0 text-[12.5px] text-muted-foreground">
-                        Managed through your sign-in provider.
-                      </p>
+                      <div className="truncate text-[13.5px] font-medium text-foreground">
+                        {session?.user?.name || session?.user?.email || "Account"}
+                      </div>
+                      <div className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                        Signed in as{" "}
+                        <span className="font-medium text-secondary">
+                          {session?.user?.email || "—"}
+                        </span>
+                      </div>
                     </div>
                     {session?.user?.image ? (
                       <img
                         src={session.user.image}
                         alt=""
                         referrerPolicy="no-referrer"
-                        className="h-14 w-14 shrink-0 rounded-2xl border border-border object-cover"
+                        className="h-12 w-12 shrink-0 rounded-lg border border-border object-cover"
                       />
                     ) : (
-                      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-primary-border bg-primary-soft text-[16px] font-semibold tracking-tight text-primary-text">
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-[15px] font-semibold tracking-tight text-primary-text">
                         {getInitials(
                           session?.user?.name,
                           session?.user?.email,
@@ -509,72 +427,55 @@ export function SettingsPage({
                       </span>
                     )}
                   </div>
-                  <div className="border-t border-border bg-surface/60 px-5 py-2.5 text-[11.5px] text-muted-foreground">
-                    Signed in as{" "}
-                    <span className="font-medium text-secondary">
-                      {session?.user?.email || "—"}
-                    </span>
-                  </div>
-                </div>
+                </SettingsCardSection>
 
-                <div className="overflow-hidden rounded-3xl border border-border bg-surface-sub">
-                  <form onSubmit={handleUpdateDisplayName}>
-                    <div className="p-5">
-                      <label
-                        htmlFor="profile-name-input"
-                        className="block text-[14.5px] font-semibold text-foreground"
-                      >
-                        Display name
-                      </label>
-                      <p className="mt-1 mb-3.5 text-[12px] text-muted-foreground">
-                        Shown in your sidebar account menu and workspace
-                        activity.
-                      </p>
-                      <Input
-                        id="profile-name-input"
-                        type="text"
-                        maxLength={120}
-                        placeholder="Your name"
-                        value={displayNameInput}
-                        onChange={(e) => setDisplayNameInput(e.target.value)}
-                        disabled={updateProfileMutation.isPending}
-                        className="max-w-md"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-3 border-t border-border bg-surface/60 px-5 py-3">
-                      <span className="text-[11.5px] text-muted-foreground">
-                        Changes apply immediately across your session.
+                <SettingsCardSection
+                  title="Display name"
+                  titleAs="label"
+                  htmlFor="profile-name-input"
+                  caption="Shown in your sidebar account menu and workspace activity. Changes apply immediately across your session."
+                >
+                  <form
+                    onSubmit={handleUpdateDisplayName}
+                    className="flex flex-col gap-2.5 sm:flex-row sm:items-stretch"
+                  >
+                    <Input
+                      id="profile-name-input"
+                      type="text"
+                      maxLength={120}
+                      placeholder="Your name"
+                      value={displayNameInput}
+                      onChange={(e) => setDisplayNameInput(e.target.value)}
+                      disabled={updateProfileMutation.isPending}
+                      className="flex-1"
+                    />
+                    <Button
+                      id="profile-name-save"
+                      type="submit"
+                      variant="primary"
+                      disabled={
+                        updateProfileMutation.isPending ||
+                        !displayNameInput.trim() ||
+                        displayNameInput.trim() ===
+                          (session?.user?.name ?? "").trim()
+                      }
+                      className="shrink-0"
+                    >
+                      <span>
+                        {updateProfileMutation.isPending
+                          ? "Saving…"
+                          : "Save name"}
                       </span>
-                      <Button
-                        id="profile-name-save"
-                        type="submit"
-                        variant="primary"
-                        disabled={
-                          updateProfileMutation.isPending ||
-                          !displayNameInput.trim() ||
-                          displayNameInput.trim() ===
-                            (session?.user?.name ?? "").trim()
-                        }
-                        className="shrink-0"
-                      >
-                        <span>
-                          {updateProfileMutation.isPending
-                            ? "Saving…"
-                            : "Save name"}
-                        </span>
-                      </Button>
-                    </div>
+                    </Button>
                   </form>
-                </div>
+                </SettingsCardSection>
 
-                <div className="overflow-hidden rounded-3xl border border-border bg-surface-sub">
-                  <div className="border-b border-border px-5 py-3.5">
-                    <h2 className="m-0 text-[14px] font-semibold text-foreground">
-                      Account details
-                    </h2>
-                  </div>
+                <SettingsCardSection
+                  title="Account details"
+                  cardClassName="px-5 py-1"
+                >
                   <dl className="m-0 divide-y divide-border/75 text-[13px]">
-                    <div className="flex items-center justify-between gap-4 px-5 py-3.5">
+                    <div className="flex items-center justify-between gap-4 py-3">
                       <dt className="shrink-0 text-muted-foreground">Email</dt>
                       <dd className="m-0 flex min-w-0 items-center justify-end gap-2 font-medium text-foreground">
                         <span className="truncate">
@@ -588,7 +489,7 @@ export function SettingsPage({
                         ) : null}
                       </dd>
                     </div>
-                    <div className="flex items-center justify-between gap-4 px-5 py-3.5">
+                    <div className="flex items-center justify-between gap-4 py-3">
                       <dt className="shrink-0 text-muted-foreground">
                         Active workspace
                       </dt>
@@ -596,14 +497,14 @@ export function SettingsPage({
                         {activeWs?.name ?? "Personal Library"}
                       </dd>
                     </div>
-                    <div className="flex items-center justify-between gap-4 px-5 py-3.5">
+                    <div className="flex items-center justify-between gap-4 py-3">
                       <dt className="shrink-0 text-muted-foreground">Plan</dt>
                       <dd className="m-0 text-right font-medium text-foreground capitalize">
                         {activeWs?.planTier ?? "free"}
                       </dd>
                     </div>
                     {session?.user?.id ? (
-                      <div className="flex items-center justify-between gap-4 px-5 py-3.5">
+                      <div className="flex items-center justify-between gap-4 py-3">
                         <dt className="shrink-0 text-muted-foreground">
                           Account ID
                         </dt>
@@ -636,125 +537,120 @@ export function SettingsPage({
                       </div>
                     ) : null}
                   </dl>
-                </div>
+                </SettingsCardSection>
 
                 {session?.user?.hasPassword !== false ? (
-                  <div
+                  <SettingsCardSection
                     id="profile-password-section"
-                    className="overflow-hidden rounded-3xl border border-border bg-surface-sub"
+                    title={
+                      <>
+                        <Lock
+                          className="h-4 w-4 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <span>Change password</span>
+                      </>
+                    }
+                    action={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowPasswords((prev) => !prev)}
+                        className="h-7 gap-1.5 text-[11.5px] text-muted-foreground hover:text-foreground"
+                      >
+                        {showPasswords ? (
+                          <EyeOff
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>{showPasswords ? "Hide" : "Show"}</span>
+                      </Button>
+                    }
+                    caption="Use at least 8 characters. Updating your password signs out all other active sessions."
                   >
-                    <form onSubmit={handleChangePassword} noValidate>
-                      <div className="p-5">
-                        <div className="flex items-center justify-between gap-2">
-                          <h2 className="m-0 flex items-center gap-2 text-[14.5px] font-semibold text-foreground">
-                            <Lock
-                              className="h-4 w-4 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                            <span>Change password</span>
-                          </h2>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setShowPasswords((prev) => !prev)}
-                            className="h-7 gap-1.5 text-[11.5px] text-muted-foreground hover:text-foreground"
-                          >
-                            {showPasswords ? (
-                              <EyeOff
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                            <span>{showPasswords ? "Hide" : "Show"}</span>
-                          </Button>
-                        </div>
-                        <p className="mt-1 mb-4 text-[12px] leading-relaxed text-muted-foreground">
-                          Use at least 8 characters. Updating your password signs
-                          out all other active sessions.
-                        </p>
-
-                        <div className="flex max-w-md flex-col gap-3">
-                          <div>
-                            <label
-                              htmlFor="current-password-input"
-                              className="mb-1.5 block text-[12px] font-medium text-secondary"
-                            >
-                              Current password
-                            </label>
-                            <Input
-                              id="current-password-input"
-                              type={showPasswords ? "text" : "password"}
-                              autoComplete="current-password"
-                              placeholder="Enter current password"
-                              value={currentPassword}
-                              onChange={(e) => {
-                                setCurrentPassword(e.target.value);
-                                setPasswordError(null);
-                              }}
-                              disabled={changePasswordMutation.isPending}
-                            />
-                          </div>
-
-                          <div>
-                            <label
-                              htmlFor="new-password-input"
-                              className="mb-1.5 block text-[12px] font-medium text-secondary"
-                            >
-                              New password
-                            </label>
-                            <Input
-                              id="new-password-input"
-                              type={showPasswords ? "text" : "password"}
-                              autoComplete="new-password"
-                              placeholder="At least 8 characters"
-                              value={newPassword}
-                              onChange={(e) => {
-                                setNewPassword(e.target.value);
-                                setPasswordError(null);
-                              }}
-                              disabled={changePasswordMutation.isPending}
-                            />
-                          </div>
-
-                          <div>
-                            <label
-                              htmlFor="confirm-password-input"
-                              className="mb-1.5 block text-[12px] font-medium text-secondary"
-                            >
-                              Confirm new password
-                            </label>
-                            <Input
-                              id="confirm-password-input"
-                              type={showPasswords ? "text" : "password"}
-                              autoComplete="new-password"
-                              placeholder="Re-enter new password"
-                              value={confirmNewPassword}
-                              onChange={(e) => {
-                                setConfirmNewPassword(e.target.value);
-                                setPasswordError(null);
-                              }}
-                              disabled={changePasswordMutation.isPending}
-                            />
-                          </div>
-
-                          {passwordError ? (
-                            <div
-                              id="profile-password-error"
-                              role="alert"
-                              className="rounded-lg border border-destructive-border bg-destructive-bg px-3 py-2 text-[12px] text-destructive"
-                            >
-                              {passwordError}
-                            </div>
-                          ) : null}
-                        </div>
+                    <form
+                      onSubmit={handleChangePassword}
+                      noValidate
+                      className="flex flex-col gap-3"
+                    >
+                      <div>
+                        <label
+                          htmlFor="current-password-input"
+                          className="mb-1.5 block text-[12px] font-medium text-secondary"
+                        >
+                          Current password
+                        </label>
+                        <Input
+                          id="current-password-input"
+                          type={showPasswords ? "text" : "password"}
+                          autoComplete="current-password"
+                          placeholder="Enter current password"
+                          value={currentPassword}
+                          onChange={(e) => {
+                            setCurrentPassword(e.target.value);
+                            setPasswordError(null);
+                          }}
+                          disabled={changePasswordMutation.isPending}
+                        />
                       </div>
-                      <div className="flex items-center justify-between gap-3 border-t border-border bg-surface/60 px-5 py-3">
-                        <span className="text-[11.5px] text-muted-foreground">
-                          Other devices will need to sign in again.
-                        </span>
+
+                      <div>
+                        <label
+                          htmlFor="new-password-input"
+                          className="mb-1.5 block text-[12px] font-medium text-secondary"
+                        >
+                          New password
+                        </label>
+                        <Input
+                          id="new-password-input"
+                          type={showPasswords ? "text" : "password"}
+                          autoComplete="new-password"
+                          placeholder="At least 8 characters"
+                          value={newPassword}
+                          onChange={(e) => {
+                            setNewPassword(e.target.value);
+                            setPasswordError(null);
+                          }}
+                          disabled={changePasswordMutation.isPending}
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="confirm-password-input"
+                          className="mb-1.5 block text-[12px] font-medium text-secondary"
+                        >
+                          Confirm new password
+                        </label>
+                        <Input
+                          id="confirm-password-input"
+                          type={showPasswords ? "text" : "password"}
+                          autoComplete="new-password"
+                          placeholder="Re-enter new password"
+                          value={confirmNewPassword}
+                          onChange={(e) => {
+                            setConfirmNewPassword(e.target.value);
+                            setPasswordError(null);
+                          }}
+                          disabled={changePasswordMutation.isPending}
+                        />
+                      </div>
+
+                      {passwordError ? (
+                        <div
+                          id="profile-password-error"
+                          role="alert"
+                          className="rounded-lg border border-destructive-border bg-destructive-bg px-3 py-2 text-[12px] text-destructive"
+                        >
+                          {passwordError}
+                        </div>
+                      ) : null}
+
+                      <div className="flex justify-end pt-1">
                         <Button
                           id="change-password-submit"
                           type="submit"
@@ -765,7 +661,6 @@ export function SettingsPage({
                             !confirmNewPassword ||
                             !currentPassword
                           }
-                          className="shrink-0"
                         >
                           <span>
                             {changePasswordMutation.isPending
@@ -775,32 +670,31 @@ export function SettingsPage({
                         </Button>
                       </div>
                     </form>
-                  </div>
+                  </SettingsCardSection>
                 ) : null}
 
-                <div
+                <SettingsCardSection
                   id="delete-account-section"
-                  className="flex flex-col gap-3 rounded-3xl border border-destructive-border bg-surface-sub p-5 sm:flex-row sm:items-center sm:justify-between"
+                  title="Delete account"
+                  titleClassName="text-destructive"
+                  cardClassName="border-destructive-border"
                 >
-                  <div className="min-w-0">
-                    <h2 className="m-0 text-[14.5px] font-semibold text-destructive">
-                      Delete account
-                    </h2>
-                    <p className="mt-1 mb-0 text-[12.5px] leading-relaxed text-secondary">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="m-0 text-[12.5px] leading-relaxed text-secondary">
                       Permanently delete your account and all of your data.
                     </p>
+                    <Button
+                      id="open-delete-account-btn"
+                      type="button"
+                      variant="destructive"
+                      onClick={() => handleDeleteDialogOpenChange(true)}
+                      className="shrink-0 self-start sm:self-center"
+                    >
+                      <Trash className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Delete account</span>
+                    </Button>
                   </div>
-                  <Button
-                    id="open-delete-account-btn"
-                    type="button"
-                    variant="destructive"
-                    onClick={() => handleDeleteDialogOpenChange(true)}
-                    className="shrink-0 self-start sm:self-center"
-                  >
-                    <Trash className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Delete account</span>
-                  </Button>
-                </div>
+                </SettingsCardSection>
 
                 <Dialog
                   id="delete-account-dialog"
@@ -936,18 +830,22 @@ export function SettingsPage({
             ) : null}
 
             {section === "workspace" ? (
-              <div className="flex flex-col gap-5">
-                <div className="overflow-hidden rounded-3xl border border-border bg-surface-sub">
-                  <div className="border-b border-border px-5 py-4">
-                    <h2 className="m-0 text-[14.5px] font-semibold text-foreground">
-                      Your workspaces
-                    </h2>
-                    <p className="mt-1 mb-0 text-[12px] text-muted-foreground">
-                      Select a workspace to switch your active library and
-                      billing context.
-                    </p>
-                  </div>
-                  <div className="flex flex-col gap-2 p-4">
+              <div className="flex flex-col gap-6">
+                <SettingsCardSection
+                  title="Your workspaces"
+                  action={
+                    (session?.workspaces?.length ?? 0) > 0 ? (
+                      <span className="inline-flex items-center rounded-full border border-border bg-surface-sub px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        {session?.workspaces?.length}{" "}
+                        {session?.workspaces?.length === 1
+                          ? "workspace"
+                          : "workspaces"}
+                      </span>
+                    ) : null
+                  }
+                  caption="Select a workspace to switch your active library and billing context."
+                >
+                  <div className="flex flex-col gap-2">
                     {(session?.workspaces ?? []).map((ws) => {
                       const isActive = ws.id === activeWs?.id;
                       return (
@@ -989,77 +887,7 @@ export function SettingsPage({
                       );
                     })}
                   </div>
-                </div>
-
-                <details
-                  id="legacy-claim-section"
-                  className="group overflow-hidden rounded-3xl border border-border bg-surface-sub"
-                >
-                  <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3.5 text-[12.5px] font-semibold text-secondary transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
-                    <ChevronRight
-                      className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90"
-                      aria-hidden="true"
-                    />
-                    <span>Advanced · Claim legacy #s= link</span>
-                  </summary>
-                  <form
-                    onSubmit={handleClaim}
-                    className="flex flex-col gap-3 border-t border-border bg-background/60 p-5"
-                  >
-                    <p className="m-0 text-[12px] leading-[1.5] text-secondary">
-                      Paste a legacy sync link (containing{" "}
-                      <code className="font-mono text-[11.5px]">#s=...</code>)
-                      to transfer its saved progress into your signed-in account
-                      and revoke the anonymous share token.
-                    </p>
-                    <div>
-                      <label
-                        htmlFor="claim-link-input"
-                        className="mb-1.5 block text-[12px] font-medium text-secondary"
-                      >
-                        Legacy sync URL or token
-                      </label>
-                      <Input
-                        id="claim-link-input"
-                        type="text"
-                        placeholder="https://content.mybonsai.space/d/...#s=..."
-                        value={claimInput}
-                        onChange={(e) => setClaimInput(e.target.value)}
-                        disabled={claimMutation.isPending}
-                      />
-                    </div>
-                    <label className="flex cursor-pointer items-center gap-2 text-[12px] text-secondary">
-                      <input
-                        type="checkbox"
-                        checked={claimOverwrite}
-                        onChange={(e) => setClaimOverwrite(e.target.checked)}
-                        disabled={claimMutation.isPending}
-                      />
-                      <span>
-                        Overwrite existing account state if one already exists
-                      </span>
-                    </label>
-                    <div className="flex justify-end pt-1">
-                      <Button
-                        id="claim-link-submit"
-                        type="submit"
-                        variant="primary"
-                        disabled={claimMutation.isPending || !claimInput.trim()}
-                      >
-                        <Link2
-                          className="h-3.5 w-3.5"
-                          trigger="parent"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {claimMutation.isPending
-                            ? "Claiming…"
-                            : "Claim into account"}
-                        </span>
-                      </Button>
-                    </div>
-                  </form>
-                </details>
+                </SettingsCardSection>
               </div>
             ) : null}
 

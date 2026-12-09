@@ -4,6 +4,7 @@ import { CreditCard, ShieldCheck, Sparkles, Zap } from "kubai-icons-react";
 import { Check, ExternalLink, Minus } from "kubai-icons-react/line";
 import { toast } from "sonner";
 import type { CheckoutPlanId } from "../../../../../packages/contracts/src/index";
+import { SettingsCardSection } from "@/components/settings-card";
 import { Button } from "@/components/ui/button";
 import {
   createBillingCheckout,
@@ -513,88 +514,83 @@ export function BillingTabPanel({ open }: { open: boolean }) {
     >
       {/* Sticky Left Usage Card (Vercel-style) */}
       <aside className="w-full shrink-0 lg:sticky lg:top-6 lg:w-[276px]">
-        <div className="overflow-hidden rounded-3xl border border-border bg-surface-sub">
-          {isLoading ? (
-            <>
-              <div className="flex flex-col gap-2 border-b border-border px-4 py-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="skeleton-block h-4 w-32 rounded-md" />
-                  <div className="skeleton-block h-4 w-12 rounded-full" />
-                </div>
-                <div className="skeleton-block h-3 w-44 rounded-md" />
-              </div>
-              <div
-                data-testid="billing-usage-meters"
-                className="flex flex-col gap-2.5 px-4 py-3"
+        <SettingsCardSection
+          title={
+            <span className="truncate">
+              {data ? data.workspaceName : "Workspace usage"}
+            </span>
+          }
+          action={
+            data ? (
+              <span
+                data-testid="billing-current-tier"
+                className={cn(
+                  "shrink-0 rounded-full border px-2 py-0.5 text-[10px] leading-none font-semibold uppercase tracking-wider",
+                  isPaid
+                    ? "border-primary-border bg-primary-soft text-primary-text"
+                    : "border-border-strong bg-surface text-secondary",
+                )}
               >
-                {Array.from({ length: 4 }).map((_, index) => (
-                  <div key={index} className="skeleton-block h-6 rounded-md" />
-                ))}
-              </div>
-            </>
+                {data.planTier}
+              </span>
+            ) : null
+          }
+          caption={
+            data ? (
+              subscription ? (
+                isSemesterPass ? (
+                  <>
+                    Semester Pass · Until{" "}
+                    <strong className="font-medium text-foreground">
+                      {formatDate(subscription.currentPeriodEnd)}
+                    </strong>
+                  </>
+                ) : subscription.cancelAtPeriodEnd ? (
+                  <>
+                    Cancels{" "}
+                    <strong className="font-medium text-foreground">
+                      {formatDate(subscription.currentPeriodEnd)}
+                    </strong>
+                  </>
+                ) : (
+                  <>
+                    {subscription.billingCycle === "annual"
+                      ? "Annual"
+                      : "Monthly"}{" "}
+                    · Renews{" "}
+                    <strong className="font-medium text-foreground">
+                      {formatDate(subscription.currentPeriodEnd)}
+                    </strong>
+                  </>
+                )
+              ) : isPaid ? (
+                "Active paid plan"
+              ) : (
+                "Workspace usage"
+              )
+            ) : undefined
+          }
+        >
+          {isLoading ? (
+            <div
+              data-testid="billing-usage-meters"
+              className="flex flex-col gap-2.5"
+            >
+              {Array.from({ length: 4 }).map((_, index) => (
+                <div key={index} className="skeleton-block h-6 rounded-md" />
+              ))}
+            </div>
           ) : billingQuery.error && !data ? (
-            <p className="m-0 p-4 text-center text-[12.5px] text-destructive">
+            <p className="m-0 text-center text-[12.5px] text-destructive">
               {billingQuery.error instanceof Error
                 ? billingQuery.error.message
                 : "Unable to load billing status."}
             </p>
           ) : data && entitlements && usage ? (
-            <>
-              <div className="border-b border-border px-4 py-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[13.5px] font-semibold text-foreground">
-                    {data.workspaceName}
-                  </span>
-                  <span
-                    data-testid="billing-current-tier"
-                    className={cn(
-                      "shrink-0 rounded-full border px-2 py-0.5 text-[10px] leading-none font-semibold uppercase tracking-wider",
-                      isPaid
-                        ? "border-primary-border bg-primary-soft text-primary-text"
-                        : "border-border-strong bg-surface text-secondary",
-                    )}
-                  >
-                    {data.planTier}
-                  </span>
-                </div>
-                <p className="mt-1 mb-0 text-[11.5px] leading-snug text-muted-foreground">
-                  {subscription ? (
-                    isSemesterPass ? (
-                      <>
-                        Semester Pass · Until{" "}
-                        <strong className="font-medium text-foreground">
-                          {formatDate(subscription.currentPeriodEnd)}
-                        </strong>
-                      </>
-                    ) : subscription.cancelAtPeriodEnd ? (
-                      <>
-                        Cancels{" "}
-                        <strong className="font-medium text-foreground">
-                          {formatDate(subscription.currentPeriodEnd)}
-                        </strong>
-                      </>
-                    ) : (
-                      <>
-                        {subscription.billingCycle === "annual"
-                          ? "Annual"
-                          : "Monthly"}{" "}
-                        · Renews{" "}
-                        <strong className="font-medium text-foreground">
-                          {formatDate(subscription.currentPeriodEnd)}
-                        </strong>
-                      </>
-                    )
-                  ) : isPaid ? (
-                    "Active paid plan"
-                  ) : (
-                    "Workspace usage"
-                  )}
-                </p>
-              </div>
-
+            <div className="flex flex-col gap-3">
               <div
                 data-testid="billing-usage-meters"
-                className="divide-y divide-border/60 px-4 py-1.5"
+                className="-my-1.5 divide-y divide-border/60"
               >
                 <UsageMeter
                   label="Documents"
@@ -632,7 +628,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
               </div>
 
               {hasStripeCustomer && data.canManageBilling && !isSemesterPass ? (
-                <div className="border-t border-border p-3">
+                <div className="border-t border-border pt-3">
                   <Button
                     id="manage-billing-btn"
                     type="button"
@@ -644,7 +640,11 @@ export function BillingTabPanel({ open }: { open: boolean }) {
                     onClick={() => portalMutation.mutate()}
                     className="w-full justify-center"
                   >
-                    <CreditCard className="h-4 w-4" trigger="parent" aria-hidden="true" />
+                    <CreditCard
+                      className="h-4 w-4"
+                      trigger="parent"
+                      aria-hidden="true"
+                    />
                     <span>
                       {portalMutation.isPending ? "Opening…" : "Manage billing"}
                     </span>
@@ -655,9 +655,9 @@ export function BillingTabPanel({ open }: { open: boolean }) {
                   </Button>
                 </div>
               ) : null}
-            </>
+            </div>
           ) : null}
-        </div>
+        </SettingsCardSection>
       </aside>
 
       {/* Right Column: Plans & Comparison */}
@@ -887,16 +887,15 @@ export function BillingTabPanel({ open }: { open: boolean }) {
         </div>
 
         {/* Detailed Feature Comparison Matrix */}
-        <div className="overflow-hidden rounded-3xl border border-border bg-background/65">
-          <div className="flex items-center justify-between border-b border-border bg-surface-sub px-4 py-2.5">
-            <span className="text-[12px] font-semibold text-foreground">
-              Compare plans
-            </span>
-            <span className="text-[11px] text-muted-foreground">
+        <SettingsCardSection
+          title="Compare plans"
+          action={
+            <span className="text-[11.5px] text-muted-foreground">
               Side-by-side limits &amp; study tools
             </span>
-          </div>
-
+          }
+          cardClassName="p-0"
+        >
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left">
               <thead>
@@ -942,7 +941,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
               </tbody>
             </table>
           </div>
-        </div>
+        </SettingsCardSection>
 
         {/* Trust & Legal Footer */}
         <div className="flex flex-col items-center gap-2 text-center text-[11px] text-muted-foreground">
