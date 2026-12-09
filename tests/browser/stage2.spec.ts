@@ -182,8 +182,9 @@ test("Stage 2 UI: API key lifecycle and legacy #s= link claim into account", asy
     await page.locator("#account-menu-trigger").click();
     await page.getByRole("menuitem", { name: "Settings" }).click();
     await expect(page.locator("#settings-page")).toBeVisible();
-    await page.locator("#settings-nav-api-keys").click();
+    await page.locator("#settings-nav-integrations").click();
 
+    await page.locator("#open-new-token-btn").click();
     await page.locator("#new-api-key-name").fill("Playwright CLI Key");
     await page.locator("#create-api-key-submit").click();
     await expect(page.locator("#revealed-api-key")).toBeVisible();

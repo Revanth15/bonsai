@@ -513,7 +513,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
     >
       {/* Sticky Left Usage Card (Vercel-style) */}
       <aside className="w-full shrink-0 lg:sticky lg:top-6 lg:w-[276px]">
-        <div className="overflow-hidden rounded-xl border border-border bg-surface-sub">
+        <div className="overflow-hidden rounded-3xl border border-border bg-surface-sub">
           {isLoading ? (
             <>
               <div className="flex flex-col gap-2 border-b border-border px-4 py-3.5">
@@ -672,7 +672,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
         {/* Side-by-Side Plan Cards: Free vs Bloom */}
         <div className="grid grid-cols-1 items-stretch gap-3.5 md:grid-cols-2">
           {/* Free Plan Card */}
-          <div className="flex flex-col rounded-2xl border border-border bg-background/75 p-5">
+          <div className="flex flex-col rounded-3xl border border-border bg-background/75 p-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="m-0 text-[16px] font-semibold tracking-tight text-foreground">
                 Free
@@ -744,7 +744,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
           {/* Bloom Plan Card (Recommended Hero) */}
           <div
             data-testid="bloom-upgrade-card"
-            className="billing-hero-card relative flex flex-col rounded-2xl border p-5"
+            className="billing-hero-card relative flex flex-col rounded-3xl border p-4"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
@@ -887,7 +887,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
         </div>
 
         {/* Detailed Feature Comparison Matrix */}
-        <div className="overflow-hidden rounded-2xl border border-border bg-background/65">
+        <div className="overflow-hidden rounded-3xl border border-border bg-background/65">
           <div className="flex items-center justify-between border-b border-border bg-surface-sub px-4 py-2.5">
             <span className="text-[12px] font-semibold text-foreground">
               Compare plans

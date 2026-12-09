@@ -462,7 +462,9 @@ export function AccountMenu({
 
               <a
                 id={activeIdPrefix ? "account-support-link" : undefined}
-                href={supportHref}
+                href="https://bonsai.userjot.com/"
+                target="_blank"
+                rel="noopener noreferrer"
                 role="menuitem"
                 onClick={() => setMenuOpen(false)}
                 className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground no-underline transition-colors hover:bg-surface-hover"
@@ -628,6 +630,15 @@ export function AccountMenu({
                     className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
                   >
                     Refunds
+                  </a>
+                  <a
+                    href="https://bonsai.userjot.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setInfoPopoverOpen(false)}
+                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
+                  >
+                    Feedback
                   </a>
                   <a
                     href={supportHref}

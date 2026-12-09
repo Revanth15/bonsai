@@ -1,7 +1,6 @@
 import {
   Building2,
   CircleDollarSign,
-  KeyRound,
   Plug,
   User,
   type LucideIcon,
@@ -13,7 +12,6 @@ export type SettingsSectionId =
   | "profile"
   | "billing"
   | "workspace"
-  | "api-keys"
   | "integrations";
 
 export interface SettingsNavItem {
@@ -83,22 +81,24 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
         keywords: ["organization", "team", "switch", "legacy", "claim"],
       },
       {
-        id: "api-keys",
-        label: "API keys",
-        title: "API keys",
-        description:
-          "Create and revoke bearer tokens for the CLI and agent skills.",
-        icon: KeyRound,
-        keywords: ["token", "cli", "bearer", "secret", "auth"],
-      },
-      {
         id: "integrations",
-        label: "MCP & CLI",
-        title: "MCP & CLI",
+        label: "MCP & API",
+        title: "MCP & API",
         description:
-          "Connect Claude, ChatGPT, or CLI tools and manage OAuth 2.1 connections.",
+          "Connect AI tools over MCP, manage connected apps, and create workspace API tokens.",
         icon: Plug,
-        keywords: ["oauth", "claude", "chatgpt", "mcp", "skill", "cli"],
+        keywords: [
+          "oauth",
+          "claude",
+          "chatgpt",
+          "mcp",
+          "skill",
+          "cli",
+          "token",
+          "api",
+          "key",
+          "bearer",
+        ],
       },
     ],
   },

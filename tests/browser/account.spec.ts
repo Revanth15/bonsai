@@ -42,7 +42,7 @@ test("BON-6 E2E: Support link, edit display name, change password, and permanent
   await expect(supportLink).toContainText("Support & feedback");
   await expect(supportLink).toHaveAttribute(
     "href",
-    /^mailto:support@mybonsai\.space\?/,
+    "https://bonsai.userjot.com/",
   );
 
   await page.getByRole("menuitem", { name: "Settings" }).click();

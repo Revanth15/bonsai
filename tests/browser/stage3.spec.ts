@@ -539,7 +539,8 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   // 7. Create an API key via Account Settings and verify the Public Python CLI skill end-to-end!
   await page.locator("#account-menu-trigger").click();
   await page.getByRole("menuitem", { name: "Settings" }).click();
-  await page.getByRole("tab", { name: "API keys" }).click();
+  await page.getByRole("tab", { name: "MCP & API" }).click();
+  await page.locator("#open-new-token-btn").click();
   await page.locator("#new-api-key-name").fill("Stage3 CLI");
   await page.locator("#create-api-key-submit").click();
   const revealedKey = (
