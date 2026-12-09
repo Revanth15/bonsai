@@ -33,18 +33,18 @@ const SCENARIOS: ReadonlyArray<ChatScenario> = [
       "Check my Organic Chem mistake bank and build a 10-question timed quiz on carbocation rearrangements.",
     tools: [
       {
-        name: "bonsai.get_mistake_bank",
-        args: 'space="organic-chem"',
+        name: "bonsai.get_missed_questions",
+        args: 'subject="Organic Chem"',
         result: "3 weak topics · hydride shifts (42%), E1 vs Sₙ1 (58%)",
       },
       {
-        name: "bonsai.read_pdf_highlights",
-        args: 'doc="Lecture_07_Substitution.pdf"',
+        name: "bonsai.list_file_annotations",
+        args: 'spaceName="Organic Chem"',
         result: "Loaded 5 highlights & 2 handwritten margin notes",
       },
       {
-        name: "bonsai.save_quiz",
-        args: 'title="Carbocation Rearrangements Drill", count=10, timed=true',
+        name: "bonsai.create_quiz",
+        args: 'title="Carbocation Rearrangements Drill", subject="Organic Chem", items=[10]',
         result: "Saved to Organic Chem · ready to practice",
       },
     ],
@@ -60,13 +60,13 @@ const SCENARIOS: ReadonlyArray<ChatScenario> = [
       "Turn my Lecture 09 highlights into flashcards and tell me what's due today.",
     tools: [
       {
-        name: "bonsai.get_review_due",
-        args: 'space="linear-algebra"',
+        name: "bonsai.get_due_cards",
+        args: 'subject="Linear Algebra"',
         result: "11 cards due today · 2 tricky concepts",
       },
       {
-        name: "bonsai.save_flashcards",
-        args: 'deck="Spectral Theorem", cards=8',
+        name: "bonsai.create_deck",
+        args: 'title="Spectral Theorem", subject="Linear Algebra", cards=[8]',
         result: "8 cards added to Linear Algebra",
       },
     ],

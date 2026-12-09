@@ -2,6 +2,7 @@ import type {
   DocumentKind,
   DocumentVisibility,
 } from "../../contracts/src/index";
+import { collectAttemptAttachmentsStorage } from "./attempts";
 import type { D1Queryable } from "./session";
 
 export interface DocumentRow {
@@ -818,7 +819,26 @@ export async function deleteDocumentRow(
     addKeyWithCompanion(v.r2_key);
     versionBytes += v.size_bytes;
   }
-  const freedBytes = versionBytes > 0 ? versionBytes : existing.size_bytes;
+  let attachmentBytes = 0;
+  if (existing.kind === "quiz") {
+    const attemptRows = (
+      await db
+        .prepare(
+          "SELECT attachments_json FROM quiz_attempts WHERE workspace_id = ? AND document_id = ? AND attachments_json != '{}'",
+        )
+        .bind(workspaceId, documentId)
+        .all<{ attachments_json: string }>()
+    ).results;
+    for (const row of attemptRows) {
+      const collected = collectAttemptAttachmentsStorage(row.attachments_json);
+      for (const key of collected.r2Keys) {
+        r2Keys.add(key);
+      }
+      attachmentBytes += collected.totalBytes;
+    }
+  }
+  const freedBytes =
+    (versionBytes > 0 ? versionBytes : existing.size_bytes) + attachmentBytes;
 
   const deleted = await db
     .prepare(

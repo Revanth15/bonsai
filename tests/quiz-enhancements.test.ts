@@ -288,4 +288,171 @@ describe("Quiz Confidence Tags & Handwritten Work Photos", () => {
     expect(imageBlock?.mimeType).toBe("image/png");
     expect(imageBlock?.data).toBeTruthy();
   });
+
+  it("enforces workspace storage quota on handwritten photo uploads and reclaims bytes on photo or quiz delete", async () => {
+    const { cookie } = await signUpUser("handwritten-quota@example.com");
+
+    // Helper to read workspace id & storageUsedBytes from /v1/workspace
+    const getWorkspace = async () => {
+      const res = await mgmtFetch("/v1/workspace", {
+        headers: { Cookie: cookie },
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        id: string;
+        storageUsedBytes: number;
+      };
+    };
+
+    const initialWs = await getWorkspace();
+    const workspaceId = initialWs.id;
+    expect(initialWs.storageUsedBytes).toBe(0);
+
+    // 1. Create a quiz and start an attempt
+    const createRes = await mgmtFetch("/v1/quizzes", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookie,
+        Origin: origin,
+      },
+      body: JSON.stringify({
+        subject: "Physics",
+        quiz: {
+          schemaVersion: 1,
+          kind: "quiz",
+          title: "Quota Photo Quiz",
+          items: [
+            {
+              id: "q1",
+              type: "free_response",
+              prompt: "Show your derivation.",
+              points: 4,
+              solution: {
+                modelAnswer: "Steps.",
+                rubric: [{ criterion: "Clear steps", points: 4 }],
+              },
+            },
+          ],
+        },
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      document: { id: string; version: number; sizeBytes: number };
+    };
+    const quizId = created.document.id;
+    const afterQuizWs = await getWorkspace();
+    const quizStorageBytes = afterQuizWs.storageUsedBytes;
+    expect(quizStorageBytes).toBeGreaterThan(0);
+
+    const startRes = await mgmtFetch(`/v1/quizzes/${quizId}/attempts`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookie,
+        Origin: origin,
+      },
+      body: JSON.stringify({ mode: "practice" }),
+    });
+    expect(startRes.status).toBe(201);
+    const started = (await startRes.json()) as QuizAttemptDetail;
+
+    // 2. Upload a handwritten photo -> storage_used_bytes increases by TINY_PNG.byteLength
+    const uploadPhoto = async (bytes: Uint8Array, name = "work.png") => {
+      const form = new FormData();
+      form.set("questionId", "q1");
+      form.set("file", new File([bytes], name, { type: "image/png" }));
+      return mgmtFetch(`/v1/attempts/${started.id}/attachments`, {
+        method: "POST",
+        headers: { Cookie: cookie, Origin: origin },
+        body: form,
+      });
+    };
+
+    const upload1Res = await uploadPhoto(TINY_PNG, "work-1.png");
+    expect(upload1Res.status).toBe(201);
+    const upload1 = (await upload1Res.json()) as {
+      attachment: { id: string; sizeBytes: number };
+    };
+    expect(upload1.attachment.sizeBytes).toBe(TINY_PNG.byteLength);
+
+    const afterUpload1 = await getWorkspace();
+    expect(afterUpload1.storageUsedBytes).toBe(
+      quizStorageBytes + TINY_PNG.byteLength,
+    );
+
+    // 3. Delete the photo -> storage_used_bytes drops back to quizStorageBytes
+    const deletePhotoRes = await mgmtFetch(
+      `/v1/attempts/${started.id}/attachments/${upload1.attachment.id}`,
+      {
+        method: "DELETE",
+        headers: { Cookie: cookie, Origin: origin },
+      },
+    );
+    expect(deletePhotoRes.status).toBe(200);
+    const afterDelete1 = await getWorkspace();
+    expect(afterDelete1.storageUsedBytes).toBe(quizStorageBytes);
+
+    // 4. Fill workspace storage to near the 25 MiB Free cap and verify upload is blocked
+    const freeCapBytes = 25 * 1024 * 1024;
+    const nearCap = freeCapBytes - 10;
+    await bindings.DB.prepare(
+      "UPDATE workspaces SET storage_used_bytes = ? WHERE id = ?",
+    )
+      .bind(nearCap, workspaceId)
+      .run();
+
+    const blockedRes = await uploadPhoto(TINY_PNG, "over-quota.png");
+    expect(blockedRes.status).toBe(403);
+    const blockedBody = (await blockedRes.json()) as {
+      error: { code: string };
+    };
+    expect(blockedBody.error.code).toBe("STORAGE_QUOTA_EXCEEDED");
+
+    // Verify storage_used_bytes was not incremented and no R2 blob was left behind
+    const afterBlocked = await getWorkspace();
+    expect(afterBlocked.storageUsedBytes).toBe(nearCap);
+    const r2Before = await bindings.CONTENT_BUCKET.list({
+      prefix: `w/${workspaceId}/a/${started.id}/`,
+    });
+    expect(r2Before.objects).toHaveLength(0);
+
+    // 5. Restore accurate storage_used_bytes, upload a photo, then delete the quiz ->
+    //    both quiz bytes and photo bytes are reclaimed and R2 photo blob is deleted.
+    await bindings.DB.prepare(
+      "UPDATE workspaces SET storage_used_bytes = ? WHERE id = ?",
+    )
+      .bind(quizStorageBytes, workspaceId)
+      .run();
+
+    const upload2Res = await uploadPhoto(TINY_PNG, "work-2.png");
+    expect(upload2Res.status).toBe(201);
+    const afterUpload2 = await getWorkspace();
+    expect(afterUpload2.storageUsedBytes).toBe(
+      quizStorageBytes + TINY_PNG.byteLength,
+    );
+
+    const r2WithPhoto = await bindings.CONTENT_BUCKET.list({
+      prefix: `w/${workspaceId}/a/${started.id}/`,
+    });
+    expect(r2WithPhoto.objects).toHaveLength(1);
+
+    const deleteQuizRes = await mgmtFetch(`/v1/documents/${quizId}`, {
+      method: "DELETE",
+      headers: {
+        Cookie: cookie,
+        Origin: origin,
+        "If-Match": `"${created.document.version}"`,
+      },
+    });
+    expect(deleteQuizRes.status).toBe(204);
+
+    const afterQuizDelete = await getWorkspace();
+    expect(afterQuizDelete.storageUsedBytes).toBe(0);
+    const r2AfterQuizDelete = await bindings.CONTENT_BUCKET.list({
+      prefix: `w/${workspaceId}/a/${started.id}/`,
+    });
+    expect(r2AfterQuizDelete.objects).toHaveLength(0);
+  });
 });

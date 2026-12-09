@@ -27,7 +27,10 @@ import { checkStateData, checksum } from "../../contracts/src/http";
 import * as store from "../../storage/src/index";
 import { assertPermission, hasPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
-import { assertFeatureEnabled } from "./entitlements";
+import {
+  assertFeatureEnabled,
+  assertStorageWithinQuota,
+} from "./entitlements";
 import { gradeQuizAttempt } from "./quiz-grader";
 import { loadPinnedQuizVersion } from "./quizzes";
 import { validatePositiveVersion, validateUuid } from "./validation";
@@ -920,6 +923,17 @@ export async function uploadAttemptWorkAttachment(
     );
   }
 
+  if (ctx.entitlements.enforceQuotas) {
+    const workspace = await store.getWorkspace(ctx.db, ctx.actor.workspaceId);
+    if (workspace) {
+      assertStorageWithinQuota(
+        workspace.storage_used_bytes,
+        input.bytes.byteLength,
+        ctx.entitlements,
+      );
+    }
+  }
+
   const attachmentId = generateAttemptAttachmentId();
   const r2Key = attemptAttachmentKey(
     ctx.actor.workspaceId,
@@ -953,13 +967,19 @@ export async function uploadAttemptWorkAttachment(
   };
 
   map[questionId] = [...existingForQ, stored];
-  const updated = await store.updateQuizAttemptAttachments(ctx.db, {
-    workspaceId: ctx.actor.workspaceId,
-    attemptId,
-    userId,
-    attachmentsJson: JSON.stringify(map),
-    now,
-  });
+  let updated: store.QuizAttemptRow | null;
+  try {
+    updated = await store.updateQuizAttemptAttachments(ctx.db, {
+      workspaceId: ctx.actor.workspaceId,
+      attemptId,
+      userId,
+      attachmentsJson: JSON.stringify(map),
+      now,
+    });
+  } catch (err) {
+    await store.deleteBlobs(ctx.bucket, [r2Key]).catch(() => undefined);
+    throw err;
+  }
   if (!updated) {
     await store.deleteBlobs(ctx.bucket, [r2Key]).catch(() => undefined);
     throw new ApiError(
@@ -968,6 +988,13 @@ export async function uploadAttemptWorkAttachment(
       "Cannot upload photos after an attempt has been submitted.",
     );
   }
+
+  await store.adjustWorkspaceStorageBytes(
+    ctx.db,
+    ctx.actor.workspaceId,
+    input.bytes.byteLength,
+    now,
+  );
 
   return {
     attachment: toPublicAttachment(attemptId, stored),
@@ -1061,13 +1088,29 @@ export async function deleteAttemptWorkAttachment(
     throw new ApiError(404, "NOT_FOUND", "Attachment not found.");
   }
 
-  await store.updateQuizAttemptAttachments(ctx.db, {
+  const now = currentTimestamp(ctx);
+  const updated = await store.updateQuizAttemptAttachments(ctx.db, {
     workspaceId: ctx.actor.workspaceId,
     attemptId,
     userId,
     attachmentsJson: JSON.stringify(map),
-    now: currentTimestamp(ctx),
+    now,
   });
+  if (!updated) {
+    throw new ApiError(
+      409,
+      "ATTEMPT_ALREADY_SUBMITTED",
+      "Cannot remove photos after an attempt has been submitted.",
+    );
+  }
+  if (removed.sizeBytes > 0) {
+    await store.adjustWorkspaceStorageBytes(
+      ctx.db,
+      ctx.actor.workspaceId,
+      -removed.sizeBytes,
+      now,
+    );
+  }
   if (ctx.bucket) {
     await store.deleteBlobs(ctx.bucket, [removed.r2Key]).catch(() => undefined);
   }

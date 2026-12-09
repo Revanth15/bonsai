@@ -1,4 +1,5 @@
 import type { PlanTier, WorkspaceType } from "../../contracts/src/index";
+import { collectAttemptAttachmentsStorage } from "./attempts";
 import type { D1Queryable } from "./session";
 
 export interface WorkspaceRow {
@@ -71,6 +72,21 @@ export async function recalculateWorkspaceStorageBytes(
   workspaceId: string,
   now: string,
 ) {
+  const attemptRows = (
+    await db
+      .prepare(
+        "SELECT attachments_json FROM quiz_attempts WHERE workspace_id = ? AND attachments_json != '{}'",
+      )
+      .bind(workspaceId)
+      .all<{ attachments_json: string }>()
+  ).results;
+  let attachmentBytes = 0;
+  for (const row of attemptRows) {
+    attachmentBytes += collectAttemptAttachmentsStorage(
+      row.attachments_json,
+    ).totalBytes;
+  }
+
   await db
     .prepare(
       `UPDATE workspaces
@@ -80,11 +96,11 @@ export async function recalculateWorkspaceStorageBytes(
        ) + COALESCE(
          (SELECT SUM(size_bytes) FROM documents WHERE workspace_id = ? AND r2_key IS NULL),
          0
-       ),
+       ) + ?,
        updated_at = ?
        WHERE id = ?`,
     )
-    .bind(workspaceId, workspaceId, now, workspaceId)
+    .bind(workspaceId, workspaceId, attachmentBytes, now, workspaceId)
     .run();
 }
 

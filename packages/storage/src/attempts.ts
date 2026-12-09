@@ -188,6 +188,44 @@ export function updateQuizAttemptProgress(
     .first<QuizAttemptRow>();
 }
 
+export function collectAttemptAttachmentsStorage(attachmentsJson: string): {
+  r2Keys: string[];
+  totalBytes: number;
+} {
+  if (!attachmentsJson || attachmentsJson === "{}") {
+    return { r2Keys: [], totalBytes: 0 };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(attachmentsJson);
+  } catch {
+    return { r2Keys: [], totalBytes: 0 };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { r2Keys: [], totalBytes: 0 };
+  }
+  const r2Keys: string[] = [];
+  let totalBytes = 0;
+  for (const list of Object.values(parsed as Record<string, unknown>)) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      const entry = item as { r2Key?: unknown; sizeBytes?: unknown };
+      if (typeof entry.r2Key === "string" && entry.r2Key) {
+        r2Keys.push(entry.r2Key);
+      }
+      if (
+        typeof entry.sizeBytes === "number" &&
+        Number.isFinite(entry.sizeBytes) &&
+        entry.sizeBytes > 0
+      ) {
+        totalBytes += entry.sizeBytes;
+      }
+    }
+  }
+  return { r2Keys, totalBytes };
+}
+
 export function updateQuizAttemptAttachments(
   db: D1Queryable,
   params: {
