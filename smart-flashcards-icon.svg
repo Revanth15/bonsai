@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <!-- Back flashcard -->
+  <rect
+    x="19"
+    y="13"
+    width="28"
+    height="34"
+    rx="5"
+    transform="rotate(9 33 30)"
+    stroke="#1E7F4B"
+    stroke-width="2.5"
+    stroke-linejoin="round"
+  />
+  <!-- Front flashcard -->
+  <rect
+    x="15"
+    y="17"
+    width="28"
+    height="34"
+    rx="5"
+    fill="#FFFFFF"
+    stroke="#11241B"
+    stroke-width="2.5"
+    stroke-linejoin="round"
+  />
+  <!-- Sprout stem -->
+  <path
+    d="M29 41V29"
+    stroke="#1E7F4B"
+    stroke-width="2.5"
+    stroke-linecap="round"
+  />
+  <!-- Left leaf -->
+  <path
+    d="M29 33C29 33 23 32 23 26.5C23 26.5 28.5 26.5 29 33Z"
+    fill="#1E7F4B"
+    fill-opacity="0.15"
+    stroke="#1E7F4B"
+    stroke-width="2.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Right leaf -->
+  <path
+    d="M29 30.5C29 30.5 35.5 29.5 35.5 24C35.5 24 29.5 24 29 30.5Z"
+    fill="#1E7F4B"
+    fill-opacity="0.15"
+    stroke="#1E7F4B"
+    stroke-width="2.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
