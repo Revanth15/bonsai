@@ -19,6 +19,7 @@ import {
   List,
   MoreVertical,
   Pencil,
+  Plus,
   Sync,
   Trash,
   Upload,
@@ -233,6 +234,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
     null,
   );
   const [openFolderMenuId, setOpenFolderMenuId] = useState<string | null>(null);
+  const [addExamToken, setAddExamToken] = useState(0);
   const canvasDragDepthRef = useRef(0);
 
   const tree = useMemo(() => buildFolderTreeIndex(allFolders), [allFolders]);
@@ -557,6 +559,19 @@ export const SpaceDriveView = memo(function SpaceDriveView({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {currentFolderId === space.id ? (
+                <Button
+                  type="button"
+                  variant="default"
+                  data-testid="add-exam-btn"
+                  onClick={() => setAddExamToken((prev) => prev + 1)}
+                  className="text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
+                  <span>Add Exam</span>
+                </Button>
+              ) : null}
+
               <Button
                 type="button"
                 variant="default"
@@ -677,6 +692,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
             spaceId={space.id}
             spaceName={space.name}
             canFetch={canFetch}
+            createRequestToken={addExamToken}
           />
         ) : null}
 

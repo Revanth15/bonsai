@@ -1381,6 +1381,36 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   );
 }
 
+.folder-cobweb-open .folder-cobweb-spoke {
+  stroke: rgba(241, 245, 249, 0.42);
+  stroke-width: 0.9;
+}
+
+.folder-cobweb-open .folder-cobweb-ring {
+  stroke: rgba(226, 232, 240, 0.34);
+  stroke-width: 0.75;
+}
+
+.folder-cobweb-pocket-halo .folder-cobweb-spoke {
+  stroke: rgba(241, 245, 249, 0.24);
+  stroke-width: 2.8;
+}
+
+.folder-cobweb-pocket-halo .folder-cobweb-ring {
+  stroke: rgba(226, 232, 240, 0.2);
+  stroke-width: 2.4;
+}
+
+.folder-cobweb-pocket-core .folder-cobweb-spoke {
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 1.35;
+}
+
+.folder-cobweb-pocket-core .folder-cobweb-ring {
+  stroke: rgba(248, 250, 252, 0.78);
+  stroke-width: 1.15;
+}
+
 .folder-flap-wrap {
   transform-origin: bottom center;
   transform: scale(1, 1);

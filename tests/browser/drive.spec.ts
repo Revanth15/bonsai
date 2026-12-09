@@ -225,4 +225,54 @@ endobj
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+
+  test("places compact Add Exam button at top right of Space and hides empty Exams banner", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    await signUpFreshUser(page);
+
+    const spaceRes = await page.request.post("/v1/folders", {
+      data: { name: "Chemistry", icon: "🧪" },
+    });
+    expect(spaceRes.status()).toBe(201);
+    const chemSpace = (await spaceRes.json()) as { id: string; name: string };
+
+    await page.goto(`/spaces/${chemSpace.id}`);
+
+    const driveView = page.getByTestId("space-drive-view");
+    await expect(driveView).toBeVisible();
+
+    // Empty exams banner should not take up vertical space before any exam is added
+    await expect(page.getByTestId("space-exams-panel")).toHaveCount(0);
+
+    // Add Exam button is compact and aligned in the top-right action row with New Folder & Upload
+    const addExamBtn = page.getByTestId("add-exam-btn");
+    const newFolderBtn = page.getByTestId("drive-new-folder-btn");
+    await expect(addExamBtn).toBeVisible();
+    const [addExamBox, newFolderBox] = await Promise.all([
+      addExamBtn.boundingBox(),
+      newFolderBtn.boundingBox(),
+    ]);
+    expect(addExamBox).not.toBeNull();
+    expect(newFolderBox).not.toBeNull();
+    expect(Math.abs(addExamBox!.y - newFolderBox!.y)).toBeLessThan(8);
+    expect(addExamBox!.x).toBeLessThan(newFolderBox!.x);
+
+    await addExamBtn.click();
+    await page.getByTestId("exam-title-input").fill("Midterm 1");
+    await page.getByTestId("save-exam-btn").click();
+
+    await expect(page.getByTestId("space-exams-panel")).toBeVisible();
+    await expect(page.getByTestId("space-exams-panel")).toContainText("Midterm 1");
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });

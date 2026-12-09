@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Calendar,
@@ -48,6 +48,8 @@ interface SpaceExamsPanelProps {
   spaceId: string;
   spaceName: string;
   canFetch: boolean;
+  showList?: boolean;
+  createRequestToken?: number;
 }
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: ExamStatus; label: string }> = [
@@ -119,6 +121,8 @@ export function SpaceExamsPanel({
   spaceId,
   spaceName,
   canFetch,
+  showList = true,
+  createRequestToken = 0,
 }: SpaceExamsPanelProps) {
   const queryClient = useQueryClient();
   const rubricFileInputRef = useRef<HTMLInputElement>(null);
@@ -320,6 +324,15 @@ export function SpaceExamsPanel({
     setDialogOpen(true);
   };
 
+  const lastHandledCreateTokenRef = useRef(createRequestToken);
+
+  useEffect(() => {
+    if (createRequestToken > lastHandledCreateTokenRef.current) {
+      lastHandledCreateTokenRef.current = createRequestToken;
+      openCreateDialog();
+    }
+  }, [createRequestToken]);
+
   const handleRubricFilePicked = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -446,44 +459,37 @@ export function SpaceExamsPanel({
     });
   };
 
+  const showExamsSection = showList && exams.length > 0;
+
+  if (!showExamsSection && !dialogOpen) {
+    return null;
+  }
+
   return (
-    <section
-      aria-label="Exams and Syllabus"
-      data-testid="space-exams-panel"
-      className="rounded-xl border border-border bg-surface-elevated/70 p-3.5"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-primary-soft text-primary-text">
-            <ClipboardList className="h-4 w-4" aria-hidden="true" />
-          </div>
-          <div>
-            <h2 className="m-0 text-[13px] font-semibold text-foreground">
-              Exams &amp; Syllabus
-            </h2>
-            <p className="m-0 text-[11px] text-secondary">
-              {exams.length === 0
-                ? "Add exam dates, rubrics & syllabus topics so AI and Growth prioritize your highest mark gains."
-                : `${exams.length} ${exams.length === 1 ? "exam" : "exams"} tracked in ${spaceName}`}
-            </p>
-          </div>
-        </div>
-
-        <Button
-          type="button"
-          variant={exams.length === 0 ? "primary" : "default"}
-          size="sm"
-          data-testid="add-exam-btn"
-          onClick={openCreateDialog}
-          className="text-xs"
+    <>
+      {showExamsSection ? (
+        <section
+          aria-label="Exams and Syllabus"
+          data-testid="space-exams-panel"
+          className="rounded-xl border border-border bg-surface-elevated/70 p-3.5"
         >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Add Exam</span>
-        </Button>
-      </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-primary-soft text-primary-text">
+                <ClipboardList className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="m-0 text-[13px] font-semibold text-foreground">
+                  Exams &amp; Syllabus
+                </h2>
+                <p className="m-0 text-[11px] text-secondary">
+                  {`${exams.length} ${exams.length === 1 ? "exam" : "exams"} tracked in ${spaceName}`}
+                </p>
+              </div>
+            </div>
+          </div>
 
-      {exams.length > 0 ? (
-        <div className="mt-3 space-y-2.5">
+          <div className="mt-3 space-y-2.5">
           {exams.map((exam) => {
             const open = isExpanded(exam.id);
             const countdown = formatCountdown(exam);
@@ -915,7 +921,8 @@ export function SpaceExamsPanel({
               </div>
             );
           })}
-        </div>
+          </div>
+        </section>
       ) : null}
 
       {/* Create / Edit Exam Dialog */}
@@ -1230,6 +1237,6 @@ export function SpaceExamsPanel({
           </div>
         </form>
       </Dialog>
-    </section>
+    </>
   );
 }

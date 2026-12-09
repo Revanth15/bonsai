@@ -62,6 +62,9 @@ test.describe("Home Folder Showcase on /", () => {
     await expect(createdCard).toHaveCount(1);
     await expect(createdCard).toContainText("Physics");
     await expect(createdCard).not.toContainText("Empty");
+    await expect(
+      createdCard.locator('[data-testid^="folder-cobwebs-"]'),
+    ).toBeVisible();
     await expect(createdCard).not.toHaveAttribute(
       "data-testid",
       /__optimistic_space_/,
@@ -183,16 +186,22 @@ test.describe("Home Folder Showcase on /", () => {
     await expect(biologyCard).toBeVisible();
     await expect(physicsCard).toBeVisible();
 
-    // Biology Lab: Empty with 0 sheets (no "Empty" label)
+    // Biology Lab: Empty with 0 sheets (no "Empty" label), renders interior cobwebs
     await expect(biologyCard).toContainText("Biology Lab");
     await expect(biologyCard).not.toContainText("Empty");
     await expect(
       biologyCard.locator('[data-testid^="folder-sheet-"]'),
     ).toHaveCount(0);
+    await expect(
+      biologyCard.getByTestId(`folder-cobwebs-${biologyFolder.id}`),
+    ).toBeVisible();
 
-    // Physics Notes: "2 files" with both HTML and Quiz sheets
+    // Physics Notes: "2 files" with both HTML and Quiz sheets, no cobwebs
     await expect(physicsCard).toContainText("Physics Notes");
     await expect(physicsCard).toContainText("2 files");
+    await expect(
+      physicsCard.getByTestId(`folder-cobwebs-${physicsFolder.id}`),
+    ).toHaveCount(0);
 
     const htmlSheet = physicsCard.getByTestId(`folder-sheet-${htmlDoc.id}`);
     const quizSheet = physicsCard.getByTestId(`folder-sheet-${quizDoc.id}`);
@@ -253,6 +262,37 @@ test.describe("Home Folder Showcase on /", () => {
       page.frameLocator("#preview").getByRole("heading", { name: htmlHeading }),
     ).toBeVisible();
 
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("renders distinct cobweb variants across multiple empty folders", async ({
+    page,
+  }) => {
+    const { consoleErrors, pageErrors } = attachErrorListeners(page);
+    await signUpFreshUser(page);
+
+    const folders: Array<{ id: string }> = [];
+    for (const space of [
+      { name: "Empty A", icon: "🧬" },
+      { name: "Empty B", icon: "🧪" },
+      { name: "Empty C", icon: "📐" },
+    ]) {
+      const res = await page.request.post("/v1/folders", { data: space });
+      expect(res.status()).toBe(201);
+      folders.push((await res.json()) as { id: string });
+    }
+
+    await page.goto("/");
+
+    const variants: Array<string | null> = [];
+    for (const folder of folders) {
+      const cobwebs = page.getByTestId(`folder-cobwebs-${folder.id}`);
+      await expect(cobwebs).toBeVisible();
+      variants.push(await cobwebs.getAttribute("data-cobweb-variant"));
+    }
+
+    expect(new Set(variants).size).toBe(3);
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });

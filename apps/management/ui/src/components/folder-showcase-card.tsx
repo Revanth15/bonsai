@@ -70,6 +70,465 @@ const {
 
 export const FOLDER_POCKET_PATH = DEFAULT_FOLDER_POCKET_PATH;
 
+const FOLDER_BACKPLATE_WIDTH = 192;
+const FOLDER_BACKPLATE_HEIGHT = 154;
+
+interface Point2D {
+  x: number;
+  y: number;
+}
+
+interface SuspendedWebSpec {
+  id: string;
+  hub: Point2D;
+  anchors: readonly Point2D[];
+  rings: readonly {
+    ratio: number;
+    inwardPull: number;
+    fromAnchor?: number;
+    toAnchor?: number;
+  }[];
+}
+
+interface CeilingSwagSpec {
+  id: string;
+  outerStart: Point2D;
+  outerCtrl: Point2D;
+  outerEnd: Point2D;
+  innerStart: Point2D;
+  innerCtrl: Point2D;
+  innerEnd: Point2D;
+  rungTs: readonly number[];
+  drops: readonly { tOuter: number; length: number }[];
+}
+
+interface CobwebVariant {
+  suspended?: readonly SuspendedWebSpec[];
+  swags?: readonly CeilingSwagSpec[];
+}
+
+function hashFolderSeed(value: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function seededUnit(seed: number, step: number): number {
+  let x = (seed ^ Math.imul(step + 1, 0x9e3779b1)) >>> 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x85ebca6b) >>> 0;
+  x ^= x >>> 13;
+  x = Math.imul(x, 0xc2b2ae35) >>> 0;
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+
+function evalQuad(a: Point2D, c: Point2D, b: Point2D, t: number): Point2D {
+  const mt = 1 - t;
+  return {
+    x: mt * mt * a.x + 2 * mt * t * c.x + t * t * b.x,
+    y: mt * mt * a.y + 2 * mt * t * c.y + t * t * b.y,
+  };
+}
+
+const COBWEB_VARIANTS: readonly CobwebVariant[] = [
+  // Variant 0: Reference-style ceiling swag in top-right with 2 vertical dangling threads
+  {
+    swags: [
+      {
+        id: "top-right-swag",
+        outerStart: { x: 112, y: 0 },
+        outerCtrl: { x: 150, y: 20 },
+        outerEnd: { x: 192, y: 11 },
+        innerStart: { x: 146, y: 0 },
+        innerCtrl: { x: 170, y: 14 },
+        innerEnd: { x: 192, y: 11 },
+        rungTs: [0.16, 0.34, 0.54, 0.74],
+        drops: [
+          { tOuter: 0.44, length: 24 },
+          { tOuter: 0.58, length: 13 },
+        ],
+      },
+    ],
+  },
+  // Variant 1: Reference-style suspended corner web in top-right (floating hub + long guy-lines dipping behind glass)
+  {
+    suspended: [
+      {
+        id: "top-right-suspended",
+        hub: { x: 168, y: 21 },
+        anchors: [
+          { x: 116, y: 0 },
+          { x: 148, y: 0 },
+          { x: 170, y: 0 },
+          { x: 189, y: 6 },
+          { x: 192, y: 24 },
+          { x: 192, y: 42 },
+          { x: 192, y: 64 },
+        ],
+        rings: [
+          { ratio: 0.32, inwardPull: 0.24, fromAnchor: 1, toAnchor: 5 },
+          { ratio: 0.56, inwardPull: 0.25, fromAnchor: 1, toAnchor: 5 },
+          { ratio: 0.8, inwardPull: 0.24, fromAnchor: 2, toAnchor: 5 },
+        ],
+      },
+    ],
+  },
+  // Variant 2: Compact ceiling swag centered over the pocket dip + single tiny corner guy-line
+  {
+    swags: [
+      {
+        id: "center-dip-swag",
+        outerStart: { x: 76, y: 0 },
+        outerCtrl: { x: 112, y: 22 },
+        outerEnd: { x: 152, y: 8 },
+        innerStart: { x: 104, y: 0 },
+        innerCtrl: { x: 128, y: 15 },
+        innerEnd: { x: 152, y: 8 },
+        rungTs: [0.18, 0.38, 0.6, 0.8],
+        drops: [{ tOuter: 0.48, length: 19 }],
+      },
+    ],
+    suspended: [
+      {
+        id: "tiny-right-wing",
+        hub: { x: 180, y: 12 },
+        anchors: [
+          { x: 164, y: 0 },
+          { x: 184, y: 0 },
+          { x: 192, y: 16 },
+        ],
+        rings: [{ ratio: 0.55, inwardPull: 0.22 }],
+      },
+    ],
+  },
+  // Variant 3: Suspended right-wall bridge web straddling the frosted pocket rim
+  {
+    suspended: [
+      {
+        id: "right-rim-suspended",
+        hub: { x: 166, y: 39 },
+        anchors: [
+          { x: 148, y: 0 },
+          { x: 180, y: 16 },
+          { x: 192, y: 30 },
+          { x: 192, y: 46 },
+          { x: 192, y: 74 },
+        ],
+        rings: [
+          { ratio: 0.34, inwardPull: 0.24, fromAnchor: 1, toAnchor: 3 },
+          { ratio: 0.62, inwardPull: 0.24, fromAnchor: 1, toAnchor: 3 },
+          { ratio: 0.86, inwardPull: 0.22, fromAnchor: 1, toAnchor: 3 },
+        ],
+      },
+    ],
+    swags: [
+      {
+        id: "top-right-tiny-swag",
+        outerStart: { x: 156, y: 0 },
+        outerCtrl: { x: 175, y: 11 },
+        outerEnd: { x: 191, y: 6 },
+        innerStart: { x: 172, y: 0 },
+        innerCtrl: { x: 182, y: 7 },
+        innerEnd: { x: 191, y: 6 },
+        rungTs: [0.28, 0.6],
+        drops: [{ tOuter: 0.42, length: 14 }],
+      },
+    ],
+  },
+  // Variant 4: Suspended upper-left corner web (above the tab) + subtle top-right hanging thread
+  {
+    suspended: [
+      {
+        id: "top-left-suspended",
+        hub: { x: 24, y: 14 },
+        anchors: [
+          { x: 0, y: 27 },
+          { x: 0, y: 14 },
+          { x: 8, y: 0 },
+          { x: 28, y: 0 },
+          { x: 56, y: 0 },
+        ],
+        rings: [
+          { ratio: 0.34, inwardPull: 0.23, fromAnchor: 1, toAnchor: 3 },
+          { ratio: 0.62, inwardPull: 0.24, fromAnchor: 1, toAnchor: 3 },
+          { ratio: 0.86, inwardPull: 0.22, fromAnchor: 1, toAnchor: 3 },
+        ],
+      },
+    ],
+    swags: [
+      {
+        id: "right-wisp-swag",
+        outerStart: { x: 150, y: 0 },
+        outerCtrl: { x: 170, y: 13 },
+        outerEnd: { x: 191, y: 7 },
+        innerStart: { x: 168, y: 0 },
+        innerCtrl: { x: 180, y: 8 },
+        innerEnd: { x: 191, y: 7 },
+        rungTs: [0.3, 0.62],
+        drops: [{ tOuter: 0.5, length: 17 }],
+      },
+    ],
+  },
+  // Variant 5: Asymmetric twin — small suspended corner web + gentle ceiling filament with double drop
+  {
+    suspended: [
+      {
+        id: "mini-corner-suspended",
+        hub: { x: 172, y: 18 },
+        anchors: [
+          { x: 140, y: 0 },
+          { x: 164, y: 0 },
+          { x: 184, y: 4 },
+          { x: 192, y: 22 },
+          { x: 192, y: 48 },
+        ],
+        rings: [
+          { ratio: 0.35, inwardPull: 0.24, fromAnchor: 1, toAnchor: 3 },
+          { ratio: 0.65, inwardPull: 0.24, fromAnchor: 1, toAnchor: 3 },
+          { ratio: 0.88, inwardPull: 0.22, fromAnchor: 1, toAnchor: 3 },
+        ],
+      },
+    ],
+    swags: [
+      {
+        id: "center-thread-swag",
+        outerStart: { x: 96, y: 0 },
+        outerCtrl: { x: 120, y: 15 },
+        outerEnd: { x: 146, y: 2 },
+        innerStart: { x: 118, y: 0 },
+        innerCtrl: { x: 132, y: 9 },
+        innerEnd: { x: 146, y: 2 },
+        rungTs: [0.32, 0.64],
+        drops: [
+          { tOuter: 0.42, length: 22 },
+          { tOuter: 0.56, length: 12 },
+        ],
+      },
+    ],
+  },
+];
+
+function buildSuspendedWebPaths(
+  spec: SuspendedWebSpec,
+  seed: number,
+  webIndex: number,
+): { spokes: string[]; rings: string[] } {
+  const hx = spec.hub.x + (seededUnit(seed, webIndex * 19 + 1) - 0.5) * 4;
+  const hy = spec.hub.y + (seededUnit(seed, webIndex * 19 + 2) - 0.5) * 3;
+
+  const anchors = spec.anchors.map((a, idx) => {
+    const isWallX = a.x === 0 || a.x === FOLDER_BACKPLATE_WIDTH;
+    const isWallY = a.y === 0;
+    return {
+      x: isWallX ? a.x : a.x + (seededUnit(seed, webIndex * 41 + idx * 2) - 0.5) * 4,
+      y: isWallY ? a.y : a.y + (seededUnit(seed, webIndex * 41 + idx * 2 + 1) - 0.5) * 4,
+    };
+  });
+
+  const spokes = anchors.map(
+    (a) =>
+      `M ${roundCoord(hx)} ${roundCoord(hy)} L ${roundCoord(a.x)} ${roundCoord(a.y)}`,
+  );
+
+  const rings: string[] = [];
+  for (const ring of spec.rings) {
+    const startIdx = ring.fromAnchor ?? 0;
+    const endIdx = ring.toAnchor ?? anchors.length - 1;
+    for (let i = startIdx; i < endIdx; i++) {
+      const a = anchors[i];
+      const b = anchors[i + 1];
+      const ax = hx + (a.x - hx) * ring.ratio;
+      const ay = hy + (a.y - hy) * ring.ratio;
+      const bx = hx + (b.x - hx) * ring.ratio;
+      const by = hy + (b.y - hy) * ring.ratio;
+      const midX = (ax + bx) / 2;
+      const midY = (ay + by) / 2;
+      const ctrlX = midX - (midX - hx) * ring.inwardPull;
+      const ctrlY = midY - (midY - hy) * ring.inwardPull;
+      rings.push(
+        `M ${roundCoord(ax)} ${roundCoord(ay)} Q ${roundCoord(ctrlX)} ${roundCoord(ctrlY)} ${roundCoord(bx)} ${roundCoord(by)}`,
+      );
+    }
+  }
+
+  return { spokes, rings };
+}
+
+function buildCeilingSwagPaths(
+  spec: CeilingSwagSpec,
+  seed: number,
+  swagIndex: number,
+): { primaries: string[]; rungs: string[] } {
+  const shiftX = (seededUnit(seed, swagIndex * 23 + 3) - 0.5) * 6;
+  const shiftY = (seededUnit(seed, swagIndex * 23 + 4) - 0.5) * 3;
+  const clampX = (x: number) => Math.max(0, Math.min(FOLDER_BACKPLATE_WIDTH, x));
+
+  const outerStart = { x: clampX(spec.outerStart.x + shiftX), y: spec.outerStart.y };
+  const outerCtrl = {
+    x: clampX(spec.outerCtrl.x + shiftX),
+    y: spec.outerCtrl.y + shiftY,
+  };
+  const outerEnd = { x: clampX(spec.outerEnd.x + shiftX), y: spec.outerEnd.y };
+
+  const innerStart = { x: clampX(spec.innerStart.x + shiftX), y: spec.innerStart.y };
+  const innerCtrl = {
+    x: clampX(spec.innerCtrl.x + shiftX),
+    y: spec.innerCtrl.y + shiftY,
+  };
+  const innerEnd = { x: clampX(spec.innerEnd.x + shiftX), y: spec.innerEnd.y };
+
+  const primaries = [
+    `M ${roundCoord(outerStart.x)} ${roundCoord(outerStart.y)} Q ${roundCoord(outerCtrl.x)} ${roundCoord(outerCtrl.y)} ${roundCoord(outerEnd.x)} ${roundCoord(outerEnd.y)}`,
+    `M ${roundCoord(innerStart.x)} ${roundCoord(innerStart.y)} Q ${roundCoord(innerCtrl.x)} ${roundCoord(innerCtrl.y)} ${roundCoord(innerEnd.x)} ${roundCoord(innerEnd.y)}`,
+  ];
+
+  // Vertical dangling threads hanging straight down from the outer sweeping arc
+  for (let dIdx = 0; dIdx < spec.drops.length; dIdx++) {
+    const drop = spec.drops[dIdx];
+    const tJitter = (seededUnit(seed, swagIndex * 37 + dIdx * 2) - 0.5) * 0.05;
+    const lenScale = 0.88 + seededUnit(seed, swagIndex * 37 + dIdx * 2 + 1) * 0.24;
+    const p = evalQuad(
+      outerStart,
+      outerCtrl,
+      outerEnd,
+      Math.max(0.15, Math.min(0.85, drop.tOuter + tJitter)),
+    );
+    primaries.push(
+      `M ${roundCoord(p.x)} ${roundCoord(p.y)} L ${roundCoord(p.x)} ${roundCoord(p.y + drop.length * lenScale)}`,
+    );
+  }
+
+  // Curved cross-rungs bridging the inner arc to the outer arc
+  const rungs = spec.rungTs.map((t) => {
+    const pIn = evalQuad(innerStart, innerCtrl, innerEnd, t);
+    const tOut = 0.34 + t * 0.62;
+    const pOut = evalQuad(outerStart, outerCtrl, outerEnd, tOut);
+    const midX = (pIn.x + pOut.x) / 2 - 1.4;
+    const midY = (pIn.y + pOut.y) / 2 + 1.2;
+    return `M ${roundCoord(pIn.x)} ${roundCoord(pIn.y)} Q ${roundCoord(midX)} ${roundCoord(midY)} ${roundCoord(pOut.x)} ${roundCoord(pOut.y)}`;
+  });
+
+  return { primaries, rungs };
+}
+
+const COBWEB_VARIANT_ORDER = [0, 1, 4, 2, 3, 5] as const;
+
+function EmptyFolderCobwebs({
+  folderId,
+  index,
+  clipId,
+}: {
+  folderId: string;
+  index: number;
+  clipId: string;
+}) {
+  const blurId = `${clipId}-blur`;
+  const maskBlurId = `${clipId}-mask-blur`;
+
+  const { variantIdx, spokePaths, ringPaths } = useMemo(() => {
+    const seed = hashFolderSeed(folderId);
+    const idx =
+      COBWEB_VARIANT_ORDER[Math.abs(index) % COBWEB_VARIANT_ORDER.length];
+    const variant = COBWEB_VARIANTS[idx];
+    const allSpokes: string[] = [];
+    const allRings: string[] = [];
+
+    variant.suspended?.forEach((spec, wIdx) => {
+      const built = buildSuspendedWebPaths(spec, seed, wIdx);
+      allSpokes.push(...built.spokes);
+      allRings.push(...built.rings);
+    });
+
+    variant.swags?.forEach((spec, sIdx) => {
+      const built = buildCeilingSwagPaths(spec, seed, sIdx);
+      allSpokes.push(...built.primaries);
+      allRings.push(...built.rungs);
+    });
+
+    return {
+      variantIdx: idx,
+      spokePaths: allSpokes,
+      ringPaths: allRings,
+    };
+  }, [folderId, index]);
+
+  const renderStrands = (prefix: string) => (
+    <>
+      {spokePaths.map((d, idx) => (
+        <path
+          key={`${prefix}-spoke-${idx}`}
+          d={d}
+          className="folder-cobweb-spoke"
+        />
+      ))}
+      {ringPaths.map((d, idx) => (
+        <path
+          key={`${prefix}-ring-${idx}`}
+          d={d}
+          className="folder-cobweb-ring"
+        />
+      ))}
+    </>
+  );
+
+  return (
+    <div
+      aria-hidden="true"
+      data-testid={`folder-cobwebs-${folderId}`}
+      data-cobweb-variant={variantIdx}
+      className="folder-cobwebs pointer-events-none absolute bottom-[3px] left-1/2 z-[8] h-[154px] w-[192px] -translate-x-1/2 overflow-hidden rounded-[18px]"
+    >
+      <svg
+        viewBox={`0 0 ${FOLDER_BACKPLATE_WIDTH} ${FOLDER_BACKPLATE_HEIGHT}`}
+        className="h-full w-full"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <defs>
+          <filter id={maskBlurId} x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="4" />
+          </filter>
+          <filter id={blurId} x="-15%" y="-15%" width="130%" height="130%">
+            <feGaussianBlur stdDeviation="1.1" />
+          </filter>
+          {/* Softly feathered mask recessed ~11px below the resting rim so hovering never exposes a hard seam */}
+          <mask
+            id={clipId}
+            maskUnits="userSpaceOnUse"
+            x="0"
+            y="0"
+            width={FOLDER_BACKPLATE_WIDTH}
+            height={FOLDER_BACKPLATE_HEIGHT}
+          >
+            <path
+              d={FOLDER_POCKET_PATH}
+              transform="translate(-14 36)"
+              fill="white"
+              filter={`url(#${maskBlurId})`}
+            />
+          </mask>
+        </defs>
+        {/* Crisp silk visible in the open mouth and continuing behind the glass */}
+        <g className="folder-cobweb-open">{renderStrands("open")}</g>
+        {/* Softly boosted silk deep behind the frosted translucent pocket so it reads through blur(8.5px) */}
+        <g
+          mask={`url(#${clipId})`}
+          filter={`url(#${blurId})`}
+          className="folder-cobweb-pocket"
+        >
+          <g className="folder-cobweb-pocket-halo">{renderStrands("halo")}</g>
+          <g className="folder-cobweb-pocket-core">{renderStrands("core")}</g>
+        </g>
+      </svg>
+    </div>
+  );
+}
+
 type SheetSlot =
   "single" | "duo-front" | "duo-back" | "trio-front" | "trio-mid" | "trio-back";
 
@@ -135,6 +594,7 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
   const pocketMaskId = `folder-pocket-mask-${safeId}`;
   const shadowMaskId = `folder-shadow-mask-${safeId}`;
   const rimGradId = `folder-rim-grad-${safeId}`;
+  const cobwebClipId = `folder-cobweb-clip-${safeId}`;
   const isTemp = folder.id.startsWith(TEMP_SPACE_PREFIX);
   const isEager = index < 6;
   const [hasEnteredViewport, setHasEnteredViewport] = useState(isEager);
@@ -246,6 +706,13 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
   }, [isLoadingDocs, subfolderCount, documents.length, hasNextPage]);
 
   const previewsEnabled = canFetch && hasEnteredViewport && !isTemp;
+  const isEmptyFolder =
+    canFetch &&
+    !isLoadingDocs &&
+    !listQuery.isError &&
+    documents.length === 0 &&
+    subfolderCount === 0 &&
+    !hasNextPage;
 
   const handleCardDragOver = (event: DragEvent<HTMLElement>) => {
     if (!onDropFilesOnSpace || isTemp) return;
@@ -347,6 +814,12 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
               </button>
             ))}
           </div>
+        ) : isEmptyFolder ? (
+          <EmptyFolderCobwebs
+            folderId={folder.id}
+            index={index}
+            clipId={cobwebClipId}
+          />
         ) : null}
 
         {/* Layer 2: Smoked frosted-glass front pocket with left tab & smooth dip */}
