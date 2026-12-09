@@ -427,12 +427,6 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
               title={folder.name}
               className="pointer-events-none absolute top-[11px] left-[16px] flex max-w-[88px] items-center gap-1.5 text-left"
             >
-              {isActiveSpace ? (
-                <span
-                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary shadow-[0_0_6px_var(--accent)]"
-                  aria-hidden="true"
-                />
-              ) : null}
               <SpaceIcon
                 icon={folder.icon}
                 className="h-3.5 w-3.5 shrink-0 text-white/80"

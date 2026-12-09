@@ -1,5 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import { build } from "esbuild";
 import { parse } from "jsonc-parser";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -119,15 +119,16 @@ function splitSqlStatements(sql) {
 }
 
 // One runtime owns the shared local D1 database, R2 bucket, and KV namespace.
-const mf = new Miniflare(
+const buildMiniflareOptions = () =>
   convertV4MiniflareOptions({
     port: 0,
     host: "127.0.0.1",
     resourcePersistencePath:
       process.env.LOCAL_PERSIST_PATH ?? ".wrangler/local",
     workers,
-  }),
-);
+  });
+
+const mf = new Miniflare(buildMiniflareOptions());
 await mf.ready;
 
 const db = await mf.getD1Database("DB", "html-daemon");
@@ -159,11 +160,65 @@ for (const file of (await readdir("migrations"))
 if (process.argv.includes("--migrate-only")) {
   await mf.dispose();
 } else {
+  // Refresh Miniflare's static asset manifest whenever `apps/management/dist`
+  // is rebuilt (e.g. by `npm run build`), so newly content-hashed JS/CSS files
+  // don't 404 until the dev server is manually restarted.
+  const distDir = "apps/management/dist";
+  const indexHtmlPath = `${distDir}/index.html`;
+  let lastIndexHtml = existsSync(indexHtmlPath)
+    ? await readFile(indexHtmlPath, "utf8")
+    : "";
+  let reloadTimer = null;
+  let reloading = false;
+  let reloadQueued = false;
+
+  const refreshAssets = async () => {
+    if (reloading) {
+      reloadQueued = true;
+      return;
+    }
+    if (!existsSync(indexHtmlPath)) return;
+    let nextIndexHtml;
+    try {
+      nextIndexHtml = await readFile(indexHtmlPath, "utf8");
+    } catch {
+      return;
+    }
+    if (nextIndexHtml === lastIndexHtml) return;
+    reloading = true;
+    try {
+      await mf.setOptions(buildMiniflareOptions());
+      lastIndexHtml = nextIndexHtml;
+      console.log("Reloaded management UI assets.");
+    } catch (err) {
+      console.error("Failed to reload management UI assets:", err);
+    } finally {
+      reloading = false;
+      if (reloadQueued) {
+        reloadQueued = false;
+        void refreshAssets();
+      }
+    }
+  };
+
+  let distWatcher = null;
+  if (existsSync(distDir)) {
+    distWatcher = watch(distDir, () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => {
+        reloadTimer = null;
+        void refreshAssets();
+      }, 250);
+    });
+  }
+
   console.log(
     "Admin/API: http://localhost:8787\nHTML viewer: http://localhost:8788/d/{id}",
   );
   for (const signal of ["SIGINT", "SIGTERM"]) {
     process.on(signal, async () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      distWatcher?.close();
       await mf.dispose();
       process.exit(0);
     });

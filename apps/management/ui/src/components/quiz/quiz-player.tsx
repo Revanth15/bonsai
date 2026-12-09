@@ -223,29 +223,6 @@ function formatSolutionReadable(q: Tier1Question): string {
   }
 }
 
-function questionTypeLabel(type: AnyQuestion["type"]): string {
-  switch (type) {
-    case "mcq_single":
-      return "Single Choice";
-    case "mcq_multi":
-      return "Multiple Select";
-    case "true_false":
-      return "True / False";
-    case "fill_blank":
-      return "Fill in the Blank";
-    case "short_answer":
-      return "Short Answer";
-    case "numeric":
-      return "Numeric";
-    case "matching":
-      return "Matching";
-    case "ordering":
-      return "Ordering";
-    case "free_response":
-      return "Free Response";
-  }
-}
-
 const CONFIDENCE_OPTIONS: ReadonlyArray<{
   value: QuestionConfidence;
   label: string;
@@ -355,6 +332,8 @@ function QuestionCard({
     onChangeAnswer(q.id, next);
   };
 
+  const isFocusedExam = mode === "exam" && !submitted;
+
   const canSelfGrade =
     submitted &&
     allowSelfGradeInPractice &&
@@ -398,15 +377,12 @@ function QuestionCard({
           <span className="rounded-md bg-surface-elevated px-2 py-0.5 font-mono text-[11.5px] font-semibold text-foreground">
             Q{displayNumber}
           </span>
-          <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-muted-foreground">
-            {questionTypeLabel(q.type)}
-          </span>
-          {q.topic ? (
+          {!isFocusedExam && q.topic ? (
             <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-secondary">
               {q.topic}
             </span>
           ) : null}
-          {q.difficulty ? (
+          {!isFocusedExam && q.difficulty ? (
             <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-muted-foreground capitalize">
               {q.difficulty}
             </span>
@@ -909,8 +885,7 @@ function QuestionCard({
             }}
             className="w-full resize-y rounded-lg border border-border-strong bg-background p-3 text-[13.5px] leading-[1.6] text-foreground focus:border-primary focus:outline-none disabled:opacity-80"
           />
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground print:hidden">
-            <span>Open-ended response</span>
+          <div className="flex justify-end text-[11px] text-muted-foreground tabular-nums print:hidden">
             <span>
               {typeof answer === "string" ? answer.length : 0} / {q.maxLength}
             </span>
@@ -1027,7 +1002,9 @@ function QuestionCard({
                 </div>
               ) : (
                 <p className="mt-1 mb-0 text-[11px] text-muted-foreground print:hidden">
-                  Drop, paste (⌘V), or snap a photo of handwritten math/physics work — AI tutors can inspect it directly via MCP.
+                  {isFocusedExam
+                    ? "Drop, paste (⌘V), or snap a photo of your handwritten work."
+                    : "Drop, paste (⌘V), or snap a photo of handwritten math/physics work — AI tutors can inspect it directly via MCP."}
                 </p>
               )}
             </div>
@@ -1035,8 +1012,8 @@ function QuestionCard({
         </div>
       ) : null}
 
-      {/* Confidence Tag Toggle (Sure / Unsure / Guessed) */}
-      {!submitted ? (
+      {/* Confidence Tag Toggle (Sure / Unsure / Guessed) — Practice Mode only */}
+      {!submitted && !isFocusedExam ? (
         <div
           data-testid={`confidence-bar-${q.id}`}
           className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 print:hidden"
@@ -2248,6 +2225,9 @@ export function QuizPlayer({
   const submitted = Boolean(
     activeAttempt && activeAttempt.status !== "in_progress",
   );
+  const isFocusedExam = Boolean(
+    activeAttempt && activeAttempt.mode === "exam" && !submitted,
+  );
   const timeLimitSec = quizData.settings?.timeLimitSec ?? null;
   const remainingSec =
     timeLimitSec !== null && activeAttempt?.mode === "exam"
@@ -2415,26 +2395,28 @@ export function QuizPlayer({
             <div className="rounded-xl border border-border bg-surface p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-text">
-                      <BookOpenLine className="h-3 w-3" aria-hidden="true" />
-                      Quiz · {flatQuestions.length}{" "}
-                      {flatQuestions.length === 1 ? "question" : "questions"}
-                    </span>
-                    {doc.subject ? (
-                      <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-secondary">
-                        {doc.subject}
+                  {!isFocusedExam ? (
+                    <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-text">
+                        <BookOpenLine className="h-3 w-3" aria-hidden="true" />
+                        Quiz · {flatQuestions.length}{" "}
+                        {flatQuestions.length === 1 ? "question" : "questions"}
                       </span>
-                    ) : null}
-                    {doc.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-muted-foreground"
-                      >
-                        #{tag}
-                      </span>
-                    ))}
-                  </div>
+                      {doc.subject ? (
+                        <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-secondary">
+                          {doc.subject}
+                        </span>
+                      ) : null}
+                      {doc.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-muted-foreground"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                   <h1 className="m-0 text-[18px] font-semibold tracking-[-0.3px] text-foreground">
                     {quizData.title}
                   </h1>
@@ -2445,48 +2427,50 @@ export function QuizPlayer({
                   ) : null}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5 print:hidden">
-                  <Button
-                    id="print-pdf-btn"
-                    type="button"
-                    variant="default"
-                    disabled={pdfExportMutation.isPending}
-                    title={
-                      pdfExportLocked
-                        ? "Free PDF exports used — upgrade to Bloom for unlimited unbranded exports"
-                        : pdfExportsRemaining !== null
-                          ? `Print or save as PDF (${pdfExportsRemaining} free left)`
-                          : "Print or save as PDF"
-                    }
-                    onClick={handlePrintPdf}
-                  >
-                    {pdfExportLocked ? (
-                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                    ) : (
-                      <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    <span>
-                      {pdfExportMutation.isPending
-                        ? "Preparing…"
-                        : "Print / PDF"}
-                    </span>
-                    {pdfExportLocked ? (
-                      <span
-                        data-testid="pdf-export-bloom-badge"
-                        className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
-                      >
-                        Bloom
+                {!isFocusedExam ? (
+                  <div className="flex shrink-0 items-center gap-1.5 print:hidden">
+                    <Button
+                      id="print-pdf-btn"
+                      type="button"
+                      variant="default"
+                      disabled={pdfExportMutation.isPending}
+                      title={
+                        pdfExportLocked
+                          ? "Free PDF exports used — upgrade to Bloom for unlimited unbranded exports"
+                          : pdfExportsRemaining !== null
+                            ? `Print or save as PDF (${pdfExportsRemaining} free left)`
+                            : "Print or save as PDF"
+                      }
+                      onClick={handlePrintPdf}
+                    >
+                      {pdfExportLocked ? (
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {pdfExportMutation.isPending
+                          ? "Preparing…"
+                          : "Print / PDF"}
                       </span>
-                    ) : pdfExportsRemaining !== null ? (
-                      <span
-                        data-testid="pdf-export-free-badge"
-                        className="ml-0.5 inline-flex items-center rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] leading-none font-medium text-secondary tabular-nums"
-                      >
-                        {pdfExportsRemaining} free
-                      </span>
-                    ) : null}
-                  </Button>
-                </div>
+                      {pdfExportLocked ? (
+                        <span
+                          data-testid="pdf-export-bloom-badge"
+                          className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
+                        >
+                          Bloom
+                        </span>
+                      ) : pdfExportsRemaining !== null ? (
+                        <span
+                          data-testid="pdf-export-free-badge"
+                          className="ml-0.5 inline-flex items-center rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] leading-none font-medium text-secondary tabular-nums"
+                        >
+                          {pdfExportsRemaining} free
+                        </span>
+                      ) : null}
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             </div>
           ) : (
@@ -2815,7 +2799,7 @@ export function QuizPlayer({
                             className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
                             aria-hidden="true"
                           />
-                          <span>No hints or answer peeks</span>
+                          <span>Distraction-free — no hints or topic tags</span>
                         </li>
                         <li className="flex items-center gap-2">
                           <Timer

@@ -1,6 +1,7 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Columns2 } from "lucide-react";
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
   Cloud,
@@ -42,8 +43,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { FilePreviewStage } from "@/components/file-preview-stage";
 import { PreviewStage } from "@/components/preview-stage";
+import { SpaceIcon } from "@/components/space-icon";
 import { SplitReferencePane } from "@/components/split-reference-pane";
-import { getFileBadge } from "@/lib/folder-tree";
+import { buildFolderTreeIndex, getFileBadge } from "@/lib/folder-tree";
 import { lazyWithRetry } from "@/lib/lazy-import";
 const QuizPlayer = lazyWithRetry(() =>
   import("@/components/quiz/quiz-player").then((m) => ({
@@ -286,6 +288,36 @@ export function DocumentDetail({
   const showLeftControls = isMobile || sidebarCollapsed;
   const showRightControls = !isMobile && sidebarCollapsed;
 
+  const folderTree = useMemo(
+    () => buildFolderTreeIndex(allFolders),
+    [allFolders],
+  );
+  const folderPath = useMemo(
+    () => (doc.folderId ? folderTree.getPath(doc.folderId) : []),
+    [folderTree, doc.folderId],
+  );
+  const rootSpace = folderPath[0] ?? null;
+  const parentFolder = folderPath[folderPath.length - 1] ?? null;
+  const visibleCrumbs = useMemo<Array<FolderRecord | "ellipsis">>(() => {
+    if (folderPath.length <= 3) return folderPath;
+    return [folderPath[0], "ellipsis", ...folderPath.slice(-2)];
+  }, [folderPath]);
+
+  const handleGoBack = () => {
+    if (isQuiz && attemptId) {
+      onChangeAttemptId(null);
+      return;
+    }
+    if (rootSpace && parentFolder && onNavigateFolder) {
+      onNavigateFolder(
+        rootSpace.id,
+        parentFolder.id === rootSpace.id ? undefined : parentFolder.id,
+      );
+      return;
+    }
+    onGoHome();
+  };
+
   return (
     <div id="selected" className="flex h-full min-h-0 flex-1 flex-col bg-frame">
       <header className="flex h-[50px] shrink-0 items-center justify-between gap-2 bg-frame px-2.5 sm:gap-3 sm:px-3">
@@ -355,36 +387,151 @@ export function DocumentDetail({
             </div>
           </div>
 
-          <div
+          <nav
+            aria-label="Document location"
             className={cn(
-              "flex min-w-0 items-center gap-1 transition-[padding] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:gap-1.5",
-              !showLeftControls && "pl-1",
+              "flex min-w-0 items-center gap-0.5 transition-[padding] duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:gap-1",
+              !showLeftControls && "pl-0.5",
             )}
           >
-            <h2
-              id="title"
-              title={doc.title}
-              className="m-0 truncate text-[14px] font-semibold tracking-[-0.25px] sm:text-[14.5px]"
-            >
-              {doc.title}
-            </h2>
             <Button
-              id="rename"
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="Rename document"
-              title="Rename document"
-              onClick={onOpenRename}
-              className="shrink-0 text-muted-foreground hover:text-foreground"
+              aria-label={
+                isQuiz && attemptId
+                  ? `Back to ${doc.title}`
+                  : parentFolder
+                    ? `Back to ${parentFolder.name}`
+                    : "Back to Spaces"
+              }
+              title={
+                isQuiz && attemptId
+                  ? `Back to ${doc.title}`
+                  : parentFolder
+                    ? `Back to ${parentFolder.name}`
+                    : "Back to Spaces"
+              }
+              onClick={handleGoBack}
+              className="shrink-0 text-muted-foreground hover:text-foreground sm:hidden"
             >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
 
-            <div
-              ref={metaWrapRef}
-              className="relative hidden shrink-0 sm:block"
-            >
+            {visibleCrumbs.length > 0 && rootSpace && onNavigateFolder ? (
+              <div className="hidden min-w-0 shrink items-center gap-0.5 sm:flex">
+                {visibleCrumbs.map((crumb, idx) => (
+                  <Fragment
+                    key={crumb === "ellipsis" ? `ellipsis-${idx}` : crumb.id}
+                  >
+                    {idx > 0 ? (
+                      <span
+                        aria-hidden="true"
+                        className="shrink-0 px-0.5 text-[14px] text-muted-foreground/45 select-none"
+                      >
+                        /
+                      </span>
+                    ) : null}
+                    {crumb === "ellipsis" ? (
+                      <span
+                        aria-hidden="true"
+                        className="shrink-0 px-1 text-[13px] text-muted-foreground select-none"
+                      >
+                        …
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        title={`Open ${crumb.name}`}
+                        onClick={() =>
+                          onNavigateFolder(
+                            rootSpace.id,
+                            crumb.id === rootSpace.id ? undefined : crumb.id,
+                          )
+                        }
+                        className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 py-1 text-[13.5px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                      >
+                        <SpaceIcon
+                          icon={crumb.icon}
+                          className="h-3.5 w-3.5 shrink-0"
+                          emojiClassName="text-[13px] leading-none"
+                          showFallbackFolder={false}
+                        />
+                        <span className="max-w-[140px] truncate">
+                          {crumb.name}
+                        </span>
+                      </button>
+                    )}
+                  </Fragment>
+                ))}
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 px-0.5 text-[14px] text-muted-foreground/45 select-none"
+                >
+                  /
+                </span>
+              </div>
+            ) : !showLeftControls ? (
+              <div className="hidden shrink-0 items-center gap-0.5 sm:flex">
+                <button
+                  type="button"
+                  title="Back to Spaces"
+                  onClick={onGoHome}
+                  className="inline-flex cursor-pointer items-center rounded-md border-0 bg-transparent px-1.5 py-1 text-[13.5px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                >
+                  Spaces
+                </button>
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 px-0.5 text-[14px] text-muted-foreground/45 select-none"
+                >
+                  /
+                </span>
+              </div>
+            ) : null}
+
+            <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
+              {isQuiz && attemptId ? (
+                <button
+                  type="button"
+                  onClick={() => onChangeAttemptId(null)}
+                  title={`Back to ${doc.title} overview`}
+                  className="inline-flex min-w-0 cursor-pointer items-center rounded-md border-0 bg-transparent px-1.5 py-1 text-left transition-colors hover:bg-surface-hover"
+                >
+                  <h2
+                    id="title"
+                    title={doc.title}
+                    className="m-0 truncate text-[14px] font-semibold tracking-[-0.25px] text-foreground sm:text-[14.5px]"
+                  >
+                    {doc.title}
+                  </h2>
+                </button>
+              ) : (
+                <h2
+                  id="title"
+                  title={doc.title}
+                  className="m-0 truncate px-1 text-[14px] font-semibold tracking-[-0.25px] sm:text-[14.5px]"
+                >
+                  {doc.title}
+                </h2>
+              )}
+              <Button
+                id="rename"
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Rename document"
+                title="Rename document"
+                onClick={onOpenRename}
+                className="shrink-0 text-muted-foreground hover:text-foreground"
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+
+              <div
+                ref={metaWrapRef}
+                className="relative hidden shrink-0 sm:block"
+              >
               <button
                 id="meta"
                 type="button"
@@ -455,7 +602,8 @@ export function DocumentDetail({
                 </div>
               </div>
             </div>
-          </div>
+            </div>
+          </nav>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
