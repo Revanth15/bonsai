@@ -1305,6 +1305,8 @@ interface QuizPlayerProps {
   onChangeAttemptId?: (attemptId: string | null) => void;
   publicQuiz?: QuizDocumentResponse;
   publicPasscode?: string;
+  authenticated?: boolean;
+  onSaveGuestAttempt?: (attempt: QuizAttemptDetail) => void;
   onAttemptCompleted?: () => void;
   onOpenUpgrade?: () => void;
 }
@@ -1368,6 +1370,8 @@ export function QuizPlayer({
   onChangeAttemptId,
   publicQuiz,
   publicPasscode,
+  authenticated = false,
+  onSaveGuestAttempt,
   onAttemptCompleted,
   onOpenUpgrade,
 }: QuizPlayerProps) {
@@ -3095,6 +3099,53 @@ export function QuizPlayer({
                   </Button>
                 </div>
               </div>
+
+              {isPublic && !authenticated && onSaveGuestAttempt
+                ? (() => {
+                    const missedCount = activeAttempt.items.filter(
+                      (i) => i.isCorrect === false,
+                    ).length;
+                    return (
+                      <div
+                        data-testid="guest-signup-conversion-card"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary-border bg-primary-soft/75 px-4 py-3.5 print:hidden"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+                            <Sparkles
+                              className="h-3.5 w-3.5 shrink-0 text-primary-text"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {missedCount > 0
+                                ? `You missed ${missedCount} ${missedCount === 1 ? "question" : "questions"} — save ${missedCount === 1 ? "it" : "them"} to your own Mistake Bank in 1 click`
+                                : "Nice score! Save this quiz & attempt to your free Bonsai account"}
+                            </span>
+                          </div>
+                          <p className="m-0 text-[12px] leading-[1.5] text-secondary">
+                            {missedCount > 0
+                              ? "Create a free account and we’ll carry this attempt and your missed questions straight into your Mistake Bank."
+                              : "Create a free account to keep this quiz, track your progress, and drill weak topics anytime."}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          data-testid="guest-save-mistake-bank-btn"
+                          onClick={() => onSaveGuestAttempt(activeAttempt)}
+                          className="shrink-0"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            {missedCount > 0
+                              ? "Save to Mistake Bank (Free)"
+                              : "Save to Free Account"}
+                          </span>
+                        </Button>
+                      </div>
+                    );
+                  })()
+                : null}
 
               {!isPublic &&
               activeAttempt.mode === "exam" &&

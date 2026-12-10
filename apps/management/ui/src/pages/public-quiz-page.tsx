@@ -1,8 +1,13 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, KeyRound, Lock, Moon, Sun } from "kubai-icons-react/line";
-import { Toaster } from "sonner";
-import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
+import { Toaster, toast } from "sonner";
+import type {
+  DocumentMetadata,
+  QuestionConfidence,
+  QuizAttemptDetail,
+  QuizMode,
+} from "../../../../../packages/contracts/src/index";
 import { CloneToSpaceDialog } from "@/components/clone-to-space-dialog";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { NotFoundState } from "@/components/not-found-state";
@@ -10,8 +15,76 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { QuizPlayer } from "@/components/quiz/quiz-player";
 import { useTheme } from "@/hooks/use-theme";
-import { ApiClientError, documentKeys, getPublicQuizDocument } from "@/lib/api";
+import {
+  ApiClientError,
+  cloneSharedDocument,
+  documentKeys,
+  getPublicQuizDocument,
+  startQuizAttempt,
+  submitQuizAttempt,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
+
+interface PendingGuestAttemptPayload {
+  sourceDocumentId: string;
+  mode: QuizMode;
+  answers: Record<string, unknown>;
+  confidence?: Record<string, QuestionConfidence>;
+  durationSec?: number;
+  missedCount: number;
+  passcode?: string;
+  savedAt: number;
+}
+
+const PENDING_GUEST_ATTEMPT_PREFIX = "bonsai-pending-guest-attempt:";
+
+function writePendingGuestAttempt(
+  documentId: string,
+  payload: PendingGuestAttemptPayload,
+) {
+  try {
+    window.localStorage.setItem(
+      `${PENDING_GUEST_ATTEMPT_PREFIX}${documentId}`,
+      JSON.stringify(payload),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function readPendingGuestAttempt(
+  documentId: string,
+): PendingGuestAttemptPayload | null {
+  try {
+    const raw = window.localStorage.getItem(
+      `${PENDING_GUEST_ATTEMPT_PREFIX}${documentId}`,
+    );
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingGuestAttemptPayload;
+    if (
+      parsed &&
+      parsed.sourceDocumentId === documentId &&
+      typeof parsed.answers === "object" &&
+      parsed.answers !== null
+    ) {
+      return parsed;
+    }
+  } catch {
+    // ignore parse errors
+  }
+  return null;
+}
+
+function clearPendingGuestAttempt(documentId: string) {
+  try {
+    window.localStorage.removeItem(
+      `${PENDING_GUEST_ATTEMPT_PREFIX}${documentId}`,
+    );
+    window.sessionStorage.removeItem(`hd-public-attempt:${documentId}`);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface PublicQuizPageProps {
   documentId: string;
@@ -28,6 +101,7 @@ export function PublicQuizPage({
     string | undefined
   >(undefined);
   const [cloneOpen, setCloneOpen] = useState(false);
+  const importStartedRef = useRef(false);
 
   const publicQuizQuery = useQuery({
     queryKey: [...documentKeys.publicQuiz(documentId), submittedPasscode ?? ""],
@@ -57,6 +131,66 @@ export function PublicQuizPage({
   useEffect(() => {
     if (!authenticated || !data) return;
     const params = new URLSearchParams(window.location.search);
+    if (params.get("importAttempt") === "1" && !importStartedRef.current) {
+      importStartedRef.current = true;
+      params.delete("importAttempt");
+      const nextQs = params.toString();
+      const cleanUrl = nextQs
+        ? `${window.location.pathname}?${nextQs}`
+        : window.location.pathname;
+      window.history.replaceState(null, "", cleanUrl);
+
+      const pending = readPendingGuestAttempt(documentId);
+      if (!pending) {
+        setCloneOpen(true);
+        return;
+      }
+
+      const toastId = toast.loading(
+        "Saving your quiz & missed questions to your Mistake Bank…",
+      );
+      void (async () => {
+        try {
+          const cloned = await cloneSharedDocument({
+            sourceDocumentId: documentId,
+            passcode: pending.passcode ?? submittedPasscode,
+          });
+          const started = await startQuizAttempt({
+            documentId: cloned.document.id,
+            mode: pending.mode,
+          });
+          await submitQuizAttempt({
+            attemptId: started.id,
+            version: started.version,
+            answers: pending.answers,
+            confidence: pending.confidence,
+            durationSec: pending.durationSec,
+          });
+          clearPendingGuestAttempt(documentId);
+          toast.success(
+            pending.missedCount > 0
+              ? `Saved! Your ${pending.missedCount} missed ${pending.missedCount === 1 ? "question is" : "questions are"} now in your Mistake Bank.`
+              : "Saved! Your quiz and attempt are now in your library.",
+            { id: toastId },
+          );
+          window.location.assign(
+            pending.missedCount > 0
+              ? "/study"
+              : `/documents/${encodeURIComponent(cloned.document.id)}`,
+          );
+        } catch (importErr) {
+          toast.error(
+            importErr instanceof Error
+              ? importErr.message
+              : "Could not import your guest attempt. You can still clone the quiz.",
+            { id: toastId },
+          );
+          setCloneOpen(true);
+        }
+      })();
+      return;
+    }
+
     if (params.get("clone") === "1") {
       setCloneOpen(true);
       params.delete("clone");
@@ -66,7 +200,28 @@ export function PublicQuizPage({
         : window.location.pathname;
       window.history.replaceState(null, "", cleanUrl);
     }
-  }, [authenticated, data]);
+  }, [authenticated, data, documentId, submittedPasscode]);
+
+  const handleSaveGuestAttempt = useCallback(
+    (attempt: QuizAttemptDetail) => {
+      const missedCount = attempt.items.filter(
+        (i) => i.isCorrect === false,
+      ).length;
+      writePendingGuestAttempt(documentId, {
+        sourceDocumentId: documentId,
+        mode: attempt.mode,
+        answers: attempt.answers,
+        confidence: attempt.confidence,
+        durationSec: attempt.durationSec ?? undefined,
+        missedCount,
+        passcode: submittedPasscode,
+        savedAt: Date.now(),
+      });
+      const target = `/q/${encodeURIComponent(documentId)}?importAttempt=1`;
+      window.location.assign(`/signup?next=${encodeURIComponent(target)}`);
+    },
+    [documentId, submittedPasscode],
+  );
 
   const handleCloneClick = () => {
     if (!authenticated) {
@@ -269,6 +424,8 @@ export function PublicQuizPage({
             document={data.document}
             publicQuiz={data}
             publicPasscode={submittedPasscode}
+            authenticated={authenticated}
+            onSaveGuestAttempt={handleSaveGuestAttempt}
           />
         )}
       </main>

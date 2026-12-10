@@ -430,6 +430,40 @@ export function SharedDocumentPage({
                   );
                 })}
               </div>
+
+              {!authenticated ? (
+                <div
+                  data-testid="guest-deck-conversion-card"
+                  className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary-border bg-primary-soft/75 px-4 py-3.5"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="text-[13px] font-semibold text-foreground">
+                      Studying {data.deck.cards.length}{" "}
+                      {data.deck.cards.length === 1 ? "flashcard" : "flashcards"}?
+                      Save this deck to your free Bonsai account in 1 click
+                    </div>
+                    <p className="m-0 text-[12px] leading-[1.5] text-secondary">
+                      Unlock SM-2 spaced repetition, Exam-Week Cram Mode, and
+                      missed-card tracking — free forever.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    data-testid="guest-save-deck-btn"
+                    onClick={() => {
+                      const target = `/s/${encodeURIComponent(documentId)}?clone=1`;
+                      window.location.assign(
+                        `/signup?next=${encodeURIComponent(target)}`,
+                      );
+                    }}
+                    className="shrink-0"
+                  >
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Save deck (Free)</span>
+                  </Button>
+                </div>
+              ) : null}
             </div>
           </div>
         ) : (
