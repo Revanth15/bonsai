@@ -117,6 +117,21 @@ export function FooterCta() {
             aria-label="Footer"
             className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2"
           >
+            <a href="/vs-anki" className="transition-colors hover:text-white">
+              vs Anki
+            </a>
+            <a
+              href="/vs-quizlet"
+              className="transition-colors hover:text-white"
+            >
+              vs Quizlet
+            </a>
+            <a
+              href="/mcp-study-guide"
+              className="transition-colors hover:text-white"
+            >
+              MCP Guide
+            </a>
             <a
               href={APP_URLS.privacy}
               className="transition-colors hover:text-white"
