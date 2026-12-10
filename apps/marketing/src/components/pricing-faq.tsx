@@ -18,40 +18,44 @@ const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 function RollingPrice({ value }: { value: string }) {
   let digitOrder = 0;
   return (
-    <span className="inline-flex items-baseline tabular-nums">
-      <span className="sr-only">{value}</span>
-      <span aria-hidden="true" className="inline-flex items-baseline">
-        {Array.from(value).map((char, index) => {
-          const isDigit = char >= "0" && char <= "9";
-          if (!isDigit) {
-            return (
-              <span key={`static-${index}`} className="leading-[1.12em]">
-                {char}
-              </span>
-            );
-          }
-          const digit = Number(char);
-          const delayMs = digitOrder * 26;
-          digitOrder += 1;
+    <span
+      aria-hidden="true"
+      className="inline-flex items-baseline tabular-nums"
+    >
+      {Array.from(value).map((char, index) => {
+        const isDigit = char >= "0" && char <= "9";
+        if (!isDigit) {
           return (
-            <span key={`digit-${index}`} className="numeric-digit-window">
-              <span
-                className="numeric-digit-reel"
-                style={{
-                  transform: `translate3d(0, ${-digit * 1.12}em, 0)`,
-                  transitionDelay: `${delayMs}ms`,
-                }}
-              >
-                {DIGITS.map((d) => (
-                  <span key={d} className="numeric-digit-cell">
-                    {d}
-                  </span>
-                ))}
-              </span>
+            <span key={`static-${index}`} className="leading-[1.12em]">
+              {char}
             </span>
           );
-        })}
-      </span>
+        }
+        const digit = Number(char);
+        const delayMs = digitOrder * 26;
+        digitOrder += 1;
+        return (
+          <span
+            key={`digit-${index}`}
+            aria-hidden="true"
+            className="numeric-digit-window"
+          >
+            <span
+              className="numeric-digit-reel"
+              style={{
+                transform: `translate3d(0, ${-digit * 1.12}em, 0)`,
+                transitionDelay: `${delayMs}ms`,
+              }}
+            >
+              {DIGITS.map((d) => (
+                <span key={d} className="numeric-digit-cell">
+                  {d}
+                </span>
+              ))}
+            </span>
+          </span>
+        );
+      })}
     </span>
   );
 }
@@ -216,10 +220,18 @@ export function PricingAndFaq() {
 
             <div className="mt-6 mb-6">
               <div className="flex items-baseline gap-1.5">
+                <span className="sr-only">
+                  {activeOption.heroUnit.startsWith("/")
+                    ? `${activeOption.heroPrice}${activeOption.heroUnit.replace(/\s+/g, "")}`
+                    : `${activeOption.heroPrice} ${activeOption.heroUnit}`}
+                </span>
                 <span className="editorial-sans text-[42px] leading-none text-foreground">
                   <RollingPrice value={activeOption.heroPrice} />
                 </span>
-                <span className="text-[14px] font-medium text-secondary">
+                <span
+                  aria-hidden="true"
+                  className="text-[14px] font-medium text-secondary"
+                >
                   {activeOption.heroUnit}
                 </span>
                 {activeOption.strikePrice ? (

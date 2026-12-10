@@ -189,7 +189,7 @@ export function HeroShowcase() {
           >
             <span className="editorial-sans block text-[clamp(44px,7.2vw,82px)]">
               Actually remember
-            </span>
+            </span>{" "}
             <span className="editorial-serif block text-[clamp(50px,8vw,92px)] text-[#8fd4b0]">
               what you study.
             </span>
