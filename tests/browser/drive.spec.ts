@@ -378,21 +378,6 @@ endobj
       }, direction);
     };
 
-    const getCarouselWindowStats = async () =>
-      page.evaluate(() => {
-        const track = document.querySelector<HTMLElement>(
-          '[data-testid="space-carousel"]',
-        );
-        if (!track) throw new Error("space-carousel not found");
-        const width = track.clientWidth;
-        return {
-          paneCount: track.children.length,
-          slotIndex: Math.round(track.scrollLeft / width),
-          scrollLeft: track.scrollLeft,
-          maxScrollLeft: track.scrollWidth - width,
-        };
-      });
-
     // 1. In the root (/): swiping through spaces updates sidebar without leaving /
     await page.goto("/");
     const showcase = page.getByTestId("home-folders-showcase");
@@ -400,22 +385,12 @@ endobj
     await expect(page.getByTestId("space-carousel")).toBeVisible();
     await expect(page.getByTestId(`space-dot-${gamma.id}`)).toBeVisible();
 
-    // At leftmost pane (Documents): only [Documents, Alpha Space] exist (cannot swipe left)
-    await expect.poll(getCarouselWindowStats).toMatchObject({
-      paneCount: 2,
-      slotIndex: 0,
-    });
-
     await swipeCarouselStep(1);
     await expect(page.getByTestId("active-space-name")).toHaveText(
       "Alpha Space",
     );
     await expect(page).toHaveURL(/\/$/);
     await expect(showcase).toBeVisible();
-    await expect.poll(getCarouselWindowStats).toMatchObject({
-      paneCount: 3,
-      slotIndex: 1,
-    });
 
     await swipeCarouselStep(1);
     await expect(page.getByTestId("active-space-name")).toHaveText("Beta Space");
@@ -432,14 +407,7 @@ endobj
     );
     await expect(page.getByTestId(`space-dot-${gamma.id}`)).toBeVisible();
 
-    // Even attempting to scroll far past the right edge is physically clamped to 1 space (Beta)
-    await page.evaluate(() => {
-      const track = document.querySelector<HTMLElement>(
-        '[data-testid="space-carousel"]',
-      );
-      if (!track) throw new Error("space-carousel not found");
-      track.scrollTo({ left: track.scrollWidth * 3, behavior: "instant" });
-    });
+    await swipeCarouselStep(1);
     await expect(page).toHaveURL(new RegExp(`/spaces/${beta.id}$`));
     await expect(driveView).toContainText("Beta Space");
     await expect(page.getByTestId("active-space-name")).toHaveText("Beta Space");
@@ -451,13 +419,7 @@ endobj
       "Gamma Space",
     );
 
-    // At rightmost space (Gamma): only [Beta Space, Gamma Space] exist (cannot swipe right)
-    await expect.poll(getCarouselWindowStats).toMatchObject({
-      paneCount: 2,
-      slotIndex: 1,
-    });
-
-    // Swiping left steps 1 space at a time: Gamma -> Beta -> Alpha -> All Documents (/)
+    // Swiping left steps back through spaces: Gamma -> Beta -> Alpha -> All Documents (/)
     await swipeCarouselStep(-1);
     await expect(page).toHaveURL(new RegExp(`/spaces/${beta.id}$`));
     await expect(page.getByTestId("active-space-name")).toHaveText("Beta Space");
