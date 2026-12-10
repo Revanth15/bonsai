@@ -76,23 +76,23 @@ export const metadata: Metadata = {
     type: "website",
     url: "https://mybonsai.space",
     siteName: "Bonsai",
-    title: "Bonsai · Actually remember what you study",
+    title: "Bonsai — AI Study Workspace for Quizzes, Flashcards & Exams",
     description:
-      "Keep your lecture slides, practice quizzes, flashcards, and AI tutor in one clean place built for university exams.",
+      "AI study workspace for students with timed quizzes, spaced repetition flashcards, PDF active reading, and Claude/ChatGPT MCP integration.",
     images: [
       {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "Bonsai, a study workspace for students",
+        alt: "Bonsai — AI Study Workspace for Quizzes, Flashcards & Exams",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Bonsai · Actually remember what you study",
+    title: "Bonsai — AI Study Workspace for Quizzes, Flashcards & Exams",
     description:
-      "Keep your lecture slides, practice quizzes, flashcards, and Claude or ChatGPT in one clean place built for exams.",
+      "AI study workspace for students with timed quizzes, spaced repetition flashcards, PDF active reading, and Claude/ChatGPT MCP integration.",
     images: ["/og-image.png"],
   },
 };
