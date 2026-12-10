@@ -28,6 +28,7 @@ import {
   TrendingUp,
   X,
 } from "kubai-icons-react/line";
+import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 import {
   buildFlashcardCoachDeepLinks,
@@ -48,6 +49,7 @@ import {
   getGrowthSummary,
   getMistakeBank,
 } from "@/lib/api";
+import { buildStudyPackBundle } from "@/lib/study-pack";
 import type { StudyDaysWindow } from "@/lib/router";
 import { cn, formatDate } from "@/lib/utils";
 
@@ -183,6 +185,49 @@ export function StudyInsights({
     queryFn: ({ signal }) => getMistakeBank(mistakeFilters, signal),
     enabled: canFetch && canViewMistakes,
   });
+
+  const [copyingStudyPack, setCopyingStudyPack] = useState(false);
+  const [copiedStudyPack, setCopiedStudyPack] = useState(false);
+
+  const handleCopyStudyPack = useCallback(async () => {
+    if (copyingStudyPack) return;
+    setCopyingStudyPack(true);
+    try {
+      const { markdown, missedCount, highlightCount } =
+        await buildStudyPackBundle({
+          subject: selectedSubject,
+          missedQuestions: mistakesQuery.data?.mistakes ?? [],
+          strugglingFlashcards: mistakesQuery.data?.strugglingFlashcards ?? [],
+        });
+
+      if (missedCount === 0 && highlightCount === 0) {
+        toast.info(
+          "No missed questions or PDF highlights yet — take a quiz or highlight a PDF first.",
+        );
+        return;
+      }
+
+      await navigator.clipboard.writeText(markdown);
+      setCopiedStudyPack(true);
+      toast.success(
+        `Copied Study Pack (${missedCount} missed ${missedCount === 1 ? "question" : "questions"}, ${highlightCount} PDF ${highlightCount === 1 ? "highlight" : "highlights"}) — paste into any AI chat.`,
+      );
+      window.setTimeout(() => setCopiedStudyPack(false), 2200);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not copy Study Pack to clipboard.",
+      );
+    } finally {
+      setCopyingStudyPack(false);
+    }
+  }, [
+    copyingStudyPack,
+    selectedSubject,
+    mistakesQuery.data?.mistakes,
+    mistakesQuery.data?.strugglingFlashcards,
+  ]);
 
   const retryDrillMutation = useMutation({
     mutationFn: () =>
@@ -551,6 +596,28 @@ export function StudyInsights({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="default"
+              data-testid="copy-study-pack-btn"
+              disabled={copyingStudyPack}
+              onClick={() => void handleCopyStudyPack()}
+              className="h-[34px] rounded-xl border-border bg-surface px-3 text-[12.5px] hover:bg-surface-hover"
+              title="Copy a Markdown bundle of your PDF highlights and missed questions to paste into any AI chat"
+            >
+              {copiedStudyPack ? (
+                <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
+              )}
+              <span>
+                {copyingStudyPack
+                  ? "Packing..."
+                  : copiedStudyPack
+                    ? "Copied Pack"
+                    : "Copy Study Pack"}
+              </span>
+            </Button>
             {dueFlashcardsCount > 0 && onOpenReviewDue ? (
               <Button
                 type="button"
