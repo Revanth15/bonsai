@@ -62,7 +62,7 @@ export const BLOOM_CYCLE_OPTIONS: ReadonlyArray<BloomCycleOption> = [
 export const FREE_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
   { title: "20 notes & quizzes", detail: "25 MB of storage" },
   { title: "Practice & timed exams", detail: "Unlimited tries" },
-  { title: "Connect your AI", detail: "Works with Claude & ChatGPT" },
+  { title: "Connect your AI", detail: "Claude & ChatGPT read notes and make quizzes" },
   { title: "Cloud sync", detail: "Up to 3 synced study docs" },
   { title: "Try Bloom features", detail: "1 retry drill · 2 PDF exports" },
   { title: "Version history", detail: "Last 5 saves kept" },
@@ -73,7 +73,7 @@ export const BLOOM_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> 
   { title: "Unlimited Retry Drills", detail: "Keep drilling what you missed" },
   { title: "Unlimited cloud sync", detail: "Switch between laptop & tablet" },
   { title: "Clean PDF worksheets", detail: "Unlimited, unbranded exports" },
-  { title: "Smarter AI help", detail: "Your AI sees weak topics & progress" },
+  { title: "Smarter AI help", detail: "Adds weak-topic & quiz-mistake context for your AI" },
   { title: "Private share links", detail: "Passcodes & 30-version restore" },
 ];
 
