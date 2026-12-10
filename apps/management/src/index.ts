@@ -41,6 +41,8 @@ const TRUSTED_MCP_ORIGINS = new Set([
   "https://claude.ai",
   "https://chatgpt.com",
   "https://chat.openai.com",
+  "https://platform.openai.com",
+  "https://web-sandbox.oaiusercontent.com",
   "https://gemini.google.com",
   "https://aistudio.google.com",
 ]);
@@ -2475,6 +2477,7 @@ const MARKETING_LEGAL_REDIRECTS = new Map<string, string>([
   ["/privacy", "https://mybonsai.space/privacy"],
   ["/terms", "https://mybonsai.space/terms"],
   ["/refunds", "https://mybonsai.space/refunds"],
+  ["/support", "https://mybonsai.space/support"],
 ]);
 
 const STATIC_PUBLIC_CACHE_CONTROL = new Map<string, string>([
@@ -2504,6 +2507,31 @@ export default {
     const requestPath = requestUrl.pathname;
     const isReadMethod = ["GET", "HEAD"].includes(request.method);
     const publicCacheControl = STATIC_PUBLIC_CACHE_CONTROL.get(requestPath);
+
+    if (requestPath === "/.well-known/openai-apps-challenge") {
+      if (!isReadMethod) {
+        return new Response(null, {
+          status: 405,
+          headers: { Allow: "GET, HEAD" },
+        });
+      }
+      const challenge = (
+        env as ManagementEnv & { OPENAI_APPS_CHALLENGE?: string }
+      ).OPENAI_APPS_CHALLENGE?.trim();
+      if (!challenge) {
+        return new Response(request.method === "HEAD" ? null : "Not configured", {
+          status: 404,
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        });
+      }
+      return new Response(request.method === "HEAD" ? null : challenge, {
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
 
     const normalizedPath =
       requestPath.length > 1 ? requestPath.replace(/\/+$/, "") : requestPath;

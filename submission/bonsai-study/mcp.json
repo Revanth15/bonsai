@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "bonsai": {
+      "type": "streamable-http",
+      "url": "https://app.mybonsai.space/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://app.mybonsai.space/oauth/authorize",
+            "tokenUrl": "https://app.mybonsai.space/oauth/token",
+            "registrationUrl": "https://app.mybonsai.space/oauth/register",
+            "client": {
+              "mode": "dcr"
+            }
+          }
+        }
+      }
+    }
+  }
+}

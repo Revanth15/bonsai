@@ -555,7 +555,7 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
     annotations: {
       title: "Patch Quiz",
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false,
     },
@@ -653,7 +653,7 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
     annotations: {
       title: "Update Note or HTML Content",
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false,
     },
@@ -684,7 +684,7 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
     annotations: {
       title: "Rename or Move Document",
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false,
     },
@@ -947,7 +947,7 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
     annotations: {
       title: "Patch Flashcard Deck",
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false,
     },
@@ -1189,7 +1189,7 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
     annotations: {
       title: "Update Exam & Syllabus",
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false,
     },

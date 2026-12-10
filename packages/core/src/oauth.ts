@@ -150,7 +150,12 @@ function parseScopesString(rawScope?: string | null): string[] {
     return [...DEFAULT_MCP_SCOPES];
   }
   const parts = Array.from(
-    new Set(rawScope.trim().split(/\s+/).filter(Boolean)),
+    new Set(
+      rawScope
+        .trim()
+        .split(/\s+/)
+        .filter((scope) => Boolean(scope) && scope !== "offline_access"),
+    ),
   );
   if (parts.length === 0) return [...DEFAULT_MCP_SCOPES];
   for (const scope of parts) {
@@ -169,10 +174,11 @@ function validateResourceMatchesOrigin(
   rawResource: string | null | undefined,
   origin: string,
 ): string {
-  const expected = mcpResourceUri(origin);
+  const base = normalizeOrigin(origin);
+  const expected = mcpResourceUri(base);
   if (!rawResource || !rawResource.trim()) return expected;
   const normalized = rawResource.trim().replace(/\/+$/, "");
-  if (normalized !== expected) {
+  if (normalized !== expected && normalized !== base) {
     throw new ApiError(
       400,
       "invalid_target",

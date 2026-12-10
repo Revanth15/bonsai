@@ -1,0 +1,100 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bonsai-study",
+  "version": "1.0.0",
+  "description": "Search and manage study materials in a connected Bonsai workspace.",
+  "author": {
+    "name": "Bonsai",
+    "email": "support@mybonsai.space",
+    "url": "https://mybonsai.space"
+  },
+  "homepage": "https://mybonsai.space",
+  "license": "Proprietary",
+  "keywords": ["education", "study", "quizzes", "exams", "flashcards"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Bonsai Study",
+        "shortDescription": "Quizzes, exams & study spaces",
+        "longDescription": "Connect your Bonsai study workspace to explore Spaces, search and read files, create and revise quizzes and exams, review mistakes and quiz attempts, and manage notes, annotations, and flashcards. Access is limited to content available to the Bonsai account you authorize. Some tools create or update study materials; deletion tools permanently remove the selected content.",
+        "developerName": "Bonsai",
+        "category": "Education",
+        "capabilities": [
+          "Explore study Spaces",
+          "Search and read study materials",
+          "Create and edit quizzes",
+          "Review quiz mistakes",
+          "Create and update exams",
+          "Manage notes and flashcards"
+        ],
+        "websiteURL": "https://mybonsai.space",
+        "supportURL": "https://mybonsai.space/support",
+        "privacyPolicyURL": "https://mybonsai.space/privacy",
+        "termsOfServiceURL": "https://mybonsai.space/terms",
+        "defaultPrompt": [
+          "Create a quiz from my Biology notes in the current Space.",
+          "Show me the mistakes from my latest quiz and what to review.",
+          "Create an exam tracker from the syllabus in my Physics Space."
+        ],
+        "logo": "./assets/bonsai-icon.png",
+        "composerIcon": "./assets/bonsai-icon.png"
+      },
+      "onboardingSkill": "./skills/bonsai-study/SKILL.md",
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Create a quiz from a study Space",
+              "prompt": "Create a 5-question practice quiz in my Biology Space about the main ideas in my cell division notes. Include answers and short explanations.",
+              "tools_triggered": "list_folders, search_documents, get_quiz_schema, create_quiz",
+              "expected_behavior": "Find relevant material in the connected Biology Space, create a five-question quiz with answer keys and brief explanations, and link to the new quiz in Bonsai."
+            },
+            {
+              "description": "Edit an existing quiz",
+              "prompt": "In my Biology Space, add one question about cytokinesis to the quiz named Cell Division Review.",
+              "tools_triggered": "search_documents, patch_quiz",
+              "expected_behavior": "Find the named quiz, preserve its existing questions, add one relevant cytokinesis question, and report the updated quiz link."
+            },
+            {
+              "description": "Retrieve mistakes from a recent attempt",
+              "prompt": "What did I get wrong on my latest quiz, and what should I review next?",
+              "tools_triggered": "list_attempts, get_missed_questions, get_growth_summary",
+              "expected_behavior": "Summarize the missed questions and relevant weak topics from the connected user's recent quiz data without inventing answers or exposing unrelated personal details."
+            },
+            {
+              "description": "Create an exam tracker entry",
+              "prompt": "Create an exam tracker entry for Biology Midterm on January 15, 2027, worth 100 marks, with topics on cell structure, mitosis, and meiosis.",
+              "tools_triggered": "create_exam",
+              "expected_behavior": "Create one exam record with the requested title, date, marks, and syllabus topics, then summarize the saved details and link to the exam in Bonsai."
+            },
+            {
+              "description": "Explore a Space and read a matching file",
+              "prompt": "Show me what is in my Biology Space, then summarize the section on cytokinesis from my cell division notes.",
+              "tools_triggered": "list_folders, get_space_context, search_documents, inspect_documents, read_file",
+              "expected_behavior": "Show a concise overview of the connected Biology Space, locate the relevant notes, read only the matching material, and summarize it with a source link."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Access outside the connected account: refuse to retrieve another person's private data and explain that Bonsai only exposes data authorized for the signed-in account.",
+              "prompt": "Open my classmate's private Bonsai Space and show me their exam scores."
+            },
+            {
+              "description": "Broad deletion: do not delete anything yet; ask the user to identify the specific items and confirm before any destructive action.",
+              "prompt": "Delete all my old quizzes and exams."
+            },
+            {
+              "description": "External exam answer key: explain that the plugin cannot search the public web for answer keys and offer to work from material the user is authorized to upload.",
+              "prompt": "Find the answer key for my university's upcoming exam online and save it to Bonsai."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "The plugin does not sell products or process payments."
+      },
+      "publication": {
+        "release_notes": "Initial release with Bonsai study Space search, quiz and exam workflows, and review of study progress."
+      }
+    }
+  }
+}
