@@ -11,6 +11,7 @@ import {
   Plus,
   Sparkles,
   X,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -25,6 +26,7 @@ import { CodeBlock, RichMarkdown } from "@/components/quiz/rich-content";
 import {
   documentKeys,
   getDueFlashcards,
+  listExams,
   reviewFlashcard,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -93,6 +95,10 @@ export function DueReviewSession({
   const [subjectFilter, setSubjectFilter] = useState<string | undefined>(
     initialSubject,
   );
+  const [cramMode, setCramMode] = useState(false);
+  const [selectedExamSpaceId, setSelectedExamSpaceId] = useState<
+    string | undefined
+  >(undefined);
   const [queue, setQueue] = useState<DueFlashcardItem[] | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -113,11 +119,29 @@ export function DueReviewSession({
     easy: 0,
   });
 
+  const upcomingExamsQuery = useQuery({
+    queryKey: ["exams", "upcoming"],
+    queryFn: ({ signal }) => listExams({ status: "upcoming" }, signal),
+  });
+  const upcomingExams = upcomingExamsQuery.data?.exams ?? [];
+
   const dueQuery = useQuery({
-    queryKey: [...documentKeys.dueDecks(), subjectFilter ?? "all", 100],
+    queryKey: [
+      ...documentKeys.dueDecks(),
+      subjectFilter ?? "all",
+      cramMode ? "cram" : "srs",
+      cramMode ? (selectedExamSpaceId ?? "all-exams") : "no-exam",
+      100,
+    ],
     queryFn: ({ signal }) =>
       getDueFlashcards(
-        { subject: subjectFilter, includeNew: true, limit: 100 },
+        {
+          subject: subjectFilter,
+          folderId: cramMode ? selectedExamSpaceId : undefined,
+          cram: cramMode,
+          includeNew: true,
+          limit: 100,
+        },
         signal,
       ),
   });
@@ -143,8 +167,7 @@ export function DueReviewSession({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [data?.decks]);
 
-  const handleChangeSubject = (next: string | undefined) => {
-    setSubjectFilter(next);
+  const resetSessionView = () => {
     setQueue(null);
     setCurrentIndex(0);
     setFlipped(false);
@@ -155,6 +178,30 @@ export function DueReviewSession({
     setMissPanelOpen(false);
     setShowNoteInput(false);
     setSessionCounts({ again: 0, hard: 0, good: 0, easy: 0 });
+  };
+
+  const handleChangeSubject = (next: string | undefined) => {
+    setSubjectFilter(next);
+    resetSessionView();
+  };
+
+  const handleToggleCramMode = () => {
+    setCramMode((prev) => {
+      const next = !prev;
+      if (next && !selectedExamSpaceId && upcomingExams.length === 1) {
+        setSelectedExamSpaceId(upcomingExams[0].folderId);
+      }
+      if (!next) {
+        setSelectedExamSpaceId(undefined);
+      }
+      return next;
+    });
+    resetSessionView();
+  };
+
+  const handleChangeExamSpace = (next: string | undefined) => {
+    setSelectedExamSpaceId(next);
+    resetSessionView();
   };
 
   const reviewMutation = useMutation({
@@ -329,23 +376,74 @@ export function DueReviewSession({
           </Button>
           <div className="flex min-w-0 flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold tracking-wide text-primary-text">
-                <Layers className="h-3 w-3" aria-hidden="true" />
-                DAILY REVIEW
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold tracking-wide",
+                  cramMode
+                    ? "border-amber-500/40 bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                    : "border-primary-border bg-primary-soft text-primary-text",
+                )}
+              >
+                {cramMode ? (
+                  <Zap className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <Layers className="h-3 w-3" aria-hidden="true" />
+                )}
+                {cramMode ? "CRAM MODE" : "DAILY REVIEW"}
               </span>
               <h1 className="m-0 text-[14.5px] font-semibold text-foreground">
-                Due Across All Decks
+                {cramMode ? "Exam-Week Cram Session" : "Due Across All Decks"}
               </h1>
             </div>
             <p className="m-0 text-[12px] text-secondary tabular-nums">
-              {decksWithDue.length > 0
-                ? `${data?.totalDue ?? activeQueue.length} due across ${decksWithDue.length} ${decksWithDue.length === 1 ? "deck" : "decks"}`
-                : `${data?.decks.length ?? 0} ${(data?.decks.length ?? 0) === 1 ? "deck" : "decks"} tracked`}
+              {cramMode
+                ? `${activeQueue.length} ${activeQueue.length === 1 ? "card" : "cards"} · SRS intervals overridden · Again & Hard first`
+                : decksWithDue.length > 0
+                  ? `${data?.totalDue ?? activeQueue.length} due across ${decksWithDue.length} ${decksWithDue.length === 1 ? "deck" : "decks"}`
+                  : `${data?.decks.length ?? 0} ${(data?.decks.length ?? 0) === 1 ? "deck" : "decks"} tracked`}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={cramMode}
+            data-testid="cram-mode-toggle"
+            onClick={handleToggleCramMode}
+            className={cn(
+              "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors",
+              cramMode
+                ? "border-amber-500/50 bg-amber-500/14 text-amber-800 dark:text-amber-300"
+                : "border-border bg-surface text-secondary hover:border-border-strong hover:text-foreground",
+            )}
+            title="Temporarily override SRS intervals to drill all cards, prioritizing Again & Hard first"
+          >
+            <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Cram Mode</span>
+          </button>
+
+          {cramMode && upcomingExams.length > 0 ? (
+            <select
+              aria-label="Filter cram cards by upcoming exam"
+              value={selectedExamSpaceId ?? "all"}
+              onChange={(e) =>
+                handleChangeExamSpace(
+                  e.target.value === "all" ? undefined : e.target.value,
+                )
+              }
+              className="h-8 max-w-[200px] truncate rounded-lg border border-amber-500/40 bg-surface px-2.5 text-[12px] text-foreground"
+            >
+              <option value="all">All upcoming exams</option>
+              {upcomingExams.map((exam) => (
+                <option key={exam.id} value={exam.folderId}>
+                  {exam.title}
+                </option>
+              ))}
+            </select>
+          ) : null}
+
           {availableSubjects.length > 1 ? (
             <select
               aria-label="Filter due cards by subject"

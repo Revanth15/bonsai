@@ -2071,6 +2071,8 @@ async function route(
       const summaryOnlyParam = url.searchParams.get("summaryOnly");
       const summaryOnly =
         summaryOnlyParam === "1" || summaryOnlyParam === "true";
+      const cramParam = url.searchParams.get("cram");
+      const cram = cramParam === "1" || cramParam === "true";
       const due = await core.getDueCards(coreCtx, {
         documentId: url.searchParams.get("documentId") ?? undefined,
         subject: url.searchParams.get("subject") ?? undefined,
@@ -2080,6 +2082,7 @@ async function route(
           includeNewParam === null ? true : includeNewParam !== "false",
         limit,
         summaryOnly,
+        cram,
       });
       return json(due);
     }

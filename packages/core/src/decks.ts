@@ -1155,6 +1155,7 @@ export interface GetDueCardsInput {
   includeNew?: boolean;
   limit?: number;
   summaryOnly?: boolean;
+  cram?: boolean;
 }
 
 const DUE_DECK_FETCH_CONCURRENCY = 8;
@@ -1246,6 +1247,7 @@ export async function getDueCards(
   const topicFilter = input.topic?.trim().toLowerCase() || undefined;
   const subjectFilter = input.subject?.trim().toLowerCase() || undefined;
   const summaryOnly = Boolean(input.summaryOnly);
+  const cram = Boolean(input.cram);
 
   let deckRows: store.DocumentMetadataRow[] = [];
   if (input.documentId) {
@@ -1311,7 +1313,7 @@ export async function getDueCards(
 
   // Fast SQL-only path: computes workspace/subject due totals & per-deck counts
   // directly from D1 metadata + flashcard_reviews with ZERO R2 reads.
-  if (summaryOnly && !topicFilter) {
+  if (summaryOnly && !topicFilter && !cram) {
     let totalDue = 0;
     let totalNew = 0;
     const decks: DueFlashcardsResponse["decks"] = [];
@@ -1364,7 +1366,7 @@ export async function getDueCards(
 
   for (let i = 0; i < deckRows.length; i += 1) {
     const row = deckRows[i];
-    if (!topicFilter) {
+    if (!topicFilter && !cram) {
       const dbSummary = summarizeDeckFromDbRows(
         row,
         reviewsByDocId.get(row.id) ?? [],
@@ -1417,14 +1419,35 @@ export async function getDueCards(
 
       const isNew = progress.state === "new";
       if (isNew) totalNew += 1;
-      if (progress.isDue && (includeNew || !isNew)) {
+      const shouldInclude = cram
+        ? includeNew || !isNew
+        : progress.isDue && (includeNew || !isNew);
+      if (shouldInclude) {
         totalDue += 1;
-        // Priority: 0 = relearning/learning due, 1 = review due, 2 = new
-        const priority = isNew
-          ? 2
-          : progress.state === "learning" || progress.state === "relearning"
+        // In cram mode, prioritize 'again' and 'hard' cards first regardless of SRS interval.
+        // In normal SRS mode: 0 = relearning/learning due, 1 = review due, 2 = new.
+        const priority = cram
+          ? reviewRow?.last_rating === "again"
             ? 0
-            : 1;
+            : reviewRow?.last_rating === "hard"
+              ? 1
+              : progress.state === "learning" ||
+                  progress.state === "relearning" ||
+                  progress.lapses > 0
+                ? 2
+                : isNew
+                  ? 3
+                  : reviewRow?.last_rating === "good"
+                    ? 4
+                    : 5
+          : isNew
+            ? 2
+            : progress.state === "learning" || progress.state === "relearning"
+              ? 0
+              : 1;
+        const sortKey = cram
+          ? `${String(9999 - Math.min(progress.lapses, 9999)).padStart(4, "0")}:${progress.dueAt}`
+          : progress.dueAt;
         const prevSm2: Sm2StateInput | null = reviewRow
           ? {
               easeFactor: reviewRow.ease_factor,
@@ -1436,7 +1459,7 @@ export async function getDueCards(
           : null;
         dueItems.push({
           priority,
-          sortKey: progress.dueAt,
+          sortKey,
           item: {
             documentId: row.id,
             deckTitle: row.title,

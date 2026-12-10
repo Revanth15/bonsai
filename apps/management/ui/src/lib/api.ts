@@ -1078,6 +1078,7 @@ export function getDueFlashcards(
     includeNew?: boolean;
     limit?: number;
     summaryOnly?: boolean;
+    cram?: boolean;
   },
   signal?: AbortSignal,
 ): Promise<DueFlashcardsResponse> {
@@ -1089,6 +1090,7 @@ export function getDueFlashcards(
   if (filters?.includeNew === false) params.set("includeNew", "false");
   if (filters?.limit) params.set("limit", String(filters.limit));
   if (filters?.summaryOnly) params.set("summaryOnly", "1");
+  if (filters?.cram) params.set("cram", "1");
   const qs = params.toString();
   return apiFetch<DueFlashcardsResponse>(`/v1/decks/due${qs ? `?${qs}` : ""}`, {
     signal,
