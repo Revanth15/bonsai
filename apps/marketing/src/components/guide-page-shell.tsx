@@ -2,7 +2,13 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { APP_URLS } from "@/lib/constants";
 
-export type GuideSlug = "vs-anki" | "vs-quizlet" | "mcp-study-guide";
+export type GuideSlug =
+  | "vs-anki"
+  | "vs-quizlet"
+  | "mcp-study-guide"
+  | "quizlet-alternative-no-subscription"
+  | "byo-ai-study-app"
+  | "private-study-workspace";
 
 interface GuidePageShellProps {
   active: GuideSlug;
@@ -157,6 +163,24 @@ export function GuidePageShell({
               className="text-muted no-underline hover:text-foreground hover:underline"
             >
               MCP Study Guide
+            </Link>
+            <Link
+              href="/quizlet-alternative-no-subscription"
+              className="text-muted no-underline hover:text-foreground hover:underline"
+            >
+              No-Subscription Quizlet Alternative
+            </Link>
+            <Link
+              href="/byo-ai-study-app"
+              className="text-muted no-underline hover:text-foreground hover:underline"
+            >
+              BYO-AI Study App
+            </Link>
+            <Link
+              href="/private-study-workspace"
+              className="text-muted no-underline hover:text-foreground hover:underline"
+            >
+              Private Study Workspace
             </Link>
             <Link
               href="/privacy"

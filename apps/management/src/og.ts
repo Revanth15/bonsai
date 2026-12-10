@@ -183,7 +183,10 @@ export function injectSharedOgMeta(
   const fallbackPngUrl = `${origin}/og-image.png`;
 
   const replacements: Array<[RegExp, string]> = [
-    [/<title>[^<]*<\/title>/i, `<title>${escapeAttr(title)}</title>`],
+    [
+      /<title>[^<]*<\/title>/i,
+      `<title>${escapeAttr(title)}</title>\n    <meta name="robots" content="noindex, nofollow" />`,
+    ],
     [
       /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
       `<meta name="description" content="${escapeAttr(description)}" />`,

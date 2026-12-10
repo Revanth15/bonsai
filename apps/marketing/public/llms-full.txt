@@ -1,0 +1,149 @@
+# Bonsai — Full Product & FAQ Reference
+
+> Bonsai (`https://mybonsai.space`, app at `https://app.mybonsai.space`) is a quiet, private AI study workspace built for university students. It brings lecture PDFs, interactive HTML study guides, unlimited practice quizzes, timed exams, SM-2 spaced-repetition flashcards, and a Bring-Your-Own-AI (BYO-AI) Model Context Protocol (MCP) workflow into one ad-free workspace—with a Forever Free tier and a $9.99 one-time 4-Month Semester Pass that never auto-renews.
+
+---
+
+## 1. Who Bonsai Is For
+
+Bonsai is designed for college and university students (especially STEM, pre-med, law, economics, and computer science majors) who are frustrated by:
+- **Paywalled study tools** like Quizlet locking Learn and Test mode behind recurring subscriptions right before finals week.
+- **Paying twice for AI** by subscribing to ChatGPT Plus, Claude Pro, or Gemini Advanced *and* getting pitched $15–$20/month "AI study wrappers" that lock notes inside a proprietary chat.
+- **Messy, fragmented workflows** bouncing between PDF folders, Anki add-ons, and disposable AI chat threads that forget what you missed yesterday.
+- **Surveillance & ad clutter** on student platforms filled with banner ads, third-party ad trackers, or vague AI training terms.
+
+---
+
+## 2. Complete Feature Breakdown
+
+### Practice Quizzes & Timed Exams
+- Unlimited practice quiz attempts and timed exam simulations on the Free plan.
+- Instant grading with detailed explanations, confidence tagging, and clean KaTeX/LaTeX math rendering.
+- Mistake Bank automatically tracks missed questions across attempts so you can launch targeted Retry Drills before midterms and finals.
+- Export clean, unbranded PDF worksheets for offline or paper practice (2 free exports; unlimited on Bloom).
+
+### SM-2 Spaced Repetition Flashcards & Cram Mode
+- Built-in SM-2 spaced repetition algorithm schedules daily reviews automatically—no desktop plugin configuration required.
+- **Exam-Week Cram Mode** lets you temporarily override long-term spacing to drill an entire deck intensively right before an exam without wrecking your normal schedule.
+- Full support for LaTeX equations and code snippets on cards.
+
+### Side-by-Side PDF Active Reading
+- Upload professor lecture slides, problem sets, and syllabi into course folders.
+- Automatic text extraction makes every PDF searchable and readable by your connected AI.
+- Highlight passages, annotate, and study side-by-side with quizzes, flashcards, and notes.
+
+### Interactive HTML Study Guides
+- Create or upload self-contained interactive HTML study guides (diagrams, step-by-step derivations, interactive checklists).
+- Rendered on a dedicated, sandboxed origin (`content.mybonsai.space`) using short-lived viewer tokens for strict security isolation.
+
+### Zero-Friction Classmate Sharing
+- Toggle any quiz, flashcard deck, or study guide to **Unlisted** to generate a share link.
+- Classmates can take the quiz or flip through flashcards directly in their browser with no account required—and save a copy to their own workspace in one click.
+- Unlisted share links include `noindex` directives so private class materials stay out of public search engine results.
+- Bloom adds optional link passcodes and expiration controls.
+
+### One-Click Copy Study Pack (Zero-MCP Option)
+- Prefer not to connect MCP or using an AI client without MCP support? Copy a formatted Markdown Study Pack from your class material in one click and paste it into any AI chat.
+
+---
+
+## 3. Bring-Your-Own-AI (BYO-AI) via MCP
+
+Bonsai implements a remote **Model Context Protocol (MCP)** server (`https://app.mybonsai.space/mcp`) secured by **OAuth 2.1** (RFC 8414 / RFC 9728 / PKCE) and optional scoped API keys.
+
+### How It Works (2-Minute Setup)
+1. **Upload class materials** (lecture PDFs, syllabus, notes) into a course folder in Bonsai (e.g., `BIO 204`, `Calc III`, `Orgo II`).
+2. **Connect your AI client** from **Settings → Integrations** in Bonsai (works with Claude, ChatGPT, and MCP-compatible Gemini/desktop clients).
+3. **Authorize via OAuth 2.1** in a couple of clicks—no passwords shared, revocable anytime.
+4. **Prompt your AI directly against your workspace**:
+   - *"Read Weeks 1–4 in my BIO 204 folder and create a 20-question multiple-choice quiz in Bonsai focused on mechanism and application questions."*
+   - *"Turn my highlighted sections of Lecture_09.pdf into a 15-card atomic flashcard deck in Orgo II."*
+   - *"Check my recent quiz mistakes in Calc III and build a 10-question retry drill on the integration techniques I keep missing."* (Bloom)
+
+### Free vs. Bloom AI Boundary
+- **Free plan**: Your connected AI can browse folders, read uploaded notes/PDFs, and create interactive quizzes, flashcard decks, and study guides directly in your workspace.
+- **Bloom plan**: Adds your quiz mistake history, weak topics, and study progress as context so your AI drills what you actually miss instead of quizzing you on concepts you already know.
+
+---
+
+## 4. Pricing & Plan Comparison
+
+| Feature | Free ($0 forever) | Bloom ($9.99 Semester Pass · $29/yr · $3.99/mo) |
+| --- | --- | --- |
+| Credit card required | No | Only when upgrading |
+| Notes, quizzes & decks | 20 items (25 MB storage) | 2,000 items (5 GB storage) |
+| Practice quizzes & timed exams | Unlimited tries | Unlimited tries |
+| SM-2 flashcards & Cram Mode | Included | Included |
+| Ads & ad trackers | Zero | Zero |
+| BYO-AI MCP connection | Included (read notes, create quizzes/decks) | Smarter AI (adds mistake bank & weak-topic context) |
+| Mistake Bank Retry Drills | 1 trial drill | Unlimited |
+| Cloud sync across devices | Up to 3 synced study docs | Unlimited |
+| Clean PDF worksheet exports | 2 trial exports | Unlimited, unbranded |
+| Share link controls | Unlisted links | Unlisted links + passcodes |
+| Version history | Last 5 saves | Last 30 saves |
+
+### Billing Options for Bloom
+- **4-Month Semester Pass — $9.99 one-time**: Covers a full 4-month semester and **never auto-renews**. When the pass expires, your account reverts to Free and all your notes, PDFs, and quizzes remain intact.
+- **Annual — $29/year ($2.42/month)**: Save 39% compared to monthly; cancel anytime.
+- **Monthly — $3.99/month**: Flexible month-to-month; cancel anytime in one click.
+- **14-Day Refund Guarantee**: Email `support@mybonsai.space` within 14 days of your first purchase for a full refund.
+
+---
+
+## 5. Privacy, Security & Architecture
+
+- **Private by default**: Nothing in your workspace is public or searchable unless you explicitly share an unlisted link (and unlisted links carry `noindex` headers).
+- **Zero ads, zero trackers**: No banner ads, no behavioral ad pixels, and no selling student data.
+- **No AI model training**: Bonsai never trains foundation AI models on your private notes, PDFs, or quiz attempts. When you connect an external AI via MCP, only the data you authorize is shared under your own relationship with that AI provider.
+- **Origin isolation**: App authentication cookies are host-only `HttpOnly` cookies scoped strictly to `app.mybonsai.space`. Uploaded HTML study guides execute on a separate sandboxed origin (`content.mybonsai.space`) with strict Content-Security-Policy headers and short-lived viewer tokens.
+- **Google OAuth Limited Use**: "Continue with Google" requests only `openid`, `email`, and `profile`. Bonsai never requests access to Gmail, Google Drive, Calendar, or Contacts.
+- **Full data ownership & deletion**: Delete individual documents anytime, or permanently delete your entire account and all files directly in **Settings → Profile → Delete account**.
+- **Infrastructure**: Hosted on Cloudflare (Workers, D1, R2, KV) with payments processed by Stripe.
+
+---
+
+## 6. Frequently Asked Questions (FAQ)
+
+### How does connecting Claude or ChatGPT work?
+Link Bonsai to Claude or ChatGPT once in a couple of clicks via OAuth 2.1 MCP. After that, your AI can read your lecture slides, check what you got wrong on past quizzes (on Bloom), and drop new practice tests or flashcards straight into your classes. It runs on the AI account you already use.
+
+### Does the 4-Month Semester Pass auto-renew?
+No. You pay $9.99 once for four months of full Bloom access. When the semester is over, your account drops back to Free and all your notes and quizzes stay right where you left them.
+
+### What do I get on the Free plan?
+Free stays free forever, with no card required. You get 20 notes and quizzes (25 MB storage), unlimited practice and timed exams, daily SM-2 flashcards, zero ads, and BYO-AI MCP connection included.
+
+### Is my study material private?
+Yes. Your PDFs, handwritten notes, and quiz scores are private by default. Nothing is visible to anyone else unless you share a link, and we never sell student data, run ad trackers, or train models on your notes.
+
+### What if I want a refund?
+If Bloom isn't helping you study better, email `support@mybonsai.space` within 14 days of your first purchase for a full refund. You can also cancel monthly or annual plans anytime in one click.
+
+### Can classmates take a quiz I share without an account?
+Yes. Send them your unlisted link and they can take the quiz or go through the flashcards right in their browser. If they want to keep it, they can save a copy to their own workspace in one click.
+
+### How does Bonsai compare to Quizlet?
+Quizlet locks Learn and Test mode behind a ~$35.99/yr auto-renewing subscription (or $7.99/mo) and shows ads on Free. Bonsai includes unlimited practice quizzes, timed exams, SM-2 flashcards, side-by-side PDFs, LaTeX math, and BYO-AI MCP on Free with zero ads—and offers a $9.99 non-renewing 4-Month Semester Pass if you need more storage and unlimited Mistake Bank drills.
+
+### How does Bonsai compare to Anki?
+Anki is great for pure long-term flashcard decks if you enjoy configuring add-ons and syncing manually, while Bonsai combines SM-2 flashcards + Exam-Week Cram Mode with timed practice exams, side-by-side lecture PDF reading, automatic cloud sync, and native Claude/ChatGPT MCP integration in a clean modern web workspace.
+
+---
+
+## 7. Official Links
+
+- **Website**: https://mybonsai.space
+- **Web App**: https://app.mybonsai.space
+- **Sign Up**: https://app.mybonsai.space/signup
+- **Sign In**: https://app.mybonsai.space/login
+- **Concise LLM Overview**: https://mybonsai.space/llms.txt
+- **Bonsai vs Quizlet**: https://mybonsai.space/vs-quizlet
+- **Quizlet Alternative (No Subscription)**: https://mybonsai.space/quizlet-alternative-no-subscription
+- **Bonsai vs Anki**: https://mybonsai.space/vs-anki
+- **BYO-AI Study App**: https://mybonsai.space/byo-ai-study-app
+- **MCP Study Guide**: https://mybonsai.space/mcp-study-guide
+- **Private Study Workspace**: https://mybonsai.space/private-study-workspace
+- **Privacy Policy**: https://mybonsai.space/privacy
+- **Terms of Service**: https://mybonsai.space/terms
+- **Refund Policy**: https://mybonsai.space/refunds
+- **Support**: https://mybonsai.space/support (`support@mybonsai.space`)

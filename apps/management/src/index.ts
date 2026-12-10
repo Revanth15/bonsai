@@ -161,6 +161,28 @@ function getEdgeCache(baseOrigin?: string | null): ContentEdgeCache {
 const json = (value: unknown, status = 200, headers: HeadersInit = {}) =>
   Response.json(value, { status, headers });
 
+function shouldSetNoindex(pathname: string): boolean {
+  const normalized =
+    pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  return (
+    normalized === "/" ||
+    normalized === "/login" ||
+    normalized === "/signup" ||
+    normalized === "/signin" ||
+    normalized === "/register" ||
+    normalized === "/auth" ||
+    normalized.startsWith("/auth/") ||
+    normalized === "/oauth" ||
+    normalized.startsWith("/oauth/") ||
+    normalized === "/api/auth" ||
+    normalized.startsWith("/api/auth/") ||
+    normalized.startsWith("/q/") ||
+    normalized.startsWith("/s/") ||
+    normalized.startsWith("/og/shared/") ||
+    normalized.startsWith("/v1/public/")
+  );
+}
+
 const SAFE_INLINE_CONTENT_TYPES = new Set([
   "application/pdf",
   "image/png",
@@ -2635,6 +2657,9 @@ export default {
         : "no-store, no-transform",
     );
     response.headers.set("Referrer-Policy", "no-referrer");
+    if (shouldSetNoindex(requestPath)) {
+      response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    }
     if (!response.headers.has("Content-Security-Policy")) {
       const exactContentOrigin = new URL(
         viewUrl(env.CONTENT_BASE_URL, "example"),

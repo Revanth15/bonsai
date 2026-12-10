@@ -133,6 +133,24 @@ export function FooterCta() {
               MCP Guide
             </a>
             <a
+              href="/quizlet-alternative-no-subscription"
+              className="transition-colors hover:text-white"
+            >
+              Semester Pass
+            </a>
+            <a
+              href="/byo-ai-study-app"
+              className="transition-colors hover:text-white"
+            >
+              BYO-AI
+            </a>
+            <a
+              href="/private-study-workspace"
+              className="transition-colors hover:text-white"
+            >
+              Privacy First
+            </a>
+            <a
               href={APP_URLS.privacy}
               className="transition-colors hover:text-white"
             >

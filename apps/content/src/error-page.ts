@@ -497,6 +497,7 @@ export function documentErrorPageResponse(
       "Content-Disposition": "inline",
       "Cache-Control": "no-store, no-transform",
       "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex, nofollow",
       "Referrer-Policy": "no-referrer",
       "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors ${options.adminOrigin}`,
     },

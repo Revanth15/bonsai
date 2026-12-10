@@ -156,6 +156,7 @@ function passcodeGateResponse(
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
 <title>${safeTitle} · Bonsai</title>
 <style>
   :root { color-scheme: light dark; }
@@ -193,6 +194,7 @@ function passcodeGateResponse(
       "Content-Disposition": "inline",
       "Cache-Control": "no-store, no-transform",
       "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex, nofollow",
       "Referrer-Policy": "same-origin",
       "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors ${adminOrigin}`,
     },
@@ -205,6 +207,7 @@ export function contentHeaders(adminOrigin: string) {
     "Content-Disposition": "inline",
     "Cache-Control": "no-store, no-transform",
     "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex, nofollow",
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy":
       "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
@@ -746,6 +749,7 @@ export default {
               "Cache-Control": "no-store, no-transform",
               "Referrer-Policy": "no-referrer",
               "X-Content-Type-Options": "nosniff",
+              "X-Robots-Tag": "noindex, nofollow",
             },
           });
         }
