@@ -8,8 +8,15 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // Permanent redirect www.mybonsai.space -> apex mybonsai.space
-    if (url.hostname === "www.mybonsai.space") {
+    // Permanent 301 redirect http:// and www.mybonsai.space -> https://mybonsai.space
+    const isProdHost =
+      url.hostname === "mybonsai.space" ||
+      url.hostname === "www.mybonsai.space";
+    if (
+      isProdHost &&
+      (url.protocol === "http:" || url.hostname === "www.mybonsai.space")
+    ) {
+      url.protocol = "https:";
       url.hostname = "mybonsai.space";
       return Response.redirect(url.toString(), 301);
     }
