@@ -45,9 +45,9 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://mybonsai.space"),
-  title: "Bonsai · Cultivate what you learn",
+  title: "Bonsai — AI Study Workspace for Quizzes, Flashcards & Exams",
   description:
-    "A calm AI study workspace for students. Practice quizzes with clean math, timed exams, smart flashcards, PDF notes, and Claude or ChatGPT connected to your library.",
+    "AI study workspace for students with timed quizzes, spaced repetition flashcards, PDF active reading, and Claude/ChatGPT MCP integration.",
   keywords: [
     "Bonsai",
     "AI study workspace",
