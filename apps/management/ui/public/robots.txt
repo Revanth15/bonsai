@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /d/
+Disallow: /s/
+Disallow: /q/
+Disallow: /v1/
+Disallow: /api/
+Disallow: /oauth/

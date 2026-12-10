@@ -1686,6 +1686,43 @@ export async function getPublicSharedDocument(
   return { document: doc };
 }
 
+export interface PublicOgMetadata {
+  id: string;
+  title: string;
+  subject: string | null;
+  kind: DocumentKind;
+  questionCount: number | null;
+  isPasscodeProtected: boolean;
+}
+
+export async function getPublicOgMetadata(
+  db: CoreContext["db"],
+  documentIdInput: string,
+): Promise<PublicOgMetadata | null> {
+  const trimmed = documentIdInput.trim();
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      trimmed,
+    )
+  ) {
+    return null;
+  }
+  const row = await store.getDocumentMetadataById(db, trimmed);
+  if (!row || row.visibility !== "unlisted") return null;
+  if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
+    return null;
+  }
+  return {
+    id: row.id,
+    title: row.title,
+    subject: row.subject ?? null,
+    kind: row.kind,
+    questionCount:
+      typeof row.question_count === "number" ? row.question_count : null,
+    isPasscodeProtected: Boolean(row.passcode_hash),
+  };
+}
+
 export async function getPublicSharedFileContent(
   ctx: CoreContext,
   documentIdInput: string,

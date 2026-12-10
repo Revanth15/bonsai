@@ -19,6 +19,7 @@ import {
   type ContentEdgeCache,
 } from "../../../packages/storage/src/index";
 import * as core from "../../../packages/core/src/index";
+import { injectSharedOgMeta, renderSharedOgSvg } from "./og";
 import {
   createBetterAuth,
   resolveAuthBaseUrl,
@@ -800,13 +801,53 @@ async function route(
         headers: { Allow: "GET, HEAD" },
       });
     }
+    // Dynamic OG preview image for shared quizzes, decks, and study docs
+    const sharedOgImageMatch = /^\/og\/shared\/([^/]+)\.svg$/i.exec(path);
+    if (sharedOgImageMatch) {
+      const meta = await core.getPublicOgMetadata(db, sharedOgImageMatch[1]);
+      if (!meta) {
+        return new Response("Not found", { status: 404 });
+      }
+      const svg = renderSharedOgSvg(meta);
+      return new Response(method === "HEAD" ? null : svg, {
+        status: 200,
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
+        },
+      });
+    }
+
     const asset = await env.ASSETS.fetch(request);
     if (
       asset.status === 404 &&
       !path.startsWith("/assets/") &&
       !path.includes(".")
     ) {
-      return env.ASSETS.fetch(new Request(new URL("/", url), request));
+      const indexRes = await env.ASSETS.fetch(
+        new Request(new URL("/", url), request),
+      );
+      const sharedRouteMatch = /^\/(?:q|s)\/([^/]+)$/.exec(path);
+      if (sharedRouteMatch && indexRes.ok) {
+        const meta = await core.getPublicOgMetadata(db, sharedRouteMatch[1]);
+        if (meta) {
+          const rawHtml = await indexRes.text();
+          const rewritten = injectSharedOgMeta(
+            rawHtml,
+            meta,
+            `${authBaseOrigin}${path}`,
+            authBaseOrigin,
+          );
+          const headers = new Headers(indexRes.headers);
+          headers.set("Content-Type", "text/html; charset=utf-8");
+          headers.delete("Content-Length");
+          return new Response(method === "HEAD" ? null : rewritten, {
+            status: indexRes.status,
+            headers,
+          });
+        }
+      }
+      return indexRes;
     }
     return asset;
   }
@@ -2443,6 +2484,8 @@ const STATIC_PUBLIC_CACHE_CONTROL = new Map<string, string>([
   ["/apple-touch-icon.png", "public, max-age=86400"],
   ["/icon-192.png", "public, max-age=86400"],
   ["/icon-512.png", "public, max-age=86400"],
+  ["/og-image.png", "public, max-age=86400"],
+  ["/robots.txt", "public, max-age=3600"],
   [
     "/manifest.webmanifest",
     "public, max-age=3600, stale-while-revalidate=86400",
