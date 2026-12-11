@@ -1,12 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
-  ExternalLink,
-  Eye,
   Layers,
-  Lightbulb,
   Pencil,
   Plus,
   RotateCcw,
@@ -29,11 +26,16 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  CodeBlock,
   RichMarkdown,
   hasMathSyntax,
   preloadKatex,
 } from "@/components/quiz/rich-content";
+import {
+  FlashcardRatingBar,
+  FlashcardStack,
+  type ExitingCardSnapshot,
+  type StackRatingOption,
+} from "@/components/deck/flashcard-stack";
 import {
   documentKeys,
   getDeck,
@@ -136,35 +138,6 @@ const MISS_REASON_OPTIONS: ReadonlyArray<{
   { value: "misunderstood", label: "Misunderstood" },
 ];
 
-const RATING_META: ReadonlyArray<{
-  rating: FlashcardRating;
-  keyHint: string;
-  label: string;
-  className: string;
-}> = [
-  {
-    rating: "again",
-    keyHint: "1",
-    label: "Again",
-    className:
-      "border-rose-500/30 bg-rose-500/8 text-rose-600 hover:bg-rose-500/16 dark:text-rose-400",
-  },
-  {
-    rating: "good",
-    keyHint: "2",
-    label: "Good",
-    className:
-      "border-primary-border bg-primary-soft text-primary-text hover:bg-primary/20",
-  },
-  {
-    rating: "easy",
-    keyHint: "3",
-    label: "Easy",
-    className:
-      "border-sky-500/30 bg-sky-500/8 text-sky-700 hover:bg-sky-500/16 dark:text-sky-400",
-  },
-];
-
 export function DeckPlayer({ document: doc }: DeckPlayerProps) {
   const queryClient = useQueryClient();
 
@@ -181,12 +154,29 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
   const [missNote, setMissNote] = useState("");
   const [missPanelOpen, setMissPanelOpen] = useState(false);
   const [showNoteInput, setShowNoteInput] = useState(false);
+  const [hoveredRating, setHoveredRating] = useState<StackRatingOption | null>(
+    null,
+  );
+  const [dragPreviewRating, setDragPreviewRating] =
+    useState<StackRatingOption | null>(null);
+  const [exitingCard, setExitingCard] = useState<ExitingCardSnapshot | null>(
+    null,
+  );
+  const exitTimerRef = useRef<number | null>(null);
   const [sessionCounts, setSessionCounts] = useState<Record<FlashcardRating, number>>({
     again: 0,
     hard: 0,
     good: 0,
     easy: 0,
   });
+
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+      }
+    };
+  }, []);
 
   // Browse / Editor state
   const [browseSearch, setBrowseSearch] = useState("");
@@ -377,10 +367,27 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
   }, []);
 
   const handleRate = useCallback(
-    (rating: FlashcardRating) => {
+    (rating: StackRatingOption, dragMeta?: { x: number; rotate: number }) => {
       if (!currentCard || !hasRevealed) return;
       const ratedId = currentCard.id;
       const trimmedNote = missNote.trim() || null;
+
+      setExitingCard({
+        uid: `${ratedId}-${currentIndex}-${Date.now()}`,
+        front: currentCard.front,
+        back: currentCard.back,
+        wasFlipped: flipped,
+        direction: rating,
+        startX: dragMeta?.x ?? 0,
+        startRotate: dragMeta?.rotate ?? 0,
+      });
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+      }
+      exitTimerRef.current = window.setTimeout(() => {
+        setExitingCard(null);
+      }, 360);
+
       reviewMutation.mutate({
         cardId: ratedId,
         rating,
@@ -399,12 +406,22 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
       setFlipped(false);
       setHasRevealed(false);
       setHintShown(false);
+      setHoveredRating(null);
+      setDragPreviewRating(null);
       setSelectedMissReasons([]);
       setMissNote("");
       setMissPanelOpen(false);
       setShowNoteInput(false);
     },
-    [currentCard, hasRevealed, reviewMutation, selectedMissReasons, missNote],
+    [
+      currentCard,
+      currentIndex,
+      flipped,
+      hasRevealed,
+      reviewMutation,
+      selectedMissReasons,
+      missNote,
+    ],
   );
 
   // Keyboard shortcuts for study mode
@@ -710,156 +727,38 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                 </div>
               </div>
 
-              {/* 3D Flipping Flashcard Surface */}
+              {/* Animated Stacked Flashcard Surface */}
               <div className="flex flex-1 flex-col justify-center">
-                <div
-                  key={`${currentCard.id}-${currentIndex}`}
-                  className="flashcard-scene w-full"
-                >
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={flipped}
-                    aria-label={
-                      flipped
-                        ? "Flashcard back showing answer. Click to flip back to question."
-                        : "Flashcard front showing question. Click to flip to answer."
-                    }
-                    data-flipped={flipped}
-                    onClick={toggleFlip}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        toggleFlip();
-                      }
-                    }}
-                    className="flashcard-inner w-full cursor-pointer rounded-2xl outline-none select-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                  >
-                    {/* Front Face */}
-                    <div
-                      aria-hidden={flipped}
-                      className={cn(
-                        "flashcard-face flex min-h-[300px] flex-col justify-between rounded-2xl border border-border bg-surface p-6 shadow-xs transition-colors hover:border-primary-border/60 hover:shadow-sm sm:min-h-[340px] sm:p-8",
-                        flipped && "pointer-events-none",
-                      )}
-                    >
-                      <div className="flex flex-col gap-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10.5px] font-semibold tracking-[1.4px] text-muted-foreground uppercase">
-                            Question
-                          </span>
-                          {currentCard.hint ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setHintShown((v) => !v);
-                              }}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[11px] font-medium text-secondary transition-colors hover:text-foreground"
-                            >
-                              <Lightbulb className="h-3 w-3" aria-hidden="true" />
-                              {hintShown ? "Hide hint" : "Hint (H)"}
-                            </button>
-                          ) : null}
-                        </div>
-
-                        <div className="py-4 text-[18px] leading-relaxed font-medium text-foreground select-text sm:text-[20px]">
-                          <RichMarkdown text={currentCard.front} />
-                        </div>
-
-                        {currentCard.code ? (
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="select-text"
-                          >
-                            <CodeBlock
-                              content={currentCard.code.content}
-                              language={currentCard.code.language}
-                              filename={currentCard.code.filename}
-                            />
-                          </div>
-                        ) : null}
-
-                        {hintShown && currentCard.hint ? (
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="mt-1 rounded-xl border border-amber-500/25 bg-amber-500/8 px-3.5 py-2.5 text-[13px] text-foreground select-text"
-                          >
-                            <span className="mr-1.5 font-semibold text-amber-700 dark:text-amber-400">
-                              Hint:
-                            </span>
-                            <RichMarkdown text={currentCard.hint} inline />
-                          </div>
-                        ) : null}
-                      </div>
-
-                      <div className="mt-6 flex items-center justify-center pt-4">
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 py-1.5 text-[12px] font-medium text-secondary">
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          Click card or press{" "}
-                          <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10.5px] text-foreground">
-                            Space
-                          </kbd>{" "}
-                          to flip
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Back Face */}
-                    <div
-                      aria-hidden={!flipped}
-                      className={cn(
-                        "flashcard-face flashcard-back flex min-h-[300px] flex-col justify-between rounded-2xl border border-primary-border/80 bg-surface p-6 shadow-sm sm:min-h-[340px] sm:p-8",
-                        !flipped && "pointer-events-none",
-                      )}
-                    >
-                      <div className="flex flex-col gap-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10.5px] font-semibold tracking-[1.4px] text-primary-text uppercase">
-                            Answer
-                          </span>
-                          <span className="text-[11px] text-muted-foreground">
-                            Click or press Space to see question
-                          </span>
-                        </div>
-
-                        <div className="py-4 text-[16.5px] leading-relaxed text-foreground select-text sm:text-[18px]">
-                          <RichMarkdown text={currentCard.back} />
-                        </div>
-                      </div>
-
-                      <div className="mt-6 flex flex-wrap items-center justify-between gap-2 pt-4">
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-border/40 bg-primary-soft/60 px-3 py-1 text-[11.5px] font-medium text-primary-text">
-                          Rate how well you recalled this below
-                        </span>
-                        <a
-                          href={
-                            buildFlashcardCoachDeepLinks({
-                              documentId: doc.id,
-                              deckTitle: deck.title,
-                              cardId: currentCard.id,
-                              front: currentCard.front,
-                              missReasons:
-                                selectedMissReasons.length > 0
-                                  ? selectedMissReasons
-                                  : currentProgress?.lastMissReasons,
-                              userNote:
-                                missNote.trim() || currentProgress?.lastUserNote,
-                            }).claudeUrl
-                          }
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-elevated px-2.5 py-1 text-[11px] font-medium text-secondary no-underline transition-colors hover:border-primary-border hover:text-foreground"
-                        >
-                          <Sparkles className="h-3 w-3" aria-hidden="true" />
-                          Explain with AI
-                          <ExternalLink className="h-2.5 w-2.5 opacity-70" aria-hidden="true" />
-                        </a>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <FlashcardStack
+                  cardKey={`${currentCard.id}-${currentIndex}`}
+                  card={currentCard}
+                  upcomingCardKeys={activeQueue
+                    .slice(currentIndex + 1, currentIndex + 6)
+                    .map((id, offset) => `${id}-${currentIndex + 1 + offset}`)}
+                  flipped={flipped}
+                  hasRevealed={hasRevealed}
+                  hintShown={hintShown}
+                  activeHighlight={dragPreviewRating ?? hoveredRating}
+                  exitingCard={exitingCard}
+                  coachUrl={
+                    buildFlashcardCoachDeepLinks({
+                      documentId: doc.id,
+                      deckTitle: deck.title,
+                      cardId: currentCard.id,
+                      front: currentCard.front,
+                      missReasons:
+                        selectedMissReasons.length > 0
+                          ? selectedMissReasons
+                          : currentProgress?.lastMissReasons,
+                      userNote:
+                        missNote.trim() || currentProgress?.lastUserNote,
+                    }).claudeUrl
+                  }
+                  onToggleFlip={toggleFlip}
+                  onToggleHint={() => setHintShown((v) => !v)}
+                  onSwipeRate={(rating, dragMeta) => handleRate(rating, dragMeta)}
+                  onDragPreviewChange={setDragPreviewRating}
+                />
               </div>
 
               {/* Action Bar (Flip or Rate + Optional 1-tap Miss Reason) */}
@@ -983,26 +882,13 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-3 gap-2">
-                      {RATING_META.map((item) => (
-                        <button
-                          key={item.rating}
-                          type="button"
-                          title={`Next review in ${intervalPreview[item.rating]}`}
-                          disabled={reviewMutation.isPending}
-                          onClick={() => handleRate(item.rating)}
-                          className={cn(
-                            "flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 text-[13.5px] font-semibold transition-all disabled:opacity-60",
-                            item.className,
-                          )}
-                        >
-                          <span>{item.label}</span>
-                          <kbd className="rounded border border-current/25 bg-background/60 px-1 py-0.2 font-mono text-[10px] opacity-80">
-                            {item.keyHint}
-                          </kbd>
-                        </button>
-                      ))}
-                    </div>
+                    <FlashcardRatingBar
+                      intervals={intervalPreview}
+                      activeHighlight={dragPreviewRating ?? hoveredRating}
+                      disabled={reviewMutation.isPending}
+                      onSelect={(rating) => handleRate(rating)}
+                      onHoverChange={setHoveredRating}
+                    />
                   </>
                 )}
               </div>

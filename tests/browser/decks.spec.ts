@@ -152,4 +152,77 @@ test.describe("Native Flashcard Decks Player", () => {
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+
+  test("supports animated card stack and swipe left (Again) / swipe right (Easy)", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    await signUpFreshUser(page);
+
+    const createRes = await page.request.post("/v1/decks", {
+      data: {
+        deck: {
+          schemaVersion: 1,
+          kind: "deck",
+          title: "Swipe Stack — Algorithms",
+          subject: "CS",
+          cards: [
+            { id: "c1", front: "Time complexity of binary search?", back: "$O(\\log n)$" },
+            { id: "c2", front: "Time complexity of hash lookup?", back: "$O(1)$ average" },
+            { id: "c3", front: "Time complexity of merge sort?", back: "$O(n \\log n)$" },
+          ],
+        },
+      },
+    });
+    expect(createRes.status()).toBe(201);
+    const created = (await createRes.json()) as { document: { id: string } };
+
+    await page.goto(`/documents/${created.document.id}`);
+
+    // Stack layers should reflect upcoming cards (2 upcoming cards => layers 0 and 1)
+    await expect(page.getByTestId("flashcard-stack-layer-0")).toBeVisible();
+    await expect(page.getByTestId("flashcard-stack-layer-1")).toBeVisible();
+    await expect(page.getByText("Card 1 of 3")).toBeVisible();
+
+    // Flip card 1 and swipe right => Easy
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("button", { name: /Easy/ })).toBeVisible();
+    const shell = page.getByTestId("flashcard-drag-shell");
+    const box1 = await shell.boundingBox();
+    expect(box1).not.toBeNull();
+    await page.mouse.move(box1!.x + box1!.width / 2, box1!.y + box1!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box1!.x + box1!.width / 2 + 170, box1!.y + box1!.height / 2, {
+      steps: 10,
+    });
+    await page.mouse.up();
+
+    // Advances to card 2
+    await expect(page.getByText("Card 2 of 3")).toBeVisible();
+    await expect(page.getByText("Time complexity of hash lookup?")).toBeVisible();
+
+    // Flip card 2 and swipe left => Again (re-queues card 2 so total becomes 4)
+    await page.keyboard.press("Space");
+    const box2 = await shell.boundingBox();
+    expect(box2).not.toBeNull();
+    await page.mouse.move(box2!.x + box2!.width / 2, box2!.y + box2!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box2!.x + box2!.width / 2 - 170, box2!.y + box2!.height / 2, {
+      steps: 10,
+    });
+    await page.mouse.up();
+
+    // Advances to card 3 of 4 (card 2 was re-queued by Again)
+    await expect(page.getByText("Card 3 of 4")).toBeVisible();
+    await expect(page.getByText("Time complexity of merge sort?")).toBeVisible();
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });

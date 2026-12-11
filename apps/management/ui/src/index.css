@@ -1945,10 +1945,25 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   }
 }
 
-/* Native Flashcard 3D Flip Animation */
+/* Native Flashcard 3D Flip & Stack Animations */
 .flashcard-scene {
   perspective: 1400px;
-  animation: flashcard-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.flashcard-stack-enter {
+  animation: flashcard-stack-promote 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.flashcard-exit-again {
+  animation: flashcard-fly-left 340ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.flashcard-exit-good {
+  animation: flashcard-fly-up 320ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.flashcard-exit-easy {
+  animation: flashcard-fly-right 340ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
 
 .flashcard-inner {
@@ -1972,19 +1987,57 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   transform: rotateY(180deg);
 }
 
-@keyframes flashcard-enter {
+@keyframes flashcard-stack-promote {
   from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.985);
+    opacity: 0.85;
+    transform: translate3d(0, -10px, 0) scale(0.95);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes flashcard-fly-left {
+  from {
+    opacity: 1;
+    transform: translate3d(var(--exit-start-x, 0px), 0, 0)
+      rotate(var(--exit-start-rot, 0deg));
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-440px, 34px, 0) rotate(-22deg);
+  }
+}
+
+@keyframes flashcard-fly-up {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -280px, 0) scale(0.9);
+  }
+}
+
+@keyframes flashcard-fly-right {
+  from {
+    opacity: 1;
+    transform: translate3d(var(--exit-start-x, 0px), 0, 0)
+      rotate(var(--exit-start-rot, 0deg));
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(440px, 34px, 0) rotate(22deg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .flashcard-scene {
+  .flashcard-stack-enter,
+  .flashcard-exit-again,
+  .flashcard-exit-good,
+  .flashcard-exit-easy {
     animation: none;
   }
   .flashcard-inner {
