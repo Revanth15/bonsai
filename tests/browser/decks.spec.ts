@@ -191,9 +191,15 @@ test.describe("Native Flashcard Decks Player", () => {
     await expect(page.getByText("Card 1 of 3")).toBeVisible();
 
     // Clicking the card focuses it; pressing Space immediately after should still flip it (not double-toggle)
+    // and the stack's vertical position must not shift when bottom controls change on flip.
     const cardButton = page.locator(".flashcard-inner");
+    const shell = page.getByTestId("flashcard-drag-shell");
+    const yBeforeFlip = (await shell.boundingBox())!.y;
     await cardButton.click();
     await expect(cardButton).toHaveAttribute("data-flipped", "true");
+    await expect(page.getByRole("button", { name: /Easy/ })).toBeVisible();
+    const yAfterFlip = (await shell.boundingBox())!.y;
+    expect(Math.abs(yAfterFlip - yBeforeFlip)).toBeLessThanOrEqual(1);
     await page.keyboard.press("Space");
     await expect(cardButton).toHaveAttribute("data-flipped", "false");
 
@@ -201,7 +207,6 @@ test.describe("Native Flashcard Decks Player", () => {
     await page.keyboard.press("Space");
     await expect(cardButton).toHaveAttribute("data-flipped", "true");
     await expect(page.getByRole("button", { name: /Easy/ })).toBeVisible();
-    const shell = page.getByTestId("flashcard-drag-shell");
     const box1 = await shell.boundingBox();
     expect(box1).not.toBeNull();
     await page.mouse.move(box1!.x + box1!.width / 2, box1!.y + box1!.height / 2);

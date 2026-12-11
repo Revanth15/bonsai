@@ -762,22 +762,30 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                 />
               </div>
 
-              {/* Action Bar (Flip or Rate + Optional 1-tap Miss Reason) */}
-              <div className="flex flex-col gap-2.5 pb-2">
+              {/* Action Bar (Fixed baseline height so flipping never shifts the card stack) */}
+              <div className="flex min-h-[118px] flex-col justify-end gap-2.5 pb-2">
                 {!hasRevealed ? (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    onClick={toggleFlip}
-                    className="h-11 w-full rounded-xl text-[14px] font-medium"
-                  >
-                    Show Answer
-                  </Button>
+                  <>
+                    <div aria-hidden="true" className="min-h-[28px]" />
+                    <div className="flex flex-col gap-2">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={toggleFlip}
+                        className="h-12 w-full rounded-xl text-[14px] font-medium"
+                      >
+                        Show Answer
+                      </Button>
+                      <p className="m-0 hidden text-center text-[11px] text-muted-foreground sm:block">
+                        Click card or press Space to reveal answer
+                      </p>
+                    </div>
+                  </>
                 ) : (
                   <>
                     {/* Collapsible Optional Multi-Select Miss Reasons & Note */}
                     {!missPanelOpen ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                      <div className="flex min-h-[28px] flex-wrap items-center justify-between gap-2 px-0.5">
                         <button
                           type="button"
                           onClick={() => setMissPanelOpen(true)}
