@@ -143,6 +143,10 @@ import {
   type SettingsSectionId,
 } from "@/lib/sidebar-config";
 import {
+  useViewerToken,
+  VIEWER_TOKEN_STALE_MS,
+} from "@/lib/viewer-token";
+import {
   applyDocumentPatchToCache,
   clearFolderFromDocumentsInCache,
   DocumentMutationQueue,
@@ -766,13 +770,11 @@ export function LibraryPage({
     enabled: canFetch && isHtmlSelected,
   });
 
-  const viewerTokenQuery = useQuery({
+  const viewerTokenQuery = useViewerToken({
     queryKey: documentKeys.viewerToken(selectedId ?? ""),
-    queryFn: ({ signal }) =>
-      mintDocumentViewerToken(selectedId!, { mode: "view" }, signal),
-    enabled: canFetch && isHtmlSelected,
-    staleTime: 15 * 60 * 1000,
-    refetchInterval: 20 * 60 * 1000,
+    documentId: selectedId ?? "",
+    enabled: canFetch && isHtmlSelected && Boolean(selectedId),
+    mode: "view",
   });
 
   const documentStates = useMemo(
@@ -913,7 +915,7 @@ export function LibraryPage({
         : undefined,
     [selectedStateId, documentStates],
   );
-  const viewerUrl = viewerTokenQuery.data?.viewerUrl ?? null;
+  const viewerUrl = viewerTokenQuery.viewerUrl;
   const activePreviewUrl = useMemo<string | null>(() => {
     if (!selected) return null;
     if (
@@ -1751,6 +1753,9 @@ export function LibraryPage({
         { replace: true },
       );
       setReloadNonce((n) => n + 1);
+      void queryClient.invalidateQueries({
+        queryKey: documentKeys.viewerToken(item.id),
+      });
       if (!hasMore) {
         void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
       }
@@ -2032,7 +2037,7 @@ export function LibraryPage({
           queryKey: documentKeys.viewerToken(doc.id),
           queryFn: ({ signal }) =>
             mintDocumentViewerToken(doc.id, { mode: "view" }, signal),
-          staleTime: 15 * 60 * 1000,
+          staleTime: VIEWER_TOKEN_STALE_MS,
         });
         void queryClient.prefetchQuery({
           queryKey: documentKeys.states(doc.id),
@@ -3204,6 +3209,11 @@ export function LibraryPage({
             onOpenChange={setVersionHistoryOpen}
             onRestored={() => {
               setReloadNonce((n) => n + 1);
+              if (selected) {
+                void queryClient.invalidateQueries({
+                  queryKey: documentKeys.viewerToken(selected.id),
+                });
+              }
               setVersionHistoryOpen(false);
             }}
             onOpenUpgrade={handleOpenUpgrade}

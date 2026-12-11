@@ -9,13 +9,10 @@ import {
   LayoutGrid,
 } from "kubai-icons-react/line";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
-import {
-  documentKeys,
-  fetchDocumentBlob,
-  mintDocumentViewerToken,
-} from "@/lib/api";
+import { documentKeys, fetchDocumentBlob } from "@/lib/api";
 import { getFileBadge, getFileCategory } from "@/lib/folder-tree";
 import { cn, formatBytes } from "@/lib/utils";
+import { useViewerToken } from "@/lib/viewer-token";
 
 const VIRTUAL_VIEWPORT_WIDTH = 960;
 const VIRTUAL_VIEWPORT_HEIGHT = 1120;
@@ -39,16 +36,12 @@ function MiniHtmlPreview({
   const frameKey = `${doc.id}:${doc.contentSha256}`;
   const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
 
-  const previewTokenQuery = useQuery({
+  const previewTokenQuery = useViewerToken({
     queryKey: documentKeys.previewToken(doc.id, doc.version),
-    queryFn: ({ signal }) =>
-      mintDocumentViewerToken(
-        doc.id,
-        { mode: "preview", canWriteState: false },
-        signal,
-      ),
+    documentId: doc.id,
     enabled,
-    staleTime: 15 * 60 * 1000,
+    mode: "preview",
+    canWriteState: false,
     retry: 1,
   });
 
@@ -68,7 +61,7 @@ function MiniHtmlPreview({
     return () => observer.disconnect();
   }, []);
 
-  const previewUrl = previewTokenQuery.data?.viewerUrl ?? null;
+  const previewUrl = previewTokenQuery.viewerUrl;
   const isLoaded = Boolean(previewUrl) && loadedFrameKey === frameKey;
   const scale = containerWidth / VIRTUAL_VIEWPORT_WIDTH;
 

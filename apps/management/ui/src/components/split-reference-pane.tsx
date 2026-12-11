@@ -9,14 +9,11 @@ import type {
 } from "../../../../../packages/contracts/src/index";
 import { FilePreviewStage } from "@/components/file-preview-stage";
 import { PreviewStage } from "@/components/preview-stage";
-import {
-  documentKeys,
-  getDocument,
-  mintDocumentViewerToken,
-} from "@/lib/api";
+import { documentKeys, getDocument } from "@/lib/api";
 import { getFileBadge } from "@/lib/folder-tree";
 import { lazyWithRetry } from "@/lib/lazy-import";
 import { cn } from "@/lib/utils";
+import { useViewerToken } from "@/lib/viewer-token";
 
 const QuizPlayer = lazyWithRetry(() =>
   import("@/components/quiz/quiz-player").then((m) => ({
@@ -70,21 +67,21 @@ export function SplitReferencePane({
   const doc = detailQuery.data ?? initialDocument ?? null;
   const isHtml = doc?.kind === "html";
 
-  const viewerTokenQuery = useQuery({
+  const viewerTokenQuery = useViewerToken({
     queryKey: ["viewer-token", documentId, doc?.version ?? 0],
-    queryFn: ({ signal }) => mintDocumentViewerToken(documentId, {}, signal),
+    documentId,
     enabled: canFetch && Boolean(doc && isHtml),
     staleTime: 10 * 60 * 1000,
   });
 
   const previewUrl = useMemo(() => {
     if (!doc || !isHtml) return null;
-    if (viewerTokenQuery.data?.viewerUrl) {
-      return viewerTokenQuery.data.viewerUrl;
+    if (viewerTokenQuery.viewerUrl) {
+      return viewerTokenQuery.viewerUrl;
     }
     if (doc.visibility === "unlisted") return doc.viewUrl;
     return null;
-  }, [doc, isHtml, viewerTokenQuery.data?.viewerUrl]);
+  }, [doc, isHtml, viewerTokenQuery.viewerUrl]);
 
   const badge = doc ? getFileBadge(doc) : null;
 
