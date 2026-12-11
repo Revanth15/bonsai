@@ -2977,9 +2977,9 @@ export function QuizPlayer({
               data-testid="quiz-results-summary"
               className="space-y-3 rounded-xl border border-primary-border bg-surface p-4 sm:p-5"
             >
-              <div className="flex flex-wrap items-stretch justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-semibold tracking-wider text-primary-text uppercase">
                       Attempt Results
                     </span>
@@ -2996,26 +2996,8 @@ export function QuizPlayer({
                       </span>
                     ) : null}
                   </div>
-                  <div
-                    data-testid="quiz-final-score"
-                    className="mt-1 text-[24px] font-bold tracking-[-0.5px] text-foreground tabular-nums"
-                  >
-                    {activeAttempt.finalScore} / {activeAttempt.maxScore}{" "}
-                    <span className="text-[16px] font-semibold text-primary-text">
-                      ({activeAttempt.scorePercent}%)
-                    </span>
-                  </div>
-                  <div className="mt-0.5 text-[12px] text-secondary">
-                    Auto-graded: {activeAttempt.autoScore} pts · Open-ended:{" "}
-                    {activeAttempt.manualScore} pts
-                    {activeAttempt.durationSec !== null
-                      ? ` · Time: ${formatDuration(activeAttempt.durationSec)}`
-                      : ""}
-                  </div>
-                </div>
 
-                <div className="flex shrink-0 flex-col items-end justify-between gap-2 print:hidden">
-                  <div className="-mt-1 -mr-1 flex items-center gap-1">
+                  <div className="-my-1 -mr-1 flex shrink-0 items-center gap-1 print:hidden">
                     {!isPublic ? (
                       <Button
                         id="refresh-attempt-feedback"
@@ -3052,11 +3034,34 @@ export function QuizPlayer({
                       <span>Retake</span>
                     </Button>
                   </div>
+                </div>
+
+                <div className="mt-1 flex flex-wrap items-end justify-between gap-x-3 gap-y-2.5">
+                  <div>
+                    <div
+                      data-testid="quiz-final-score"
+                      className="text-[24px] font-bold tracking-[-0.5px] text-foreground tabular-nums"
+                    >
+                      {activeAttempt.finalScore} / {activeAttempt.maxScore}{" "}
+                      <span className="text-[16px] font-semibold text-primary-text">
+                        ({activeAttempt.scorePercent}%)
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[12px] text-secondary">
+                      Auto-graded: {activeAttempt.autoScore} pts · Open-ended:{" "}
+                      {activeAttempt.manualScore} pts
+                      {activeAttempt.durationSec !== null
+                        ? ` · Time: ${formatDuration(activeAttempt.durationSec)}`
+                        : ""}
+                    </div>
+                  </div>
+
                   {activeAttempt.deepLinks ? (
                     <AiProviderAction
                       deepLinks={activeAttempt.deepLinks}
                       onCopyPrompt={handleCopyPrompt}
                       copiedPrompt={copiedPrompt}
+                      className="ml-auto shrink-0"
                     />
                   ) : null}
                 </div>
