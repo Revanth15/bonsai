@@ -428,6 +428,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
   useEffect(() => {
     if (activeTab !== "study" || !currentCard) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&

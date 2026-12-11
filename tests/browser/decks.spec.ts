@@ -190,8 +190,16 @@ test.describe("Native Flashcard Decks Player", () => {
     await expect(page.getByTestId("flashcard-stack-layer-1")).toBeVisible();
     await expect(page.getByText("Card 1 of 3")).toBeVisible();
 
+    // Clicking the card focuses it; pressing Space immediately after should still flip it (not double-toggle)
+    const cardButton = page.locator(".flashcard-inner");
+    await cardButton.click();
+    await expect(cardButton).toHaveAttribute("data-flipped", "true");
+    await page.keyboard.press("Space");
+    await expect(cardButton).toHaveAttribute("data-flipped", "false");
+
     // Flip card 1 and swipe right => Easy
     await page.keyboard.press("Space");
+    await expect(cardButton).toHaveAttribute("data-flipped", "true");
     await expect(page.getByRole("button", { name: /Easy/ })).toBeVisible();
     const shell = page.getByTestId("flashcard-drag-shell");
     const box1 = await shell.boundingBox();

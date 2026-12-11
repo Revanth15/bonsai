@@ -288,6 +288,7 @@ export function DueReviewSession({
   useEffect(() => {
     if (!currentItem) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
