@@ -739,6 +739,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                   flipped={flipped}
                   hasRevealed={hasRevealed}
                   hintShown={hintShown}
+                  showSwipeHint={currentIndex === 0}
                   activeHighlight={dragPreviewRating ?? hoveredRating}
                   exitingCard={exitingCard}
                   coachUrl={

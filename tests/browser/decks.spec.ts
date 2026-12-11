@@ -194,6 +194,7 @@ test.describe("Native Flashcard Decks Player", () => {
     // and the stack's vertical position must not shift when bottom controls change on flip.
     const cardButton = page.locator(".flashcard-inner");
     const shell = page.getByTestId("flashcard-drag-shell");
+    await page.waitForTimeout(400);
     const yBeforeFlip = (await shell.boundingBox())!.y;
     await cardButton.click();
     await expect(cardButton).toHaveAttribute("data-flipped", "true");

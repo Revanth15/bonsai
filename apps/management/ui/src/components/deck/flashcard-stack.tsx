@@ -12,7 +12,6 @@ import {
   ExternalLink,
   Eye,
   Lightbulb,
-  RotateCcw,
   Sparkles,
 } from "lucide-react";
 import type {
@@ -58,6 +57,7 @@ interface FlashcardStackProps {
   flipped: boolean;
   hasRevealed: boolean;
   hintShown: boolean;
+  showSwipeHint?: boolean;
   activeHighlight: StackRatingOption | null;
   exitingCard: ExitingCardSnapshot | null;
   coachUrl: string;
@@ -77,6 +77,7 @@ export function FlashcardStack({
   flipped,
   hasRevealed,
   hintShown,
+  showSwipeHint = false,
   activeHighlight,
   exitingCard,
   coachUrl,
@@ -358,29 +359,6 @@ export function FlashcardStack({
                 : "cursor-pointer",
             )}
           >
-            {/* Swipe Stamp Overlays (visible while dragging left/right after reveal) */}
-            {swipeLeftProgress > 0.02 ? (
-              <div
-                aria-hidden="true"
-                style={{ opacity: swipeLeftProgress }}
-                className="pointer-events-none absolute top-5 right-6 z-30 inline-flex items-center gap-1.5 rounded-full border-2 border-rose-500/80 bg-surface/95 px-3.5 py-1 text-[12px] font-bold tracking-wide text-rose-600 uppercase shadow-md backdrop-blur-xs dark:text-rose-300"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                Again
-              </div>
-            ) : null}
-
-            {swipeRightProgress > 0.02 ? (
-              <div
-                aria-hidden="true"
-                style={{ opacity: swipeRightProgress }}
-                className="pointer-events-none absolute top-5 left-6 z-30 inline-flex items-center gap-1.5 rounded-full border-2 border-sky-500/80 bg-surface/95 px-3.5 py-1 text-[12px] font-bold tracking-wide text-sky-700 uppercase shadow-md backdrop-blur-xs dark:text-sky-300"
-              >
-                Easy
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </div>
-            ) : null}
-
             {showFlipNudge && !hasRevealed ? (
               <div
                 aria-live="polite"
@@ -504,19 +482,9 @@ export function FlashcardStack({
                 >
                   <div className="flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span
-                        style={{ opacity: 1 - swipeRightProgress }}
-                        className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[1.4px] text-primary-text uppercase"
-                      >
+                      <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[1.4px] text-primary-text uppercase">
                         <span className="h-1.5 w-1.5 rounded-full bg-primary" />
                         Answer
-                      </span>
-                      <span
-                        style={{ opacity: 1 - swipeLeftProgress }}
-                        className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"
-                      >
-                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                        Click or Space to flip
                       </span>
                     </div>
 
@@ -526,23 +494,27 @@ export function FlashcardStack({
                   </div>
 
                   <div className="mt-6 flex flex-wrap items-center justify-between gap-2 pt-4">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-border/40 bg-primary-soft/60 px-3 py-1 text-[11.5px] font-medium text-primary-text">
-                      <ArrowLeft
-                        className="h-3 w-3 opacity-70"
-                        aria-hidden="true"
-                      />
-                      Swipe left for Again · right for Easy
-                      <ArrowRight
-                        className="h-3 w-3 opacity-70"
-                        aria-hidden="true"
-                      />
-                    </span>
+                    {showSwipeHint && !isDragging ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-border/40 bg-primary-soft/60 px-3 py-1 text-[11.5px] font-medium text-primary-text">
+                        <ArrowLeft
+                          className="h-3 w-3 opacity-70"
+                          aria-hidden="true"
+                        />
+                        Swipe left for Again · right for Easy
+                        <ArrowRight
+                          className="h-3 w-3 opacity-70"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    ) : (
+                      <span aria-hidden="true" />
+                    )}
                     <a
                       href={coachUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-elevated px-2.5 py-1 text-[11px] font-medium text-secondary no-underline transition-colors hover:border-primary-border hover:text-foreground"
+                      className="ml-auto inline-flex items-center gap-1 rounded-full border border-border bg-surface-elevated px-2.5 py-1 text-[11px] font-medium text-secondary no-underline transition-colors hover:border-primary-border hover:text-foreground"
                     >
                       <Sparkles className="h-3 w-3" aria-hidden="true" />
                       Explain with AI
