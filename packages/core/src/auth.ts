@@ -7,6 +7,7 @@ import {
   type AuthProvidersInfo,
   type SessionResponse,
   type UserProfile,
+  type UserSettings,
   type WorkspaceFeatureUsageSummary,
   type WorkspaceMembershipSummary,
 } from "../../contracts/src/index";
@@ -527,10 +528,12 @@ export async function resolveRequestAuth(options: {
 export function toSessionResponse(
   auth: ResolvedRequestAuth,
   featureUsage?: WorkspaceFeatureUsageSummary,
+  settings?: UserSettings,
 ): SessionResponse {
   return {
     authenticated: auth.authenticated,
     user: auth.user,
+    ...(auth.authenticated && settings ? { settings } : {}),
     activeWorkspace: auth.activeWorkspace,
     workspaces: auth.workspaces,
     ...(auth.authenticated

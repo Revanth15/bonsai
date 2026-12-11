@@ -20,7 +20,6 @@ import {
   CircleHelp,
   CircleX,
   Clock,
-  Copy,
   ExternalLink,
   Flag,
   LayoutGrid,
@@ -37,6 +36,7 @@ import {
   X,
 } from "kubai-icons-react/line";
 import { toast } from "sonner";
+import { AiProviderAction } from "@/components/ai-provider-action";
 import type {
   AttemptWorkAttachment,
   DocumentMetadata,
@@ -606,6 +606,9 @@ function QuestionCard({
             ] as const
           ).map((choice) => {
             const checked = answer === choice.value;
+            const isCorrectChoice =
+              submitted && hasSolution(q) && q.solution.answer === choice.value;
+            const isWrongChosen = submitted && checked && !isCorrectChoice;
             return (
               <button
                 key={choice.value}
@@ -616,9 +619,13 @@ function QuestionCard({
                 onClick={() => onChangeAnswer(q.id, choice.value)}
                 className={cn(
                   "cursor-pointer rounded-lg border px-4 py-2 text-[13px] font-medium transition-colors disabled:cursor-default",
-                  checked
+                  isCorrectChoice
                     ? "border-primary-border bg-primary-soft text-primary-text"
-                    : "border-border bg-background text-foreground hover:bg-surface-hover",
+                    : isWrongChosen
+                      ? "border-destructive-border bg-destructive-bg text-destructive"
+                      : checked
+                        ? "border-primary-border bg-primary-soft text-primary-text"
+                        : "border-border bg-background text-foreground hover:bg-surface-hover",
                 )}
               >
                 {choice.label}
@@ -1049,113 +1056,146 @@ function QuestionCard({
       ) : null}
 
       {/* Post-Submission Review, Solution, Rubric & Feedback */}
-      {submitted && hasSolution(q) ? (
-        <div className="mt-4 space-y-2.5 rounded-lg border border-border bg-background p-3.5 text-[12.5px]">
-          <div>
-            <span className="font-semibold text-foreground">
-              {q.type === "free_response"
-                ? "Model Answer: "
-                : "Correct Answer: "}
-            </span>
-            <span className="text-secondary">
-              <RichMarkdown text={formatSolutionReadable(q)} inline />
-            </span>
-          </div>
-
-          {q.type === "free_response" && q.solution.rubric.length > 0 ? (
-            <div>
-              <div className="mb-1 font-semibold text-foreground">Rubric:</div>
-              <ul className="m-0 list-disc space-y-0.5 pl-5 text-secondary">
-                {q.solution.rubric.map((r, idx) => (
-                  <li key={idx}>
-                    {r.criterion}{" "}
-                    <span className="font-mono text-[11px] text-muted-foreground">
-                      ({r.points} {r.points === 1 ? "pt" : "pts"})
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {q.solution.explanation || q.explanation ? (
-            <div className="border-t border-border pt-2 text-secondary">
-              <span className="font-semibold text-foreground">
-                Explanation:{" "}
-              </span>
-              <RichMarkdown
-                text={q.solution.explanation ?? q.explanation ?? ""}
-                inline
-              />
-            </div>
-          ) : null}
-
-          {itemResult?.feedback ? (
-            <div
-              data-testid={`feedback-${q.id}`}
-              className="rounded-md border border-primary-border bg-primary-soft px-3 py-2 text-foreground"
-            >
-              <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold text-primary-text uppercase">
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
-                <span>
-                  {itemResult.gradedBy === "mcp_ai_draft"
-                    ? "AI Tutor Feedback"
-                    : itemResult.gradedBy === "self"
-                      ? "Self-Assessment Note"
-                      : "Feedback"}
+      {(() => {
+        if (!submitted || !hasSolution(q)) return null;
+        const showCorrectAnswer =
+          q.type !== "mcq_single" &&
+          q.type !== "mcq_multi" &&
+          q.type !== "true_false";
+        const showRubric =
+          q.type === "free_response" && q.solution.rubric.length > 0;
+        const explanationText = q.solution.explanation ?? q.explanation ?? "";
+        const hasExplanation = Boolean(explanationText);
+        if (
+          !showCorrectAnswer &&
+          !showRubric &&
+          !hasExplanation &&
+          !itemResult?.feedback &&
+          !canSelfGrade
+        ) {
+          return null;
+        }
+        return (
+          <div className="mt-4 space-y-3 text-[12.5px]">
+            {showCorrectAnswer ? (
+              <div>
+                <span className="font-semibold text-foreground">
+                  {q.type === "free_response"
+                    ? "Model Answer: "
+                    : "Correct Answer: "}
+                </span>
+                <span className="text-secondary">
+                  <RichMarkdown text={formatSolutionReadable(q)} inline />
                 </span>
               </div>
-              <RichMarkdown text={itemResult.feedback} />
-            </div>
-          ) : null}
+            ) : null}
 
-          {canSelfGrade ? (
-            <div className="mt-2 border-t border-border pt-2.5 print:hidden">
-              <div className="mb-1.5 text-[11.5px] font-semibold text-foreground">
-                Self-grade this open-ended response (0–{q.points} pts)
+            {showRubric ? (
+              <div>
+                <div className="mb-1 font-semibold text-foreground">
+                  Rubric:
+                </div>
+                <ul className="m-0 list-disc space-y-0.5 pl-5 text-secondary">
+                  {q.solution.rubric.map((r, idx) => (
+                    <li key={idx}>
+                      {r.criterion}{" "}
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        ({r.points} {r.points === 1 ? "pt" : "pts"})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="number"
-                  min={0}
-                  max={q.points}
-                  step="0.5"
-                  aria-label={`Self-grade points for ${q.id}`}
-                  value={selfPoints}
-                  onChange={(e) => setSelfPoints(e.target.value)}
-                  className="w-24 rounded-md border border-border-strong bg-surface px-2.5 py-1 font-mono text-[12.5px] text-foreground"
-                />
-                <input
-                  type="text"
-                  placeholder="Optional reflection note…"
-                  value={selfNote}
-                  onChange={(e) => setSelfNote(e.target.value)}
-                  className="min-w-[180px] flex-1 rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[12.5px] text-foreground"
-                />
-                <Button
-                  type="button"
-                  variant="default"
-                  disabled={isSelfGrading}
-                  onClick={() => {
-                    const parsed = Number(selfPoints);
-                    if (
-                      !Number.isFinite(parsed) ||
-                      parsed < 0 ||
-                      parsed > q.points
-                    ) {
-                      toast.error(`Enter a score between 0 and ${q.points}.`);
-                      return;
-                    }
-                    onSelfGrade(q.id, parsed, selfNote.trim() || undefined);
-                  }}
-                >
-                  Save self-grade
-                </Button>
+            ) : null}
+
+            {hasExplanation ? (
+              <div className="space-y-2 pt-0.5">
+                <div className="flex items-center gap-3">
+                  <span
+                    className="h-px flex-1 bg-border"
+                    aria-hidden="true"
+                  />
+                  <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Explanation
+                  </span>
+                  <span
+                    className="h-px flex-1 bg-border"
+                    aria-hidden="true"
+                  />
+                </div>
+                <div className="leading-[1.6] text-secondary">
+                  <RichMarkdown text={explanationText} inline />
+                </div>
               </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+            ) : null}
+
+            {itemResult?.feedback ? (
+              <div
+                data-testid={`feedback-${q.id}`}
+                className="rounded-md border border-primary-border bg-primary-soft px-3 py-2 text-foreground"
+              >
+                <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold text-primary-text uppercase">
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  <span>
+                    {itemResult.gradedBy === "mcp_ai_draft"
+                      ? "AI Tutor Feedback"
+                      : itemResult.gradedBy === "self"
+                        ? "Self-Assessment Note"
+                        : "Feedback"}
+                  </span>
+                </div>
+                <RichMarkdown text={itemResult.feedback} />
+              </div>
+            ) : null}
+
+            {canSelfGrade ? (
+              <div className="mt-2 border-t border-border pt-2.5 print:hidden">
+                <div className="mb-1.5 text-[11.5px] font-semibold text-foreground">
+                  Self-grade this open-ended response (0–{q.points} pts)
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    max={q.points}
+                    step="0.5"
+                    aria-label={`Self-grade points for ${q.id}`}
+                    value={selfPoints}
+                    onChange={(e) => setSelfPoints(e.target.value)}
+                    className="w-24 rounded-md border border-border-strong bg-surface px-2.5 py-1 font-mono text-[12.5px] text-foreground"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Optional reflection note…"
+                    value={selfNote}
+                    onChange={(e) => setSelfNote(e.target.value)}
+                    className="min-w-[180px] flex-1 rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[12.5px] text-foreground"
+                  />
+                  <Button
+                    type="button"
+                    variant="default"
+                    disabled={isSelfGrading}
+                    onClick={() => {
+                      const parsed = Number(selfPoints);
+                      if (
+                        !Number.isFinite(parsed) ||
+                        parsed < 0 ||
+                        parsed > q.points
+                      ) {
+                        toast.error(`Enter a score between 0 and ${q.points}.`);
+                        return;
+                      }
+                      onSelfGrade(q.id, parsed, selfNote.trim() || undefined);
+                    }}
+                  >
+                    Save self-grade
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        );
+      })()}
     </article>
   );
 }
@@ -2229,9 +2269,6 @@ export function QuizPlayer({
   const submitted = Boolean(
     activeAttempt && activeAttempt.status !== "in_progress",
   );
-  const isFocusedExam = Boolean(
-    activeAttempt && activeAttempt.mode === "exam" && !submitted,
-  );
   const timeLimitSec = quizData.settings?.timeLimitSec ?? null;
   const remainingSec =
     timeLimitSec !== null && activeAttempt?.mode === "exam"
@@ -2394,90 +2431,7 @@ export function QuizPlayer({
             activeAttempt ? "gap-5" : "gap-7",
           )}
         >
-          {activeAttempt ? (
-            /* Compact Header Card while taking / reviewing a quiz */
-            <div className="rounded-xl border border-border bg-surface p-4 sm:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  {!isFocusedExam ? (
-                    <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-text">
-                        <BookOpenLine className="h-3 w-3" aria-hidden="true" />
-                        Quiz · {flatQuestions.length}{" "}
-                        {flatQuestions.length === 1 ? "question" : "questions"}
-                      </span>
-                      {doc.subject ? (
-                        <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-secondary">
-                          {doc.subject}
-                        </span>
-                      ) : null}
-                      {doc.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-muted-foreground"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  <h1 className="m-0 text-[18px] font-semibold tracking-[-0.3px] text-foreground">
-                    {quizData.title}
-                  </h1>
-                  {quizData.description ? (
-                    <div className="mt-1.5 text-[13px] text-secondary">
-                      <RichMarkdown text={quizData.description} />
-                    </div>
-                  ) : null}
-                </div>
-
-                {!isFocusedExam ? (
-                  <div className="flex shrink-0 items-center gap-1.5 print:hidden">
-                    <Button
-                      id="print-pdf-btn"
-                      type="button"
-                      variant="default"
-                      disabled={pdfExportMutation.isPending}
-                      title={
-                        pdfExportLocked
-                          ? "Free PDF exports used — upgrade to Bloom for unlimited unbranded exports"
-                          : pdfExportsRemaining !== null
-                            ? `Print or save as PDF (${pdfExportsRemaining} free left)`
-                            : "Print or save as PDF"
-                      }
-                      onClick={handlePrintPdf}
-                    >
-                      {pdfExportLocked ? (
-                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      <span>
-                        {pdfExportMutation.isPending
-                          ? "Preparing…"
-                          : "Print / PDF"}
-                      </span>
-                      {pdfExportLocked ? (
-                        <span
-                          data-testid="pdf-export-bloom-badge"
-                          className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
-                        >
-                          Bloom
-                        </span>
-                      ) : pdfExportsRemaining !== null ? (
-                        <span
-                          data-testid="pdf-export-free-badge"
-                          className="ml-0.5 inline-flex items-center rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] leading-none font-medium text-secondary tabular-nums"
-                        >
-                          {pdfExportsRemaining} free
-                        </span>
-                      ) : null}
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          ) : (
+          {!activeAttempt ? (
             /* Pre-Start Quiz Overview */
             <>
               {/* Hero Section */}
@@ -2955,7 +2909,7 @@ export function QuizPlayer({
                 </section>
               ) : null}
             </>
-          )}
+          ) : null}
 
           {/* Active Attempt Sticky Status Bar (Mobile / Tablet only; desktop uses the right rail) */}
           {activeAttempt && !submitted ? (
@@ -3021,19 +2975,13 @@ export function QuizPlayer({
           {activeAttempt && submitted ? (
             <div
               data-testid="quiz-results-summary"
-              className="space-y-4 rounded-xl border border-primary-border bg-surface p-4 sm:p-5"
+              className="space-y-3 rounded-xl border border-primary-border bg-surface p-4 sm:p-5"
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-stretch justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-semibold tracking-wider text-primary-text uppercase">
                       Attempt Results
-                    </span>
-                    <span className="rounded-full border border-border bg-background px-2 py-0.5 font-mono text-[10.5px] text-muted-foreground">
-                      {activeAttempt.id}
-                    </span>
-                    <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-secondary capitalize">
-                      {activeAttempt.status.replace("_", " ")}
                     </span>
                     {(activeAttempt.luckyGuessCount ?? 0) > 0 ? (
                       <span
@@ -3066,37 +3014,51 @@ export function QuizPlayer({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 print:hidden">
-                  {!isPublic ? (
+                <div className="flex shrink-0 flex-col items-end justify-between gap-2 print:hidden">
+                  <div className="-mt-1 -mr-1 flex items-center gap-1">
+                    {!isPublic ? (
+                      <Button
+                        id="refresh-attempt-feedback"
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Refresh feedback"
+                        title="Refresh feedback"
+                        disabled={attemptDetailQuery.isFetching}
+                        onClick={() => void attemptDetailQuery.refetch()}
+                        className="h-7 w-7 text-secondary hover:text-foreground"
+                      >
+                        <Sync
+                          className={cn(
+                            "h-3.5 w-3.5",
+                            attemptDetailQuery.isFetching && "animate-spin",
+                          )}
+                          trigger="parent"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                    ) : null}
                     <Button
-                      id="refresh-attempt-feedback"
                       type="button"
-                      variant="default"
-                      disabled={attemptDetailQuery.isFetching}
-                      onClick={() => void attemptDetailQuery.refetch()}
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setActiveAttemptId(null);
+                        setAnswers({});
+                      }}
+                      className="h-7 gap-1.5 px-2 text-[12px] text-secondary hover:text-foreground"
                     >
-                      <Sync
-                        className={cn(
-                          "h-3.5 w-3.5",
-                          attemptDetailQuery.isFetching && "animate-spin",
-                        )}
-                        trigger="parent"
-                        aria-hidden="true"
-                      />
-                      <span>Refresh feedback</span>
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Retake</span>
                     </Button>
+                  </div>
+                  {activeAttempt.deepLinks ? (
+                    <AiProviderAction
+                      deepLinks={activeAttempt.deepLinks}
+                      onCopyPrompt={handleCopyPrompt}
+                      copiedPrompt={copiedPrompt}
+                    />
                   ) : null}
-                  <Button
-                    type="button"
-                    variant="default"
-                    onClick={() => {
-                      setActiveAttemptId(null);
-                      setAnswers({});
-                    }}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Retake</span>
-                  </Button>
                 </div>
               </div>
 
@@ -3187,72 +3149,23 @@ export function QuizPlayer({
               {activeAttempt.overallFeedback ? (
                 <div
                   data-testid="attempt-overall-feedback"
-                  className="rounded-lg border border-primary-border bg-primary-soft p-3.5"
+                  className="space-y-2.5 pt-1"
                 >
-                  <div className="mb-1 flex items-center gap-1.5 text-[11.5px] font-semibold text-primary-text">
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>AI Tutor Summary &amp; Coaching</span>
+                  <div className="flex items-center gap-3">
+                    <span
+                      className="h-px flex-1 bg-border"
+                      aria-hidden="true"
+                    />
+                    <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Grading Summary
+                    </span>
+                    <span
+                      className="h-px flex-1 bg-border"
+                      aria-hidden="true"
+                    />
                   </div>
-                  <RichMarkdown text={activeAttempt.overallFeedback} />
-                </div>
-              ) : null}
-
-              {/* 1-Click Claude / ChatGPT Prefill Deep Links */}
-              {activeAttempt.deepLinks ? (
-                <div
-                  data-testid="ai-tutor-deeplinks"
-                  className="rounded-lg border border-border bg-background p-3.5 print:hidden"
-                >
-                  <div className="mb-1 text-[12.5px] font-semibold text-foreground">
-                    Review &amp; Grade with your AI Tutor (via Remote MCP)
-                  </div>
-                  <p className="mt-0 mb-2.5 text-[11.5px] leading-[1.5] text-secondary">
-                    Open Claude or ChatGPT with your attempt ID prefilled. Your
-                    AI fetches the rubric via MCP, grades open-ended answers,
-                    saves feedback back here, and coaches you on weak topics.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      data-testid="deeplink-claude"
-                      href={activeAttempt.deepLinks.claudeUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-md border border-primary-border bg-primary px-3 py-1.5 text-[12px] font-medium text-white no-underline transition-colors hover:bg-primary-hover"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Review &amp; Grade in Claude</span>
-                      <ExternalLink
-                        className="h-3 w-3 opacity-80"
-                        aria-hidden="true"
-                      />
-                    </a>
-                    <a
-                      data-testid="deeplink-chatgpt"
-                      href={activeAttempt.deepLinks.chatgptUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface-elevated px-3 py-1.5 text-[12px] font-medium text-foreground no-underline transition-colors hover:bg-surface-hover"
-                    >
-                      <span>Review &amp; Grade in ChatGPT</span>
-                      <ExternalLink
-                        className="h-3 w-3 opacity-75"
-                        aria-hidden="true"
-                      />
-                    </a>
-                    <Button
-                      type="button"
-                      variant="default"
-                      onClick={() =>
-                        void handleCopyPrompt(activeAttempt.deepLinks!.prompt)
-                      }
-                    >
-                      {copiedPrompt ? (
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      <span>{copiedPrompt ? "Copied" : "Copy prompt"}</span>
-                    </Button>
+                  <div className="text-[13px] leading-[1.6] text-secondary">
+                    <RichMarkdown text={activeAttempt.overallFeedback} />
                   </div>
                 </div>
               ) : null}
@@ -3316,29 +3229,40 @@ export function QuizPlayer({
 
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <span className="text-[11.5px] font-semibold tracking-wide text-foreground uppercase">
-                Questions
+                {submitted ? "Score" : "Questions"}
               </span>
               <div className="flex items-center gap-2">
-                {autosaveMutation.isPending ? (
+                {!submitted && autosaveMutation.isPending ? (
                   <span className="text-[10.5px] text-muted-foreground">
                     Saving…
                   </span>
                 ) : null}
                 <span className="font-mono text-[11.5px] text-secondary tabular-nums">
-                  {answeredCount}/{flatQuestions.length}
+                  {submitted
+                    ? `${activeAttempt.finalScore}/${activeAttempt.maxScore}`
+                    : `${answeredCount}/${flatQuestions.length}`}
                 </span>
               </div>
             </div>
 
-            {/* Compact progress bar */}
-            <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
+            {/* Compact progress bar (completion while taking; grading score after submit) */}
+            <div
+              className={cn(
+                "mb-3 h-1.5 w-full overflow-hidden rounded-full",
+                submitted ? "bg-destructive/30" : "bg-surface-elevated",
+              )}
+            >
               <div
                 className="h-full rounded-full bg-primary transition-[width] duration-200"
                 style={{
                   width: `${
-                    flatQuestions.length > 0
-                      ? Math.round((answeredCount / flatQuestions.length) * 100)
-                      : 0
+                    submitted
+                      ? Math.max(0, Math.min(100, activeAttempt.scorePercent))
+                      : flatQuestions.length > 0
+                        ? Math.round(
+                            (answeredCount / flatQuestions.length) * 100,
+                          )
+                        : 0
                   }%`,
                 }}
               />
@@ -3356,40 +3280,27 @@ export function QuizPlayer({
               />
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-[11px] text-muted-foreground">
-              {!submitted ? (
-                <>
-                  <span className="inline-flex items-center gap-1">
-                    <Check
-                      className="h-3 w-3 text-primary-text"
-                      aria-hidden="true"
-                    />
-                    Answered
+            {!submitted ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1">
+                  <Check
+                    className="h-3 w-3 text-primary-text"
+                    aria-hidden="true"
+                  />
+                  Answered
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="font-mono">--</span>
+                  Left
+                </span>
+                {flaggedIds.size > 0 ? (
+                  <span className="inline-flex items-center gap-1 text-amber-500">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                    {flaggedIds.size} flagged
                   </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="font-mono">--</span>
-                    Left
-                  </span>
-                  {flaggedIds.size > 0 ? (
-                    <span className="inline-flex items-center gap-1 text-amber-500">
-                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                      {flaggedIds.size} flagged
-                    </span>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <span className="inline-flex items-center gap-1 text-primary-text">
-                    <Check className="h-3 w-3" aria-hidden="true" />
-                    Correct
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-destructive">
-                    <X className="h-3 w-3" aria-hidden="true" />
-                    Missed
-                  </span>
-                </>
-              )}
-            </div>
+                ) : null}
+              </div>
+            ) : null}
 
             {!submitted ? (
               <Button

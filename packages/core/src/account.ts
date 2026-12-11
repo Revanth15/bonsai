@@ -1,9 +1,13 @@
 import {
   ApiError,
+  DEFAULT_USER_SETTINGS,
+  isAiProviderId,
   type ChangePasswordResponse,
   type DeleteAccountResponse,
   type UpdateProfileResponse,
   type UserProfile,
+  type UserSettings,
+  type UserSettingsResponse,
 } from "../../contracts/src/index";
 import * as store from "../../storage/src/index";
 import {
@@ -322,5 +326,82 @@ export async function deleteAccount(
     deleted: true,
     deletedWorkspaces: workspacesToDelete.length,
     deletedBlobs: keysToDelete.length,
+  };
+}
+
+// --- User Settings (Cloudflare D1 JSON store) ---
+
+function normalizeUserSettings(raw: unknown): UserSettings {
+  const obj =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  return {
+    ...DEFAULT_USER_SETTINGS,
+    ...(isAiProviderId(obj.preferredAiProvider)
+      ? { preferredAiProvider: obj.preferredAiProvider }
+      : {}),
+  };
+}
+
+function parseSettingsJson(jsonText: string | null | undefined): UserSettings {
+  if (!jsonText) return { ...DEFAULT_USER_SETTINGS };
+  try {
+    return normalizeUserSettings(JSON.parse(jsonText));
+  } catch {
+    return { ...DEFAULT_USER_SETTINGS };
+  }
+}
+
+export async function getUserSettingsForUserId(
+  db: store.D1Queryable,
+  userId: string,
+): Promise<UserSettingsResponse> {
+  const row = await store.getUserSettingsRow(db, userId);
+  return {
+    settings: parseSettingsJson(row?.settings_json),
+    updatedAt: row?.updated_at ?? null,
+  };
+}
+
+export async function getAccountSettings(
+  ctx: CoreContext,
+): Promise<UserSettingsResponse> {
+  if (!ctx.actor.userId) {
+    throw new ApiError(401, "UNAUTHORIZED", "Authentication required.");
+  }
+  return getUserSettingsForUserId(ctx.db, ctx.actor.userId);
+}
+
+export async function updateAccountSettings(
+  ctx: CoreContext,
+  input: Record<string, unknown>,
+): Promise<UserSettingsResponse> {
+  const userId = requireSignedInSession(ctx);
+
+  const existing = await getUserSettingsForUserId(ctx.db, userId);
+  const next: UserSettings = { ...existing.settings };
+
+  if ("preferredAiProvider" in input && input.preferredAiProvider !== undefined) {
+    if (!isAiProviderId(input.preferredAiProvider)) {
+      throw new ApiError(
+        400,
+        "INVALID_FIELD",
+        "preferredAiProvider must be 'claude', 'chatgpt', or 'gemini'.",
+      );
+    }
+    next.preferredAiProvider = input.preferredAiProvider;
+  }
+
+  const now = currentTimestamp(ctx);
+  await store.upsertUserSettingsRow(ctx.db, {
+    userId,
+    settingsJson: JSON.stringify(next),
+    updatedAt: now,
+  });
+
+  return {
+    settings: next,
+    updatedAt: now,
   };
 }

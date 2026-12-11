@@ -8,6 +8,7 @@ import {
   type DocumentMetadata,
   type SessionResponse,
   type UpdateProfileResponse,
+  type UserSettingsResponse,
 } from "../packages/contracts/src/index";
 import * as core from "../packages/core/src/index";
 
@@ -106,6 +107,7 @@ beforeEach(async () => {
     "session",
     "account",
     "verification",
+    "user_settings",
     "user",
   ];
   for (const t of tables) {
@@ -526,5 +528,122 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
 
     expect(res.deleted).toBe(true);
     expect(canceledSubIds).toEqual(["sub_test_cancel_me"]);
+  });
+
+  it("persists extensible user settings in D1, hydrates /v1/session, and rejects invalid values", async () => {
+    const alice = await signUpUser({
+      name: "Alice Settings",
+      email: "alice-settings@example.com",
+      password: "settings-pass-123",
+    });
+
+    // Defaults hydrated in /v1/session
+    expect(alice.session.settings).toEqual({
+      preferredAiProvider: "claude",
+    });
+
+    // GET /v1/account/settings returns defaults before any row is written
+    const initialRes = await mgmtFetch("/v1/account/settings", {
+      headers: { Cookie: alice.cookie },
+    });
+    expect(initialRes.status).toBe(200);
+    const initialBody = (await initialRes.json()) as UserSettingsResponse;
+    expect(initialBody.settings).toEqual({ preferredAiProvider: "claude" });
+    expect(initialBody.updatedAt).toBeNull();
+
+    // PATCH persists to D1
+    const patchRes = await mgmtFetch("/v1/account/settings", {
+      method: "PATCH",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ preferredAiProvider: "gemini" }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as UserSettingsResponse;
+    expect(patched.settings).toEqual({ preferredAiProvider: "gemini" });
+    expect(patched.updatedAt).toBeTruthy();
+
+    // Subsequent /v1/session reflects the persisted D1 value
+    const sessionRes = await mgmtFetch("/v1/session", {
+      headers: { Cookie: alice.cookie },
+    });
+    const session = (await sessionRes.json()) as SessionResponse;
+    expect(session.settings).toEqual({ preferredAiProvider: "gemini" });
+
+    // Rejects invalid provider value
+    const invalidRes = await mgmtFetch("/v1/account/settings", {
+      method: "PATCH",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ preferredAiProvider: "unknown-llm" }),
+    });
+    expect(invalidRes.status).toBe(400);
+
+    // Rejects null provider value
+    const nullRes = await mgmtFetch("/v1/account/settings", {
+      method: "PATCH",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ preferredAiProvider: null }),
+    });
+    expect(nullRes.status).toBe(400);
+
+    // Rejects unknown fields
+    const unknownFieldRes = await mgmtFetch("/v1/account/settings", {
+      method: "PATCH",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ nonExistentKey: true }),
+    });
+    expect(unknownFieldRes.status).toBe(400);
+
+    // Rejects API-key mutations (session-only, consistent with other /v1/account/* routes)
+    const keyRes = await mgmtFetch("/v1/api-keys", {
+      method: "POST",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Settings Test Key" }),
+    });
+    expect(keyRes.status).toBe(201);
+    const createdKey = (await keyRes.json()) as CreatedApiKey;
+    const apiKeyPatchRes = await mgmtFetch("/v1/account/settings", {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${createdKey.key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ preferredAiProvider: "chatgpt" }),
+    });
+    expect(apiKeyPatchRes.status).toBe(403);
+
+    // Deleting the account cascades user_settings rows cleanly
+    const delRes = await mgmtFetch("/v1/account/delete", {
+      method: "POST",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        confirmation: "CONFIRM",
+        password: "settings-pass-123",
+      }),
+    });
+    expect(delRes.status).toBe(200);
+    const remainingSettings = await bindings.DB.prepare(
+      "SELECT COUNT(*) AS c FROM user_settings WHERE user_id = ?",
+    )
+      .bind(alice.session.user!.id)
+      .first<{ c: number }>();
+    expect(remainingSettings?.c).toBe(0);
   });
 });

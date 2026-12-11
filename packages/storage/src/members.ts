@@ -375,3 +375,49 @@ export async function deleteUserAndWorkspacesAtomic(
   );
   await db.batch(statements);
 }
+
+export interface UserSettingsRow {
+  user_id: string;
+  settings_json: string;
+  updated_at: string;
+}
+
+export function getUserSettingsRow(
+  db: D1Queryable,
+  userId: string,
+): Promise<UserSettingsRow | null> {
+  return db
+    .prepare(
+      `SELECT user_id, settings_json, updated_at
+       FROM user_settings
+       WHERE user_id = ?
+       LIMIT 1`,
+    )
+    .bind(userId)
+    .first<UserSettingsRow>();
+}
+
+export async function upsertUserSettingsRow(
+  db: D1Queryable,
+  input: {
+    userId: string;
+    settingsJson: string;
+    updatedAt: string;
+  },
+): Promise<UserSettingsRow> {
+  await db
+    .prepare(
+      `INSERT INTO user_settings (user_id, settings_json, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         settings_json = excluded.settings_json,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(input.userId, input.settingsJson, input.updatedAt)
+    .run();
+  return {
+    user_id: input.userId,
+    settings_json: input.settingsJson,
+    updated_at: input.updatedAt,
+  };
+}

@@ -645,11 +645,17 @@ async function route(
         env,
         waitUntil,
       });
-      const featureUsage =
+      const [featureUsage, userSettings] = await Promise.all([
         resolved.authenticated && resolved.activeWorkspace
-          ? await getWorkspaceFeatureUsage(db, resolved.activeWorkspace.id)
-          : undefined;
-      return json(toSessionResponse(resolved, featureUsage));
+          ? getWorkspaceFeatureUsage(db, resolved.activeWorkspace.id)
+          : Promise.resolve(undefined),
+        resolved.authenticated && resolved.user
+          ? core.getUserSettingsForUserId(db, resolved.user.id)
+          : Promise.resolve(undefined),
+      ]);
+      return json(
+        toSessionResponse(resolved, featureUsage, userSettings?.settings),
+      );
     }
     return new Response(null, { status: 405, headers: { Allow: "GET" } });
   }
@@ -902,6 +908,8 @@ async function route(
   // Read-only study/navigation routes never enforce plan quotas or feature gates,
   // so they can skip the extra KV/D1 entitlements lookup.
   const skipEntitlements =
+    ((method === "GET" || method === "PATCH") &&
+      path === "/v1/account/settings") ||
     (method === "GET" &&
       (path === "/v1/documents" ||
         path === "/v1/folders" ||
@@ -944,6 +952,21 @@ async function route(
     appBaseUrl: authBaseOrigin,
     waitUntil,
   });
+
+  if (path === "/v1/account/settings") {
+    if (method === "GET") {
+      return json(await core.getAccountSettings(coreCtx));
+    }
+    if (method === "PATCH") {
+      const body = await readJson(request);
+      checkFields(body, ["preferredAiProvider"]);
+      return json(await core.updateAccountSettings(coreCtx, body));
+    }
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "GET, PATCH" },
+    });
+  }
 
   if (path === "/v1/account/profile") {
     if (method === "PATCH") {

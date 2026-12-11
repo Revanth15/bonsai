@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import {
@@ -20,6 +21,11 @@ import type { CreatedApiKey } from "../../../../../packages/contracts/src/index"
 import { SettingsCardSection } from "@/components/settings-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  AI_PROVIDERS,
+  usePreferredAiProvider,
+  type AiProviderConfig,
+} from "@/lib/ai-providers";
 import { cn, formatDate } from "@/lib/utils";
 
 export interface ConnectedOAuthToken {
@@ -414,6 +420,7 @@ export function McpIntegrationsPanel({
   onCopyRevealedKey,
   activeWorkspaceName,
 }: McpIntegrationsPanelProps) {
+  const [preferredProvider, setPreferredProvider] = usePreferredAiProvider();
   const [selectedTab, setSelectedTab] = useState<AgentTabId>("claude-code");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showNewTokenForm, setShowNewTokenForm] = useState(false);
@@ -811,8 +818,107 @@ export function McpIntegrationsPanel({
     });
   }, [activeTab, tokens]);
 
+  const handleSelectProvider = (provider: AiProviderConfig) => {
+    if (provider.id === preferredProvider) return;
+    setPreferredProvider(provider.id, {
+      onSuccess: () => {
+        toast.success(`Default AI provider set to ${provider.name}.`);
+      },
+    });
+  };
+
+  const handleProviderKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      nextIndex = (index + 1) % AI_PROVIDERS.length;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      nextIndex = (index - 1 + AI_PROVIDERS.length) % AI_PROVIDERS.length;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextProvider = AI_PROVIDERS[nextIndex];
+    handleSelectProvider(nextProvider);
+    const group = event.currentTarget.closest('[role="radiogroup"]');
+    const nextButton = group?.querySelector<HTMLButtonElement>(
+      `[data-testid="provider-option-${nextProvider.id}"]`,
+    );
+    nextButton?.focus();
+  };
+
   return (
     <div className="flex flex-col gap-6">
+      <SettingsCardSection
+        id="preferred-ai-provider-section"
+        title="Default AI provider"
+        caption="Shown as the primary Review & Grade button after quizzes. Other providers remain available from the menu beside it."
+      >
+        <div
+          role="radiogroup"
+          aria-label="Default AI provider"
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+        >
+          {AI_PROVIDERS.map((provider, index) => {
+            const selected = preferredProvider === provider.id;
+            return (
+              <button
+                key={provider.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                tabIndex={selected ? 0 : -1}
+                data-testid={`provider-option-${provider.id}`}
+                onClick={() => handleSelectProvider(provider)}
+                onKeyDown={(e) => handleProviderKeyDown(e, index)}
+                className={cn(
+                  "flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3.5 py-3 text-left transition-colors",
+                  selected
+                    ? provider.selectedCardClass
+                    : "border-border bg-background hover:bg-surface-hover",
+                )}
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border/70 bg-surface">
+                    <img
+                      src={provider.logo}
+                      alt=""
+                      aria-hidden="true"
+                      className={cn(
+                        "h-4 w-4 object-contain",
+                        provider.surfaceLogoClass,
+                      )}
+                    />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-semibold text-foreground">
+                      {provider.name}
+                    </div>
+                    <div className="truncate text-[11.5px] text-muted-foreground">
+                      {provider.vendor}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors",
+                    selected
+                      ? cn("border-transparent", provider.selectedBadgeClass)
+                      : "border-border-strong bg-surface",
+                  )}
+                >
+                  {selected ? (
+                    <Check className="h-2.5 w-2.5" aria-hidden="true" />
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </SettingsCardSection>
+
       <div className="flex flex-col gap-3">
         {/* Top bar above the MCP card */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">

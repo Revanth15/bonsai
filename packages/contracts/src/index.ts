@@ -109,6 +109,32 @@ export interface ChangePasswordResponse {
   hasPassword: boolean;
 }
 
+export const AI_PROVIDER_IDS = ["claude", "chatgpt", "gemini"] as const;
+
+export type AiProviderId = (typeof AI_PROVIDER_IDS)[number];
+
+export function isAiProviderId(value: unknown): value is AiProviderId {
+  return (
+    typeof value === "string" &&
+    (AI_PROVIDER_IDS as readonly string[]).includes(value)
+  );
+}
+
+export interface UserSettings {
+  preferredAiProvider: AiProviderId;
+}
+
+export type UserSettingsPatch = Partial<UserSettings>;
+
+export interface UserSettingsResponse {
+  settings: UserSettings;
+  updatedAt: string | null;
+}
+
+export const DEFAULT_USER_SETTINGS: UserSettings = {
+  preferredAiProvider: "claude",
+};
+
 export interface DeleteAccountResponse {
   deleted: boolean;
   deletedWorkspaces: number;
@@ -127,6 +153,7 @@ export interface AuthProvidersInfo {
 export interface SessionResponse {
   authenticated: boolean;
   user: UserProfile | null;
+  settings?: UserSettings;
   activeWorkspace: WorkspaceMembershipSummary | null;
   workspaces: WorkspaceMembershipSummary[];
   entitlements?: WorkspaceEntitlementsSummary;
@@ -490,6 +517,7 @@ export interface AiTutorDeepLinks {
   prompt: string;
   claudeUrl: string;
   chatgptUrl: string;
+  geminiUrl?: string;
 }
 
 export interface QuizAttemptDetail extends QuizAttemptSummary {
@@ -715,6 +743,7 @@ export function buildAiTutorDeepLinks(attemptId: string): AiTutorDeepLinks {
     prompt,
     claudeUrl: `https://claude.ai/new?q=${encoded}`,
     chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
+    geminiUrl: "https://gemini.google.com/app",
   };
 }
 
@@ -746,6 +775,7 @@ export function buildFlashcardCoachDeepLinks(input: {
     prompt,
     claudeUrl: `https://claude.ai/new?q=${encoded}`,
     chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
+    geminiUrl: "https://gemini.google.com/app",
   };
 }
 
@@ -789,6 +819,7 @@ export function buildExamStudyDeepLinks(input: {
     prompt,
     claudeUrl: `https://claude.ai/new?q=${encoded}`,
     chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
+    geminiUrl: "https://gemini.google.com/app",
   };
 }
 

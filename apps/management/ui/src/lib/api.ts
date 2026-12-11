@@ -50,6 +50,8 @@ import {
   type ReviewFlashcardResponse,
   type SessionResponse,
   type UpdateProfileResponse,
+  type UserSettingsPatch,
+  type UserSettingsResponse,
   type ViewerMode,
   type ViewerTokenResponse,
   type WorkspaceMembershipSummary,
@@ -79,9 +81,22 @@ export function getActiveWorkspaceId(): string | null {
   return activeWorkspaceId;
 }
 
+export const PREFERRED_AI_PROVIDER_STORAGE_KEY =
+  "bonsai:preferred-ai-provider";
+export const PREFERRED_AI_PROVIDER_CHANGE_EVENT =
+  "bonsai:preferred-ai-provider-change";
+
 export function resetApiClientState() {
   latestD1Bookmark = null;
   activeWorkspaceId = null;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(PREFERRED_AI_PROVIDER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors in private mode
+    }
+    window.dispatchEvent(new Event(PREFERRED_AI_PROVIDER_CHANGE_EVENT));
+  }
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -254,6 +269,22 @@ export async function signOut(): Promise<void> {
     body: JSON.stringify({}),
   });
   resetApiClientState();
+}
+
+export function getAccountSettings(
+  signal?: AbortSignal,
+): Promise<UserSettingsResponse> {
+  return apiFetch<UserSettingsResponse>("/v1/account/settings", { signal });
+}
+
+export function updateAccountSettings(
+  patch: UserSettingsPatch,
+): Promise<UserSettingsResponse> {
+  return apiFetch<UserSettingsResponse>("/v1/account/settings", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
 }
 
 export function updateAccountProfile(input: {
