@@ -79,8 +79,8 @@ test.describe("Native Flashcard Decks Player", () => {
     await page.keyboard.press("2");
     await expect(page.getByText("Card 2 of 2")).toBeVisible();
 
-    // Flip second card by clicking "Show Answer" and rate Easy with key "3"
-    await page.getByRole("button", { name: "Show Answer" }).click();
+    // Flip second card by clicking "Reveal answer" and rate Easy with key "3"
+    await page.getByRole("button", { name: "Reveal answer" }).click();
     await page.keyboard.press("3");
 
     // Session complete screen appears

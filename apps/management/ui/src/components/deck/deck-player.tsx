@@ -775,7 +775,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                         onClick={toggleFlip}
                         className="h-12 w-full rounded-xl text-[14px] font-medium"
                       >
-                        Show Answer
+                        Reveal answer
                       </Button>
                       <p className="m-0 hidden text-center text-[11px] text-muted-foreground sm:block">
                         Click card or press Space to reveal answer

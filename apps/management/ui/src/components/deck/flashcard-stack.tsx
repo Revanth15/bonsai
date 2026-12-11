@@ -455,16 +455,18 @@ export function FlashcardStack({
                     ) : null}
                   </div>
 
-                  <div className="mt-6 flex items-center justify-center pt-4">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 py-1.5 text-[12px] font-medium text-secondary">
-                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                      Click card or press{" "}
-                      <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10.5px] text-foreground">
-                        Space
-                      </kbd>{" "}
-                      to flip
-                    </span>
-                  </div>
+                  {showSwipeHint ? (
+                    <div className="mt-6 flex items-center justify-center pt-4">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 py-1.5 text-[12px] font-medium text-secondary">
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        Click card or press{" "}
+                        <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10.5px] text-foreground">
+                          Space
+                        </kbd>{" "}
+                        to flip
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Back Face (Answer) */}
