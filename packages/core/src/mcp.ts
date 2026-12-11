@@ -763,7 +763,11 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
       properties: {
         attemptId: { type: "string" },
         expectedVersion: { type: "integer", minimum: 1 },
-        overallFeedback: { type: ["string", "null"] },
+        overallFeedback: {
+          type: ["string", "null"],
+          description:
+            "Concise Markdown summary (never a wall of text): 1-sentence takeaway, blank line, **Next focus areas:**, then bullets `- **Topic (Q#):** concise diagnosis/fix` (use `code`/$math$ where helpful).",
+        },
         items: {
           type: "array",
           items: {
