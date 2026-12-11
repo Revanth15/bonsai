@@ -836,7 +836,7 @@ export const MCP_STAGE3_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "create_deck",
     description:
-      "Create a new spaced-repetition flashcard deck (deck-v1 JSON) with Markdown + KaTeX support. Share document.appUrl (/documents/<id>) with the user to study the deck in Bonsai with keyboard flip and Again/Hard/Good/Easy scheduling.",
+      "Create a new spaced-repetition flashcard deck (deck-v1 JSON) with Markdown + KaTeX support. Share document.appUrl (/documents/<id>) with the user to study the deck in Bonsai with keyboard flip and Again/Good/Easy scheduling.",
     inputSchema: {
       type: "object",
       properties: {

@@ -16,7 +16,7 @@ async function signUpFreshUser(page: Page) {
 }
 
 test.describe("Native Flashcard Decks Player", () => {
-  test("studies a deck with keyboard flip, hint reveal, Again/Hard/Good/Easy ratings, and inline card creation", async ({
+  test("studies a deck with keyboard flip, hint reveal, Again/Good/Easy ratings, and inline card creation", async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -75,13 +75,13 @@ test.describe("Native Flashcard Decks Player", () => {
     await expect(page.getByRole("button", { name: /Again/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /Good/ })).toBeVisible();
 
-    // Rate Good with key "3"
-    await page.keyboard.press("3");
+    // Rate Good with key "2"
+    await page.keyboard.press("2");
     await expect(page.getByText("Card 2 of 2")).toBeVisible();
 
-    // Flip second card by clicking "Show Answer" and rate Easy with key "4"
+    // Flip second card by clicking "Show Answer" and rate Easy with key "3"
     await page.getByRole("button", { name: "Show Answer" }).click();
-    await page.keyboard.press("4");
+    await page.keyboard.press("3");
 
     // Session complete screen appears
     await expect(page.getByText("Session complete!")).toBeVisible();
@@ -141,11 +141,11 @@ test.describe("Native Flashcard Decks Player", () => {
 
     // Flip and rate both cards across the two decks
     await page.keyboard.press("Space");
-    await page.keyboard.press("3");
+    await page.keyboard.press("2");
     await expect(page.getByText("Card 2 of 2")).toBeVisible();
 
     await page.keyboard.press("Space");
-    await page.keyboard.press("4");
+    await page.keyboard.press("3");
     await expect(page.getByText("Daily review complete!")).toBeVisible();
     await expect(page.getByText("You reviewed 2 cards across your decks.")).toBeVisible();
 

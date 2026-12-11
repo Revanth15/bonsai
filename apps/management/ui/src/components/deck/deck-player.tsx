@@ -150,22 +150,15 @@ const RATING_META: ReadonlyArray<{
       "border-rose-500/30 bg-rose-500/8 text-rose-600 hover:bg-rose-500/16 dark:text-rose-400",
   },
   {
-    rating: "hard",
-    keyHint: "2",
-    label: "Hard",
-    className:
-      "border-amber-500/30 bg-amber-500/8 text-amber-700 hover:bg-amber-500/16 dark:text-amber-400",
-  },
-  {
     rating: "good",
-    keyHint: "3",
+    keyHint: "2",
     label: "Good",
     className:
       "border-primary-border bg-primary-soft text-primary-text hover:bg-primary/20",
   },
   {
     rating: "easy",
-    keyHint: "4",
+    keyHint: "3",
     label: "Easy",
     className:
       "border-sky-500/30 bg-sky-500/8 text-sky-700 hover:bg-sky-500/16 dark:text-sky-400",
@@ -445,11 +438,8 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
           handleRate("again");
         } else if (event.key === "2") {
           event.preventDefault();
-          handleRate("hard");
-        } else if (event.key === "3") {
-          event.preventDefault();
           handleRate("good");
-        } else if (event.key === "4") {
+        } else if (event.key === "3") {
           event.preventDefault();
           handleRate("easy");
         }
@@ -993,7 +983,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="grid grid-cols-3 gap-2">
                       {RATING_META.map((item) => (
                         <button
                           key={item.rating}
@@ -1041,11 +1031,10 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
               </div>
 
               {totalReviewedThisSession > 0 ? (
-                <div className="grid w-full grid-cols-4 gap-2 rounded-xl border border-border bg-surface p-3 tabular-nums">
+                <div className="grid w-full grid-cols-3 gap-2 rounded-xl border border-border bg-surface p-3 tabular-nums">
                   {(
                     [
                       { label: "Again", count: sessionCounts.again, cls: "text-rose-600 dark:text-rose-400" },
-                      { label: "Hard", count: sessionCounts.hard, cls: "text-amber-600 dark:text-amber-400" },
                       { label: "Good", count: sessionCounts.good, cls: "text-primary-text" },
                       { label: "Easy", count: sessionCounts.easy, cls: "text-sky-600 dark:text-sky-400" },
                     ] as const
