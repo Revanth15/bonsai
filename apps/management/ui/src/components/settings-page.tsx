@@ -18,7 +18,10 @@ import {
   type SessionResponse,
   type WorkspaceMembershipSummary,
 } from "../../../../../packages/contracts/src/index";
-import { BillingTabPanel } from "@/components/billing-tab";
+import {
+  BillingTabPanel,
+  type BillingSyncState,
+} from "@/components/billing-tab";
 import { McpIntegrationsPanel } from "@/components/mcp-integrations-panel";
 import { SettingsCardSection } from "@/components/settings-card";
 import { Button } from "@/components/ui/button";
@@ -64,6 +67,9 @@ interface SettingsPageProps {
   onExitSettings: () => void;
   onSwitchWorkspace: (workspace: WorkspaceMembershipSummary) => void;
   onAccountDeleted: () => Promise<void>;
+  billingSyncState?: BillingSyncState | null;
+  onRetryBillingSync?: () => void;
+  onDismissBillingSync?: () => void;
 }
 
 export function SettingsPage({
@@ -75,6 +81,9 @@ export function SettingsPage({
   onExitSettings,
   onSwitchWorkspace,
   onAccountDeleted,
+  billingSyncState,
+  onRetryBillingSync,
+  onDismissBillingSync,
 }: SettingsPageProps) {
   const queryClient = useQueryClient();
   const [newKeyName, setNewKeyName] = useState("");
@@ -391,7 +400,14 @@ export function SettingsPage({
               </p>
             </div>
 
-            {section === "billing" ? <BillingTabPanel open /> : null}
+            {section === "billing" ? (
+              <BillingTabPanel
+                open
+                syncState={billingSyncState}
+                onRetrySync={onRetryBillingSync}
+                onDismissSync={onDismissBillingSync}
+              />
+            ) : null}
 
             {section === "profile" ? (
               <div className="flex flex-col gap-6">

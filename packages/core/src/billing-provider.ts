@@ -48,6 +48,24 @@ export interface CreateCheckoutResult {
   sessionId: string;
 }
 
+export interface RetrievedCheckoutSession {
+  sessionId: string;
+  status: "open" | "complete" | "expired";
+  mode: "subscription" | "payment";
+  paymentStatus: string;
+  created: number;
+  workspaceId: string | null;
+  providerCustomerId: string | null;
+  providerSubId: string | null;
+  planTier: PlanTier;
+  billingCycle: BillingCycle;
+  seatLimit: number;
+  subscriptionStatus?: SubscriptionStatus;
+  currentPeriodStart?: string;
+  currentPeriodEnd?: string;
+  cancelAtPeriodEnd?: boolean;
+}
+
 export interface CreatePortalInput {
   customerId: string;
   returnUrl: string;
@@ -77,6 +95,7 @@ export type NormalizedBillingEvent =
       eventType: string;
       eventCreated: number;
       provider: BillingProviderName;
+      checkoutSessionId: string | null;
       mode: "subscription" | "payment";
       paymentStatus: string;
       workspaceId: string | null;
@@ -155,6 +174,9 @@ export interface BillingProvider {
   createCheckoutSession(
     input: CreateCheckoutInput,
   ): Promise<CreateCheckoutResult>;
+  retrieveCheckoutSession?(
+    sessionId: string,
+  ): Promise<RetrievedCheckoutSession>;
   createPortalSession(input: CreatePortalInput): Promise<CreatePortalResult>;
   cancelSubscription?(subscriptionId: string): Promise<void>;
   verifyAndParseWebhook(
@@ -528,6 +550,43 @@ export class StripeBillingProvider implements BillingProvider {
     return { ...def, priceId };
   }
 
+  private async stripeGet<T>(path: string): Promise<T> {
+    const secretKey = this.requireSecretKey();
+    const init: RequestInit = {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        "Stripe-Version": STRIPE_API_VERSION,
+      },
+    };
+    const fetcher = this.fetchImpl;
+    const res = await (fetcher
+      ? fetcher(`${STRIPE_API_BASE}${path}`, init)
+      : fetch(`${STRIPE_API_BASE}${path}`, init));
+
+    const data = (await res.json().catch(() => null)) as
+      | (T & { error?: { message?: string; code?: string } })
+      | null;
+
+    if (!res.ok || !data) {
+      if (res.status === 404 || data?.error?.code === "resource_missing") {
+        throw new ApiError(
+          404,
+          "CHECKOUT_SESSION_NOT_FOUND",
+          "Stripe Checkout session was not found.",
+        );
+      }
+      throw new ApiError(
+        502,
+        "BILLING_PROVIDER_ERROR",
+        data?.error?.message
+          ? `Stripe error: ${data.error.message}`
+          : "Unable to communicate with Stripe billing API.",
+      );
+    }
+    return data;
+  }
+
   private async stripePost<T>(
     path: string,
     params: URLSearchParams,
@@ -633,6 +692,131 @@ export class StripeBillingProvider implements BillingProvider {
     return {
       sessionId: session.id,
       url: session.url,
+    };
+  }
+
+  async retrieveCheckoutSession(
+    sessionId: string,
+  ): Promise<RetrievedCheckoutSession> {
+    const raw = await this.stripeGet<Record<string, unknown>>(
+      `/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=subscription`,
+    );
+
+    const id = asString(raw.id) ?? sessionId;
+    const rawStatus = asString(raw.status);
+    const status: RetrievedCheckoutSession["status"] =
+      rawStatus === "complete"
+        ? "complete"
+        : rawStatus === "expired"
+          ? "expired"
+          : "open";
+    const mode: "subscription" | "payment" =
+      raw.mode === "payment" ? "payment" : "subscription";
+    const paymentStatus = asString(raw.payment_status) ?? "unpaid";
+    const created =
+      typeof raw.created === "number" && Number.isFinite(raw.created)
+        ? Math.max(0, Math.floor(raw.created))
+        : Math.floor(Date.now() / 1000);
+
+    const metadata = asRecord(raw.metadata);
+    const expandedSub =
+      raw.subscription &&
+      typeof raw.subscription === "object" &&
+      !Array.isArray(raw.subscription)
+        ? (raw.subscription as Record<string, unknown>)
+        : null;
+    const subMetadata = expandedSub ? asRecord(expandedSub.metadata) : {};
+
+    const workspaceId =
+      asString(metadata.workspace_id) ??
+      asString(subMetadata.workspace_id) ??
+      asString(raw.client_reference_id);
+
+    const customerObj =
+      raw.customer &&
+      typeof raw.customer === "object" &&
+      !Array.isArray(raw.customer)
+        ? (raw.customer as Record<string, unknown>)
+        : null;
+    const providerCustomerId =
+      asString(raw.customer) ??
+      (customerObj ? asString(customerObj.id) : null) ??
+      (expandedSub ? asString(expandedSub.customer) : null);
+
+    const providerSubId =
+      asString(raw.subscription) ??
+      (expandedSub ? asString(expandedSub.id) : null);
+
+    const itemsData =
+      expandedSub && Array.isArray(asRecord(expandedSub.items).data)
+        ? (asRecord(expandedSub.items).data as unknown[])
+        : [];
+    const firstItem = asRecord(itemsData[0]);
+    const priceObj = asRecord(firstItem.price);
+    const recurringObj = asRecord(priceObj.recurring);
+    const inferred = inferTierAndCycleFromPriceId(
+      asString(priceObj.id),
+      this.env,
+      asString(recurringObj.interval),
+    );
+
+    const planTier = parsePlanTier(
+      metadata.plan_tier ?? subMetadata.plan_tier ?? inferred.tier,
+      "bloom",
+    );
+    const billingCycle = parseBillingCycle(
+      metadata.billing_cycle ?? subMetadata.billing_cycle ?? inferred.cycle,
+      mode === "payment" ? "semester_pass" : "monthly",
+    );
+
+    const rawQty =
+      typeof firstItem.quantity === "number" && firstItem.quantity >= 1
+        ? Math.floor(firstItem.quantity)
+        : Number(metadata.seat_limit ?? subMetadata.seat_limit ?? 1);
+    const seatLimit =
+      Number.isInteger(rawQty) && rawQty >= 1 ? rawQty : 1;
+
+    const startMs = created * 1000;
+    const defaultEndMs =
+      billingCycle === "semester_pass"
+        ? startMs + SEMESTER_PASS_DURATION_MS
+        : billingCycle === "annual"
+          ? startMs + 365 * 24 * 60 * 60 * 1000
+          : startMs + 30 * 24 * 60 * 60 * 1000;
+
+    const currentPeriodStart = unixSecondsToIso(
+      firstItem.current_period_start ??
+        expandedSub?.current_period_start ??
+        raw.current_period_start,
+      startMs,
+    );
+    const currentPeriodEnd = unixSecondsToIso(
+      firstItem.current_period_end ??
+        expandedSub?.current_period_end ??
+        raw.current_period_end,
+      defaultEndMs,
+    );
+
+    return {
+      sessionId: id,
+      status,
+      mode,
+      paymentStatus,
+      created,
+      workspaceId,
+      providerCustomerId,
+      providerSubId,
+      planTier,
+      billingCycle,
+      seatLimit,
+      ...(expandedSub
+        ? {
+            subscriptionStatus: mapStripeSubscriptionStatus(expandedSub.status),
+            cancelAtPeriodEnd: Boolean(expandedSub.cancel_at_period_end),
+          }
+        : {}),
+      currentPeriodStart,
+      currentPeriodEnd,
     };
   }
 
@@ -762,6 +946,7 @@ export class StripeBillingProvider implements BillingProvider {
         eventType,
         eventCreated,
         provider: "stripe",
+        checkoutSessionId: asString(dataObj.id),
         mode,
         paymentStatus,
         workspaceId,

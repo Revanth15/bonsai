@@ -1767,4 +1767,215 @@ describe("Stage 4: Free vs. Bloom Quota & Feature Gate Enforcement (REST, MCP & 
       ((await sixth.json()) as { error: { code: string } }).error.code,
     ).toBe("ORG_WORKSPACE_QUOTA_EXCEEDED");
   });
+
+  it("appends literal {CHECKOUT_SESSION_ID} to successUrl and activates paid checkout immediately without double-stacking webhooks", async () => {
+    const alice = await signUpUser({
+      name: "Alice Fast Sync",
+      email: "alice-fast-sync@example.com",
+      password: "Password123!",
+    });
+    const bob = await signUpUser({
+      name: "Bob Other Workspace",
+      email: "bob-other@example.com",
+      password: "Password123!",
+    });
+
+    // Warm KV cache with "free" tier so we verify immediate KV invalidation on confirm.
+    const preStatusRes = await mgmtFetch("/v1/billing", {
+      headers: { Cookie: alice.cookie },
+    });
+    expect(preStatusRes.status).toBe(200);
+    expect(
+      ((await preStatusRes.json()) as BillingStatusResponse).planTier,
+    ).toBe("free");
+
+    let capturedSuccessUrl = "";
+    const nowSec = Math.floor(Date.now() / 1000);
+    const mockProvider: core.BillingProvider = {
+      name: "stripe",
+      isCheckoutConfigured: () => true,
+      getPlanOffers: () => [],
+      createCheckoutSession: async (input) => {
+        capturedSuccessUrl = input.successUrl;
+        return {
+          sessionId: "cs_test_semester_sync_001",
+          url: "https://checkout.stripe.com/c/pay/cs_test_semester_sync_001",
+        };
+      },
+      retrieveCheckoutSession: async (sessionId) => {
+        if (sessionId === "cs_test_semester_sync_001") {
+          return {
+            sessionId,
+            status: "complete",
+            mode: "payment",
+            paymentStatus: "paid",
+            created: nowSec,
+            workspaceId: alice.workspaceId,
+            providerCustomerId: "cus_fast_alice",
+            providerSubId: null,
+            planTier: "bloom",
+            billingCycle: "semester_pass",
+            seatLimit: 1,
+          };
+        }
+        if (sessionId === "cs_test_pending_001") {
+          return {
+            sessionId,
+            status: "open",
+            mode: "subscription",
+            paymentStatus: "unpaid",
+            created: nowSec,
+            workspaceId: alice.workspaceId,
+            providerCustomerId: "cus_fast_alice",
+            providerSubId: null,
+            planTier: "bloom",
+            billingCycle: "annual",
+            seatLimit: 1,
+          };
+        }
+        throw new Error(`Unexpected sessionId ${sessionId}`);
+      },
+      createPortalSession: async () => ({
+        url: "https://billing.stripe.com/session/test",
+      }),
+      verifyAndParseWebhook: async () => ({
+        kind: "ignored",
+        eventId: "evt_unused",
+        eventType: "ignored",
+        eventCreated: nowSec,
+        provider: "stripe",
+      }),
+    };
+
+    const aliceCtx = core.createCoreContext({
+      db: bindings.DB,
+      bucket: bindings.CONTENT_BUCKET,
+      actor: {
+        userId: alice.user.id,
+        workspaceId: alice.workspaceId,
+        role: "owner",
+        authMethod: "session",
+        scopes: ["*"],
+      },
+      entitlements: core.resolveEntitlements("free"),
+      contentBaseUrl: "http://localhost:8788/d/{id}",
+    });
+
+    // 1. Checkout session creation appends unencoded {CHECKOUT_SESSION_ID}
+    await core.createWorkspaceCheckoutSession(
+      aliceCtx,
+      {
+        planId: "bloom_semester_pass",
+        successPath: "/settings/billing?billing=success",
+        cancelPath: "/settings/billing?billing=canceled",
+      },
+      {},
+      origin,
+      { provider: mockProvider, userEmail: alice.user.email },
+    );
+    expect(capturedSuccessUrl).toBe(
+      `${origin}/settings/billing?billing=success&session_id={CHECKOUT_SESSION_ID}`,
+    );
+
+    // 2. Unpaid / open session returns "pending" without upgrading
+    const pendingRes = await core.confirmWorkspaceCheckoutSession(
+      aliceCtx,
+      { sessionId: "cs_test_pending_001" },
+      {},
+      origin,
+      { kv: bindings.AUTH_KV, provider: mockProvider },
+    );
+    expect(pendingRes.status).toBe("pending");
+    expect(pendingRes.billing.planTier).toBe("free");
+
+    // 3. Cross-workspace isolation: Bob cannot confirm Alice's checkout session
+    const bobCtx = core.createCoreContext({
+      db: bindings.DB,
+      bucket: bindings.CONTENT_BUCKET,
+      actor: {
+        userId: bob.user.id,
+        workspaceId: bob.workspaceId,
+        role: "owner",
+        authMethod: "session",
+        scopes: ["*"],
+      },
+      entitlements: core.resolveEntitlements("free"),
+      contentBaseUrl: "http://localhost:8788/d/{id}",
+    });
+    await expect(
+      core.confirmWorkspaceCheckoutSession(
+        bobCtx,
+        { sessionId: "cs_test_semester_sync_001" },
+        {},
+        origin,
+        { kv: bindings.AUTH_KV, provider: mockProvider },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
+
+    // 4. Confirming Alice's paid Semester Pass activates Bloom immediately
+    const confirmRes = await core.confirmWorkspaceCheckoutSession(
+      aliceCtx,
+      { sessionId: "cs_test_semester_sync_001" },
+      {},
+      origin,
+      { kv: bindings.AUTH_KV, provider: mockProvider },
+    );
+    expect(confirmRes.status).toBe("activated");
+    expect(confirmRes.alreadyActive).toBe(false);
+    expect(confirmRes.billing.planTier).toBe("bloom");
+    expect(confirmRes.billing.subscription?.billingCycle).toBe("semester_pass");
+    const activatedPeriodEnd = confirmRes.billing.subscription!.currentPeriodEnd;
+
+    // 5. Subsequent GET /v1/billing reflects Bloom immediately (KV was invalidated)
+    const afterStatusRes = await mgmtFetch("/v1/billing", {
+      headers: { Cookie: alice.cookie },
+    });
+    expect(afterStatusRes.status).toBe(200);
+    expect(
+      ((await afterStatusRes.json()) as BillingStatusResponse).planTier,
+    ).toBe("bloom");
+
+    // 6. Delayed Stripe webhook for the SAME checkout session does NOT double-stack +120 days!
+    const delayedWebhookRes = await sendSignedStripeWebhook({
+      id: "evt_delayed_semester_001",
+      type: "checkout.session.completed",
+      created: nowSec + 5,
+      data: {
+        object: {
+          id: "cs_test_semester_sync_001",
+          mode: "payment",
+          payment_status: "paid",
+          customer: "cus_fast_alice",
+          client_reference_id: alice.workspaceId,
+          metadata: {
+            workspace_id: alice.workspaceId,
+            plan_tier: "bloom",
+            billing_cycle: "semester_pass",
+          },
+        },
+      },
+    });
+    expect(delayedWebhookRes.status).toBe(200);
+    const webhookJson = (await delayedWebhookRes.json()) as {
+      duplicate: boolean;
+      handled: boolean;
+    };
+    expect(webhookJson.duplicate).toBe(true);
+    expect(webhookJson.handled).toBe(false);
+
+    const postWebhookBilling = (await (
+      await mgmtFetch("/v1/billing", { headers: { Cookie: alice.cookie } })
+    ).json()) as BillingStatusResponse;
+    expect(postWebhookBilling.subscription?.currentPeriodEnd).toBe(
+      activatedPeriodEnd,
+    );
+
+    // 7. HTTP endpoint validates sessionId format
+    const badConfirmRes = await mgmtFetch("/v1/billing/checkout/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: alice.cookie },
+      body: JSON.stringify({ sessionId: "not_a_stripe_session" }),
+    });
+    expect(badConfirmRes.status).toBe(400);
+  });
 });

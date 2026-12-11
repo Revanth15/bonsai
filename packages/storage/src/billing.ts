@@ -118,14 +118,16 @@ export async function applySubscriptionWebhookTransaction(
   db: D1Queryable,
   params: {
     event: BillingWebhookEventRow;
+    extraEventIds?: ReadonlyArray<BillingWebhookEventRow>;
     subscription: SubscriptionRow;
     effectiveWorkspacePlanTier: PlanTier;
     now: string;
   },
 ): Promise<{ duplicate: boolean }> {
-  const { event, subscription, effectiveWorkspacePlanTier, now } = params;
+  const { event, extraEventIds, subscription, effectiveWorkspacePlanTier, now } =
+    params;
   try {
-    await db.batch([
+    const statements = [
       db
         .prepare(
           "INSERT INTO billing_webhook_events (event_id, provider, event_type, processed_at) VALUES (?, ?, ?, ?)",
@@ -136,6 +138,18 @@ export async function applySubscriptionWebhookTransaction(
           event.event_type,
           event.processed_at,
         ),
+      ...(extraEventIds ?? []).map((extra) =>
+        db
+          .prepare(
+            "INSERT INTO billing_webhook_events (event_id, provider, event_type, processed_at) VALUES (?, ?, ?, ?)",
+          )
+          .bind(
+            extra.event_id,
+            extra.provider,
+            extra.event_type,
+            extra.processed_at,
+          ),
+      ),
       db
         .prepare(
           `INSERT INTO subscriptions (
@@ -179,13 +193,18 @@ export async function applySubscriptionWebhookTransaction(
           "UPDATE workspaces SET plan_tier = ?, updated_at = ? WHERE id = ?",
         )
         .bind(effectiveWorkspacePlanTier, now, subscription.workspace_id),
-    ]);
+    ];
+    await db.batch(statements);
     return { duplicate: false };
   } catch (err) {
     if (isUniqueConstraintError(err)) {
-      const alreadySeen = await hasProcessedWebhookEvent(db, event.event_id);
-      if (alreadySeen) {
+      if (await hasProcessedWebhookEvent(db, event.event_id)) {
         return { duplicate: true };
+      }
+      for (const extra of extraEventIds ?? []) {
+        if (await hasProcessedWebhookEvent(db, extra.event_id)) {
+          return { duplicate: true };
+        }
       }
     }
     throw err;

@@ -3,6 +3,7 @@ import {
   type BillingStatusResponse,
   type CheckoutPlanId,
   type CheckoutSessionResponse,
+  type ConfirmCheckoutResponse,
   type PlanTier,
   type PortalSessionResponse,
   type SubscriptionSummary,
@@ -20,6 +21,7 @@ import { currentTimestamp, type CoreContext } from "./context";
 import {
   evaluateSubscriptionState,
   invalidateWorkspaceEntitlementsCache,
+  resolveWorkspaceEntitlements,
   toEntitlementsSummary,
 } from "./entitlements";
 
@@ -30,6 +32,28 @@ const VALID_CHECKOUT_PLANS = new Set<CheckoutPlanId>([
   "centre_monthly",
   "centre_annual",
 ]);
+
+const CHECKOUT_SESSION_ID_REGEX = /^cs_(test_|live_)?[A-Za-z0-9_]{8,128}$/;
+
+function checkoutSessionDedupEventId(sessionId: string): string {
+  return `checkout_session:${sessionId}`;
+}
+
+/**
+ * Appends `session_id={CHECKOUT_SESSION_ID}` to a validated success URL while
+ * preserving the literal `{CHECKOUT_SESSION_ID}` placeholder required by Stripe
+ * (which `new URL()` would otherwise percent-encode).
+ */
+function appendCheckoutSessionIdPlaceholder(url: string): string {
+  if (url.includes("{CHECKOUT_SESSION_ID}")) return url;
+  const parsed = new URL(url);
+  if (parsed.searchParams.has("session_id")) return url;
+  const hashIdx = url.indexOf("#");
+  const base = hashIdx === -1 ? url : url.slice(0, hashIdx);
+  const hash = hashIdx === -1 ? "" : url.slice(hashIdx);
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}session_id={CHECKOUT_SESSION_ID}${hash}`;
+}
 
 export function toSubscriptionSummary(
   row: store.SubscriptionRow,
@@ -212,15 +236,17 @@ export async function createWorkspaceCheckoutSession(
     ctx.db,
     workspace.id,
   );
-  const successUrl = resolveSafeReturnUrl(
-    baseOrigin,
-    input.successPath,
-    "/?billing=success",
+  const successUrl = appendCheckoutSessionIdPlaceholder(
+    resolveSafeReturnUrl(
+      baseOrigin,
+      input.successPath,
+      "/settings/billing?billing=success",
+    ),
   );
   const cancelUrl = resolveSafeReturnUrl(
     baseOrigin,
     input.cancelPath,
-    "/?billing=canceled",
+    "/settings/billing?billing=canceled",
   );
 
   const billingProvider =
@@ -242,6 +268,227 @@ export async function createWorkspaceCheckoutSession(
     cancelUrl,
     idempotencyKey,
   });
+}
+
+/**
+ * Directly verifies a Stripe Checkout Session upon return to the app so paid
+ * upgrades activate immediately without waiting for asynchronous webhook delivery.
+ * Uses the same deterministic `checkout_session:<id>` deduplication key as
+ * `handleBillingWebhook` so subsequent webhooks never double-apply Semester Passes.
+ */
+export async function confirmWorkspaceCheckoutSession(
+  ctx: CoreContext,
+  input: { sessionId: unknown },
+  env: BillingEnvConfig,
+  baseOrigin: string,
+  options: {
+    kv?: KVNamespace;
+    provider?: BillingProvider;
+    nowMs?: number;
+  } = {},
+): Promise<ConfirmCheckoutResponse> {
+  if (!ctx.actor.userId || ctx.actor.authMethod !== "session") {
+    throw new ApiError(
+      403,
+      "SESSION_REQUIRED",
+      "Billing checkout confirmation requires a signed-in browser session.",
+    );
+  }
+  assertPermission(ctx.actor, "workspace:manage");
+
+  if (
+    typeof input.sessionId !== "string" ||
+    !CHECKOUT_SESSION_ID_REGEX.test(input.sessionId.trim())
+  ) {
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      "A valid Stripe Checkout session ID is required.",
+    );
+  }
+  const sessionId = input.sessionId.trim();
+  const workspaceId = ctx.actor.workspaceId;
+  const nowMs = options.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const billingProvider =
+    options.provider ?? new StripeBillingProvider(env, baseOrigin);
+
+  const buildFreshBillingStatus = async (): Promise<BillingStatusResponse> => {
+    const resolved = await resolveWorkspaceEntitlements({
+      db: ctx.db,
+      kv: options.kv,
+      workspaceId,
+      enforceQuotas: ctx.entitlements.enforceQuotas,
+      nowMs,
+      waitUntil: ctx.waitUntil,
+    });
+    return getWorkspaceBillingStatus(
+      { ...ctx, entitlements: resolved.entitlements },
+      env,
+      baseOrigin,
+      billingProvider,
+    );
+  };
+
+  const dedupEventId = checkoutSessionDedupEventId(sessionId);
+  if (await store.hasProcessedWebhookEvent(ctx.db, dedupEventId)) {
+    await invalidateWorkspaceEntitlementsCache(options.kv, workspaceId);
+    const billing = await buildFreshBillingStatus();
+    return {
+      status: "activated",
+      alreadyActive: true,
+      billing,
+    };
+  }
+
+  if (!billingProvider.retrieveCheckoutSession) {
+    throw new ApiError(
+      503,
+      "BILLING_NOT_CONFIGURED",
+      "Checkout session verification is not supported by this billing provider.",
+    );
+  }
+
+  const session = await billingProvider.retrieveCheckoutSession(sessionId);
+
+  if (session.workspaceId && session.workspaceId !== workspaceId) {
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "This checkout session does not belong to the active workspace.",
+    );
+  }
+  if (!session.workspaceId) {
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "Checkout session is missing workspace metadata.",
+    );
+  }
+
+  if (session.status === "expired") {
+    const billing = await buildFreshBillingStatus();
+    return { status: "expired", alreadyActive: false, billing };
+  }
+
+  const isPaid =
+    session.paymentStatus === "paid" ||
+    session.paymentStatus === "no_payment_required";
+  if (session.status !== "complete" || !isPaid) {
+    const billing = await buildFreshBillingStatus();
+    return { status: "pending", alreadyActive: false, billing };
+  }
+
+  // If Stripe hasn't finalized the expanded subscription to active/trialing yet,
+  // keep polling instead of persisting a transient incomplete status.
+  if (
+    session.mode === "subscription" &&
+    session.subscriptionStatus !== undefined &&
+    session.subscriptionStatus !== "active" &&
+    session.subscriptionStatus !== "trialing"
+  ) {
+    const billing = await buildFreshBillingStatus();
+    return { status: "pending", alreadyActive: false, billing };
+  }
+
+  const existing = await store.getSubscriptionByWorkspace(ctx.db, workspaceId);
+
+  let nextSub: store.SubscriptionRow;
+  if (session.mode === "payment") {
+    const startMs = session.created * 1000;
+    const existingEndMs =
+      existing &&
+      existing.billing_cycle === "semester_pass" &&
+      existing.status === "active"
+        ? Date.parse(existing.current_period_end)
+        : 0;
+    const baseEndMs =
+      Number.isFinite(existingEndMs) && existingEndMs > startMs
+        ? existingEndMs
+        : startMs;
+    const periodStart =
+      existing && existingEndMs > startMs
+        ? existing.current_period_start
+        : new Date(startMs).toISOString();
+    const periodEnd = new Date(
+      baseEndMs + SEMESTER_PASS_DURATION_MS,
+    ).toISOString();
+
+    nextSub = {
+      id: existing?.id ?? `sub_${crypto.randomUUID()}`,
+      workspace_id: workspaceId,
+      provider: billingProvider.name,
+      provider_customer_id:
+        session.providerCustomerId ??
+        existing?.provider_customer_id ??
+        `cus_pass_${workspaceId}`,
+      provider_sub_id: null,
+      plan_tier: session.planTier,
+      billing_cycle: "semester_pass",
+      status: "active",
+      seat_limit: session.seatLimit,
+      current_period_start: periodStart,
+      current_period_end: periodEnd,
+      cancel_at_period_end: 0,
+      last_event_created: Math.max(
+        existing?.last_event_created ?? 0,
+        session.created,
+      ),
+      updated_at: nowIso,
+    };
+  } else {
+    nextSub = {
+      id: existing?.id ?? `sub_${crypto.randomUUID()}`,
+      workspace_id: workspaceId,
+      provider: billingProvider.name,
+      provider_customer_id:
+        session.providerCustomerId ??
+        existing?.provider_customer_id ??
+        `cus_${workspaceId}`,
+      provider_sub_id:
+        session.providerSubId ?? existing?.provider_sub_id ?? null,
+      plan_tier: session.planTier,
+      billing_cycle: session.billingCycle,
+      status: session.subscriptionStatus ?? "active",
+      seat_limit: session.seatLimit,
+      current_period_start:
+        session.currentPeriodStart ??
+        existing?.current_period_start ??
+        nowIso,
+      current_period_end:
+        session.currentPeriodEnd ??
+        existing?.current_period_end ??
+        new Date(nowMs + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      cancel_at_period_end: session.cancelAtPeriodEnd ? 1 : 0,
+      last_event_created: Math.max(
+        existing?.last_event_created ?? 0,
+        session.created,
+      ),
+      updated_at: nowIso,
+    };
+  }
+
+  const effectiveTier = evaluateSubscriptionState(nextSub, nowMs).effectiveTier;
+  const txResult = await store.applySubscriptionWebhookTransaction(ctx.db, {
+    event: {
+      event_id: dedupEventId,
+      provider: billingProvider.name,
+      event_type: "checkout.session.confirm",
+      processed_at: nowIso,
+    },
+    subscription: nextSub,
+    effectiveWorkspacePlanTier: effectiveTier,
+    now: nowIso,
+  });
+
+  await invalidateWorkspaceEntitlementsCache(options.kv, workspaceId);
+  const billing = await buildFreshBillingStatus();
+
+  return {
+    status: "activated",
+    alreadyActive: txResult.duplicate,
+    billing,
+  };
 }
 
 export async function createWorkspacePortalSession(
@@ -475,8 +722,35 @@ export async function handleBillingWebhook(options: {
 
   let nextSub: store.SubscriptionRow | null = null;
   let effectiveTier: PlanTier = workspace.plan_tier;
+  let extraEventIds: store.BillingWebhookEventRow[] | undefined;
 
   if (event.kind === "checkout_completed") {
+    if (event.checkoutSessionId) {
+      const sessionDedupId = checkoutSessionDedupEventId(
+        event.checkoutSessionId,
+      );
+      if (await store.hasProcessedWebhookEvent(db, sessionDedupId)) {
+        await store.recordWebhookEventOnly(db, webhookRow);
+        return {
+          received: true,
+          eventId: event.eventId,
+          eventType: event.eventType,
+          duplicate: true,
+          stale: false,
+          handled: false,
+          workspaceId,
+          planTier: workspace.plan_tier,
+        };
+      }
+      extraEventIds = [
+        {
+          event_id: sessionDedupId,
+          provider: event.provider,
+          event_type: "checkout.session.webhook_sync",
+          processed_at: nowIso,
+        },
+      ];
+    }
     if (event.mode === "payment") {
       // Wait for `checkout.session.async_payment_succeeded` if payment isn't settled yet (e.g. bank/SEPA).
       if (event.paymentStatus !== "paid") {
@@ -708,12 +982,14 @@ export async function handleBillingWebhook(options: {
 
   const txResult = await store.applySubscriptionWebhookTransaction(db, {
     event: webhookRow,
+    extraEventIds,
     subscription: nextSub,
     effectiveWorkspacePlanTier: effectiveTier,
     now: nowIso,
   });
 
   if (txResult.duplicate) {
+    await store.recordWebhookEventOnly(db, webhookRow);
     return {
       received: true,
       eventId: event.eventId,

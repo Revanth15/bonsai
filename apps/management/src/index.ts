@@ -1054,6 +1054,22 @@ async function route(
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
 
+  if (path === "/v1/billing/checkout/confirm") {
+    if (method === "POST") {
+      const body = await readJson(request);
+      checkFields(body, ["sessionId"]);
+      const confirmRes = await core.confirmWorkspaceCheckoutSession(
+        coreCtx,
+        { sessionId: body.sessionId },
+        env,
+        authBaseOrigin,
+        { kv: env.AUTH_KV },
+      );
+      return json(confirmRes, 200);
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
   if (path === "/v1/billing/portal") {
     if (method === "POST") {
       let body: Record<string, unknown> = {};

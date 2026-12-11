@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CreditCard, ShieldCheck, Sparkles, Zap } from "kubai-icons-react";
 import { Check, ExternalLink, Minus } from "kubai-icons-react/line";
+import { Loader2, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import type { CheckoutPlanId } from "../../../../../packages/contracts/src/index";
 import { SettingsCardSection } from "@/components/settings-card";
@@ -454,7 +455,23 @@ function ComparisonCell({
   );
 }
 
-export function BillingTabPanel({ open }: { open: boolean }) {
+export interface BillingSyncState {
+  status: "confirming" | "activated" | "pending" | "error";
+  sessionId?: string | null;
+  message?: string;
+}
+
+export function BillingTabPanel({
+  open,
+  syncState,
+  onRetrySync,
+  onDismissSync,
+}: {
+  open: boolean;
+  syncState?: BillingSyncState | null;
+  onRetrySync?: () => void;
+  onDismissSync?: () => void;
+}) {
   const [selectedPlan, setSelectedPlan] =
     useState<CheckoutPlanId>("bloom_annual");
 
@@ -468,8 +485,8 @@ export function BillingTabPanel({ open }: { open: boolean }) {
     mutationFn: (planId: CheckoutPlanId) =>
       createBillingCheckout({
         planId,
-        successPath: "/?billing=success",
-        cancelPath: "/?billing=canceled",
+        successPath: "/settings/billing?billing=success",
+        cancelPath: "/settings/billing?billing=canceled",
       }),
     onSuccess: (res) => {
       window.location.assign(res.url);
@@ -482,7 +499,8 @@ export function BillingTabPanel({ open }: { open: boolean }) {
   });
 
   const portalMutation = useMutation({
-    mutationFn: () => createBillingPortal({ returnPath: "/?billing=portal" }),
+    mutationFn: () =>
+      createBillingPortal({ returnPath: "/settings/billing?billing=portal" }),
     onSuccess: (res) => {
       window.location.assign(res.url);
     },
@@ -508,11 +526,94 @@ export function BillingTabPanel({ open }: { open: boolean }) {
     BLOOM_CYCLE_OPTIONS[0];
 
   return (
-    <div
-      id="billing-panel"
-      className="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-6"
-    >
-      {/* Sticky Left Usage Card (Vercel-style) */}
+    <div id="billing-panel" className="flex flex-col gap-5">
+      {syncState ? (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="billing-sync-banner"
+          data-sync-status={syncState.status}
+          className={cn(
+            "flex flex-col gap-3 rounded-3xl border p-4 sm:flex-row sm:items-center sm:justify-between",
+            syncState.status === "activated"
+              ? "border-primary-border bg-primary-soft/60 text-foreground"
+              : syncState.status === "error"
+                ? "border-destructive/35 bg-destructive/5 text-foreground"
+                : "border-primary-border/60 bg-surface text-foreground",
+          )}
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <span
+              className={cn(
+                "mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border",
+                syncState.status === "activated"
+                  ? "border-primary-border bg-primary-soft text-primary-text"
+                  : syncState.status === "error"
+                    ? "border-destructive/30 bg-destructive/10 text-destructive"
+                    : "border-border bg-background text-primary-text",
+              )}
+              aria-hidden="true"
+            >
+              {syncState.status === "confirming" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : syncState.status === "activated" ? (
+                <Check className="h-4 w-4" strokeWidth={2.5} />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <div className="text-[13.5px] font-semibold tracking-tight text-foreground">
+                {syncState.status === "confirming"
+                  ? "Confirming your payment with Stripe…"
+                  : syncState.status === "activated"
+                    ? "Welcome to Bloom — your upgrade is active"
+                    : syncState.status === "pending"
+                      ? "Payment received — finalizing your Bloom upgrade"
+                      : "We couldn’t verify your payment just yet"}
+              </div>
+              <p className="mt-0.5 mb-0 text-[12px] leading-relaxed text-secondary">
+                {syncState.message ??
+                  (syncState.status === "confirming"
+                    ? "We’re syncing your Stripe checkout and unlocking Bloom for this workspace. This usually takes a second."
+                    : syncState.status === "activated"
+                      ? "Your workspace entitlements and limits have been updated."
+                      : syncState.status === "pending"
+                        ? "Stripe is still finishing your payment confirmation. Your workspace will switch to Bloom automatically as soon as it completes."
+                        : "If you were charged, click Check status to sync your workspace with Stripe.")}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+            {syncState.status === "pending" || syncState.status === "error" ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                onClick={onRetrySync}
+                className="rounded-lg"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Check status</span>
+              </Button>
+            ) : null}
+            {syncState.status !== "confirming" && onDismissSync ? (
+              <button
+                type="button"
+                aria-label="Dismiss payment status"
+                onClick={onDismissSync}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-6">
+        {/* Sticky Left Usage Card (Vercel-style) */}
       <aside className="w-full shrink-0 lg:sticky lg:top-6 lg:w-[276px]">
         <SettingsCardSection
           title={
@@ -987,6 +1088,7 @@ export function BillingTabPanel({ open }: { open: boolean }) {
             </a>
           </nav>
         </div>
+      </div>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import {
   type CheckoutPlanId,
   type CheckoutSessionResponse,
   type CloneDocumentResponse,
+  type ConfirmCheckoutResponse,
   type CreatedApiKey,
   type DeckDocumentResponse,
   type DeckPatchOperation,
@@ -981,6 +982,16 @@ export function createBillingCheckout(input: {
   cancelPath?: string;
 }): Promise<CheckoutSessionResponse> {
   return apiFetch<CheckoutSessionResponse>("/v1/billing/checkout", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function confirmBillingCheckout(input: {
+  sessionId: string;
+}): Promise<ConfirmCheckoutResponse> {
+  return apiFetch<ConfirmCheckoutResponse>("/v1/billing/checkout/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),

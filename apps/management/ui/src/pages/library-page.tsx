@@ -99,11 +99,13 @@ function preloadDueReviewChunk() {
     dueReviewPreloaded = false;
   });
 }
+import type { BillingSyncState } from "@/components/billing-tab";
 import { usePreviewZoom } from "@/hooks/use-preview-zoom";
 import { useSidebar } from "@/hooks/use-sidebar";
 import { useTheme } from "@/hooks/use-theme";
 import {
   ApiClientError,
+  confirmBillingCheckout,
   createDeck,
   createDocument,
   createFolder,
@@ -112,6 +114,7 @@ import {
   deleteDocumentState,
   deleteFolder,
   documentKeys,
+  getBillingStatus,
   getDeck,
   getDocument,
   getDueFlashcards,
@@ -357,22 +360,143 @@ export function LibraryPage({
     [],
   );
 
+  const [billingSyncState, setBillingSyncState] =
+    useState<BillingSyncState | null>(null);
+  const billingSyncRunRef = useRef(0);
+
+  const runBillingCheckoutSync = useCallback(
+    async (sessionId: string | null) => {
+      const runId = ++billingSyncRunRef.current;
+      const isStale = () => billingSyncRunRef.current !== runId;
+
+      setBillingSyncState({ status: "confirming", sessionId });
+      toast.loading("Confirming your payment with Stripe…", {
+        id: "billing-checkout-sync",
+      });
+
+      const maxAttempts = 12;
+      const pollDelayMs = 1500;
+      let lastErrorMessage: string | null = null;
+
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        if (isStale()) return;
+
+        try {
+          if (sessionId) {
+            const res = await confirmBillingCheckout({ sessionId });
+            if (isStale()) return;
+
+            queryClient.setQueryData(documentKeys.billing(), res.billing);
+
+            if (res.status === "activated") {
+              await Promise.all([
+                queryClient.invalidateQueries({
+                  queryKey: documentKeys.session(),
+                }),
+                queryClient.invalidateQueries({
+                  queryKey: documentKeys.billing(),
+                }),
+              ]);
+              if (isStale()) return;
+              setBillingSyncState({ status: "activated", sessionId });
+              toast.success("Welcome to Bloom! Your workspace is now active.", {
+                id: "billing-checkout-sync",
+              });
+              return;
+            }
+
+            if (res.status === "expired") {
+              setBillingSyncState({
+                status: "error",
+                sessionId,
+                message:
+                  "This checkout session expired before payment completed.",
+              });
+              toast.dismiss("billing-checkout-sync");
+              return;
+            }
+          } else {
+            const billing = await getBillingStatus();
+            if (isStale()) return;
+            queryClient.setQueryData(documentKeys.billing(), billing);
+            if (billing.planTier !== "free") {
+              await queryClient.invalidateQueries({
+                queryKey: documentKeys.session(),
+              });
+              if (isStale()) return;
+              setBillingSyncState({ status: "activated", sessionId: null });
+              toast.success("Welcome to Bloom! Your workspace is now active.", {
+                id: "billing-checkout-sync",
+              });
+              return;
+            }
+          }
+          lastErrorMessage = null;
+        } catch (err) {
+          if (isStale()) return;
+          if (err instanceof ApiClientError && err.status >= 400 && err.status < 500) {
+            setBillingSyncState({
+              status: "error",
+              sessionId,
+              message: err.message,
+            });
+            toast.error(err.message, { id: "billing-checkout-sync" });
+            return;
+          }
+          lastErrorMessage =
+            err instanceof Error
+              ? err.message
+              : "Unable to verify payment status with Stripe.";
+        }
+
+        if (attempt < maxAttempts - 1) {
+          await new Promise<void>((resolve) => {
+            window.setTimeout(resolve, pollDelayMs);
+          });
+        }
+      }
+
+      if (isStale()) return;
+      void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
+
+      if (lastErrorMessage) {
+        setBillingSyncState({
+          status: "error",
+          sessionId,
+          message: lastErrorMessage,
+        });
+        toast.error(lastErrorMessage, { id: "billing-checkout-sync" });
+      } else {
+        setBillingSyncState({ status: "pending", sessionId });
+        toast.info("Payment received — finalizing your Bloom upgrade…", {
+          id: "billing-checkout-sync",
+        });
+      }
+    },
+    [queryClient],
+  );
+
+  useEffect(() => {
+    return () => {
+      billingSyncRunRef.current += 1;
+    };
+  }, []);
+
   // Handle return query parameters from Stripe Checkout / Billing Portal.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const billingStatus = params.get("billing");
     if (!billingStatus) return;
+    const checkoutSessionId = params.get("session_id")?.trim() || null;
     params.delete("billing");
+    params.delete("session_id");
     const nextSearch = params.toString();
     const cleanedUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
     window.history.replaceState(null, "", cleanedUrl);
 
     if (billingStatus === "success") {
-      toast.success(
-        "Welcome to Bloom! Refreshing your workspace entitlements…",
-      );
-      void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
-      void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
+      void runBillingCheckoutSync(checkoutSessionId);
     } else if (billingStatus === "canceled") {
       toast.info("Checkout canceled — your plan was not changed.");
     } else if (
@@ -382,7 +506,7 @@ export function LibraryPage({
       void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
       void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
     }
-  }, [queryClient]);
+  }, [queryClient, runBillingCheckoutSync]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchInput), 200);
@@ -2498,6 +2622,16 @@ export function LibraryPage({
                 onExitSettings={handleExitSettings}
                 onSwitchWorkspace={handleSwitchWorkspace}
                 onAccountDeleted={onAccountDeleted}
+                billingSyncState={billingSyncState}
+                onRetryBillingSync={() =>
+                  void runBillingCheckoutSync(
+                    billingSyncState?.sessionId ?? null,
+                  )
+                }
+                onDismissBillingSync={() => {
+                  billingSyncRunRef.current += 1;
+                  setBillingSyncState(null);
+                }}
               />
             </Suspense>
           ) : selected ? (

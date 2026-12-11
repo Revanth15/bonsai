@@ -897,6 +897,14 @@ export interface CheckoutSessionResponse {
   sessionId: string;
 }
 
+export type ConfirmCheckoutStatus = "activated" | "pending" | "expired";
+
+export interface ConfirmCheckoutResponse {
+  status: ConfirmCheckoutStatus;
+  alreadyActive: boolean;
+  billing: BillingStatusResponse;
+}
+
 export interface PortalSessionResponse {
   url: string;
 }
