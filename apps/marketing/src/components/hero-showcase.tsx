@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowRight,
@@ -136,12 +137,21 @@ export function HeroShowcase() {
             <a href="#pricing" className="transition-colors hover:text-white">
               Pricing
             </a>
+            <Link href="/blog" className="transition-colors hover:text-white">
+              Blog
+            </Link>
             <a href="#faq" className="transition-colors hover:text-white">
               FAQ
             </a>
           </nav>
 
           <div className="flex items-center gap-2.5">
+            <Link
+              href="/blog"
+              className="rounded-full px-2.5 py-2 text-[13.5px] font-medium text-white/80 transition-colors hover:text-white md:hidden"
+            >
+              Blog
+            </Link>
             <ThemeToggle onDark />
             <a
               href={APP_URLS.login}

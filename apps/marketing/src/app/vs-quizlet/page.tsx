@@ -1,23 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GuidePageShell } from "@/components/guide-page-shell";
+import { buildArticleMetadata } from "@/lib/articles";
 
-export const metadata: Metadata = {
-  title: "Bonsai vs Quizlet: A Student-Friendly Alternative Without the Paywall (2026)",
-  description:
-    "Tired of Quizlet locking Learn and Test mode behind a $36/yr subscription? Compare Bonsai vs Quizlet for free timed quizzes, flashcards, PDF notes, and AI.",
-  alternates: {
-    canonical: "https://mybonsai.space/vs-quizlet",
-  },
-  openGraph: {
-    type: "website",
-    url: "https://mybonsai.space/vs-quizlet",
-    title: "Bonsai vs Quizlet: A Student-Friendly Alternative Without the Paywall (2026)",
-    description:
-      "Tired of Quizlet locking Learn and Test mode behind a $36/yr subscription? Compare Bonsai vs Quizlet for free timed quizzes, flashcards, PDF notes, and AI.",
-    images: ["/og-image.png"],
-  },
-};
+export const metadata: Metadata = buildArticleMetadata("vs-quizlet");
+
+const SECTIONS = [
+  { id: "what-happened-to-quizlet", label: "What happened to Quizlet?" },
+  { id: "side-by-side", label: "Side-by-side comparison" },
+  { id: "when-quizlet-is-useful", label: "When Quizlet is still useful" },
+  { id: "why-bonsai-works-better", label: "Why Bonsai works better" },
+] as const;
 
 const COMPARISON_ROWS = [
   {
@@ -66,9 +59,10 @@ export default function VsQuizletPage() {
       ]}
       ctaHeading="Study for finals without hitting a paywall mid-quiz"
       ctaBody="Free forever with unlimited quiz tries, timed exams, flashcards, and zero ads."
+      sections={SECTIONS}
     >
       <section>
-        <h2>What happened to Quizlet?</h2>
+        <h2 id="what-happened-to-quizlet">What happened to Quizlet?</h2>
         <p>
           If you&apos;ve been on any university subreddit in the last two years,
           you&apos;ve seen the exact same thread pop up every October and April:
@@ -85,7 +79,7 @@ export default function VsQuizletPage() {
       </section>
 
       <section>
-        <h2>Side-by-side: Bonsai vs Quizlet</h2>
+        <h2 id="side-by-side">Side-by-side: Bonsai vs Quizlet</h2>
         <div className="overflow-x-auto rounded-xl border border-border">
           <table className="w-full border-collapse text-left text-[13.5px]">
             <thead>
@@ -113,7 +107,7 @@ export default function VsQuizletPage() {
       </section>
 
       <section>
-        <h2>When Quizlet is still useful</h2>
+        <h2 id="when-quizlet-is-useful">When Quizlet is still useful</h2>
         <p>
           To be fair: Quizlet&apos;s giant library of public, student-uploaded
           sets is still handy if you just want to search &ldquo;BIO 101 Chapter
@@ -123,7 +117,9 @@ export default function VsQuizletPage() {
       </section>
 
       <section>
-        <h2>Why Bonsai works better for actual university exams</h2>
+        <h2 id="why-bonsai-works-better">
+          Why Bonsai works better for actual university exams
+        </h2>
         <ul>
           <li>
             <strong>Unlimited quiz tries on Free:</strong> Take practice quizzes

@@ -1,23 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GuidePageShell } from "@/components/guide-page-shell";
+import { buildArticleMetadata } from "@/lib/articles";
 
-export const metadata: Metadata = {
-  title: "Bonsai vs Anki: Honest Student Comparison (2026)",
-  description:
-    "Anki is unbeaten for 10,000-card med school decks, but brutal to set up for regular classes. Here is an honest student comparison of Bonsai vs Anki.",
-  alternates: {
-    canonical: "https://mybonsai.space/vs-anki",
-  },
-  openGraph: {
-    type: "website",
-    url: "https://mybonsai.space/vs-anki",
-    title: "Bonsai vs Anki: Honest Student Comparison (2026)",
-    description:
-      "Anki is unbeaten for 10,000-card med school decks, but brutal to set up for regular classes. Here is an honest student comparison of Bonsai vs Anki.",
-    images: ["/og-image.png"],
-  },
-};
+export const metadata: Metadata = buildArticleMetadata("vs-anki");
+
+const SECTIONS = [
+  { id: "why-students-quit-anki", label: "Why students quit Anki" },
+  { id: "side-by-side", label: "Side-by-side comparison" },
+  { id: "where-anki-wins", label: "Where Anki wins" },
+  { id: "where-bonsai-wins", label: "Where Bonsai makes sense" },
+  { id: "bottom-line", label: "Bottom line" },
+] as const;
 
 const COMPARISON_ROWS = [
   {
@@ -66,9 +60,12 @@ export default function VsAnkiPage() {
       ]}
       ctaHeading="Keep your spaced repetition, ditch the add-on rabbit hole"
       ctaBody="Start free with 20 notes & quizzes, timed exams, SM-2 flashcards, and Claude/ChatGPT MCP connected."
+      sections={SECTIONS}
     >
       <section>
-        <h2>The real reason most students quit Anki by midterms</h2>
+        <h2 id="why-students-quit-anki">
+          The real reason most students quit Anki by midterms
+        </h2>
         <p>
           Every semester starts the same way. You watch a YouTube video about
           active recall, download Anki, install six add-ons (HeatMap, Image
@@ -91,7 +88,7 @@ export default function VsAnkiPage() {
       </section>
 
       <section>
-        <h2>Side-by-side: Bonsai vs Anki</h2>
+        <h2 id="side-by-side">Side-by-side: Bonsai vs Anki</h2>
         <div className="overflow-x-auto rounded-xl border border-border">
           <table className="w-full border-collapse text-left text-[13.5px]">
             <thead>
@@ -119,7 +116,7 @@ export default function VsAnkiPage() {
       </section>
 
       <section>
-        <h2>Where Anki genuinely wins</h2>
+        <h2 id="where-anki-wins">Where Anki genuinely wins</h2>
         <ul>
           <li>
             <strong>Premade mega-decks:</strong> If you&apos;re pre-med or in
@@ -135,7 +132,7 @@ export default function VsAnkiPage() {
       </section>
 
       <section>
-        <h2>Where Bonsai makes way more sense</h2>
+        <h2 id="where-bonsai-wins">Where Bonsai makes way more sense</h2>
         <ul>
           <li>
             <strong>Problem-solving &amp; STEM exams:</strong> Flashcards are
@@ -160,7 +157,7 @@ export default function VsAnkiPage() {
       </section>
 
       <section>
-        <h2>Bottom line</h2>
+        <h2 id="bottom-line">Bottom line</h2>
         <p>
           If you love Anki and already have a 300-day streak, don&apos;t fix
           what isn&apos;t broken. If you&apos;ve tried Anki twice and bounced

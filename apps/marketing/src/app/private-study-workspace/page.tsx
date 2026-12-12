@@ -1,24 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GuidePageShell } from "@/components/guide-page-shell";
+import { buildArticleMetadata } from "@/lib/articles";
 
-export const metadata: Metadata = {
-  title: "Private Study Workspace: Zero Ad Trackers & No AI Training on Notes",
-  description:
-    "Keep your lecture PDFs, handwritten notes, and exam scores private. Bonsai has zero ads, zero third-party ad trackers, no AI model training on student notes, and sandboxed document isolation.",
-  alternates: {
-    canonical: "https://mybonsai.space/private-study-workspace",
-  },
-  openGraph: {
-    type: "website",
-    url: "https://mybonsai.space/private-study-workspace",
-    title:
-      "Private Study Workspace: Zero Ad Trackers & No AI Training on Notes",
-    description:
-      "Keep your lecture PDFs, handwritten notes, and exam scores private. Bonsai has zero ads, zero third-party ad trackers, no AI model training on student notes, and sandboxed document isolation.",
-    images: ["/og-image.png"],
-  },
-};
+export const metadata: Metadata = buildArticleMetadata(
+  "private-study-workspace",
+);
+
+const SECTIONS = [
+  { id: "privacy-problem", label: "Why study tools have a privacy problem" },
+  { id: "privacy-by-design", label: "How Bonsai protects your notes" },
+  { id: "privacy-comparison", label: "Privacy comparison" },
+  { id: "full-control", label: "Full control, start to finish" },
+] as const;
 
 const PRIVACY_PILLARS = [
   {
@@ -62,9 +56,12 @@ export default function PrivateStudyWorkspacePage() {
       ]}
       ctaHeading="Study in a quiet workspace that respects your privacy"
       ctaBody="Create a free Bonsai account in seconds—no ads, no trackers, and full control over your study library."
+      sections={SECTIONS}
     >
       <section>
-        <h2>Why student study tools have a privacy problem</h2>
+        <h2 id="privacy-problem">
+          Why student study tools have a privacy problem
+        </h2>
         <p>
           Free study platforms usually pay the bills in one of two ways: packing
           your screen with ad-tech trackers while you&apos;re trying to focus, or
@@ -83,7 +80,7 @@ export default function PrivateStudyWorkspacePage() {
       </section>
 
       <section>
-        <h2>How Bonsai protects your notes by design</h2>
+        <h2 id="privacy-by-design">How Bonsai protects your notes by design</h2>
         <ul>
           <li>
             <strong>Private by default:</strong> Every PDF, interactive study
@@ -125,7 +122,7 @@ export default function PrivateStudyWorkspacePage() {
       </section>
 
       <section>
-        <h2>Privacy comparison at a glance</h2>
+        <h2 id="privacy-comparison">Privacy comparison at a glance</h2>
         <div className="overflow-x-auto rounded-xl border border-border">
           <table className="w-full border-collapse text-left text-[13.5px]">
             <thead>
@@ -153,7 +150,7 @@ export default function PrivateStudyWorkspacePage() {
       </section>
 
       <section>
-        <h2>Full control, start to finish</h2>
+        <h2 id="full-control">Full control, start to finish</h2>
         <p>
           You can delete any file or quiz immediately, revoke connected MCP
           clients or API keys in <strong>Settings</strong>, or permanently wipe

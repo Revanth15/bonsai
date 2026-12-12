@@ -1,23 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GuidePageShell } from "@/components/guide-page-shell";
+import { buildArticleMetadata } from "@/lib/articles";
 
-export const metadata: Metadata = {
-  title: "BYO-AI Study App: Use Your Own ChatGPT, Claude & Gemini via MCP",
-  description:
-    "Stop paying $20/mo twice for another AI study wrapper. Connect your existing ChatGPT, Claude, or Gemini subscription to Bonsai via MCP to turn lecture PDFs into quizzes and flashcards.",
-  alternates: {
-    canonical: "https://mybonsai.space/byo-ai-study-app",
-  },
-  openGraph: {
-    type: "website",
-    url: "https://mybonsai.space/byo-ai-study-app",
-    title: "BYO-AI Study App: Use Your Own ChatGPT, Claude & Gemini via MCP",
-    description:
-      "Stop paying $20/mo twice for another AI study wrapper. Connect your existing ChatGPT, Claude, or Gemini subscription to Bonsai via MCP to turn lecture PDFs into quizzes and flashcards.",
-    images: ["/og-image.png"],
-  },
-};
+export const metadata: Metadata = buildArticleMetadata("byo-ai-study-app");
+
+const SECTIONS = [
+  { id: "why-wrappers-fail", label: "Why AI study wrappers fail" },
+  { id: "how-byo-ai-works", label: "How BYO-AI MCP works" },
+  { id: "side-by-side", label: "Wrappers vs. Bonsai BYO-AI" },
+  { id: "without-mcp", label: "Using Gemini or without MCP?" },
+] as const;
 
 const BYO_AI_COMPARISON = [
   {
@@ -61,9 +54,12 @@ export default function ByoAiStudyAppPage() {
       ]}
       ctaHeading="Turn your existing AI into a real exam prep workspace"
       ctaBody="Connect Claude or ChatGPT to Bonsai on the Free plan in under two minutes—no extra AI subscription required."
+      sections={SECTIONS}
     >
       <section>
-        <h2>Why students are tired of &ldquo;AI study wrappers&rdquo;</h2>
+        <h2 id="why-wrappers-fail">
+          Why students are tired of &ldquo;AI study wrappers&rdquo;
+        </h2>
         <p>
           If you&apos;re already paying $20/month for ChatGPT Plus, Claude Pro,
           or Gemini, it makes zero sense to pay <em>another</em> $19.99/month to
@@ -78,7 +74,9 @@ export default function ByoAiStudyAppPage() {
       </section>
 
       <section>
-        <h2>How Bonsai&apos;s BYO-AI MCP workflow solves both</h2>
+        <h2 id="how-byo-ai-works">
+          How Bonsai&apos;s BYO-AI MCP workflow solves both
+        </h2>
         <p>
           Bonsai is built around <strong>Model Context Protocol (MCP)</strong>—an
           open standard supported by Claude, ChatGPT, and modern AI clients. You
@@ -110,7 +108,7 @@ export default function ByoAiStudyAppPage() {
       </section>
 
       <section>
-        <h2>AI study wrappers vs. Bonsai BYO-AI</h2>
+        <h2 id="side-by-side">AI study wrappers vs. Bonsai BYO-AI</h2>
         <div className="overflow-x-auto rounded-xl border border-border">
           <table className="w-full border-collapse text-left text-[13.5px]">
             <thead>
@@ -138,7 +136,7 @@ export default function ByoAiStudyAppPage() {
       </section>
 
       <section>
-        <h2>Using Gemini or an AI client without MCP?</h2>
+        <h2 id="without-mcp">Using Gemini or an AI client without MCP?</h2>
         <p>
           Even if you&apos;re using Gemini on the web, a campus AI portal, or a
           local model without MCP support, Bonsai includes{" "}

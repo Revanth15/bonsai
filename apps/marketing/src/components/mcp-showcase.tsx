@@ -384,8 +384,7 @@ function LoopingMcpChat() {
       </div>
 
       {/* Subtle footer hint */}
-      <div className="mt-4 flex min-h-7 items-center justify-between pt-2 text-[11.5px] text-white/45">
-        <span className="font-mono">Live example</span>
+      <div className="mt-4 flex min-h-7 items-center justify-end pt-2 text-[11.5px] text-white/45">
         {showReply ? (
           <span className="rounded-full bg-[#5cd49b]/15 px-2.5 py-0.5 font-mono text-[11px] text-[#8fd4b0]">
             ✓ {scenario.badge}

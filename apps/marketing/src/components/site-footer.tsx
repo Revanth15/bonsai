@@ -43,6 +43,7 @@ const FOOTER_COLUMNS: ReadonlyArray<FooterColumn> = [
   {
     heading: "Resources",
     links: [
+      { label: "Blog", href: "/blog" },
       { label: "MCP Guide", href: "/mcp-study-guide" },
       { label: "BYO-AI", href: "/byo-ai-study-app" },
       { label: "Privacy First", href: "/private-study-workspace" },

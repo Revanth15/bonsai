@@ -1,24 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GuidePageShell } from "@/components/guide-page-shell";
+import { buildArticleMetadata } from "@/lib/articles";
 
-export const metadata: Metadata = {
-  title: "Quizlet Alternative Without a Subscription: Free Tests & $9.99 Semester Pass",
-  description:
-    "Looking for a Quizlet alternative with no recurring subscription? Bonsai gives you unlimited free practice quizzes and flashcards—plus a $9.99 4-Month Semester Pass that never auto-renews.",
-  alternates: {
-    canonical: "https://mybonsai.space/quizlet-alternative-no-subscription",
-  },
-  openGraph: {
-    type: "website",
-    url: "https://mybonsai.space/quizlet-alternative-no-subscription",
-    title:
-      "Quizlet Alternative Without a Subscription: Free Tests & $9.99 Semester Pass",
-    description:
-      "Looking for a Quizlet alternative with no recurring subscription? Bonsai gives you unlimited free practice quizzes and flashcards—plus a $9.99 4-Month Semester Pass that never auto-renews.",
-    images: ["/og-image.png"],
-  },
-};
+export const metadata: Metadata = buildArticleMetadata(
+  "quizlet-alternative-no-subscription",
+);
+
+const SECTIONS = [
+  { id: "why-subscriptions-feel-broken", label: "Why subscriptions feel broken" },
+  { id: "semester-pass", label: "How the $9.99 Semester Pass works" },
+  { id: "side-by-side", label: "Subscription apps vs. Bonsai" },
+  { id: "more-than-flashcards", label: "More than flashcards" },
+] as const;
 
 const PRICING_COMPARISON = [
   {
@@ -62,9 +56,12 @@ export default function QuizletAlternativeNoSubscriptionPage() {
       ]}
       ctaHeading="Study this semester without forgetting to cancel in May"
       ctaBody="Start free with no credit card required, or pick up a one-time $9.99 4-Month Semester Pass when finals heat up."
+      sections={SECTIONS}
     >
       <section>
-        <h2>Why recurring study subscriptions feel broken for students</h2>
+        <h2 id="why-subscriptions-feel-broken">
+          Why recurring study subscriptions feel broken for students
+        </h2>
         <p>
           Most study apps are priced like year-round enterprise SaaS: sign up in
           a panic two nights before midterms, enter a credit card for a
@@ -81,7 +78,9 @@ export default function QuizletAlternativeNoSubscriptionPage() {
       </section>
 
       <section>
-        <h2>How the $9.99 non-renewing Semester Pass works</h2>
+        <h2 id="semester-pass">
+          How the $9.99 non-renewing Semester Pass works
+        </h2>
         <p>
           First, <strong>Bonsai Free is genuinely free forever</strong>—no
           credit card, no ads, and unlimited practice quiz and timed exam tries.
@@ -117,7 +116,9 @@ export default function QuizletAlternativeNoSubscriptionPage() {
       </section>
 
       <section>
-        <h2>Side-by-side: Subscription study apps vs. Bonsai</h2>
+        <h2 id="side-by-side">
+          Side-by-side: Subscription study apps vs. Bonsai
+        </h2>
         <div className="overflow-x-auto rounded-xl border border-border">
           <table className="w-full border-collapse text-left text-[13.5px]">
             <thead>
@@ -147,7 +148,7 @@ export default function QuizletAlternativeNoSubscriptionPage() {
       </section>
 
       <section>
-        <h2>More than term-and-definition flashcards</h2>
+        <h2 id="more-than-flashcards">More than term-and-definition flashcards</h2>
         <p>
           Even beyond pricing, university exams rarely test simple vocabulary
           pairs. Bonsai gives you one quiet workspace for your whole class:

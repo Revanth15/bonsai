@@ -283,17 +283,8 @@ export function PricingAndFaq() {
           </Reveal>
         </div>
 
-        {/* Free vs. Bloom AI boundary + concise founder note */}
-        <Reveal delay={0.14} className="mt-6 space-y-4">
-          <p className="rounded-xl border border-border bg-surface px-4 py-3 text-center text-[13.5px] leading-relaxed text-secondary">
-            <strong className="font-semibold text-foreground">
-              Free vs. Bloom AI:
-            </strong>{" "}
-            Free connects Claude or ChatGPT via MCP to read your notes and
-            create quizzes; Bloom unlocks your mistake history, weak topics, and
-            study progress so your AI drills what you actually miss.
-          </p>
-
+        {/* Concise founder note */}
+        <Reveal delay={0.14} className="mt-6">
           <div className="rounded-2xl border border-border bg-surface-sub/70 px-6 py-5 text-[14px] leading-relaxed text-secondary">
             <p className="font-mono text-[11px] font-semibold tracking-[0.12em] text-accent-text uppercase">
               A quick note from the builder

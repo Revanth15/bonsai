@@ -1,23 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GuidePageShell } from "@/components/guide-page-shell";
+import { buildArticleMetadata } from "@/lib/articles";
 
-export const metadata: Metadata = {
-  title: "MCP Study Guide: Connect Claude & ChatGPT to Your Lecture PDFs",
-  description:
-    "Stop re-uploading lecture PDFs into a new chat every night. Learn how to connect Claude or ChatGPT to your Bonsai study library via MCP in 2 minutes.",
-  alternates: {
-    canonical: "https://mybonsai.space/mcp-study-guide",
-  },
-  openGraph: {
-    type: "website",
-    url: "https://mybonsai.space/mcp-study-guide",
-    title: "MCP Study Guide: Connect Claude & ChatGPT to Your Lecture PDFs",
-    description:
-      "Stop re-uploading lecture PDFs into a new chat every night. Learn how to connect Claude or ChatGPT to your Bonsai study library via MCP in 2 minutes.",
-    images: ["/og-image.png"],
-  },
-};
+export const metadata: Metadata = buildArticleMetadata("mcp-study-guide");
+
+const SECTIONS = [
+  { id: "why-chat-tabs-break-down", label: "Why AI chat tabs break down" },
+  { id: "step-by-step-setup", label: "Step-by-step setup" },
+  { id: "prompts-that-work", label: "Prompts that actually work" },
+  { id: "free-vs-bloom", label: "Free vs. Bloom" },
+  { id: "privacy-and-integrity", label: "Privacy & integrity" },
+] as const;
 
 export default function McpStudyGuidePage() {
   return (
@@ -33,9 +27,12 @@ export default function McpStudyGuidePage() {
       ]}
       ctaHeading="Ready to hook up your AI?"
       ctaBody="Create a free Bonsai workspace, upload one lecture PDF, and connect Claude or ChatGPT in under two minutes."
+      sections={SECTIONS}
     >
       <section>
-        <h2>Why normal AI chat tabs break down during midterm week</h2>
+        <h2 id="why-chat-tabs-break-down">
+          Why normal AI chat tabs break down during midterm week
+        </h2>
         <p>
           If you use ChatGPT or Claude to study, you probably know the routine:
           open a new chat, drag in <code>Lecture_07_Thermodynamics.pdf</code>,
@@ -53,7 +50,7 @@ export default function McpStudyGuidePage() {
       </section>
 
       <section>
-        <h2>Step-by-step setup (takes ~2 minutes)</h2>
+        <h2 id="step-by-step-setup">Step-by-step setup (takes ~2 minutes)</h2>
         <ol>
           <li>
             <strong>Upload your class material to Bonsai:</strong> Create a
@@ -80,7 +77,9 @@ export default function McpStudyGuidePage() {
       </section>
 
       <section>
-        <h2>Prompts that actually work for university exams</h2>
+        <h2 id="prompts-that-work">
+          Prompts that actually work for university exams
+        </h2>
         <p>
           Once connected, skip vague prompts like &ldquo;summarize this&rdquo;.
           Try prompts that force active recall and save straight into your
@@ -115,7 +114,7 @@ export default function McpStudyGuidePage() {
       </section>
 
       <section>
-        <h2>Free vs. Bloom: what your AI can see</h2>
+        <h2 id="free-vs-bloom">Free vs. Bloom: what your AI can see</h2>
         <p>
           On the <strong>Free plan</strong>, connecting Claude or ChatGPT via
           MCP lets your AI read your uploaded notes/PDFs and create interactive
@@ -127,7 +126,7 @@ export default function McpStudyGuidePage() {
       </section>
 
       <section>
-        <h2>Privacy &amp; academic integrity</h2>
+        <h2 id="privacy-and-integrity">Privacy &amp; academic integrity</h2>
         <p>
           Your Bonsai workspace is private by default. Bonsai never trains AI
           models on your notes, and your AI client only sees what you authorize

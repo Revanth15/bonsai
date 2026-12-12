@@ -36,6 +36,12 @@ export function ToolsShell({ children }: ToolsShellProps) {
           </div>
 
           <div className="flex items-center gap-2">
+            <Link
+              href="/blog"
+              className="hidden h-9 items-center rounded-lg px-3 text-[12.5px] font-medium text-secondary no-underline transition-colors hover:bg-surface-sub hover:text-foreground sm:inline-flex"
+            >
+              Blog
+            </Link>
             <ThemeToggle />
             <a
               href={APP_URLS.app}
@@ -72,6 +78,12 @@ export function ToolsShell({ children }: ToolsShellProps) {
               className="text-secondary no-underline hover:text-foreground hover:underline"
             >
               Tools
+            </Link>
+            <Link
+              href="/blog"
+              className="text-muted no-underline hover:text-foreground hover:underline"
+            >
+              Blog
             </Link>
             <Link
               href="/vs-anki"
