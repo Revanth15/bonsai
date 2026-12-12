@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 
 export default function SpriteAnimatorToolPage() {
   return (
-    <ToolsShell>
+    <ToolsShell toolName="Sprite Animator">
       <SpriteAnimatorTool />
     </ToolsShell>
   );
