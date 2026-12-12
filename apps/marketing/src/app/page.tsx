@@ -2,6 +2,7 @@ import { FeatureSections } from "@/components/feature-sections";
 import { FooterCta } from "@/components/footer-cta";
 import { HeroShowcase } from "@/components/hero-showcase";
 import { PricingAndFaq } from "@/components/pricing-faq";
+import { FooterRevealShell } from "@/components/site-footer";
 import { APP_URLS, FAQ_ITEMS } from "@/lib/constants";
 
 const SOFTWARE_APP_JSON_LD = {
@@ -67,7 +68,7 @@ const FAQ_PAGE_JSON_LD = {
 
 export default function HomePage() {
   return (
-    <main>
+    <FooterRevealShell>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -84,6 +85,6 @@ export default function HomePage() {
       <FeatureSections />
       <PricingAndFaq />
       <FooterCta />
-    </main>
+    </FooterRevealShell>
   );
 }
