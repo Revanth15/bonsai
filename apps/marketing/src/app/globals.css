@@ -240,6 +240,59 @@ body {
   border-radius: 6px;
 }
 
+/* Anki Viewer rendered card formatting */
+.anki-card-content .anki-cloze {
+  display: inline-block;
+  border-radius: 5px;
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+  padding: 0 5px;
+}
+
+.anki-card-content .anki-cloze-answer {
+  border-radius: 5px;
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+  padding: 0 5px;
+}
+
+.anki-card-content .anki-sound-pill,
+.anki-card-content .anki-media-placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background-color: var(--surface-sub);
+  color: var(--text-secondary);
+  font-size: 12px;
+  padding: 1px 7px;
+  margin: 2px 2px 2px 0;
+}
+
+.anki-card-content .anki-media-img {
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  margin: 6px 0;
+  object-fit: contain;
+}
+
+.anki-card-content hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 10px 0;
+}
+
+.anki-card-content ul,
+.anki-card-content ol {
+  margin: 4px 0 4px 18px;
+  padding: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
