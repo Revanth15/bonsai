@@ -7,6 +7,7 @@ import {
   type DragEvent,
 } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { Camera } from "lucide-react";
 import { CloudUpload, Folder, FolderPlus } from "kubai-icons-react";
 import {
   ChevronRight,
@@ -205,6 +206,7 @@ interface SpaceDriveViewProps {
     targetFolderId: string,
   ) => void;
   onTriggerUploadToFolder: (targetFolderId: string) => void;
+  onOpenCameraSnap?: (targetFolderId: string) => void;
 }
 
 export const SpaceDriveView = memo(function SpaceDriveView({
@@ -227,6 +229,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
   onDeleteDocument,
   onUploadEntries,
   onTriggerUploadToFolder,
+  onOpenCameraSnap,
 }: SpaceDriveViewProps) {
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [kindFilter, setKindFilter] = useState<"all" | DocumentKind>("all");
@@ -583,6 +586,20 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                 <FolderPlus className="h-4 w-4" badgeColor="semantic" trigger="parent" aria-hidden="true" />
                 <span>New Folder</span>
               </Button>
+
+              {onOpenCameraSnap ? (
+                <Button
+                  type="button"
+                  variant="default"
+                  data-testid="drive-camera-snap-btn"
+                  disabled={isUploading}
+                  onClick={() => onOpenCameraSnap(currentFolder.id)}
+                  className="text-xs"
+                >
+                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Snap</span>
+                </Button>
+              ) : null}
 
               <Button
                 type="button"

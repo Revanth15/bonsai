@@ -228,7 +228,10 @@ export function DueReviewSession({
   }, []);
 
   const handleRate = useCallback(
-    (rating: StackRatingOption, dragMeta?: { x: number; rotate: number }) => {
+    (
+      rating: StackRatingOption,
+      dragMeta?: { x: number; y?: number; rotate: number },
+    ) => {
       if (!currentItem || !hasRevealed) return;
       const trimmedNote = missNote.trim() || null;
 
@@ -239,6 +242,7 @@ export function DueReviewSession({
         wasFlipped: flipped,
         direction: rating,
         startX: dragMeta?.x ?? 0,
+        startY: dragMeta?.y ?? 0,
         startRotate: dragMeta?.rotate ?? 0,
       });
       if (exitTimerRef.current !== null) {
@@ -475,7 +479,7 @@ export function DueReviewSession({
       </div>
 
       {/* Study Stage */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-8">
+      <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-3.5 py-4 sm:px-8 sm:py-6">
         {currentItem ? (
           <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-between gap-5">
             {/* Progress + Deck Source */}
@@ -534,6 +538,7 @@ export function DueReviewSession({
                 hasRevealed={hasRevealed}
                 hintShown={hintShown}
                 showSwipeHint={currentIndex === 0}
+                intervals={currentItem.nextIntervals}
                 activeHighlight={dragPreviewRating ?? hoveredRating}
                 exitingCard={exitingCard}
                 coachUrl={
@@ -558,7 +563,7 @@ export function DueReviewSession({
             </div>
 
             {/* Action Bar (Fixed baseline height so flipping never shifts the card stack) */}
-            <div className="flex min-h-[118px] flex-col justify-end gap-2.5 pb-2">
+            <div className="flex min-h-[124px] flex-col justify-end gap-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:min-h-[118px] sm:pb-2">
               {!hasRevealed ? (
                 <>
                   <div aria-hidden="true" className="min-h-[28px]" />
@@ -567,12 +572,15 @@ export function DueReviewSession({
                       type="button"
                       variant="primary"
                       onClick={toggleFlip}
-                      className="h-12 w-full rounded-xl text-[14px] font-medium"
+                      className="min-h-[54px] w-full rounded-xl text-[14px] font-medium sm:h-12 sm:min-h-0"
                     >
                       Reveal answer
                     </Button>
-                    <p className="m-0 hidden text-center text-[11px] text-muted-foreground sm:block">
-                      Click card or press Space to reveal answer
+                    <p className="m-0 text-center text-[11px] text-muted-foreground">
+                      <span className="sm:hidden">Tap card to reveal answer</span>
+                      <span className="hidden sm:inline">
+                        Click card or press Space to reveal answer
+                      </span>
                     </p>
                   </div>
                 </>

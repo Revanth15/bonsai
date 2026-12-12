@@ -23,6 +23,22 @@ import "./index.css";
 
 installChunkLoadRecovery();
 
+if (
+  typeof window !== "undefined" &&
+  "serviceWorker" in navigator &&
+  (window.location.protocol === "https:" ||
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1")
+) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker
+      .register("/sw.js", { scope: "/" })
+      .catch(() => {
+        // Ignore service worker registration errors in restricted browsers.
+      });
+  });
+}
+
 const AuthScreen = lazyWithRetry(() =>
   import("@/components/auth-screen").then((m) => ({ default: m.AuthScreen })),
 );

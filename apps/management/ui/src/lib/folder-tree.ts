@@ -144,7 +144,7 @@ export function getFileCategory(doc: DocumentMetadata): FileCategory {
   if (mime === "application/pdf" || ext === ".pdf") return "pdf";
   if (
     mime.startsWith("image/") ||
-    [".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"].includes(ext)
+    [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".heif", ".svg"].includes(ext)
   ) {
     return "image";
   }
@@ -424,4 +424,4 @@ export async function extractDroppedFiles(
 }
 
 export const DRIVE_FILE_ACCEPT =
-  ".pdf,.docx,.pptx,.xlsx,.md,.markdown,.txt,.csv,.tsv,.json,.html,.htm,.png,.jpg,.jpeg,.webp,.gif,.svg,.py,.js,.ts,.tsx,.jsx,.java,.c,.cpp,.sql,.tex,.yaml,.yml,.xml,.ipynb";
+  ".pdf,.docx,.pptx,.xlsx,.md,.markdown,.txt,.csv,.tsv,.json,.html,.htm,.png,.jpg,.jpeg,.webp,.gif,.heic,.heif,.svg,.py,.js,.ts,.tsx,.jsx,.java,.c,.cpp,.sql,.tex,.yaml,.yml,.xml,.ipynb";

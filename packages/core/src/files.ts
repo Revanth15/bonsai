@@ -73,6 +73,8 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".gif": "image/gif",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
   ".svg": "image/svg+xml",
   ".py": "text/x-python",
   ".js": "text/javascript",
@@ -154,7 +156,9 @@ export function isImageMime(mimeType: string | null | undefined): boolean {
     base === "image/png" ||
     base === "image/jpeg" ||
     base === "image/webp" ||
-    base === "image/gif"
+    base === "image/gif" ||
+    base === "image/heic" ||
+    base === "image/heif"
   );
 }
 
