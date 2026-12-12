@@ -2438,10 +2438,6 @@ export function QuizPlayer({
               <header className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-medium text-primary-text">
-                      <BookOpenLine className="h-3 w-3" aria-hidden="true" />
-                      Quiz
-                    </span>
                     {doc.subject ? (
                       <span className="font-medium text-secondary">
                         {doc.subject}
