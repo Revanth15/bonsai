@@ -80,6 +80,12 @@ export function ToolsShell({ children }: ToolsShellProps) {
               Tools
             </Link>
             <Link
+              href="/tools/anki-viewer"
+              className="text-muted no-underline hover:text-foreground hover:underline"
+            >
+              Anki Viewer
+            </Link>
+            <Link
               href="/blog"
               className="text-muted no-underline hover:text-foreground hover:underline"
             >
