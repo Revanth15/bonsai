@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Camera } from "lucide-react";
 import { Layers } from "kubai-icons-react";
 import {
   Check,
@@ -59,6 +60,7 @@ interface CommandMenuProps {
   onCreateSpace: () => void;
   onOpenMoveToSpace?: () => void;
   onUpload: () => void;
+  onOpenCameraSnap?: () => void;
   onRefresh: () => void;
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
@@ -108,6 +110,7 @@ export function CommandMenu({
   onCreateSpace,
   onOpenMoveToSpace,
   onUpload,
+  onOpenCameraSnap,
   onRefresh,
   onToggleSidebar,
   onToggleTheme,
@@ -430,6 +433,26 @@ export function CommandMenu({
           </>
         ),
       },
+      ...(onOpenCameraSnap
+        ? [
+            {
+              id: "action-camera-snap",
+              group: "Actions" as const,
+              searchText:
+                "camera snap photo handwritten tutorial notes scan upload space",
+              onSelect: () => run(onOpenCameraSnap),
+              render: () => (
+                <>
+                  <Camera
+                    className="h-3.5 w-3.5 text-secondary"
+                    aria-hidden="true"
+                  />
+                  <span>Quick camera snap to Space</span>
+                </>
+              ),
+            },
+          ]
+        : []),
       {
         id: "action-refresh",
         group: "Actions",

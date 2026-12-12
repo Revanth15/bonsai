@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Layers } from "lucide-react";
+import { Camera, Layers } from "lucide-react";
 import { FolderPlus } from "kubai-icons-react";
 import { Plus, Upload } from "kubai-icons-react/line";
 import type {
@@ -41,6 +41,7 @@ interface HomeFoldersShowcaseProps {
     targetFolderId: string | null,
   ) => void;
   onTriggerUploadToFolder: (targetFolderId: string | null) => void;
+  onOpenCameraSnap?: (targetFolderId: string | null) => void;
 }
 
 function FolderSkeletonGrid() {
@@ -96,6 +97,7 @@ export function HomeFoldersShowcase({
   onCreateSpace,
   onUploadEntries,
   onTriggerUploadToFolder,
+  onOpenCameraSnap,
 }: HomeFoldersShowcaseProps) {
   const firstName = userName?.trim().split(/\s+/)[0] || null;
   const folderTree = useMemo(
@@ -214,6 +216,18 @@ export function HomeFoldersShowcase({
               <Upload className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
               <span>Upload Files</span>
             </Button>
+            {onOpenCameraSnap ? (
+              <Button
+                type="button"
+                variant="default"
+                data-testid="home-camera-snap-btn"
+                onClick={() => onOpenCameraSnap(null)}
+                className="px-4 py-2"
+              >
+                <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Snap Note</span>
+              </Button>
+            ) : null}
           </div>
         </div>
       </div>
@@ -258,6 +272,19 @@ export function HomeFoldersShowcase({
               >
                 <Layers className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Review Due ({dueFlashcardsCount})</span>
+              </Button>
+            ) : null}
+            {onOpenCameraSnap ? (
+              <Button
+                type="button"
+                variant="default"
+                data-testid="home-camera-snap-btn"
+                disabled={isUploading}
+                onClick={() => onOpenCameraSnap(activeSpace?.id ?? null)}
+                className="shrink-0"
+              >
+                <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Snap Note</span>
               </Button>
             ) : null}
             <Button

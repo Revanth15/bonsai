@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import {
   ChevronDown,
   CurrencyDollar,
+  Download,
   Info,
   Lifebuoy,
   LogOut,
@@ -19,6 +20,7 @@ import {
 } from "kubai-icons-react/line";
 import type { SessionResponse } from "../../../../../packages/contracts/src/index";
 import { useDismissable } from "@/hooks/use-dismissable";
+import { usePwaInstall } from "@/hooks/use-pwa-install";
 import type { Theme } from "@/hooks/use-theme";
 import type { SettingsSectionId } from "@/lib/sidebar-config";
 import { cn } from "@/lib/utils";
@@ -72,6 +74,7 @@ export function AccountMenu({
   header,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
+  const { canInstall, promptInstall } = usePwaInstall();
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
   const [pos, setPos] = useState<MenuPosition | null>(null);
@@ -459,6 +462,26 @@ export function AccountMenu({
                   />
                 </span>
               </button>
+
+              {canInstall ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="pwa-install-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void promptInstall();
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-primary-text transition-colors hover:bg-primary-soft"
+                >
+                  <Download
+                    className="h-4 w-4 shrink-0 text-primary-text"
+                    trigger="parent"
+                    aria-hidden="true"
+                  />
+                  <span className="flex-1">Install Bonsai app</span>
+                </button>
+              ) : null}
 
               <a
                 id={activeIdPrefix ? "account-support-link" : undefined}

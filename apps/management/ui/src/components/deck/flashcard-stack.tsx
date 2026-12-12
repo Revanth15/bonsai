@@ -9,6 +9,7 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   ExternalLink,
   Eye,
   Lightbulb,
@@ -30,6 +31,7 @@ export interface ExitingCardSnapshot {
   wasFlipped: boolean;
   direction: StackRatingOption;
   startX: number;
+  startY?: number;
   startRotate: number;
 }
 
@@ -43,13 +45,76 @@ const BACK_CARD_LAYERS = [
   { scaleX: 0.75, y: -50, radius: 19, opacity: 0.26, zIndex: 1 },
 ] as const;
 
-const SWIPE_PREVIEW_THRESHOLD = 36;
-const SWIPE_COMMIT_THRESHOLD = 95;
-const SWIPE_VELOCITY_THRESHOLD = 0.55; // px/ms
 const FLIP_HINT_HIDE_DELAY_MS = 3000;
 
 const INTERACTIVE_SELECTOR =
   'button, a, input, textarea, select, pre, code, [data-no-drag="true"]';
+
+function triggerSubtleHaptic(durationMs = 10): void {
+  try {
+    if (
+      typeof navigator !== "undefined" &&
+      typeof navigator.vibrate === "function"
+    ) {
+      navigator.vibrate(durationMs);
+    }
+  } catch {
+    // Ignore unsupported vibration environments.
+  }
+}
+
+interface GestureThresholds {
+  previewX: number;
+  previewUp: number;
+  commitX: number;
+  commitUp: number;
+  velocityCommit: number;
+}
+
+function getGestureThresholds(
+  pointerType: string,
+  cardWidth: number,
+  cardHeight: number,
+): GestureThresholds {
+  const isTouchLike = pointerType === "touch" || cardWidth < 460;
+  if (isTouchLike) {
+    return {
+      previewX: 26,
+      previewUp: 24,
+      commitX: Math.max(68, Math.min(90, cardWidth * 0.24)),
+      commitUp: Math.max(64, Math.min(84, cardHeight * 0.24)),
+      velocityCommit: 0.42,
+    };
+  }
+  return {
+    previewX: 36,
+    previewUp: 34,
+    commitX: 95,
+    commitUp: 85,
+    velocityCommit: 0.55,
+  };
+}
+
+function resolveSwipeDirection(
+  x: number,
+  y: number,
+  previewX: number,
+  previewUp: number,
+): StackRatingOption | null {
+  const absX = Math.abs(x);
+  const upY = Math.max(0, -y);
+
+  if (upY > previewUp && upY > absX * 1.05) {
+    return "good";
+  }
+  if (x > previewX) {
+    return "easy";
+  }
+  if (x < -previewX) {
+    return "again";
+  }
+  return null;
+}
 
 interface FlashcardStackProps {
   cardKey: string;
@@ -59,14 +124,15 @@ interface FlashcardStackProps {
   hasRevealed: boolean;
   hintShown: boolean;
   showSwipeHint?: boolean;
+  intervals?: Record<FlashcardRating, string>;
   activeHighlight: StackRatingOption | null;
   exitingCard: ExitingCardSnapshot | null;
   coachUrl: string;
   onToggleFlip: () => void;
   onToggleHint: () => void;
   onSwipeRate: (
-    rating: "again" | "easy",
-    dragMeta: { x: number; rotate: number },
+    rating: StackRatingOption,
+    dragMeta: { x: number; y: number; rotate: number },
   ) => void;
   onDragPreviewChange: (rating: StackRatingOption | null) => void;
 }
@@ -79,6 +145,7 @@ export function FlashcardStack({
   hasRevealed,
   hintShown,
   showSwipeHint = false,
+  intervals,
   activeHighlight,
   exitingCard,
   coachUrl,
@@ -87,7 +154,10 @@ export function FlashcardStack({
   onSwipeRate,
   onDragPreviewChange,
 }: FlashcardStackProps) {
-  const [dragX, setDragX] = useState(0);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
   const [isDragging, setIsDragging] = useState(false);
   const [showFlipNudge, setShowFlipNudge] = useState(false);
   const [isFlipHintTucked, setIsFlipHintTucked] = useState(false);
@@ -95,19 +165,27 @@ export function FlashcardStack({
 
   const pointerRef = useRef<{
     id: number;
+    pointerType: string;
     startX: number;
     startY: number;
     lastX: number;
+    lastY: number;
     lastTime: number;
     velocityX: number;
+    velocityY: number;
+    cardWidth: number;
+    cardHeight: number;
     dragging: boolean;
+    crossedCommit: boolean;
   } | null>(null);
+  const dragOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const suppressClickUntilRef = useRef(0);
   const nudgeTimerRef = useRef<number | null>(null);
 
   // Reset drag state whenever the active card changes
   useEffect(() => {
-    setDragX(0);
+    dragOffsetRef.current = { x: 0, y: 0 };
+    setDragOffset({ x: 0, y: 0 });
     setIsDragging(false);
     setShowFlipNudge(false);
     pointerRef.current = null;
@@ -157,15 +235,22 @@ export function FlashcardStack({
       const target = e.target as HTMLElement | null;
       if (target?.closest(INTERACTIVE_SELECTOR)) return;
 
+      const rect = e.currentTarget.getBoundingClientRect();
       const now = performance.now();
       pointerRef.current = {
         id: e.pointerId,
+        pointerType: e.pointerType || "mouse",
         startX: e.clientX,
         startY: e.clientY,
         lastX: e.clientX,
+        lastY: e.clientY,
         lastTime: now,
         velocityX: 0,
+        velocityY: 0,
+        cardWidth: rect.width || 360,
+        cardHeight: rect.height || 320,
         dragging: false,
+        crossedCommit: false,
       };
     },
     [],
@@ -178,15 +263,29 @@ export function FlashcardStack({
 
       const dx = e.clientX - state.startX;
       const dy = e.clientY - state.startY;
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(dy);
 
       if (!state.dragging) {
-        // Cancel drag tracking if the user is clearly scrolling vertically
-        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.2) {
-          pointerRef.current = null;
-          return;
-        }
-        if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy) * 1.1) {
-          return;
+        if (hasRevealed) {
+          // Once revealed, support thumb swipes left (Again), up (Good), and right (Easy).
+          // Still allow deliberate downward scrolling if dragging straight down.
+          if (dy > 14 && dy > absDx * 1.4) {
+            pointerRef.current = null;
+            return;
+          }
+          if (Math.hypot(dx, dy) < 8) {
+            return;
+          }
+        } else {
+          // Before flip, keep vertical scrolling natural; only catch horizontal rubber-band tugs.
+          if (absDy > 14 && absDy > absDx * 1.2) {
+            pointerRef.current = null;
+            return;
+          }
+          if (absDx < 8 || absDx <= absDy * 1.1) {
+            return;
+          }
         }
         state.dragging = true;
         setIsDragging(true);
@@ -200,24 +299,52 @@ export function FlashcardStack({
       const now = performance.now();
       const dt = Math.max(1, now - state.lastTime);
       state.velocityX = (e.clientX - state.lastX) / dt;
+      state.velocityY = (e.clientY - state.lastY) / dt;
       state.lastX = e.clientX;
+      state.lastY = e.clientY;
       state.lastTime = now;
 
-      // Full elastic swipe once revealed; damped rubber-band tug before flip
+      // Full elastic 3-way swipe once revealed; damped horizontal tug before flip
       const nextX = hasRevealed
         ? dx * 0.88
-        : Math.sign(dx) * Math.min(54, Math.abs(dx) * 0.28);
-      setDragX(nextX);
+        : Math.sign(dx) * Math.min(54, absDx * 0.28);
+      const nextY = hasRevealed
+        ? dy < 0
+          ? dy * 0.84
+          : Math.min(26, dy * 0.22)
+        : 0;
+
+      dragOffsetRef.current = { x: nextX, y: nextY };
+      setDragOffset({ x: nextX, y: nextY });
 
       if (hasRevealed) {
-        if (nextX > SWIPE_PREVIEW_THRESHOLD) {
-          onDragPreviewChange("easy");
-        } else if (nextX < -SWIPE_PREVIEW_THRESHOLD) {
-          onDragPreviewChange("again");
-        } else {
-          onDragPreviewChange(null);
+        const thresholds = getGestureThresholds(
+          state.pointerType,
+          state.cardWidth,
+          state.cardHeight,
+        );
+        const preview = resolveSwipeDirection(
+          nextX,
+          nextY,
+          thresholds.previewX,
+          thresholds.previewUp,
+        );
+        onDragPreviewChange(preview);
+
+        const inCommitZone =
+          (preview === "good" && -nextY >= thresholds.commitUp) ||
+          (preview === "easy" && nextX >= thresholds.commitX) ||
+          (preview === "again" && -nextX >= thresholds.commitX);
+
+        if (inCommitZone && !state.crossedCommit) {
+          state.crossedCommit = true;
+          if (state.pointerType === "touch") {
+            triggerSubtleHaptic(10);
+          }
+        } else if (!inCommitZone && state.crossedCommit) {
+          state.crossedCommit = false;
         }
-      } else if (Math.abs(dx) > 48) {
+      } else if (absDx > 48) {
         triggerFlipNudge();
       }
     },
@@ -241,35 +368,59 @@ export function FlashcardStack({
         }
       }
 
-      const finalX = dragX;
+      const { x: finalX, y: finalY } = dragOffsetRef.current;
+      const upY = Math.max(0, -finalY);
+      const absX = Math.abs(finalX);
       const finalRotate = Math.max(-14, Math.min(14, (finalX / 220) * 14));
-      const velocityX = state.velocityX;
+      const { velocityX, velocityY } = state;
+      const thresholds = getGestureThresholds(
+        state.pointerType,
+        state.cardWidth,
+        state.cardHeight,
+      );
 
       setIsDragging(false);
       onDragPreviewChange(null);
 
       if (!cancelled && hasRevealed) {
-        if (
-          finalX > SWIPE_COMMIT_THRESHOLD ||
-          (finalX > 36 && velocityX > SWIPE_VELOCITY_THRESHOLD)
-        ) {
-          setDragX(0);
-          onSwipeRate("easy", { x: finalX, rotate: finalRotate });
-          return;
-        }
-        if (
-          finalX < -SWIPE_COMMIT_THRESHOLD ||
-          (finalX < -36 && velocityX < -SWIPE_VELOCITY_THRESHOLD)
-        ) {
-          setDragX(0);
-          onSwipeRate("again", { x: finalX, rotate: finalRotate });
+        const commitGood =
+          upY > absX * 1.05 &&
+          (upY > thresholds.commitUp ||
+            (upY > 32 && -velocityY > thresholds.velocityCommit));
+        const commitEasy =
+          finalX > thresholds.commitX ||
+          (finalX > 34 && velocityX > thresholds.velocityCommit);
+        const commitAgain =
+          finalX < -thresholds.commitX ||
+          (finalX < -34 && velocityX < -thresholds.velocityCommit);
+
+        const committedRating: StackRatingOption | null = commitGood
+          ? "good"
+          : commitEasy
+            ? "easy"
+            : commitAgain
+              ? "again"
+              : null;
+
+        if (committedRating) {
+          if (state.pointerType === "touch") {
+            triggerSubtleHaptic(14);
+          }
+          dragOffsetRef.current = { x: 0, y: 0 };
+          setDragOffset({ x: 0, y: 0 });
+          onSwipeRate(committedRating, {
+            x: finalX,
+            y: finalY,
+            rotate: finalRotate,
+          });
           return;
         }
       }
 
-      setDragX(0);
+      dragOffsetRef.current = { x: 0, y: 0 };
+      setDragOffset({ x: 0, y: 0 });
     },
-    [dragX, hasRevealed, onDragPreviewChange, onSwipeRate],
+    [hasRevealed, onDragPreviewChange, onSwipeRate],
   );
 
   const handleCardClick = useCallback(() => {
@@ -297,27 +448,79 @@ export function FlashcardStack({
   const restingY =
     !isDragging && hasRevealed && activeHighlight === "good" ? -7 : 0;
 
-  const dragRotate = Math.max(-14, Math.min(14, (dragX / 220) * 14));
+  const { x: dragX, y: dragY } = dragOffset;
+  const dragUp = Math.max(0, -dragY);
+  const absDragX = Math.abs(dragX);
+  const isUpDominant = dragUp > 24 && dragUp > absDragX * 1.05;
+
+  const dragRotate = Math.max(
+    -14,
+    Math.min(14, (dragX / 220) * (isUpDominant ? 6 : 14)),
+  );
   const totalX = isDragging ? dragX : restingX;
-  const totalY = isDragging ? Math.abs(dragX) * 0.04 : restingY;
+  const totalY = isDragging
+    ? dragY + (dragY >= 0 ? Math.abs(dragX) * 0.035 : 0)
+    : restingY;
   const totalRotate = isDragging ? dragRotate : restingTilt;
 
   // Live swipe badge opacity (0..1) while dragging a revealed card
-  const swipeLeftProgress = hasRevealed
-    ? Math.max(0, Math.min(1, (-dragX - 24) / 76))
-    : 0;
-  const swipeRightProgress = hasRevealed
-    ? Math.max(0, Math.min(1, (dragX - 24) / 76))
-    : 0;
+  const swipeLeftProgress =
+    hasRevealed && !isUpDominant
+      ? Math.max(0, Math.min(1, (-dragX - 20) / 68))
+      : 0;
+  const swipeRightProgress =
+    hasRevealed && !isUpDominant
+      ? Math.max(0, Math.min(1, (dragX - 20) / 68))
+      : 0;
+  const swipeUpProgress =
+    hasRevealed && isUpDominant
+      ? Math.max(0, Math.min(1, (dragUp - 20) / 64))
+      : 0;
   const dragLiftProgress = hasRevealed
-    ? Math.max(0, Math.min(1, Math.abs(dragX) / 140))
+    ? Math.max(0, Math.min(1, Math.hypot(dragX, dragUp) / 130))
     : 0;
+
+  const liveBadge: {
+    rating: StackRatingOption;
+    label: string;
+    progress: number;
+    interval?: string;
+    className: string;
+  } | null =
+    swipeUpProgress > 0.12
+      ? {
+          rating: "good",
+          label: "Good",
+          progress: swipeUpProgress,
+          interval: intervals?.good,
+          className:
+            "border-primary-border bg-primary-soft/95 text-primary-text shadow-sm",
+        }
+      : swipeLeftProgress > 0.12
+        ? {
+            rating: "again",
+            label: "Again",
+            progress: swipeLeftProgress,
+            interval: intervals?.again,
+            className:
+              "border-rose-500/60 bg-rose-500/18 text-rose-600 dark:text-rose-300 shadow-sm",
+          }
+        : swipeRightProgress > 0.12
+          ? {
+              rating: "easy",
+              label: "Easy",
+              progress: swipeRightProgress,
+              interval: intervals?.easy,
+              className:
+                "border-sky-500/60 bg-sky-500/18 text-sky-700 dark:text-sky-300 shadow-sm",
+            }
+          : null;
 
   const visibleBackKeys = upcomingCardKeys.slice(0, MAX_BACK_CARDS);
   const isFlipHintCollapsed = isFlipHintTucked && !isFlipHintHovered;
 
   return (
-    <div className="relative mx-auto w-full max-w-2xl pt-12 pb-2 select-none">
+    <div className="relative mx-auto w-full max-w-2xl pt-10 pb-2 select-none sm:pt-12">
       <div className="relative w-full">
         {/* Stacked Back Cards (up to 5 layers reflecting remaining queue) */}
         {visibleBackKeys.map((backKey, index) => {
@@ -374,7 +577,8 @@ export function FlashcardStack({
                 : "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)",
             }}
             className={cn(
-              "relative w-full touch-pan-y will-change-transform",
+              "relative w-full will-change-transform",
+              hasRevealed ? "touch-none" : "touch-pan-y",
               hasRevealed
                 ? isDragging
                   ? "cursor-grabbing"
@@ -382,6 +586,36 @@ export function FlashcardStack({
                 : "cursor-pointer",
             )}
           >
+            {liveBadge ? (
+              <div
+                aria-hidden="true"
+                data-testid="flashcard-swipe-badge"
+                data-rating={liveBadge.rating}
+                style={{
+                  opacity: Math.min(1, liveBadge.progress * 1.15),
+                  transform: `translate3d(-50%, 0, 0) scale(${0.92 + liveBadge.progress * 0.1})`,
+                }}
+                className={cn(
+                  "pointer-events-none absolute top-4 left-1/2 z-30 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-[12px] font-semibold backdrop-blur-md",
+                  liveBadge.className,
+                )}
+              >
+                {liveBadge.rating === "again" ? (
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                ) : liveBadge.rating === "good" ? (
+                  <ArrowUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ArrowRight className="h-3.5 w-3.5" />
+                )}
+                <span>{liveBadge.label}</span>
+                {liveBadge.interval ? (
+                  <span className="opacity-80 tabular-nums">
+                    · {liveBadge.interval}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+
             {showFlipNudge && !hasRevealed ? (
               <div
                 aria-live="polite"
@@ -416,17 +650,19 @@ export function FlashcardStack({
                 <div
                   aria-hidden={flipped}
                   className={cn(
-                    "flashcard-face relative flex min-h-[300px] flex-col justify-center overflow-hidden rounded-3xl border bg-surface p-6 shadow-[0_12px_34px_rgba(0,0,0,0.08)] transition-colors sm:min-h-[340px] sm:p-7 dark:shadow-[0_16px_40px_rgba(0,0,0,0.45)]",
-                    swipeLeftProgress > 0.25
-                      ? "border-rose-500/60"
-                      : swipeRightProgress > 0.25
-                        ? "border-sky-500/60"
-                        : "border-border-strong/80 hover:border-primary-border/70",
+                    "flashcard-face relative flex min-h-[280px] flex-col justify-center overflow-hidden rounded-3xl border bg-surface p-5 shadow-[0_12px_34px_rgba(0,0,0,0.08)] transition-colors sm:min-h-[340px] sm:p-7 dark:shadow-[0_16px_40px_rgba(0,0,0,0.45)]",
+                    swipeUpProgress > 0.22
+                      ? "border-primary"
+                      : swipeLeftProgress > 0.22
+                        ? "border-rose-500/70"
+                        : swipeRightProgress > 0.22
+                          ? "border-sky-500/70"
+                          : "border-border-strong/80 hover:border-primary-border/70",
                     flipped && "pointer-events-none",
                   )}
                 >
                   {card.hint ? (
-                    <div className="pointer-events-none absolute top-5 right-5 z-10 flex items-center justify-end sm:top-6 sm:right-6">
+                    <div className="pointer-events-none absolute top-4 right-4 z-10 flex items-center justify-end sm:top-6 sm:right-6">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -434,20 +670,25 @@ export function FlashcardStack({
                           onToggleHint();
                         }}
                         className={cn(
-                          "inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/70 bg-surface-elevated/70 px-2.5 py-0.5 text-[11px] font-medium text-secondary backdrop-blur-sm transition-colors hover:border-border-hover hover:text-foreground",
+                          "inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/70 bg-surface-elevated/70 px-2.5 py-1 text-[11px] font-medium text-secondary backdrop-blur-sm transition-colors hover:border-border-hover hover:text-foreground sm:py-0.5",
                           !flipped
                             ? "pointer-events-auto"
                             : "pointer-events-none",
                         )}
                       >
                         <Lightbulb className="h-3 w-3" aria-hidden="true" />
-                        {hintShown ? "Hide hint" : "Hint (H)"}
+                        <span className="sm:hidden">
+                          {hintShown ? "Hide hint" : "Hint"}
+                        </span>
+                        <span className="hidden sm:inline">
+                          {hintShown ? "Hide hint" : "Hint (H)"}
+                        </span>
                       </button>
                     </div>
                   ) : null}
 
                   <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-                    <div className="w-full py-4 text-[18px] leading-relaxed font-medium text-foreground select-text sm:text-[20px]">
+                    <div className="w-full py-4 text-[17.5px] leading-relaxed font-medium text-foreground select-text sm:text-[20px]">
                       <RichMarkdown text={card.front} />
                     </div>
 
@@ -485,7 +726,7 @@ export function FlashcardStack({
                         onMouseEnter={() => setIsFlipHintHovered(true)}
                         onMouseLeave={() => setIsFlipHintHovered(false)}
                         className={cn(
-                          "flex justify-center pb-5 sm:pb-6",
+                          "flex justify-center pb-4 sm:pb-6",
                           !flipped && !isFlipHintCollapsed
                             ? "pointer-events-auto"
                             : "pointer-events-none",
@@ -499,16 +740,19 @@ export function FlashcardStack({
                               ? "pointer-events-auto"
                               : "pointer-events-none",
                             isFlipHintCollapsed
-                              ? "translate-y-[calc(50%+1.25rem)] opacity-80 sm:translate-y-[calc(50%+1.5rem)]"
+                              ? "translate-y-[calc(50%+1rem)] opacity-80 sm:translate-y-[calc(50%+1.5rem)]"
                               : "translate-y-0 opacity-100",
                           )}
                         >
                           <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          Click card or press{" "}
-                          <kbd className="rounded border border-border/60 bg-background/60 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground">
-                            Space
-                          </kbd>{" "}
-                          to flip
+                          <span className="sm:hidden">Tap card to flip</span>
+                          <span className="hidden items-center gap-1.5 sm:inline-flex">
+                            Click card or press{" "}
+                            <kbd className="rounded border border-border/60 bg-background/60 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground">
+                              Space
+                            </kbd>{" "}
+                            to flip
+                          </span>
                         </span>
                       </div>
                     </div>
@@ -519,26 +763,28 @@ export function FlashcardStack({
                 <div
                   aria-hidden={!flipped}
                   className={cn(
-                    "flashcard-face flashcard-back relative flex min-h-[300px] flex-col justify-center overflow-hidden rounded-3xl border bg-surface p-6 shadow-[0_12px_34px_rgba(0,0,0,0.09)] transition-colors sm:min-h-[340px] sm:p-7 dark:shadow-[0_16px_40px_rgba(0,0,0,0.48)]",
-                    swipeLeftProgress > 0.25
-                      ? "border-rose-500/70"
-                      : swipeRightProgress > 0.25
-                        ? "border-sky-500/70"
-                        : "border-primary-border/80",
+                    "flashcard-face flashcard-back relative flex min-h-[280px] flex-col justify-center overflow-hidden rounded-3xl border bg-surface p-5 shadow-[0_12px_34px_rgba(0,0,0,0.09)] transition-colors sm:min-h-[340px] sm:p-7 dark:shadow-[0_16px_40px_rgba(0,0,0,0.48)]",
+                    swipeUpProgress > 0.22
+                      ? "border-primary"
+                      : swipeLeftProgress > 0.22
+                        ? "border-rose-500/75"
+                        : swipeRightProgress > 0.22
+                          ? "border-sky-500/75"
+                          : "border-primary-border/80",
                     !flipped && "pointer-events-none",
                   )}
                 >
                   <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-                    <div className="w-full py-4 text-[16.5px] leading-relaxed text-foreground select-text sm:text-[18px]">
+                    <div className="w-full py-4 text-[16px] leading-relaxed text-foreground select-text sm:text-[18px]">
                       <RichMarkdown text={card.back} />
                     </div>
                   </div>
 
-                  <div className="pointer-events-none absolute inset-x-6 bottom-5 z-10 flex flex-wrap items-center justify-between gap-2 sm:inset-x-7 sm:bottom-6">
+                  <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex flex-wrap items-center justify-between gap-2 sm:inset-x-7 sm:bottom-6">
                     {showSwipeHint && !isDragging ? (
                       <span
                         className={cn(
-                          "inline-flex items-center gap-1.5 rounded-full border border-primary-border/40 bg-primary-soft/60 px-3 py-1 text-[11.5px] font-medium text-primary-text backdrop-blur-sm",
+                          "inline-flex items-center gap-1 rounded-full border border-primary-border/40 bg-primary-soft/60 px-2.5 py-1 text-[11px] font-medium text-primary-text backdrop-blur-sm sm:gap-1.5 sm:px-3 sm:text-[11.5px]",
                           flipped
                             ? "pointer-events-auto"
                             : "pointer-events-none",
@@ -548,7 +794,12 @@ export function FlashcardStack({
                           className="h-3 w-3 opacity-70"
                           aria-hidden="true"
                         />
-                        Swipe left for Again · right for Easy
+                        Again ·{" "}
+                        <ArrowUp
+                          className="h-3 w-3 opacity-70"
+                          aria-hidden="true"
+                        />{" "}
+                        Good · Easy
                         <ArrowRight
                           className="h-3 w-3 opacity-70"
                           aria-hidden="true"
@@ -589,11 +840,12 @@ export function FlashcardStack({
             style={
               {
                 "--exit-start-x": `${exitingCard.startX}px`,
+                "--exit-start-y": `${exitingCard.startY ?? 0}px`,
                 "--exit-start-rot": `${exitingCard.startRotate}deg`,
               } as CSSProperties
             }
             className={cn(
-              "pointer-events-none absolute inset-0 z-20 rounded-3xl border bg-surface p-6 shadow-lg sm:p-7",
+              "pointer-events-none absolute inset-0 z-20 rounded-3xl border bg-surface p-5 shadow-lg sm:p-7",
               exitingCard.direction === "again"
                 ? "flashcard-exit-again border-rose-500/60"
                 : exitingCard.direction === "easy"
@@ -641,6 +893,7 @@ export function FlashcardStack({
 const RATING_OPTIONS: ReadonlyArray<{
   rating: StackRatingOption;
   keyHint: string;
+  swipeGlyph: string;
   label: string;
   baseClass: string;
   activeClass: string;
@@ -648,6 +901,7 @@ const RATING_OPTIONS: ReadonlyArray<{
   {
     rating: "again",
     keyHint: "1",
+    swipeGlyph: "←",
     label: "Again",
     baseClass:
       "border-rose-500/30 bg-rose-500/8 text-rose-600 hover:bg-rose-500/16 dark:text-rose-400",
@@ -657,6 +911,7 @@ const RATING_OPTIONS: ReadonlyArray<{
   {
     rating: "good",
     keyHint: "2",
+    swipeGlyph: "↑",
     label: "Good",
     baseClass:
       "border-primary-border bg-primary-soft text-primary-text hover:bg-primary/20",
@@ -666,6 +921,7 @@ const RATING_OPTIONS: ReadonlyArray<{
   {
     rating: "easy",
     keyHint: "3",
+    swipeGlyph: "→",
     label: "Easy",
     baseClass:
       "border-sky-500/30 bg-sky-500/8 text-sky-700 hover:bg-sky-500/16 dark:text-sky-400",
@@ -694,7 +950,7 @@ export function FlashcardRatingBar({
       <div
         role="group"
         aria-label="Rate flashcard recall"
-        className="grid grid-cols-3 gap-2.5"
+        className="grid grid-cols-3 gap-2 sm:gap-2.5"
       >
         {RATING_OPTIONS.map((item) => {
           const isHighlighted = activeHighlight === item.rating;
@@ -710,14 +966,20 @@ export function FlashcardRatingBar({
               onFocus={() => onHoverChange(item.rating)}
               onBlur={() => onHoverChange(null)}
               className={cn(
-                "flex h-12 cursor-pointer flex-col items-center justify-center rounded-xl border px-3 transition-all duration-150 active:scale-[0.98] disabled:opacity-60",
+                "flex min-h-[54px] cursor-pointer flex-col items-center justify-center rounded-xl border px-2.5 transition-all duration-150 active:scale-[0.97] disabled:opacity-60 sm:h-12 sm:min-h-0 sm:px-3",
                 item.baseClass,
                 isHighlighted && item.activeClass,
               )}
             >
-              <span className="flex items-center gap-1.5 text-[13.5px] leading-tight font-semibold">
+              <span className="flex items-center gap-1 text-[13.5px] leading-tight font-semibold sm:gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="text-[11px] opacity-70 sm:hidden"
+                >
+                  {item.swipeGlyph}
+                </span>
                 <span>{item.label}</span>
-                <kbd className="rounded border border-current/25 bg-background/60 px-1 py-0.2 font-mono text-[10px] opacity-80">
+                <kbd className="hidden rounded border border-current/25 bg-background/60 px-1 py-0.2 font-mono text-[10px] opacity-80 sm:inline">
                   {item.keyHint}
                 </kbd>
               </span>
@@ -728,8 +990,11 @@ export function FlashcardRatingBar({
           );
         })}
       </div>
-      <p className="m-0 hidden text-center text-[11px] text-muted-foreground sm:block">
-        Swipe left for Again · right for Easy · or press 1, 2, 3
+      <p className="m-0 text-center text-[11px] text-muted-foreground">
+        <span className="sm:hidden">Swipe ← Again · ↑ Good · → Easy</span>
+        <span className="hidden sm:inline">
+          Swipe ← Again · ↑ Good · → Easy · or press 1, 2, 3
+        </span>
       </p>
     </div>
   );

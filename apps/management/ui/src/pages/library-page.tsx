@@ -12,6 +12,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { Camera } from "lucide-react";
 import { Moon, Plus, Sun } from "kubai-icons-react/line";
 import { Toaster, toast } from "sonner";
 import type {
@@ -75,6 +76,11 @@ const DueReviewSession = lazyWithRetry(() =>
 const ImportExamPlanDialog = lazyWithRetry(() =>
   import("@/components/import-exam-plan-dialog").then((m) => ({
     default: m.ImportExamPlanDialog,
+  })),
+);
+const QuickCameraSnapDialog = lazyWithRetry(() =>
+  import("@/components/quick-camera-snap-dialog").then((m) => ({
+    default: m.QuickCameraSnapDialog,
   })),
 );
 
@@ -303,6 +309,10 @@ export function LibraryPage({
   const [deleteStateTarget, setDeleteStateTarget] =
     useState<DocumentStateSummary | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [cameraSnapOpen, setCameraSnapOpen] = useState(false);
+  const [cameraSnapDefaultFolderId, setCameraSnapDefaultFolderId] = useState<
+    string | null
+  >(null);
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(() => {
     if (route.kind === "drive") return route.spaceId;
     try {
@@ -1255,6 +1265,21 @@ export function LibraryPage({
   activeDriveFolderIdRef.current = activeDriveFolderId;
   const handleUploadEntriesRef = useRef(handleUploadEntries);
   handleUploadEntriesRef.current = handleUploadEntries;
+
+  // Handle PWA manifest shortcut (/?action=snap) to launch quick camera snap immediately.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const action = params.get("action")?.trim().toLowerCase();
+    if (action !== "snap" && action !== "camera") return;
+    params.delete("action");
+    const nextSearch = params.toString();
+    const cleanedUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState(null, "", cleanedUrl);
+    setCameraSnapDefaultFolderId(
+      activeDriveFolderIdRef.current ?? activeSpaceIdRef.current ?? null,
+    );
+    setCameraSnapOpen(true);
+  }, []);
 
   useEffect(() => {
     if (!canFetch) return;
@@ -2599,6 +2624,62 @@ export function LibraryPage({
     },
     [],
   );
+  const handleOpenCameraSnap = useCallback((targetFolderId?: string | null) => {
+    const resolvedTarget =
+      targetFolderId !== undefined
+        ? targetFolderId
+        : (activeDriveFolderIdRef.current ?? activeSpaceIdRef.current ?? null);
+    setCameraSnapDefaultFolderId(resolvedTarget);
+    setCameraSnapOpen(true);
+  }, []);
+  const handleUploadCameraPhoto = useCallback(
+    async (input: {
+      file: File;
+      title: string;
+      folderId: string | null;
+      tags?: string[];
+      description?: string;
+    }) => {
+      const resolvedFolderId = await resolveFolderId(input.folderId);
+      const created = await uploadFile({
+        file: input.file,
+        title: input.title,
+        ...(resolvedFolderId ? { folderId: resolvedFolderId } : {}),
+        ...(input.tags && input.tags.length > 0 ? { tags: input.tags } : {}),
+        ...(input.description ? { description: input.description } : {}),
+      });
+      docMutationQueueRef.current!.recordVersion(created.id, created.version);
+      queryClient.setQueryData(documentKeys.detail(created.id), created);
+      return created;
+    },
+    [resolveFolderId, queryClient],
+  );
+  const handleCameraSnapComplete = useCallback(
+    (uploaded: DocumentMetadata[], targetFolderId: string | null) => {
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      const targetName = targetFolderId
+        ? folderTree.byId.get(targetFolderId)?.name || "Space"
+        : "All Documents";
+      const firstDoc = uploaded[0];
+      const countText =
+        uploaded.length === 1
+          ? `Snapped "${firstDoc.title}" into ${targetName}.`
+          : `Snapped ${uploaded.length} handwritten pages into ${targetName}.`;
+      toast.success(countText, {
+        duration: 6000,
+        action: firstDoc
+          ? {
+              label: "Open",
+              onClick: () => {
+                onNavigate({ kind: "document", documentId: firstDoc.id });
+                if (isMobile) setCollapsed(true);
+              },
+            }
+          : undefined,
+      });
+    },
+    [queryClient, folderTree, onNavigate, isMobile, setCollapsed],
+  );
   const dropTargetLabel = useMemo(() => {
     const targetId = activeDriveFolderId ?? activeSpaceId;
     if (!targetId) return "All Documents";
@@ -2860,6 +2941,18 @@ export function LibraryPage({
                         )}
                       </Button>
                       <Button
+                        type="button"
+                        variant="default"
+                        size="icon"
+                        data-testid="mobile-quick-snap-btn"
+                        aria-label="Quick camera snap to Space"
+                        title="Quick camera snap"
+                        disabled={uploadBatchMutation.isPending}
+                        onClick={() => handleOpenCameraSnap()}
+                      >
+                        <Camera className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <Button
                         id={collapsed ? "upload" : undefined}
                         type="button"
                         variant="primary"
@@ -2868,7 +2961,8 @@ export function LibraryPage({
                         onClick={handleTriggerUpload}
                       >
                         <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-                        <span>Upload Files</span>
+                        <span className="hidden sm:inline">Upload Files</span>
+                        <span className="sm:hidden">Upload</span>
                       </Button>
                     </div>
                   </header>
@@ -2992,6 +3086,9 @@ export function LibraryPage({
                       onTriggerUploadToFolder={(targetId) =>
                         handleTriggerUploadToFolder(targetId)
                       }
+                      onOpenCameraSnap={(targetId) =>
+                        handleOpenCameraSnap(targetId)
+                      }
                     />
                   </div>
                 ) : (
@@ -3027,6 +3124,9 @@ export function LibraryPage({
                       onTriggerUploadToFolder={(targetId) =>
                         handleTriggerUploadToFolder(targetId)
                       }
+                      onOpenCameraSnap={(targetId) =>
+                        handleOpenCameraSnap(targetId)
+                      }
                     />
                   </div>
                 )}
@@ -3045,7 +3145,7 @@ export function LibraryPage({
         <div
           role="status"
           aria-live="polite"
-          className="fixed right-4 bottom-4 z-40 flex items-center gap-3 rounded-xl border border-primary-border bg-surface-elevated/95 px-4 py-2.5 text-[12.5px] text-foreground shadow-lg backdrop-blur-md"
+          className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 flex items-center gap-3 rounded-xl border border-primary-border bg-surface-elevated/95 px-4 py-2.5 text-[12.5px] text-foreground shadow-lg backdrop-blur-md"
         >
           <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
           <span className="max-w-[220px] truncate font-medium">
@@ -3126,6 +3226,7 @@ export function LibraryPage({
           selected ? () => setMoveDocTarget(selected) : undefined
         }
         onUpload={handleTriggerUpload}
+        onOpenCameraSnap={() => handleOpenCameraSnap()}
         onRefresh={handleRefresh}
         onToggleSidebar={toggleSidebar}
         onToggleTheme={toggleTheme}
@@ -3326,6 +3427,20 @@ export function LibraryPage({
               );
             }}
             onOpenUpgrade={handleOpenUpgrade}
+          />
+        </Suspense>
+      ) : null}
+      {cameraSnapOpen ? (
+        <Suspense fallback={null}>
+          <QuickCameraSnapDialog
+            open={cameraSnapOpen}
+            onOpenChange={setCameraSnapOpen}
+            spaces={spaces}
+            allFolders={allFolders}
+            defaultFolderId={cameraSnapDefaultFolderId}
+            onRequestCreateSpace={() => setCreateSpaceOpen(true)}
+            onUploadPhoto={handleUploadCameraPhoto}
+            onUploadComplete={handleCameraSnapComplete}
           />
         </Suspense>
       ) : null}

@@ -2554,6 +2554,7 @@ const STATIC_PUBLIC_CACHE_CONTROL = new Map<string, string>([
     "/manifest.webmanifest",
     "public, max-age=3600, stale-while-revalidate=86400",
   ],
+  ["/sw.js", "no-cache, no-store, must-revalidate"],
   ["/theme-init.js", "public, max-age=3600, stale-while-revalidate=86400"],
 ]);
 
@@ -2620,6 +2621,14 @@ export default {
       wrapped.headers.set("X-Request-Id", requestId);
       wrapped.headers.set("X-Content-Type-Options", "nosniff");
       wrapped.headers.set("Referrer-Policy", "no-referrer");
+      if (requestPath === "/sw.js") {
+        wrapped.headers.set("Service-Worker-Allowed", "/");
+      } else if (requestPath === "/manifest.webmanifest" && wrapped.status === 200) {
+        wrapped.headers.set(
+          "Content-Type",
+          "application/manifest+json; charset=utf-8",
+        );
+      }
       wrapped.headers.set(
         "Cache-Control",
         wrapped.status !== 200 && wrapped.status !== 304
