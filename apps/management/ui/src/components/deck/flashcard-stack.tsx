@@ -494,7 +494,7 @@ export function FlashcardStack({
                         <span
                           data-tucked={isFlipHintCollapsed}
                           className={cn(
-                            "inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-elevated/60 px-3.5 py-1.5 text-[12px] font-medium text-secondary backdrop-blur-md transition-[transform,opacity] duration-300 ease-out",
+                            "inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-elevated/60 px-3.5 py-1.5 text-[12px] font-medium text-secondary backdrop-blur-md transition-[translate,transform,opacity] duration-400 ease-in-out will-change-transform",
                             !flipped
                               ? "pointer-events-auto"
                               : "pointer-events-none",

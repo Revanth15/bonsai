@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -165,6 +172,11 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
     null,
   );
   const exitTimerRef = useRef<number | null>(null);
+  const studyStackRef = useRef<HTMLDivElement | null>(null);
+  const browseToolbarRef = useRef<HTMLDivElement | null>(null);
+  const browseCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const fanOutOriginRectRef = useRef<DOMRect | null>(null);
+  const gatherFromRectsRef = useRef<DOMRect[] | null>(null);
   const [sessionCounts, setSessionCounts] = useState<Record<FlashcardRating, number>>({
     again: 0,
     hard: 0,
@@ -530,6 +542,241 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
     });
   }, [deck?.cards, browseSearch, selectedTopic]);
 
+  const handleEnterEditMode = useCallback(() => {
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!prefersReducedMotion && studyStackRef.current) {
+      const activeCardEl =
+        studyStackRef.current.querySelector<HTMLElement>(
+          '[data-testid="flashcard-drag-shell"]',
+        ) ?? studyStackRef.current;
+      fanOutOriginRectRef.current = activeCardEl.getBoundingClientRect();
+    } else {
+      fanOutOriginRectRef.current = null;
+    }
+    gatherFromRectsRef.current = null;
+    setActiveTab("browse");
+  }, []);
+
+  const handleExitEditMode = useCallback(() => {
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!prefersReducedMotion) {
+      const rects: DOMRect[] = [];
+      for (const card of filteredBrowseCards.slice(0, 6)) {
+        const el = browseCardRefs.current.get(card.id);
+        if (el) rects.push(el.getBoundingClientRect());
+      }
+      gatherFromRectsRef.current = rects.length > 0 ? rects : null;
+    } else {
+      gatherFromRectsRef.current = null;
+    }
+    fanOutOriginRectRef.current = null;
+    setActiveTab("study");
+    setAddingCard(false);
+    setEditingCardId(null);
+  }, [filteredBrowseCards]);
+
+  // FLIP fan-out animation: Study stack -> Edit card list
+  useLayoutEffect(() => {
+    if (activeTab !== "browse" || !fanOutOriginRectRef.current) return;
+    const originRect = fanOutOriginRectRef.current;
+    fanOutOriginRectRef.current = null;
+
+    const animations: Animation[] = [];
+    const styledEls: HTMLElement[] = [];
+
+    if (browseToolbarRef.current) {
+      animations.push(
+        browseToolbarRef.current.animate(
+          [
+            { opacity: 0, transform: "translate3d(0, -10px, 0)" },
+            { opacity: 1, transform: "translate3d(0, 0, 0)" },
+          ],
+          {
+            duration: 280,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            fill: "both",
+          },
+        ),
+      );
+    }
+
+    const MAX_FAN_CARDS = 8;
+    const cardsToAnimate = filteredBrowseCards.slice(0, MAX_FAN_CARDS);
+
+    cardsToAnimate.forEach((card, idx) => {
+      const el = browseCardRefs.current.get(card.id);
+      if (!el) return;
+
+      const targetRect = el.getBoundingClientRect();
+      const stackYOffset = idx === 0 ? 0 : idx <= 5 ? -10 * idx : -54;
+      const stackScale =
+        idx === 0 ? 0.96 : Math.max(0.74, 1 - idx * 0.05);
+      const startOpacity =
+        idx === 0 ? 1 : idx <= 5 ? Math.max(0.26, 0.95 - (idx - 1) * 0.17) : 0;
+
+      const dx =
+        originRect.left +
+        originRect.width / 2 -
+        (targetRect.left + targetRect.width / 2);
+      const dy =
+        originRect.top + stackYOffset + Math.min(24, idx * 4) - targetRect.top;
+
+      const dir = idx === 0 ? -1 : idx % 2 === 1 ? 1 : -1;
+      const fanSpreadX =
+        idx === 0 ? -8 : dir * Math.min(26, 12 + idx * 3.5);
+      const fanRotate =
+        idx === 0 ? -1.2 : dir * Math.min(4.2, 1.8 + idx * 0.5);
+      const midX = dx * 0.42 + fanSpreadX;
+      const midY = dy * 0.45 - 6;
+
+      el.style.position = "relative";
+      el.style.zIndex = String(MAX_FAN_CARDS - idx);
+      el.style.willChange = "transform, opacity";
+      styledEls.push(el);
+
+      const clearInlineStyles = () => {
+        el.style.position = "";
+        el.style.zIndex = "";
+        el.style.willChange = "";
+      };
+
+      const anim = el.animate(
+        [
+          {
+            transform: `translate3d(${dx}px, ${dy}px, 0) scale(${stackScale}) rotate(0deg)`,
+            borderRadius: "24px",
+            opacity: startOpacity,
+            offset: 0,
+          },
+          {
+            transform: `translate3d(${midX}px, ${midY}px, 0) scale(0.985) rotate(${fanRotate}deg)`,
+            borderRadius: "18px",
+            opacity: 1,
+            offset: 0.34,
+          },
+          {
+            transform: "translate3d(0, 0, 0) scale(1) rotate(0deg)",
+            borderRadius: "12px",
+            opacity: 1,
+            offset: 1,
+          },
+        ],
+        {
+          duration: 500 + Math.min(idx, 5) * 32,
+          delay: idx * 34,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          fill: "both",
+        },
+      );
+      anim.onfinish = clearInlineStyles;
+      anim.oncancel = clearInlineStyles;
+      animations.push(anim);
+    });
+
+    return () => {
+      for (const anim of animations) anim.cancel();
+      for (const el of styledEls) {
+        el.style.position = "";
+        el.style.zIndex = "";
+        el.style.willChange = "";
+      }
+    };
+  }, [activeTab, filteredBrowseCards]);
+
+  // Reverse FLIP gather animation: Edit card list -> Study stack
+  useLayoutEffect(() => {
+    if (
+      activeTab !== "study" ||
+      !gatherFromRectsRef.current ||
+      !studyStackRef.current
+    ) {
+      return;
+    }
+    const fromRects = gatherFromRectsRef.current;
+    gatherFromRectsRef.current = null;
+
+    const animations: Animation[] = [];
+    const activeCardEl = studyStackRef.current.querySelector<HTMLElement>(
+      '[data-testid="flashcard-drag-shell"]',
+    );
+
+    if (activeCardEl && fromRects[0]) {
+      const targetRect = activeCardEl.getBoundingClientRect();
+      const dx =
+        fromRects[0].left +
+        fromRects[0].width / 2 -
+        (targetRect.left + targetRect.width / 2);
+      const dy = fromRects[0].top - targetRect.top;
+      animations.push(
+        activeCardEl.animate(
+          [
+            {
+              transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.96) rotate(-1.2deg)`,
+              opacity: 0.9,
+            },
+            {
+              transform: "translate3d(0, 0, 0) scale(1) rotate(0deg)",
+              opacity: 1,
+            },
+          ],
+          {
+            duration: 420,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          },
+        ),
+      );
+    }
+
+    for (let i = 0; i < 5; i += 1) {
+      const layerEl = studyStackRef.current.querySelector<HTMLElement>(
+        `[data-testid="flashcard-stack-layer-${i}"]`,
+      );
+      const fromRect = fromRects[i + 1];
+      if (!layerEl || !fromRect) continue;
+
+      const targetRect = layerEl.getBoundingClientRect();
+      const layerBaseOffsetY = -10 * (i + 1);
+      const dx =
+        fromRect.left +
+        fromRect.width / 2 -
+        (targetRect.left + targetRect.width / 2);
+      const dy = fromRect.top - targetRect.top + layerBaseOffsetY;
+      const computed = window.getComputedStyle(layerEl);
+      const finalTransform =
+        computed.transform === "none" ? "translate3d(0, 0, 0)" : computed.transform;
+      const finalOpacity = Number.parseFloat(computed.opacity) || 1;
+      const dir = i % 2 === 0 ? 1 : -1;
+
+      animations.push(
+        layerEl.animate(
+          [
+            {
+              transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.92) rotate(${dir * 2.2}deg)`,
+              opacity: Math.min(0.85, finalOpacity),
+            },
+            {
+              transform: finalTransform,
+              opacity: finalOpacity,
+            },
+          ],
+          {
+            duration: 400 + i * 28,
+            delay: i * 22,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          },
+        ),
+      );
+    }
+
+    return () => {
+      for (const anim of animations) anim.cancel();
+    };
+  }, [activeTab]);
+
   const openAddCard = () => {
     setEditingCardId(null);
     setDraftFront("");
@@ -680,7 +927,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
             <Button
               type="button"
               size="sm"
-              onClick={() => setActiveTab("browse")}
+              onClick={handleEnterEditMode}
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
               Edit
@@ -689,11 +936,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
             <Button
               type="button"
               size="sm"
-              onClick={() => {
-                setActiveTab("study");
-                setAddingCard(false);
-                setEditingCardId(null);
-              }}
+              onClick={handleExitEditMode}
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Back to Study
@@ -757,7 +1000,10 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
               </div>
 
               {/* Animated Stacked Flashcard Surface */}
-              <div className="flex flex-1 flex-col justify-center">
+              <div
+                ref={studyStackRef}
+                className="flex flex-1 flex-col justify-center"
+              >
                 <FlashcardStack
                   cardKey={`${currentCard.id}-${currentIndex}`}
                   card={currentCard}
@@ -983,7 +1229,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                 </Button>
                 <Button
                   type="button"
-                  onClick={() => setActiveTab("browse")}
+                  onClick={handleEnterEditMode}
                 >
                   Edit Cards
                 </Button>
@@ -1002,9 +1248,12 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
         </div>
       ) : (
         /* Edit Cards View */
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 sm:px-6">
+        <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-4 py-5 sm:px-6">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-2">
+            <div
+              ref={browseToolbarRef}
+              className="flex flex-wrap items-center gap-2"
+            >
               <div className="relative min-w-[200px] flex-1">
                 <Search
                   className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
@@ -1129,6 +1378,13 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                 return (
                   <div
                     key={card.id}
+                    ref={(node) => {
+                      if (node) {
+                        browseCardRefs.current.set(card.id, node);
+                      } else {
+                        browseCardRefs.current.delete(card.id);
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (!isEditing) return;
                       if (e.key === "Escape") {
