@@ -46,6 +46,7 @@ const BACK_CARD_LAYERS = [
 const SWIPE_PREVIEW_THRESHOLD = 36;
 const SWIPE_COMMIT_THRESHOLD = 95;
 const SWIPE_VELOCITY_THRESHOLD = 0.55; // px/ms
+const FLIP_HINT_HIDE_DELAY_MS = 5000;
 
 const INTERACTIVE_SELECTOR =
   'button, a, input, textarea, select, pre, code, [data-no-drag="true"]';
@@ -89,6 +90,8 @@ export function FlashcardStack({
   const [dragX, setDragX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [showFlipNudge, setShowFlipNudge] = useState(false);
+  const [isFlipHintTucked, setIsFlipHintTucked] = useState(false);
+  const [isFlipHintHovered, setIsFlipHintHovered] = useState(false);
 
   const pointerRef = useRef<{
     id: number;
@@ -110,6 +113,25 @@ export function FlashcardStack({
     pointerRef.current = null;
     onDragPreviewChange(null);
   }, [cardKey, onDragPreviewChange]);
+
+  // Auto-tuck the front flip hint capsule after 5 seconds
+  useEffect(() => {
+    setIsFlipHintTucked(false);
+    setIsFlipHintHovered(false);
+    if (!showSwipeHint) return;
+    const timer = window.setTimeout(() => {
+      setIsFlipHintTucked(true);
+    }, FLIP_HINT_HIDE_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [cardKey, showSwipeHint]);
+
+  useEffect(() => {
+    if (flipped) {
+      setIsFlipHintHovered(false);
+    }
+  }, [flipped]);
 
   useEffect(() => {
     return () => {
@@ -292,6 +314,7 @@ export function FlashcardStack({
     : 0;
 
   const visibleBackKeys = upcomingCardKeys.slice(0, MAX_BACK_CARDS);
+  const isFlipHintCollapsed = isFlipHintTucked && !isFlipHintHovered;
 
   return (
     <div className="relative mx-auto w-full max-w-2xl pt-12 pb-2 select-none">
@@ -393,7 +416,7 @@ export function FlashcardStack({
                 <div
                   aria-hidden={flipped}
                   className={cn(
-                    "flashcard-face flex min-h-[300px] flex-col justify-between rounded-3xl border bg-surface p-6 shadow-[0_12px_34px_rgba(0,0,0,0.08)] transition-colors sm:min-h-[340px] sm:p-7 dark:shadow-[0_16px_40px_rgba(0,0,0,0.45)]",
+                    "flashcard-face relative flex min-h-[300px] flex-col justify-center overflow-hidden rounded-3xl border bg-surface p-6 shadow-[0_12px_34px_rgba(0,0,0,0.08)] transition-colors sm:min-h-[340px] sm:p-7 dark:shadow-[0_16px_40px_rgba(0,0,0,0.45)]",
                     swipeLeftProgress > 0.25
                       ? "border-rose-500/60"
                       : swipeRightProgress > 0.25
@@ -403,14 +426,19 @@ export function FlashcardStack({
                   )}
                 >
                   {card.hint ? (
-                    <div className="flex items-center justify-end">
+                    <div className="pointer-events-none absolute top-5 right-5 z-10 flex items-center justify-end sm:top-6 sm:right-6">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onToggleHint();
                         }}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[11px] font-medium text-secondary transition-colors hover:border-border-hover hover:text-foreground"
+                        className={cn(
+                          "inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/70 bg-surface-elevated/70 px-2.5 py-0.5 text-[11px] font-medium text-secondary backdrop-blur-sm transition-colors hover:border-border-hover hover:text-foreground",
+                          !flipped
+                            ? "pointer-events-auto"
+                            : "pointer-events-none",
+                        )}
                       >
                         <Lightbulb className="h-3 w-3" aria-hidden="true" />
                         {hintShown ? "Hide hint" : "Hint (H)"}
@@ -452,15 +480,37 @@ export function FlashcardStack({
                   </div>
 
                   {showSwipeHint ? (
-                    <div className="mt-6 flex items-center justify-center pt-4">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 py-1.5 text-[12px] font-medium text-secondary">
-                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                        Click card or press{" "}
-                        <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10.5px] text-foreground">
-                          Space
-                        </kbd>{" "}
-                        to flip
-                      </span>
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center">
+                      <div
+                        onMouseEnter={() => setIsFlipHintHovered(true)}
+                        onMouseLeave={() => setIsFlipHintHovered(false)}
+                        className={cn(
+                          "flex justify-center pb-5 sm:pb-6",
+                          !flipped && !isFlipHintCollapsed
+                            ? "pointer-events-auto"
+                            : "pointer-events-none",
+                        )}
+                      >
+                        <span
+                          data-tucked={isFlipHintCollapsed}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-elevated/60 px-3.5 py-1.5 text-[12px] font-medium text-secondary backdrop-blur-md transition-[transform,opacity] duration-300 ease-out",
+                            !flipped
+                              ? "pointer-events-auto"
+                              : "pointer-events-none",
+                            isFlipHintCollapsed
+                              ? "translate-y-[calc(50%+1.25rem)] opacity-80 sm:translate-y-[calc(50%+1.5rem)]"
+                              : "translate-y-0 opacity-100",
+                          )}
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          Click card or press{" "}
+                          <kbd className="rounded border border-border/60 bg-background/60 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground">
+                            Space
+                          </kbd>{" "}
+                          to flip
+                        </span>
+                      </div>
                     </div>
                   ) : null}
                 </div>
@@ -469,7 +519,7 @@ export function FlashcardStack({
                 <div
                   aria-hidden={!flipped}
                   className={cn(
-                    "flashcard-face flashcard-back flex min-h-[300px] flex-col justify-between rounded-3xl border bg-surface p-6 shadow-[0_12px_34px_rgba(0,0,0,0.09)] transition-colors sm:min-h-[340px] sm:p-7 dark:shadow-[0_16px_40px_rgba(0,0,0,0.48)]",
+                    "flashcard-face flashcard-back relative flex min-h-[300px] flex-col justify-center overflow-hidden rounded-3xl border bg-surface p-6 shadow-[0_12px_34px_rgba(0,0,0,0.09)] transition-colors sm:min-h-[340px] sm:p-7 dark:shadow-[0_16px_40px_rgba(0,0,0,0.48)]",
                     swipeLeftProgress > 0.25
                       ? "border-rose-500/70"
                       : swipeRightProgress > 0.25
@@ -484,9 +534,16 @@ export function FlashcardStack({
                     </div>
                   </div>
 
-                  <div className="mt-6 flex flex-wrap items-center justify-between gap-2 pt-4">
+                  <div className="pointer-events-none absolute inset-x-6 bottom-5 z-10 flex flex-wrap items-center justify-between gap-2 sm:inset-x-7 sm:bottom-6">
                     {showSwipeHint && !isDragging ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-border/40 bg-primary-soft/60 px-3 py-1 text-[11.5px] font-medium text-primary-text">
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full border border-primary-border/40 bg-primary-soft/60 px-3 py-1 text-[11.5px] font-medium text-primary-text backdrop-blur-sm",
+                          flipped
+                            ? "pointer-events-auto"
+                            : "pointer-events-none",
+                        )}
+                      >
                         <ArrowLeft
                           className="h-3 w-3 opacity-70"
                           aria-hidden="true"
@@ -505,7 +562,10 @@ export function FlashcardStack({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className="ml-auto inline-flex items-center gap-1 rounded-full border border-border bg-surface-elevated px-2.5 py-1 text-[11px] font-medium text-secondary no-underline transition-colors hover:border-primary-border hover:text-foreground"
+                      className={cn(
+                        "ml-auto inline-flex items-center gap-1 rounded-full border border-border/70 bg-surface-elevated/70 px-2.5 py-1 text-[11px] font-medium text-secondary no-underline backdrop-blur-sm transition-colors hover:border-primary-border hover:text-foreground",
+                        flipped ? "pointer-events-auto" : "pointer-events-none",
+                      )}
                     >
                       <Sparkles className="h-3 w-3" aria-hidden="true" />
                       Explain with AI

@@ -328,11 +328,23 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
   });
 
   const patchMutation = useMutation({
-    mutationFn: (input: { operations: DeckPatchOperation[]; changeSummary?: string }) => {
-      const version = data?.document.version ?? doc.version;
+    mutationFn: (input: {
+      operations: DeckPatchOperation[];
+      changeSummary?: string;
+      successMessage?: string;
+      deletedCard?: {
+        card: FlashcardItem;
+        index: number;
+      };
+    }) => {
+      const latest = queryClient.getQueryData<DeckDocumentResponse>(
+        documentKeys.deck(doc.id),
+      );
+      const version =
+        latest?.document.version ?? data?.document.version ?? doc.version;
       return patchDeck(doc.id, version, input.operations, input.changeSummary);
     },
-    onSuccess: (updated) => {
+    onSuccess: (updated, variables) => {
       queryClient.setQueryData(documentKeys.deck(doc.id), updated);
       queryClient.setQueryData(documentKeys.detail(doc.id), updated.document);
       void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
@@ -343,7 +355,32 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
       setHintShown(false);
       setAddingCard(false);
       setEditingCardId(null);
-      toast.success("Flashcard deck updated.");
+
+      if (variables.deletedCard) {
+        const { card: removedCard, index: removedIndex } =
+          variables.deletedCard;
+        toast.success("Flashcard deleted.", {
+          duration: 8000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              patchMutation.mutate({
+                operations: [
+                  {
+                    op: "add_card",
+                    card: removedCard,
+                    index: removedIndex,
+                  },
+                ],
+                changeSummary: `Restored card ${removedCard.id}`,
+                successMessage: "Flashcard restored.",
+              });
+            },
+          },
+        });
+      } else {
+        toast.success(variables.successMessage ?? "Flashcard deck updated.");
+      }
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Could not update deck.");
@@ -1153,12 +1190,24 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                             type="button"
                             aria-label={`Delete flashcard ${idx + 1}`}
                             disabled={patchMutation.isPending}
-                            onClick={() =>
+                            onClick={() => {
+                              const originalIndex = deck.cards.findIndex(
+                                (c) => c.id === card.id,
+                              );
                               patchMutation.mutate({
-                                operations: [{ op: "remove_card", cardId: card.id }],
+                                operations: [
+                                  { op: "remove_card", cardId: card.id },
+                                ],
                                 changeSummary: `Removed card ${card.id}`,
-                              })
-                            }
+                                deletedCard: {
+                                  card,
+                                  index:
+                                    originalIndex >= 0
+                                      ? originalIndex
+                                      : deck.cards.length - 1,
+                                },
+                              });
+                            }}
                             className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary hover:bg-destructive-bg hover:text-destructive"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
