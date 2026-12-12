@@ -46,6 +46,7 @@ Instead of charging $15–$20/month for another bundled AI wrapper, Bonsai conne
 - [BYO-AI Study App](https://mybonsai.space/byo-ai-study-app): Study with your existing ChatGPT, Claude, or Gemini subscription via MCP
 - [MCP Study Guide](https://mybonsai.space/mcp-study-guide): 2-minute setup and exam-prep prompts for Claude & ChatGPT
 - [Private Study Workspace](https://mybonsai.space/private-study-workspace): Zero ad trackers, no AI training on notes, and sandboxed isolation
+- [Weighted Exam & Final Grade Calculator](https://mybonsai.space/tools/grade-calculator): Free zero-signup calculator to find the final exam score needed from current grades and syllabus weights
 - [Privacy Policy](https://mybonsai.space/privacy)
 - [Terms of Service](https://mybonsai.space/terms)
 - [Refund Policy](https://mybonsai.space/refunds)

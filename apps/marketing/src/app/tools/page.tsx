@@ -1,6 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, CalendarClock, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  Calculator,
+  CalendarClock,
+  FileSpreadsheet,
+  Sparkles,
+} from "lucide-react";
 import { ToolsShell } from "@/components/tools/tools-shell";
 
 export const metadata: Metadata = {
@@ -27,6 +33,24 @@ const TOOLS = [
       "Generate an expanding-interval SM-2 review schedule from your exam date and topic count, export to Markdown or .ics, and load it into a Bonsai Space in one click.",
     highlights: ["Zero signup", "SM-2 intervals", "1-click Bonsai Space import"],
     icon: CalendarClock,
+  },
+  {
+    href: "/tools/grade-calculator",
+    badge: "Study",
+    title: "Weighted Exam & Final Grade Calculator",
+    description:
+      "Compute your current weighted course average and see the exact score you need on the final exam to hit your target grade.",
+    highlights: ["Weighted breakdown", "Target final score", "Instant math"],
+    icon: Calculator,
+  },
+  {
+    href: "/tools/anki-viewer",
+    badge: "Flashcards",
+    title: "Anki (.apkg) Viewer & CSV Converter",
+    description:
+      "Inspect any Anki .apkg deck directly in your browser without installing software, browse cards, and export clean CSV files.",
+    highlights: ["100% local", ".apkg browser", "CSV export"],
+    icon: FileSpreadsheet,
   },
   {
     href: "/tools/sprite-animator",

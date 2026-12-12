@@ -5,9 +5,10 @@ import { ThemeToggle } from "@/components/motion-primitives";
 
 interface ToolsShellProps {
   children: ReactNode;
+  toolName?: string;
 }
 
-export function ToolsShell({ children }: ToolsShellProps) {
+export function ToolsShell({ children, toolName }: ToolsShellProps) {
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur-md">
@@ -33,6 +34,14 @@ export function ToolsShell({ children }: ToolsShellProps) {
             >
               Tools
             </Link>
+            {toolName ? (
+              <>
+                <span className="text-border-strong">/</span>
+                <span className="text-[13.5px] font-medium text-foreground">
+                  {toolName}
+                </span>
+              </>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-2">
@@ -74,10 +83,22 @@ export function ToolsShell({ children }: ToolsShellProps) {
           </span>
           <div className="flex flex-wrap items-center gap-4">
             <Link
-              href="/tools"
+              href="/tools/grade-calculator"
               className="text-secondary no-underline hover:text-foreground hover:underline"
             >
-              Tools
+              Grade Calculator
+            </Link>
+            <Link
+              href="/tools/sprite-animator"
+              className="text-muted no-underline hover:text-foreground hover:underline"
+            >
+              Sprite Animator
+            </Link>
+            <Link
+              href="/tools/anki-viewer"
+              className="text-muted no-underline hover:text-foreground hover:underline"
+            >
+              Anki Viewer
             </Link>
             <Link
               href="/blog"
