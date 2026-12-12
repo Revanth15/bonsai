@@ -156,6 +156,23 @@ body {
   justify-content: center;
 }
 
+/* Theme-aware bonsai forest ambient backdrop for light/dark editorial sections */
+.forest-washi-light {
+  display: block;
+}
+
+.forest-washi-dark {
+  display: none;
+}
+
+:root[data-theme="dark"] .forest-washi-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .forest-washi-dark {
+  display: block;
+}
+
 /* Gentle floating drift for subtle botanical accents */
 @keyframes leaf-sway {
   0%, 100% {
@@ -170,6 +187,19 @@ body {
   animation: leaf-sway 8s ease-in-out infinite;
 }
 
+@keyframes forest-breathe {
+  0%, 100% {
+    transform: scale(1.015) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.035) translate3d(0, -4px, 0);
+  }
+}
+
+.animate-forest-breathe {
+  animation: forest-breathe 16s ease-in-out infinite;
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -180,7 +210,8 @@ body {
   html {
     scroll-behavior: auto;
   }
-  .animate-leaf-sway {
+  .animate-leaf-sway,
+  .animate-forest-breathe {
     animation: none;
   }
 }

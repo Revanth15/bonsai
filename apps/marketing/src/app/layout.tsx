@@ -9,7 +9,6 @@ import "./globals.css";
 
 const bricolage = Bricolage_Grotesque({
   subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
   variable: "--font-bricolage",
   display: "swap",
 });

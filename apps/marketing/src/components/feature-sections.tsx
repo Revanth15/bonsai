@@ -8,6 +8,7 @@ import {
   ShareCloneEmblem,
   StudyDriveEmblem,
 } from "./card-emblems";
+import { WashiForestParallax } from "./bonsai-forest-parallax";
 import { McpShowcase } from "./mcp-showcase";
 import { BotanicalDivider, Reveal } from "./motion-primitives";
 
@@ -116,8 +117,11 @@ export function FeatureSections() {
       <BotanicalDivider kanji="学習" />
 
       {/* Core Differentiators Bento + Editorial Grid */}
-      <section className="mx-auto max-w-[1120px] px-5 py-20 sm:py-28">
-        <Reveal className="max-w-[640px]">
+      <section className="relative isolate overflow-hidden py-20 sm:py-28">
+        <WashiForestParallax />
+
+        <div className="relative z-10 mx-auto max-w-[1120px] px-5">
+          <Reveal className="max-w-[640px]">
           <p className="font-mono text-[12px] tracking-[0.14em] text-accent-text uppercase">
             Core study tools
           </p>
@@ -312,6 +316,7 @@ export function FeatureSections() {
               </button>
             </div>
           </Reveal>
+        </div>
         </div>
       </section>
 

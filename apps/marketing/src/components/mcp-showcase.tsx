@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, Copy, Loader2, Sparkles } from "lucide-react";
 import { APP_URLS } from "@/lib/constants";
+import { DarkBandForestParallax } from "./bonsai-forest-parallax";
 import { BONSAI_EASE, Reveal } from "./motion-primitives";
 
 const MCP_ENDPOINT = "https://app.mybonsai.space/mcp";
@@ -178,6 +179,40 @@ function FormattedReply({ text }: { text: string }) {
   );
 }
 
+function ScenarioContentSizer({ scenario }: { scenario: ChatScenario }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none invisible col-start-1 row-start-1 min-w-0 select-none space-y-4"
+    >
+      <div className="flex items-start gap-2.5 font-mono text-[13.5px] leading-relaxed">
+        <span>&gt;</span>
+        <p className="min-h-[44px] flex-1">{scenario.prompt}</p>
+      </div>
+
+      <div className="space-y-2 pt-1">
+        {scenario.tools.map((tool) => (
+          <div
+            key={tool.name}
+            className="rounded-xl border border-transparent px-3.5 py-2.5 font-mono text-[12px]"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="h-3.5 w-3.5 shrink-0" />
+              <span className="shrink-0">{tool.name}</span>
+              <span className="truncate">({tool.args})</span>
+            </div>
+            <div className="mt-1 pl-5.5 text-[11.5px]">→ {tool.result}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-transparent px-4 py-3 text-[13.5px] leading-relaxed">
+        <FormattedReply text={scenario.reply} />
+      </div>
+    </div>
+  );
+}
+
 function LoopingMcpChat() {
   const [scenarioIndex, setScenarioIndex] = useState(0);
   const [typedLen, setTypedLen] = useState(0);
@@ -245,17 +280,17 @@ function LoopingMcpChat() {
   const isTyping = typedLen < scenario.prompt.length;
 
   return (
-    <div className="flex min-h-[370px] flex-col justify-between rounded-2xl border border-white/12 bg-[#0a130e] p-5 shadow-[0_30px_70px_-24px_rgba(0,0,0,0.65)] sm:p-6">
-      <div className="space-y-4">
+    <div className="flex h-full min-w-0 flex-col justify-between rounded-2xl border border-white/12 bg-[#0a130e] p-5 shadow-[0_30px_70px_-24px_rgba(0,0,0,0.65)] sm:p-6">
+      <div className="flex min-w-0 flex-1 flex-col">
         {/* Top live status bar */}
-        <div className="flex items-center justify-between border-b border-white/8 pb-3 text-[12px]">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2 border-b border-white/8 pb-3 text-[12px]">
+          <div className="flex min-w-0 items-center gap-2">
             <ClientGlyph id={scenario.clientId} size="xs" />
-            <span className="font-mono text-white/80">
+            <span className="truncate font-mono text-white/80">
               {scenario.client} · Connected to Bonsai
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             {SCENARIOS.map((s, i) => (
               <button
                 key={s.id}
@@ -272,78 +307,91 @@ function LoopingMcpChat() {
           </div>
         </div>
 
-        {/* User prompt line (like the `> |` terminal/chat prompt) */}
-        <div className="flex items-start gap-2.5 font-mono text-[13.5px] leading-relaxed text-white/95">
-          <span className="select-none text-[#8fd4b0]">&gt;</span>
-          <p className="min-h-[44px] flex-1">
-            {scenario.prompt.slice(0, typedLen)}
-            {isTyping ? (
-              <span className="ml-0.5 inline-block h-[15px] w-[7px] translate-y-[2px] animate-pulse bg-[#8fd4b0]" />
-            ) : null}
-          </p>
-        </div>
+        {/* Fixed-size body: invisible fully-expanded sizers lock height across all scenarios & stages */}
+        <div className="mt-4 grid min-w-0 flex-1">
+          {SCENARIOS.map((s) => (
+            <ScenarioContentSizer key={s.id} scenario={s} />
+          ))}
 
-        {/* Live MCP tool calls */}
-        <div className="space-y-2 pt-1">
-          <AnimatePresence initial={false}>
-            {scenario.tools.map((tool, idx) => {
-              const visible = toolStage >= idx + 1;
-              const done = toolStage > idx + 1;
-              if (!visible) return null;
-              return (
+          <div className="col-start-1 row-start-1 min-w-0 space-y-4">
+            {/* User prompt line (like the `> |` terminal/chat prompt) */}
+            <div className="flex items-start gap-2.5 font-mono text-[13.5px] leading-relaxed text-white/95">
+              <span className="select-none text-[#8fd4b0]">&gt;</span>
+              <p className="min-h-[44px] flex-1">
+                {scenario.prompt.slice(0, typedLen)}
+                {isTyping ? (
+                  <span className="ml-0.5 inline-block h-[15px] w-[7px] translate-y-[2px] animate-pulse bg-[#8fd4b0]" />
+                ) : null}
+              </p>
+            </div>
+
+            {/* Live MCP tool calls */}
+            <div className="space-y-2 pt-1">
+              <AnimatePresence initial={false}>
+                {scenario.tools.map((tool, idx) => {
+                  const visible = toolStage >= idx + 1;
+                  const done = toolStage > idx + 1;
+                  if (!visible) return null;
+                  return (
+                    <motion.div
+                      key={`${scenario.id}-${tool.name}`}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.3, ease: BONSAI_EASE }}
+                      className="rounded-xl border border-white/8 bg-white/[0.03] px-3.5 py-2.5 font-mono text-[12px]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        {done ? (
+                          <Check className="h-3.5 w-3.5 shrink-0 text-[#5cd49b]" />
+                        ) : (
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#8fd4b0]" />
+                        )}
+                        <span className="shrink-0 text-[#8fd4b0]">
+                          {tool.name}
+                        </span>
+                        <span className="truncate text-white/45">
+                          ({tool.args})
+                        </span>
+                      </div>
+                      {done ? (
+                        <div className="mt-1 pl-5.5 text-[11.5px] text-white/65">
+                          → {tool.result}
+                        </div>
+                      ) : null}
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+
+            {/* Assistant reply */}
+            <AnimatePresence>
+              {showReply ? (
                 <motion.div
-                  key={`${scenario.id}-${tool.name}`}
+                  key={`${scenario.id}-reply`}
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.3, ease: BONSAI_EASE }}
-                  className="rounded-xl border border-white/8 bg-white/[0.03] px-3.5 py-2.5 font-mono text-[12px]"
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.35, ease: BONSAI_EASE }}
+                  className="rounded-xl border border-[#8fd4b0]/25 bg-[#8fd4b0]/[0.07] px-4 py-3 text-[13.5px] leading-relaxed text-white/85"
                 >
-                  <div className="flex items-center gap-2">
-                    {done ? (
-                      <Check className="h-3.5 w-3.5 shrink-0 text-[#5cd49b]" />
-                    ) : (
-                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#8fd4b0]" />
-                    )}
-                    <span className="text-[#8fd4b0]">{tool.name}</span>
-                    <span className="truncate text-white/45">({tool.args})</span>
-                  </div>
-                  {done ? (
-                    <div className="mt-1 pl-5.5 text-[11.5px] text-white/65">
-                      → {tool.result}
-                    </div>
-                  ) : null}
+                  <FormattedReply text={scenario.reply} />
                 </motion.div>
-              );
-            })}
-          </AnimatePresence>
+              ) : null}
+            </AnimatePresence>
+          </div>
         </div>
-
-        {/* Assistant reply */}
-        <AnimatePresence>
-          {showReply ? (
-            <motion.div
-              key={`${scenario.id}-reply`}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.35, ease: BONSAI_EASE }}
-              className="rounded-xl border border-[#8fd4b0]/25 bg-[#8fd4b0]/[0.07] px-4 py-3 text-[13.5px] leading-relaxed text-white/85"
-            >
-              <FormattedReply text={scenario.reply} />
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
       </div>
 
       {/* Subtle footer hint */}
-      <div className="mt-4 flex items-center justify-between pt-2 text-[11.5px] text-white/45">
+      <div className="mt-4 flex min-h-7 items-center justify-between pt-2 text-[11.5px] text-white/45">
         <span className="font-mono">Live example</span>
         {showReply ? (
           <span className="rounded-full bg-[#5cd49b]/15 px-2.5 py-0.5 font-mono text-[11px] text-[#8fd4b0]">
             ✓ {scenario.badge}
           </span>
         ) : (
-          <span className="font-mono">Checking your notes…</span>
+          <span className="py-0.5 font-mono">Checking your notes…</span>
         )}
       </div>
     </div>
@@ -373,14 +421,7 @@ export function McpShowcase() {
       id="mcp"
       className="forest-band relative overflow-hidden py-24 sm:py-32"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-28"
-        style={{
-          background:
-            "radial-gradient(50% 55% at 85% 15%, rgba(92, 212, 155, 0.2), transparent 70%)",
-        }}
-      />
+      <DarkBandForestParallax variant="mcp" />
 
       <div className="relative z-10 mx-auto max-w-[1120px] px-5">
         {/* Part 1: Or let your AI tutor run it. */}
@@ -399,16 +440,16 @@ export function McpShowcase() {
           </p>
         </Reveal>
 
-        <div className="mt-10 grid grid-cols-1 items-stretch gap-5 lg:grid-cols-[1.35fr_0.9fr]">
+        <div className="mt-10 grid grid-cols-1 items-stretch gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.9fr)]">
           {/* Animated looping AI chat + tool-calling card */}
-          <Reveal delay={0.05}>
+          <Reveal delay={0.05} className="h-full min-w-0">
             <LoopingMcpChat />
           </Reveal>
 
           {/* Right card: Add it in one click */}
           <Reveal
             delay={0.1}
-            className="flex flex-col justify-between rounded-2xl border border-white/12 bg-white/[0.03] p-6"
+            className="flex min-w-0 flex-col justify-between rounded-2xl border border-white/12 bg-white/[0.03] p-6"
           >
             <div>
               <h3 className="editorial-sans text-[21px] text-white">

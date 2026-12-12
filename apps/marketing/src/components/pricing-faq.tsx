@@ -11,6 +11,7 @@ import {
   FREE_HIGHLIGHTS,
   type BillingCycleId,
 } from "@/lib/constants";
+import { WashiForestParallax } from "./bonsai-forest-parallax";
 import { BONSAI_EASE, BotanicalDivider, Reveal } from "./motion-primitives";
 
 const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
@@ -73,9 +74,12 @@ export function PricingAndFaq() {
       {/* Pricing Section (BON-17) */}
       <section
         id="pricing"
-        className="mx-auto max-w-[1020px] px-5 py-24 sm:py-32"
+        className="relative isolate overflow-hidden py-24 sm:py-32"
       >
-        <Reveal className="text-center">
+        <WashiForestParallax />
+
+        <div className="relative z-10 mx-auto max-w-[1020px] px-5">
+          <Reveal className="text-center">
           <p className="font-mono text-[12px] tracking-[0.14em] text-accent-text uppercase">
             Simple, honest pricing
           </p>
@@ -303,6 +307,7 @@ export function PricingAndFaq() {
             </p>
           </div>
         </Reveal>
+        </div>
       </section>
 
       <BotanicalDivider kanji="質問" />

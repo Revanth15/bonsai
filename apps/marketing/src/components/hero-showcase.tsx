@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { APP_URLS } from "@/lib/constants";
+import { HeroForestParallax } from "./bonsai-forest-parallax";
 import { BONSAI_EASE, ThemeToggle } from "./motion-primitives";
 
 type ClipId = "split" | "quiz" | "flashcards";
@@ -58,6 +59,7 @@ export function HeroShowcase() {
   const [missingClips, setMissingClips] = useState<Record<string, boolean>>({});
   const [paused, setPaused] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const heroBandRef = useRef<HTMLDivElement>(null);
 
   const activeClip =
     SHOWCASE_CLIPS.find((c) => c.id === activeId) ?? SHOWCASE_CLIPS[0];
@@ -89,25 +91,12 @@ export function HeroShowcase() {
   return (
     <section className="relative overflow-x-clip">
       {/* Dark Forest Top Band */}
-      <div className="forest-band relative pb-40 sm:pb-52 md:pb-60">
-        {/* Bespoke sumi-e pine branch artwork floating into upper right */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 overflow-hidden"
-        >
-          <img
-            src="/images/bonsai-branch-dark.jpg"
-            alt=""
-            className="animate-leaf-sway absolute -top-6 right-0 h-[440px] w-auto max-w-none object-cover opacity-55 mix-blend-lighten sm:h-[560px] md:h-[640px]"
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                "radial-gradient(60% 55% at 22% 18%, rgba(46, 160, 106, 0.13), transparent 70%), linear-gradient(180deg, rgba(18, 32, 25, 0.15) 0%, rgba(18, 32, 25, 0.65) 75%, rgba(18, 32, 25, 1) 100%)",
-            }}
-          />
-        </div>
+      <div
+        ref={heroBandRef}
+        className="forest-band relative pb-40 sm:pb-52 md:pb-60"
+      >
+        {/* Multi-layer parallax yose-ue bonsai forest (far horizon -> mist -> twin grove -> foreground canopy) */}
+        <HeroForestParallax containerRef={heroBandRef} />
 
         {/* Navigation */}
         <header className="relative z-10 mx-auto flex max-w-[1120px] items-center justify-between gap-4 px-5 py-5">
@@ -344,10 +333,10 @@ export function HeroShowcase() {
                 ) : (
                   <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-[#0f1713] px-6 text-center text-white">
                     <img
-                      src="/images/bonsai-branch-dark.jpg"
+                      src="/images/bonsai-forest-mist.jpg"
                       alt=""
                       aria-hidden="true"
-                      className="pointer-events-none absolute top-0 right-0 h-full w-auto opacity-30 mix-blend-lighten"
+                      className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right-bottom opacity-45 mix-blend-lighten"
                     />
                     <div className="relative z-10 flex max-w-[420px] flex-col items-center">
                       <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-white/15 bg-white/[0.06] text-[#8fd4b0]">
