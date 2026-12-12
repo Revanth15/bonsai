@@ -592,11 +592,11 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
       animations.push(
         browseToolbarRef.current.animate(
           [
-            { opacity: 0, transform: "translate3d(0, -10px, 0)" },
+            { opacity: 0, transform: "translate3d(0, -6px, 0)" },
             { opacity: 1, transform: "translate3d(0, 0, 0)" },
           ],
           {
-            duration: 280,
+            duration: 180,
             easing: "cubic-bezier(0.22, 1, 0.36, 1)",
             fill: "both",
           },
@@ -614,24 +614,16 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
       const targetRect = el.getBoundingClientRect();
       const stackYOffset = idx === 0 ? 0 : idx <= 5 ? -10 * idx : -54;
       const stackScale =
-        idx === 0 ? 0.96 : Math.max(0.74, 1 - idx * 0.05);
+        idx === 0 ? 0.96 : Math.max(0.76, 1 - idx * 0.045);
       const startOpacity =
-        idx === 0 ? 1 : idx <= 5 ? Math.max(0.26, 0.95 - (idx - 1) * 0.17) : 0;
+        idx === 0 ? 1 : idx <= 5 ? Math.max(0.3, 0.95 - (idx - 1) * 0.16) : 0;
 
       const dx =
         originRect.left +
         originRect.width / 2 -
         (targetRect.left + targetRect.width / 2);
       const dy =
-        originRect.top + stackYOffset + Math.min(24, idx * 4) - targetRect.top;
-
-      const dir = idx === 0 ? -1 : idx % 2 === 1 ? 1 : -1;
-      const fanSpreadX =
-        idx === 0 ? -8 : dir * Math.min(26, 12 + idx * 3.5);
-      const fanRotate =
-        idx === 0 ? -1.2 : dir * Math.min(4.2, 1.8 + idx * 0.5);
-      const midX = dx * 0.42 + fanSpreadX;
-      const midY = dy * 0.45 - 6;
+        originRect.top + stackYOffset + Math.min(20, idx * 3) - targetRect.top;
 
       el.style.position = "relative";
       el.style.zIndex = String(MAX_FAN_CARDS - idx);
@@ -647,27 +639,19 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
       const anim = el.animate(
         [
           {
-            transform: `translate3d(${dx}px, ${dy}px, 0) scale(${stackScale}) rotate(0deg)`,
+            transform: `translate3d(${dx}px, ${dy}px, 0) scale(${stackScale})`,
             borderRadius: "24px",
             opacity: startOpacity,
-            offset: 0,
           },
           {
-            transform: `translate3d(${midX}px, ${midY}px, 0) scale(0.985) rotate(${fanRotate}deg)`,
-            borderRadius: "18px",
-            opacity: 1,
-            offset: 0.34,
-          },
-          {
-            transform: "translate3d(0, 0, 0) scale(1) rotate(0deg)",
+            transform: "translate3d(0, 0, 0) scale(1)",
             borderRadius: "12px",
             opacity: 1,
-            offset: 1,
           },
         ],
         {
-          duration: 500 + Math.min(idx, 5) * 32,
-          delay: idx * 34,
+          duration: 240 + Math.min(idx, 5) * 16,
+          delay: idx * 18,
           easing: "cubic-bezier(0.22, 1, 0.36, 1)",
           fill: "both",
         },
@@ -700,6 +684,13 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
     gatherFromRectsRef.current = null;
 
     const animations: Animation[] = [];
+    const enterWrapper = studyStackRef.current.querySelector<HTMLElement>(
+      ".flashcard-stack-enter",
+    );
+    if (enterWrapper) {
+      enterWrapper.style.animation = "none";
+    }
+
     const activeCardEl = studyStackRef.current.querySelector<HTMLElement>(
       '[data-testid="flashcard-drag-shell"]',
     );
@@ -715,16 +706,16 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
         activeCardEl.animate(
           [
             {
-              transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.96) rotate(-1.2deg)`,
-              opacity: 0.9,
+              transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.97)`,
+              opacity: 0.92,
             },
             {
-              transform: "translate3d(0, 0, 0) scale(1) rotate(0deg)",
+              transform: "translate3d(0, 0, 0) scale(1)",
               opacity: 1,
             },
           ],
           {
-            duration: 420,
+            duration: 230,
             easing: "cubic-bezier(0.22, 1, 0.36, 1)",
           },
         ),
@@ -749,13 +740,12 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
       const finalTransform =
         computed.transform === "none" ? "translate3d(0, 0, 0)" : computed.transform;
       const finalOpacity = Number.parseFloat(computed.opacity) || 1;
-      const dir = i % 2 === 0 ? 1 : -1;
 
       animations.push(
         layerEl.animate(
           [
             {
-              transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.92) rotate(${dir * 2.2}deg)`,
+              transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.94)`,
               opacity: Math.min(0.85, finalOpacity),
             },
             {
@@ -764,8 +754,8 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
             },
           ],
           {
-            duration: 400 + i * 28,
-            delay: i * 22,
+            duration: 220 + i * 16,
+            delay: i * 12,
             easing: "cubic-bezier(0.22, 1, 0.36, 1)",
           },
         ),
@@ -774,6 +764,9 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
 
     return () => {
       for (const anim of animations) anim.cancel();
+      if (enterWrapper) {
+        enterWrapper.style.animation = "";
+      }
     };
   }, [activeTab]);
 
