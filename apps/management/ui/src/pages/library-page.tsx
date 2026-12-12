@@ -72,6 +72,11 @@ const DueReviewSession = lazyWithRetry(() =>
     default: m.DueReviewSession,
   })),
 );
+const ImportExamPlanDialog = lazyWithRetry(() =>
+  import("@/components/import-exam-plan-dialog").then((m) => ({
+    default: m.ImportExamPlanDialog,
+  })),
+);
 
 let quizPlayerPreloaded = false;
 function preloadQuizPlayerChunk() {
@@ -108,6 +113,7 @@ import {
   confirmBillingCheckout,
   createDeck,
   createDocument,
+  createExam,
   createFolder,
   createQuiz,
   deleteDocument,
@@ -136,6 +142,11 @@ import {
   extractDroppedFiles,
   type DroppedFileEntry,
 } from "@/lib/folder-tree";
+import {
+  buildExamRubricNotes,
+  buildExamScheduleHtml,
+  type ImportedExamPlan,
+} from "@/lib/exam-plan-import";
 import type { AppRoute, StudyDaysWindow } from "@/lib/router";
 import {
   DEFAULT_SETTINGS_SECTION,
@@ -2498,6 +2509,79 @@ export function LibraryPage({
     [queryClient, route.kind, onNavigate],
   );
 
+  const importExamPlanMutation = useMutation({
+    mutationFn: async (payload: {
+      mode: "new" | "existing";
+      spaceName: string;
+      existingSpaceId: string;
+      createScheduleDoc: boolean;
+      imported: ImportedExamPlan;
+    }) => {
+      let targetSpaceId = payload.existingSpaceId;
+      let targetSpaceName =
+        spaces.find((s) => s.id === targetSpaceId)?.name ?? payload.spaceName;
+
+      if (payload.mode === "new") {
+        const createdSpace = await createFolder({
+          name: payload.spaceName,
+          icon: "book",
+        });
+        targetSpaceId = createdSpace.id;
+        targetSpaceName = createdSpace.name;
+      }
+
+      const rubricNotes = buildExamRubricNotes(payload.imported);
+      await createExam({
+        spaceId: targetSpaceId,
+        title: payload.imported.params.examTitle,
+        examDate: payload.imported.params.examDate,
+        status: "upcoming",
+        rubricNotes,
+        topics: payload.imported.topics.map((topic) => ({
+          title: topic.title,
+          description:
+            topic.reviewDates.length > 0
+              ? `First study ${topic.learnDate} · Reviews: ${topic.reviewDates.join(", ")}`
+              : `First study ${topic.learnDate}`,
+        })),
+      });
+
+      if (payload.createScheduleDoc) {
+        const slug = payload.imported.params.examTitle
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+        await createDocument({
+          title: `${payload.imported.params.examTitle} — Spaced-Repetition Schedule`,
+          filename: `${slug || "exam-plan"}-schedule.html`,
+          html: buildExamScheduleHtml(payload.imported),
+          folderId: targetSpaceId,
+        });
+      }
+
+      return { targetSpaceId, targetSpaceName };
+    },
+    onSuccess: async ({ targetSpaceId, targetSpaceName }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: documentKeys.folders() }),
+        queryClient.invalidateQueries({
+          queryKey: documentKeys.exams(targetSpaceId),
+        }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.exams() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.lists() }),
+      ]);
+      toast.success(`Loaded exam schedule into "${targetSpaceName}"`);
+      onNavigate({ kind: "drive", spaceId: targetSpaceId }, { replace: true });
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Failed to load exam schedule into Space.",
+      );
+    },
+  });
+
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
   const handleGoHome = useCallback(() => {
@@ -3242,6 +3326,18 @@ export function LibraryPage({
               );
             }}
             onOpenUpgrade={handleOpenUpgrade}
+          />
+        </Suspense>
+      ) : null}
+      {route.kind === "importExamPlan" ? (
+        <Suspense fallback={null}>
+          <ImportExamPlanDialog
+            open
+            plan={route.plan}
+            spaces={spaces}
+            isPending={importExamPlanMutation.isPending}
+            onCancel={() => onNavigate({ kind: "home" }, { replace: true })}
+            onConfirm={(payload) => importExamPlanMutation.mutate(payload)}
           />
         </Suspense>
       ) : null}

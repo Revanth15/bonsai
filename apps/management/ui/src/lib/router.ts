@@ -4,11 +4,17 @@ import {
   isSettingsSectionId,
   type SettingsSectionId,
 } from "@/lib/sidebar-config";
+import {
+  parseExamPlanSearchParams,
+  serializeExamPlanSearchParams,
+  type ExamPlanImportParams,
+} from "@/lib/exam-plan-import";
 
 export type StudyDaysWindow = 7 | 30 | 90;
 
 export type AppRoute =
   | { kind: "home" }
+  | { kind: "importExamPlan"; plan: ExamPlanImportParams }
   | { kind: "drive"; spaceId: string; folderId?: string }
   | { kind: "review"; subject?: string }
   | {
@@ -59,6 +65,13 @@ function parseStudyDays(raw: string | null): StudyDaysWindow {
 export function parseAppRoute(pathname: string, search: string): AppRoute {
   const normalized =
     pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+
+  if (normalized === "/import/exam-plan") {
+    return {
+      kind: "importExamPlan",
+      plan: parseExamPlanSearchParams(search),
+    };
+  }
 
   const spaceFolderMatch = /^\/spaces\/([^/]+)\/folders\/([^/]+)$/.exec(
     normalized,
@@ -168,6 +181,10 @@ export function buildAppUrl(route: AppRoute): string {
   switch (route.kind) {
     case "home":
       return "/";
+    case "importExamPlan": {
+      const qs = serializeExamPlanSearchParams(route.plan);
+      return qs ? `/import/exam-plan?${qs}` : "/import/exam-plan";
+    }
     case "drive":
       return route.folderId && route.folderId !== route.spaceId
         ? `/spaces/${encodeURIComponent(route.spaceId)}/folders/${encodeURIComponent(route.folderId)}`
@@ -220,6 +237,12 @@ export function buildAppUrl(route: AppRoute): string {
 export function routesEqual(a: AppRoute, b: AppRoute): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "home") return true;
+  if (a.kind === "importExamPlan" && b.kind === "importExamPlan") {
+    return (
+      serializeExamPlanSearchParams(a.plan) ===
+      serializeExamPlanSearchParams(b.plan)
+    );
+  }
   if (a.kind === "drive" && b.kind === "drive") {
     return (
       a.spaceId === b.spaceId &&

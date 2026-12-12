@@ -190,7 +190,10 @@ function App() {
     (sessionQuery.isPending && isAuthRoute)
   ) {
     const initialMode =
-      window.location.pathname === "/signup" ? "signup" : "signin";
+      window.location.pathname === "/signup" ||
+      window.location.pathname === "/import/exam-plan"
+        ? "signup"
+        : "signin";
     return (
       <Suspense fallback={null}>
         <AuthScreen
