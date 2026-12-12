@@ -2,29 +2,14 @@
 
 import { ArrowRight } from "lucide-react";
 import { APP_URLS } from "@/lib/constants";
+import { DarkBandForestParallax } from "./bonsai-forest-parallax";
 import { Reveal } from "./motion-primitives";
 
 export function FooterCta() {
   return (
     <section className="forest-band relative overflow-hidden pt-24 pb-12 sm:pt-32">
-      {/* Subtle dark botanical branch echo */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 overflow-hidden"
-      >
-        <img
-          src="/images/bonsai-branch-dark.jpg"
-          alt=""
-          className="absolute -top-10 right-0 h-[420px] w-auto max-w-none object-cover opacity-35 mix-blend-lighten"
-        />
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              "linear-gradient(180deg, rgba(18, 32, 25, 0.3) 0%, rgba(18, 32, 25, 0.92) 85%, rgba(11, 21, 16, 1) 100%)",
-          }}
-        />
-      </div>
+      {/* Multi-layer parallax misty bonsai forest backdrop */}
+      <DarkBandForestParallax variant="footer" />
 
       <div className="relative z-10 mx-auto max-w-[920px] px-5 text-center">
         <Reveal>
@@ -65,41 +50,6 @@ export function FooterCta() {
           </div>
         </Reveal>
 
-        {/* 3-step OpenBoard-inspired onboarding strip */}
-        <Reveal delay={0.1}>
-          <ol className="mx-auto mt-16 grid max-w-[780px] grid-cols-1 gap-6 border-t border-white/12 pt-10 text-left sm:grid-cols-3">
-            {[
-              {
-                step: "1",
-                title: "Add your notes",
-                desc: "Drop in lecture PDFs, handwritten work photos, or study guides.",
-              },
-              {
-                step: "2",
-                title: "Connect your AI",
-                desc: "Link Claude or ChatGPT once so it can study directly from your notes.",
-              },
-              {
-                step: "3",
-                title: "Practice & remember",
-                desc: "Take timed exams, review daily flashcards, and share decks with friends.",
-              },
-            ].map((item) => (
-              <li key={item.step} className="flex flex-col gap-1.5">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/20 font-mono text-[11.5px] text-[#8fd4b0]">
-                  {item.step}
-                </span>
-                <strong className="mt-1 text-[14.5px] font-semibold text-white">
-                  {item.title}
-                </strong>
-                <p className="text-[13.5px] leading-relaxed text-white/65">
-                  {item.desc}
-                </p>
-              </li>
-            ))}
-          </ol>
-        </Reveal>
-
         {/* Legal Footer (BON-18) */}
         <footer className="mt-16 flex flex-col items-center justify-between gap-4 border-t border-white/12 pt-8 text-[13px] text-white/60 sm:flex-row">
           <div className="flex items-center gap-2">
@@ -110,13 +60,16 @@ export function FooterCta() {
               height={18}
               className="rounded bg-[#f6f3ec] p-0.5"
             />
-            <span>Bonsai · mybonsai.space</span>
+            <span>Bonsai</span>
           </div>
 
           <nav
             aria-label="Footer"
             className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2"
           >
+            <a href="/tools" className="transition-colors hover:text-white">
+              Tools
+            </a>
             <a href="/vs-anki" className="transition-colors hover:text-white">
               vs Anki
             </a>
@@ -173,12 +126,6 @@ export function FooterCta() {
               className="transition-colors hover:text-white"
             >
               Support
-            </a>
-            <a
-              href={APP_URLS.login}
-              className="font-medium text-white/85 transition-colors hover:text-white"
-            >
-              Sign In
             </a>
           </nav>
         </footer>
