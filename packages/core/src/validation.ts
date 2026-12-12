@@ -151,7 +151,7 @@ export function validateTags(value: unknown): string[] {
         "Each tag must be a valid string without control characters.",
       );
     }
-    const trimmed = raw.trim();
+    const trimmed = raw.trim().replace(/^#+/, "").trim();
     if (!trimmed) continue;
     if (trimmed.length > MAX_TAG_LENGTH) {
       throw new ApiError(

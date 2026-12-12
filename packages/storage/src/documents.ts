@@ -90,7 +90,14 @@ export interface ListDocumentsQuery {
   folderId?: string | "root";
   includeSubfolders?: boolean;
   subject?: string;
+  tags?: string[];
   cursor?: { date: string; id: string };
+}
+
+export interface DocumentTagRow {
+  kind: DocumentKind;
+  tags_json: string;
+  updated_at: string;
 }
 
 export const metadataColumns =
@@ -342,6 +349,7 @@ export async function listDocuments(
     folderId,
     includeSubfolders = false,
     subject,
+    tags,
     cursor,
   } = query;
   const trimmedSearch = search.trim();
@@ -399,6 +407,15 @@ export async function listDocuments(
   if (subject) {
     conditions.push("lower(COALESCE(d.subject, '')) = lower(?)");
     bindings.push(subject);
+  }
+
+  if (tags && tags.length > 0) {
+    for (const tag of tags) {
+      conditions.push(
+        "EXISTS (SELECT 1 FROM json_each(COALESCE(d.tags_json, '[]')) WHERE lower(json_each.value) = lower(?))",
+      );
+      bindings.push(tag);
+    }
   }
 
   if (cursor) {
@@ -491,6 +508,20 @@ export async function searchDocumentContent(
       .prepare(sql)
       .bind(...bindings, limit)
       .all<ContentSearchMatchRow>()
+  ).results;
+}
+
+export async function listWorkspaceDocumentTags(
+  db: D1Queryable,
+  workspaceId: string,
+): Promise<DocumentTagRow[]> {
+  return (
+    await db
+      .prepare(
+        "SELECT kind, tags_json, updated_at FROM documents WHERE workspace_id = ? AND tags_json IS NOT NULL AND tags_json != '[]'",
+      )
+      .bind(workspaceId)
+      .all<DocumentTagRow>()
   ).results;
 }
 

@@ -40,7 +40,9 @@ import {
   type WorkspaceEntitlementsSummary,
   type WorkspaceFeatureUsageSummary,
 } from "../../../../../../packages/contracts/src/index";
+import { HashtagChip } from "@/components/hashtag";
 import { Button } from "@/components/ui/button";
+import { DifficultyGauge } from "@/components/quiz/difficulty-gauge";
 import { RichMarkdown } from "@/components/quiz/rich-content";
 import {
   ApiClientError,
@@ -1206,20 +1208,13 @@ export function StudyInsights({
               {availableTags.map(({ tag }) => {
                 const isSelected = selectedTagSet.has(tag.toLowerCase());
                 return (
-                  <button
+                  <HashtagChip
                     key={tag}
-                    type="button"
-                    aria-pressed={isSelected}
+                    tag={tag}
+                    active={isSelected}
+                    size="sm"
                     onClick={() => toggleTag(tag)}
-                    className={cn(
-                      "shrink-0 cursor-pointer rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors",
-                      isSelected
-                        ? "border-primary-border bg-primary-soft text-primary-text"
-                        : "border-border bg-background text-secondary hover:border-border-hover hover:text-foreground",
-                    )}
-                  >
-                    #{tag}
-                  </button>
+                  />
                 );
               })}
             </div>
@@ -1898,9 +1893,7 @@ function MissedReviewCard({
           {m.difficulty ? (
             <>
               <span className="text-muted-foreground/50">·</span>
-              <span className="text-muted-foreground capitalize">
-                {m.difficulty}
-              </span>
+              <DifficultyGauge difficulty={m.difficulty} size="sm" />
             </>
           ) : null}
         </div>

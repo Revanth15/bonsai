@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { DocumentKind } from "../../../../../packages/contracts/src/index";
 import {
   DEFAULT_SETTINGS_SECTION,
   isSettingsSectionId,
@@ -16,6 +17,13 @@ export type AppRoute =
   | { kind: "home" }
   | { kind: "importExamPlan"; plan: ExamPlanImportParams }
   | { kind: "drive"; spaceId: string; folderId?: string }
+  | {
+      kind: "tags";
+      tags?: string[];
+      query?: string;
+      kindFilter?: DocumentKind;
+      spaceId?: string;
+    }
   | { kind: "review"; subject?: string }
   | {
       kind: "study";
@@ -89,6 +97,40 @@ export function parseAppRoute(pathname: string, search: string): AppRoute {
     return {
       kind: "drive",
       spaceId: safeDecode(spaceMatch[1]),
+    };
+  }
+
+  if (normalized === "/tags") {
+    const params = new URLSearchParams(search);
+    const seen = new Set<string>();
+    const rawTags: string[] = [];
+    for (const part of params
+      .getAll("tag")
+      .flatMap((value) => value.split(","))) {
+      const cleaned = part.trim().replace(/^#+/, "").trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        rawTags.push(cleaned);
+      }
+    }
+    const rawQuery = params.get("q")?.trim();
+    const rawKind = params.get("kind")?.trim();
+    const kindFilter: DocumentKind | undefined =
+      rawKind === "html" ||
+      rawKind === "quiz" ||
+      rawKind === "file" ||
+      rawKind === "deck"
+        ? rawKind
+        : undefined;
+    const rawSpaceId = params.get("space")?.trim();
+    return {
+      kind: "tags",
+      ...(rawTags.length > 0 ? { tags: rawTags } : {}),
+      ...(rawQuery ? { query: rawQuery } : {}),
+      ...(kindFilter ? { kindFilter } : {}),
+      ...(rawSpaceId ? { spaceId: rawSpaceId } : {}),
     };
   }
 
@@ -189,6 +231,23 @@ export function buildAppUrl(route: AppRoute): string {
       return route.folderId && route.folderId !== route.spaceId
         ? `/spaces/${encodeURIComponent(route.spaceId)}/folders/${encodeURIComponent(route.folderId)}`
         : `/spaces/${encodeURIComponent(route.spaceId)}`;
+    case "tags": {
+      const params = new URLSearchParams();
+      if (route.tags && route.tags.length > 0) {
+        params.set("tag", route.tags.join(","));
+      }
+      if (route.query?.trim()) {
+        params.set("q", route.query.trim());
+      }
+      if (route.kindFilter) {
+        params.set("kind", route.kindFilter);
+      }
+      if (route.spaceId) {
+        params.set("space", route.spaceId);
+      }
+      const qs = params.toString();
+      return qs ? `/tags?${qs}` : "/tags";
+    }
     case "review":
       return route.subject
         ? `/review?subject=${encodeURIComponent(route.subject)}`
@@ -247,6 +306,19 @@ export function routesEqual(a: AppRoute, b: AppRoute): boolean {
     return (
       a.spaceId === b.spaceId &&
       (a.folderId ?? undefined) === (b.folderId ?? undefined)
+    );
+  }
+  if (a.kind === "tags" && b.kind === "tags") {
+    const aTags = a.tags ?? [];
+    const bTags = b.tags ?? [];
+    const tagsEqual =
+      aTags.length === bTags.length &&
+      aTags.every((tag, idx) => tag === bTags[idx]);
+    return (
+      tagsEqual &&
+      (a.query ?? undefined) === (b.query ?? undefined) &&
+      (a.kindFilter ?? undefined) === (b.kindFilter ?? undefined) &&
+      (a.spaceId ?? undefined) === (b.spaceId ?? undefined)
     );
   }
   if (a.kind === "review" && b.kind === "review") {

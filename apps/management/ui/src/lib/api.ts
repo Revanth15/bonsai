@@ -56,6 +56,7 @@ import {
   type ViewerTokenResponse,
   type WorkspaceMembershipSummary,
   type WorkspaceSummary,
+  type WorkspaceTagList,
 } from "../../../../../packages/contracts/src/index";
 
 export class ApiClientError extends Error {
@@ -149,6 +150,23 @@ export const documentKeys = {
   apiKeys: () => ["api-keys"] as const,
   oauthTokens: () => ["oauth-tokens"] as const,
   folders: () => ["folders"] as const,
+  tags: () => ["tags"] as const,
+  tagSearches: () => [...documentKeys.all, "tag-search"] as const,
+  tagSearch: (params: {
+    tags?: string[];
+    search?: string;
+    kind?: DocumentKind;
+    folderId?: string | null;
+  }) =>
+    [
+      ...documentKeys.tagSearches(),
+      params.tags && params.tags.length > 0
+        ? [...params.tags].map((t) => t.toLowerCase()).sort().join(",")
+        : "all",
+      params.search?.trim() ?? "",
+      params.kind ?? "all",
+      params.folderId ?? "all",
+    ] as const,
   exams: (spaceId?: string) =>
     spaceId ? (["exams", spaceId] as const) : (["exams"] as const),
   examDetail: (examId: string) => ["exams", "detail", examId] as const,
@@ -441,7 +459,12 @@ export function listDocuments(
   cursor?: string | null,
   signal?: AbortSignal,
   folderId?: string | null,
-  options?: { includeSubfolders?: boolean; kind?: DocumentKind; limit?: number },
+  options?: {
+    includeSubfolders?: boolean;
+    kind?: DocumentKind;
+    limit?: number;
+    tags?: string[];
+  },
 ): Promise<DocumentList> {
   const params = new URLSearchParams({
     limit: String(options?.limit ?? 25),
@@ -451,7 +474,16 @@ export function listDocuments(
   if (folderId) params.set("folderId", folderId);
   if (options?.includeSubfolders) params.set("includeSubfolders", "true");
   if (options?.kind) params.set("kind", options.kind);
+  if (options?.tags && options.tags.length > 0) {
+    params.set("tag", options.tags.join(","));
+  }
   return apiFetch<DocumentList>(`/v1/documents?${params}`, { signal });
+}
+
+export function listWorkspaceTags(
+  signal?: AbortSignal,
+): Promise<WorkspaceTagList> {
+  return apiFetch<WorkspaceTagList>("/v1/tags", { signal });
 }
 
 export function uploadFile(input: {

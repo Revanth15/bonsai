@@ -913,6 +913,7 @@ async function route(
     (method === "GET" &&
       (path === "/v1/documents" ||
         path === "/v1/folders" ||
+        path === "/v1/tags" ||
         path === "/v1/decks/due" ||
         path === "/v1/attempts" ||
         path === "/v1/exams" ||
@@ -1455,6 +1456,11 @@ async function route(
           "limit must be 1–100; search must be at most 200 characters.",
         );
       }
+      const rawTags = url.searchParams
+        .getAll("tag")
+        .flatMap((value) => value.split(","))
+        .map((value) => value.trim().replace(/^#+/, "").trim())
+        .filter(Boolean);
       const list = await core.listDocuments(coreCtx, {
         limit: Number(rawLimit),
         search: url.searchParams.get("search") ?? "",
@@ -1465,10 +1471,18 @@ async function route(
           url.searchParams.get("includeSubfolders") === "true" ||
           url.searchParams.get("includeSubfolders") === "1",
         subject: url.searchParams.get("subject"),
+        tags: rawTags.length > 0 ? rawTags : null,
       });
       return json(list);
     }
     return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
+  }
+
+  if (path === "/v1/tags") {
+    if (method === "GET") {
+      return json(await core.listWorkspaceTags(coreCtx));
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET" } });
   }
 
   const cloneDocMatch = /^\/v1\/documents\/([^/]+)\/clone$/.exec(path);

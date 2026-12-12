@@ -50,6 +50,7 @@ import type {
   WorkspaceEntitlementsSummary,
   WorkspaceFeatureUsageSummary,
 } from "../../../../../../packages/contracts/src/index";
+import { HashtagList } from "@/components/hashtag";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import {
@@ -2476,14 +2477,7 @@ export function QuizPlayer({
                             /
                           </span>
                         ) : null}
-                        {doc.tags.map((tag) => (
-                          <span
-                            key={tag}
-                            className="text-[11.5px] text-muted-foreground"
-                          >
-                            #{tag}
-                          </span>
-                        ))}
+                        <HashtagList tags={doc.tags} size="sm" />
                       </div>
                     ) : null}
                   </div>

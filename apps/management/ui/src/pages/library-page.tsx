@@ -22,6 +22,7 @@ import type {
   FolderRecord,
   SessionResponse,
   WorkspaceMembershipSummary,
+  WorkspaceTagSummary,
 } from "../../../../../packages/contracts/src/index";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,14 @@ import { NotFoundState } from "@/components/not-found-state";
 import { DocumentSidebar } from "@/components/document-sidebar";
 import { DocumentDetail } from "@/components/document-detail";
 import { DropUploadOverlay } from "@/components/drop-upload-overlay";
+import {
+  HashtagNavigationProvider,
+  normalizeHashtag,
+} from "@/components/hashtag";
+import {
+  HashtagRepositoryPage,
+  type HashtagRepositoryFilters,
+} from "@/components/hashtag-repository-page";
 import { HomeFoldersShowcase } from "@/components/home-folders-showcase";
 import { SpaceDriveView } from "@/components/space-drive-view";
 import {
@@ -128,6 +137,7 @@ import {
   listDocumentStates,
   listDocuments,
   listFolders,
+  listWorkspaceTags,
   mintDocumentViewerToken,
   replaceDocumentContent,
   replaceFileContent,
@@ -238,6 +248,8 @@ export function LibraryPage({
     };
   }, [draggingDocId]);
   const insightsOpen = route.kind === "study";
+  const tagsOpen = route.kind === "tags";
+  const tagsRoute = route.kind === "tags" ? route : null;
   const reviewOpen = route.kind === "review";
   const reviewSubject = route.kind === "review" ? route.subject : undefined;
   const settingsOpen = route.kind === "settings";
@@ -602,6 +614,20 @@ export function LibraryPage({
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
   });
+
+  const tagsQuery = useQuery({
+    queryKey: documentKeys.tags(),
+    queryFn: ({ signal }) => listWorkspaceTags(signal),
+    enabled: canFetch,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+  });
+
+  const workspaceTags = useMemo<WorkspaceTagSummary[]>(
+    () => tagsQuery.data?.tags ?? [],
+    [tagsQuery.data],
+  );
 
   const allFolders = useMemo<FolderRecord[]>(
     () => foldersQuery.data?.folders ?? [],
@@ -1202,6 +1228,10 @@ export function LibraryPage({
       }
       if (uploaded.length > 0) {
         void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+        void queryClient.invalidateQueries({ queryKey: documentKeys.tags() });
+        void queryClient.invalidateQueries({
+          queryKey: documentKeys.tagSearches(),
+        });
       }
       if (uploaded.length === 1 && navigateOnSingle && errors.length === 0) {
         const item = uploaded[0];
@@ -1436,6 +1466,59 @@ export function LibraryPage({
     },
     onError: (err) => {
       void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      toast.error(err instanceof Error ? err.message : "Something went wrong.");
+    },
+  });
+
+  const updateTagsMutation = useMutation({
+    mutationFn: ({
+      doc,
+      tags,
+    }: {
+      doc: DocumentMetadata;
+      tags: string[];
+    }) =>
+      docMutationQueueRef.current!.enqueue(
+        doc.id,
+        doc.version,
+        (expectedVersion) =>
+          updateDocumentDetails({
+            id: doc.id,
+            version: expectedVersion,
+            tags,
+          }),
+        (updated) => updated.version,
+      ),
+    onMutate: ({ doc, tags }) => {
+      void queryClient.cancelQueries({ queryKey: documentKeys.detail(doc.id) });
+      const listsSnapshot = snapshotDocumentLists(queryClient);
+      const prevDetail = queryClient.getQueryData<DocumentMetadata>(
+        documentKeys.detail(doc.id),
+      );
+      applyDocumentPatchToCache(queryClient, doc.id, { tags }, doc);
+      return { listsSnapshot, prevDetail };
+    },
+    onSuccess: (updated) => {
+      const hasMore = docMutationQueueRef.current!.hasPending(updated.id);
+      reconcileServerDocumentInCache(queryClient, updated, hasMore);
+      if (!hasMore) {
+        void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+        void queryClient.invalidateQueries({ queryKey: documentKeys.tags() });
+        void queryClient.invalidateQueries({
+          queryKey: documentKeys.tagSearches(),
+        });
+      }
+      toast.success("Hashtags saved.");
+    },
+    onError: (err, { doc }, ctx) => {
+      if (ctx && !docMutationQueueRef.current!.hasPending(doc.id)) {
+        restoreDocumentLists(queryClient, ctx.listsSnapshot);
+        if (ctx.prevDetail !== undefined) {
+          queryClient.setQueryData(documentKeys.detail(doc.id), ctx.prevDetail);
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.tags() });
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
     },
   });
@@ -1782,10 +1865,12 @@ export function LibraryPage({
       target,
       title,
       filename,
+      tags,
     }: {
       target: DocumentMetadata;
       title: string;
       filename: string;
+      tags: string[];
     }) => {
       setRenameOpen(false);
       void queryClient.cancelQueries({
@@ -1800,7 +1885,7 @@ export function LibraryPage({
       applyDocumentPatchToCache(
         queryClient,
         target.id,
-        { title, filename },
+        { title, filename, tags },
         target,
       );
       const toastId = toast.success("Document details saved.");
@@ -1810,10 +1895,12 @@ export function LibraryPage({
       target,
       title,
       filename,
+      tags,
     }: {
       target: DocumentMetadata;
       title: string;
       filename: string;
+      tags: string[];
     }) =>
       docMutationQueueRef.current!.enqueue(
         target.id,
@@ -1824,6 +1911,7 @@ export function LibraryPage({
             version: expectedVersion,
             title,
             filename,
+            tags,
           }),
         (updated) => updated.version,
       ),
@@ -1832,6 +1920,10 @@ export function LibraryPage({
       reconcileServerDocumentInCache(queryClient, item, hasMore);
       if (!hasMore) {
         void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+        void queryClient.invalidateQueries({ queryKey: documentKeys.tags() });
+        void queryClient.invalidateQueries({
+          queryKey: documentKeys.tagSearches(),
+        });
       }
     },
     onError: (err, { target }, ctx) => {
@@ -1954,6 +2046,10 @@ export function LibraryPage({
     onSuccess: (_, target) => {
       docMutationQueueRef.current!.clear(target.id);
       void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.tags() });
+      void queryClient.invalidateQueries({
+        queryKey: documentKeys.tagSearches(),
+      });
       toast.success("Document deleted.");
     },
     onError: (err, target, ctx) => {
@@ -2132,6 +2228,46 @@ export function LibraryPage({
     isMobile,
     setCollapsed,
   ]);
+
+  const handleOpenTagRepository = useCallback(
+    (options?: { tags?: string[]; query?: string }) => {
+      const cleanedTags = (options?.tags ?? [])
+        .map((t) => normalizeHashtag(t))
+        .filter(Boolean);
+      const cleanedQuery = options?.query?.trim() || undefined;
+      onNavigate({
+        kind: "tags",
+        ...(cleanedTags.length > 0 ? { tags: cleanedTags } : {}),
+        ...(cleanedQuery ? { query: cleanedQuery } : {}),
+      });
+      if (isMobile) setCollapsed(true);
+    },
+    [onNavigate, isMobile, setCollapsed],
+  );
+
+  const handleNavigateToTag = useCallback(
+    (tag: string) => {
+      const cleaned = normalizeHashtag(tag);
+      handleOpenTagRepository(cleaned ? { tags: [cleaned] } : undefined);
+    },
+    [handleOpenTagRepository],
+  );
+
+  const handleChangeTagFilters = useCallback(
+    (next: HashtagRepositoryFilters) => {
+      onNavigate(
+        {
+          kind: "tags",
+          ...(next.tags && next.tags.length > 0 ? { tags: next.tags } : {}),
+          ...(next.query?.trim() ? { query: next.query.trim() } : {}),
+          ...(next.kindFilter ? { kindFilter: next.kindFilter } : {}),
+          ...(next.spaceId ? { spaceId: next.spaceId } : {}),
+        },
+        { replace: true },
+      );
+    },
+    [onNavigate],
+  );
 
   const handleChangeStudyFilters = useCallback(
     (next: {
@@ -2397,6 +2533,11 @@ export function LibraryPage({
   useEffect(() => {
     if (settingsOpen) {
       document.title = `${getSettingsNavItem(settingsSection).title} · Settings · Bonsai`;
+    } else if (tagsRoute) {
+      document.title =
+        tagsRoute.tags && tagsRoute.tags.length > 0
+          ? `${tagsRoute.tags.map((t) => `#${t}`).join(" ")} · Search · Bonsai`
+          : "Search · Bonsai";
     } else if (insightsOpen) {
       document.title = "Study & Growth · Bonsai";
     } else if (activeDriveSpace) {
@@ -2412,6 +2553,7 @@ export function LibraryPage({
   }, [
     settingsOpen,
     settingsSection,
+    tagsRoute,
     insightsOpen,
     activeDriveSpace,
     activeDriveFolderId,
@@ -2422,6 +2564,8 @@ export function LibraryPage({
   const handleRefresh = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
     void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+    void queryClient.invalidateQueries({ queryKey: documentKeys.tags() });
+    void queryClient.invalidateQueries({ queryKey: documentKeys.tagSearches() });
   }, [queryClient]);
 
   const handleRefreshStates = useCallback(() => {
@@ -2502,6 +2646,7 @@ export function LibraryPage({
       void queryClient.invalidateQueries({ queryKey: documentKeys.session() });
       void queryClient.invalidateQueries({ queryKey: documentKeys.billing() });
       void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.tags() });
       void queryClient.invalidateQueries({ queryKey: documentKeys.all });
       void queryClient.invalidateQueries({ queryKey: documentKeys.apiKeys() });
       toast.success(`Switched to ${workspace.name}.`);
@@ -2607,6 +2752,10 @@ export function LibraryPage({
   const showWelcomeHeader = isMobile || collapsed;
 
   return (
+    <HashtagNavigationProvider
+      onNavigateToTag={handleNavigateToTag}
+      onOpenTagRepository={handleOpenTagRepository}
+    >
     <div className="flex h-full min-h-0 flex-col">
       <Toaster
         position="top-center"
@@ -2638,6 +2787,7 @@ export function LibraryPage({
           activeDriveFolderId={activeDriveFolderId}
           selectedId={selectedId ?? undefined}
           insightsOpen={insightsOpen}
+          tagsOpen={tagsOpen}
           settingsSection={settingsSection}
           search={searchInput}
           debouncedSearch={debouncedSearch}
@@ -2650,6 +2800,7 @@ export function LibraryPage({
           onSelect={handleSelect}
           onPrefetch={handlePrefetch}
           onOpenInsights={handleOpenInsights}
+          onOpenTags={() => handleOpenTagRepository()}
           onOpenCommandMenu={() => setCommandOpen(true)}
           onToggleSidebar={toggleSidebar}
           onUpload={handleTriggerUpload}
@@ -2727,6 +2878,7 @@ export function LibraryPage({
             <DocumentDetail
               document={selected}
               allFolders={allFolders}
+              workspaceTags={workspaceTags}
               entitlements={session?.entitlements}
               featureUsage={session?.featureUsage}
               attemptId={activeAttemptId}
@@ -2773,6 +2925,9 @@ export function LibraryPage({
               onNavigateFolder={handleOpenDrive}
               onUpdateDescription={(doc, description) =>
                 updateDescriptionMutation.mutate({ doc, description })
+              }
+              onUpdateTags={(doc, tags) =>
+                updateTagsMutation.mutate({ doc, tags })
               }
               splitDocumentId={splitDocumentId}
               splitSide={splitSide}
@@ -2949,6 +3104,28 @@ export function LibraryPage({
                       onOpenUpgrade={handleOpenUpgrade}
                     />
                   </Suspense>
+                ) : tagsRoute ? (
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background">
+                    <HashtagRepositoryPage
+                      selectedTags={tagsRoute.tags ?? []}
+                      query={tagsRoute.query ?? ""}
+                      kindFilter={tagsRoute.kindFilter}
+                      spaceId={tagsRoute.spaceId}
+                      spaces={spaces}
+                      allFolders={allFolders}
+                      workspaceTags={workspaceTags}
+                      isLoadingTags={tagsQuery.isPending}
+                      canFetch={canFetch}
+                      onChangeFilters={handleChangeTagFilters}
+                      onGoHome={handleGoHome}
+                      onOpenDrive={handleOpenDrive}
+                      onSelectDocument={handleSelect}
+                      onPrefetchDocument={handlePrefetch}
+                      onOpenMoveDocumentDialog={(doc) => setMoveDocTarget(doc)}
+                      onDeleteDocument={(doc) => setDeleteDocTarget(doc)}
+                      onRefresh={handleRefresh}
+                    />
+                  </div>
                 ) : driveRoute && activeDriveSpace && activeDriveFolderId ? (
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background">
                     <SpaceDriveView
@@ -3010,6 +3187,9 @@ export function LibraryPage({
                       dueFlashcardsCount={totalDueFlashcards}
                       onOpenReviewDue={() => handleOpenReviewDue()}
                       onPrefetchReviewDue={() => handlePrefetchReviewDue()}
+                      onOpenTagsRepository={(tag) =>
+                        handleOpenTagRepository(tag ? { tags: [tag] } : undefined)
+                      }
                       onSelectSpace={(spaceId) => {
                         handleSelectSpace(spaceId);
                         if (collapsed) {
@@ -3111,6 +3291,7 @@ export function LibraryPage({
         onOpenChange={setCommandOpen}
         documents={documents}
         spaces={spaces}
+        workspaceTags={workspaceTags}
         activeSpaceId={activeSpaceId}
         selected={selected}
         activeViewUrl={activeViewUrl}
@@ -3121,6 +3302,9 @@ export function LibraryPage({
         sidebarCollapsed={collapsed}
         onSelectDocument={handleSelect}
         onSelectSpace={handleSelectSpaceFromSidebar}
+        onOpenTags={(tag) =>
+          handleOpenTagRepository(tag ? { tags: [tag] } : undefined)
+        }
         onCreateSpace={() => setCreateSpaceOpen(true)}
         onOpenMoveToSpace={
           selected ? () => setMoveDocTarget(selected) : undefined
@@ -3143,11 +3327,12 @@ export function LibraryPage({
       <RenameDialog
         open={renameOpen}
         document={selected}
+        workspaceTags={workspaceTags}
         isPending={false}
         onOpenChange={setRenameOpen}
-        onSubmit={({ title, filename }) => {
+        onSubmit={({ title, filename, tags }) => {
           if (selected) {
-            renameMutation.mutate({ target: selected, title, filename });
+            renameMutation.mutate({ target: selected, title, filename, tags });
           }
         }}
       />
@@ -3342,5 +3527,6 @@ export function LibraryPage({
         </Suspense>
       ) : null}
     </div>
+    </HashtagNavigationProvider>
   );
 }

@@ -29,6 +29,7 @@ import type {
   DocumentMetadata,
   FolderRecord,
 } from "../../../../../packages/contracts/src/index";
+import { HashtagList } from "@/components/hashtag";
 import { MiniFilePreview } from "@/components/mini-file-preview";
 import { SpaceExamsPanel } from "@/components/space-exams-panel";
 import { SpaceIcon } from "@/components/space-icon";
@@ -1010,7 +1011,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                         </span>
                       </div>
 
-                      <div className="flex flex-1 flex-col gap-1 p-3">
+                      <div className="flex flex-1 flex-col gap-1 px-3 pt-3 pb-2">
                         <h3 className="m-0 line-clamp-2 text-[13px] leading-[1.35] font-medium text-foreground">
                           {doc.title}
                         </h3>
@@ -1019,18 +1020,28 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                             {doc.description}
                           </p>
                         ) : null}
-                        <div className="mt-auto flex items-center justify-between gap-2 pt-2 text-[11px] text-muted-foreground tabular-nums">
-                          <span>
-                            {doc.kind === "quiz" && doc.questionCount !== null
-                              ? `${doc.questionCount} Qs`
-                              : doc.kind === "deck" && doc.questionCount !== null
-                                ? `${doc.questionCount} cards`
-                                : formatBytes(doc.sizeBytes)}{" "}
-                            · {formatDate(doc.updatedAt)}
-                          </span>
-                        </div>
                       </div>
                     </button>
+
+                    <div className="flex flex-col gap-2 px-3 pb-3">
+                      {doc.tags.length > 0 ? (
+                        <HashtagList
+                          tags={doc.tags}
+                          maxVisible={3}
+                          size="xs"
+                        />
+                      ) : null}
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
+                        <span>
+                          {doc.kind === "quiz" && doc.questionCount !== null
+                            ? `${doc.questionCount} Qs`
+                            : doc.kind === "deck" && doc.questionCount !== null
+                              ? `${doc.questionCount} cards`
+                              : formatBytes(doc.sizeBytes)}{" "}
+                          · {formatDate(doc.updatedAt)}
+                        </span>
+                      </div>
+                    </div>
 
                     {/* Hover Quick Actions */}
                     <div className="absolute top-2 right-2 flex items-center gap-0.5 rounded-lg border border-border/80 bg-surface-elevated/95 p-0.5 opacity-0 shadow-xs backdrop-blur-xs transition-opacity group-hover/file:opacity-100 focus-within:opacity-100">
@@ -1119,6 +1130,15 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                           </span>
                         </span>
                       </button>
+
+                      {doc.tags.length > 0 ? (
+                        <HashtagList
+                          tags={doc.tags}
+                          maxVisible={3}
+                          size="xs"
+                          className="hidden shrink-0 lg:flex"
+                        />
+                      ) : null}
 
                       <span className="hidden w-16 shrink-0 text-right text-[11.5px] text-muted-foreground tabular-nums sm:inline">
                         {formatBytes(doc.sizeBytes)}

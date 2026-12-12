@@ -20,7 +20,7 @@ import {
   Table,
   X,
 } from "kubai-icons-react/line";
-import { Bookmark, Highlighter, MessageSquare, RefreshCw } from "lucide-react";
+import { Bookmark, Hash, Highlighter, MessageSquare, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import type {
   DocumentMetadata,
@@ -29,12 +29,14 @@ import type {
   FileAnnotationRecord,
   FileAnnotationSummary,
   FolderRecord,
+  WorkspaceTagSummary,
 } from "../../../../../packages/contracts/src/index";
 import {
   ActiveReadingPanel,
   ANNOTATION_COLOR_META,
   type AnnotationDraftPrefill,
 } from "@/components/active-reading-panel";
+import { HashtagEditor, HashtagList } from "@/components/hashtag";
 import { SpaceIcon } from "@/components/space-icon";
 import { Button } from "@/components/ui/button";
 import {
@@ -199,19 +201,23 @@ function buildHighlightedNodes(
 interface FilePreviewStageProps {
   document: DocumentMetadata;
   allFolders: FolderRecord[];
+  workspaceTags?: WorkspaceTagSummary[];
   previewZoom: number;
   reloadNonce: number;
   onNavigateFolder: (spaceId: string, folderId?: string) => void;
   onUpdateDescription?: (doc: DocumentMetadata, description: string | null) => void;
+  onUpdateTags?: (doc: DocumentMetadata, tags: string[]) => void;
 }
 
 export function FilePreviewStage({
   document: doc,
   allFolders,
+  workspaceTags = [],
   previewZoom,
   reloadNonce,
   onNavigateFolder,
   onUpdateDescription,
+  onUpdateTags,
 }: FilePreviewStageProps) {
   const category = useMemo(() => getFileCategory(doc), [doc]);
   const badge = useMemo(() => getFileBadge(doc), [doc]);
@@ -233,6 +239,8 @@ export function FilePreviewStage({
   const [copiedText, setCopiedText] = useState(false);
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState(doc.description ?? "");
+  const [editingTags, setEditingTags] = useState(false);
+  const [tagsDraft, setTagsDraft] = useState<string[]>(doc.tags);
   const [panelOpen, setPanelOpen] = useState(false);
   const [draftPrefill, setDraftPrefill] =
     useState<AnnotationDraftPrefill | null>(null);
@@ -256,6 +264,8 @@ export function FilePreviewStage({
   useEffect(() => {
     setNotesDraft(doc.description ?? "");
     setEditingNotes(false);
+    setTagsDraft(doc.tags);
+    setEditingTags(false);
     setPdfTab("pdf");
     setMarkdownTab("rendered");
     setCsvTab("table");
@@ -265,6 +275,12 @@ export function FilePreviewStage({
     setSelectionDraft(null);
     setPdfJumpRequest(null);
   }, [doc.id, doc.description]);
+
+  useEffect(() => {
+    if (!editingTags) {
+      setTagsDraft(doc.tags);
+    }
+  }, [doc.tags, editingTags]);
 
   const annotationsQuery = useQuery({
     queryKey: documentKeys.annotations(doc.id),
@@ -860,6 +876,65 @@ export function FilePreviewStage({
             </button>
           )}
         </div>
+
+        {/* Clickable Hashtags + Inline Tag Editor */}
+        {doc.tags.length > 0 || onUpdateTags ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {editingTags && onUpdateTags ? (
+              <div className="flex flex-1 flex-wrap items-start gap-2">
+                <HashtagEditor
+                  tags={tagsDraft}
+                  onChange={setTagsDraft}
+                  suggestions={workspaceTags.map((t) => t.tag)}
+                  compact
+                  className="min-w-[240px] flex-1"
+                />
+                <div className="flex items-center gap-1 pt-0.5">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={() => {
+                      onUpdateTags(doc, tagsDraft);
+                      setEditingTags(false);
+                    }}
+                    className="h-7 px-2.5 text-[11.5px]"
+                  >
+                    Save
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Cancel editing hashtags"
+                    onClick={() => {
+                      setTagsDraft(doc.tags);
+                      setEditingTags(false);
+                    }}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <HashtagList tags={doc.tags} size="xs" />
+                {onUpdateTags ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTagsDraft(doc.tags);
+                      setEditingTags(true);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-border-strong bg-transparent px-2 py-[2px] text-[10.5px] font-medium text-muted-foreground transition-colors hover:border-primary-border hover:bg-primary-soft hover:text-primary-text"
+                  >
+                    <Hash className="h-2.5 w-2.5" aria-hidden="true" />
+                    <span>{doc.tags.length > 0 ? "Edit tags" : "Add hashtag"}</span>
+                  </button>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : null}
       </div>
 
       {/* Main Content Body + Active Reading Side Panel */}

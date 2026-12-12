@@ -2,7 +2,9 @@ import { useState, type FormEvent } from "react";
 import type {
   DocumentMetadata,
   DocumentStateSummary,
+  WorkspaceTagSummary,
 } from "../../../../../packages/contracts/src/index";
+import { HashtagEditor } from "@/components/hashtag";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -11,15 +13,18 @@ import { formatBytes, formatDateTime } from "@/lib/utils";
 interface RenameDialogProps {
   open: boolean;
   document?: DocumentMetadata;
+  workspaceTags?: WorkspaceTagSummary[];
   isPending: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (values: { title: string; filename: string }) => void;
+  onSubmit: (values: { title: string; filename: string; tags: string[] }) => void;
 }
 
 function RenameForm({
   kind,
   initialTitle,
   initialFilename,
+  initialTags,
+  suggestedTags,
   isPending,
   onCancel,
   onSubmit,
@@ -27,12 +32,15 @@ function RenameForm({
   kind: DocumentMetadata["kind"];
   initialTitle: string;
   initialFilename: string;
+  initialTags: string[];
+  suggestedTags: string[];
   isPending: boolean;
   onCancel: () => void;
-  onSubmit: (values: { title: string; filename: string }) => void;
+  onSubmit: (values: { title: string; filename: string; tags: string[] }) => void;
 }) {
   const [title, setTitle] = useState(initialTitle);
   const [filename, setFilename] = useState(initialFilename);
+  const [tags, setTags] = useState<string[]>(initialTags);
   const filenamePattern =
     kind === "html"
       ? "[^\\/\\\\]+\\.[hH][tT][mM][lL]"
@@ -42,7 +50,7 @@ function RenameForm({
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    onSubmit({ title, filename });
+    onSubmit({ title, filename, tags });
   };
 
   return (
@@ -76,6 +84,16 @@ function RenameForm({
           className="mt-1.5"
         />
       </label>
+      <div className="my-3.5 block text-xs text-secondary">
+        <span className="mb-1.5 block">Hashtags</span>
+        <HashtagEditor
+          id="rename-tags"
+          tags={tags}
+          onChange={setTags}
+          suggestions={suggestedTags}
+          disabled={isPending}
+        />
+      </div>
       <div className="mt-[22px] flex justify-end gap-2">
         <Button id="rename-cancel" type="button" onClick={onCancel}>
           Cancel
@@ -91,6 +109,7 @@ function RenameForm({
 export function RenameDialog({
   open,
   document: doc,
+  workspaceTags = [],
   isPending,
   onOpenChange,
   onSubmit,
@@ -103,6 +122,8 @@ export function RenameDialog({
           kind={doc.kind}
           initialTitle={doc.title}
           initialFilename={doc.filename}
+          initialTags={doc.tags}
+          suggestedTags={workspaceTags.map((t) => t.tag)}
           isPending={isPending}
           onCancel={() => onOpenChange(false)}
           onSubmit={onSubmit}

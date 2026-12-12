@@ -26,6 +26,8 @@ import {
   type ViewerMode,
   type ViewerTokenClaims,
   type ViewerTokenResponse,
+  type WorkspaceTagList,
+  type WorkspaceTagSummary,
 } from "../../contracts/src/index";
 import { stripQuizSolutions } from "../../contracts/src/quiz";
 import { checksum } from "../../contracts/src/http";
@@ -334,6 +336,7 @@ export interface ListDocumentsInput {
   folderId?: string | null;
   includeSubfolders?: boolean;
   subject?: string | null;
+  tags?: string[] | null;
 }
 
 export async function listDocuments(
@@ -370,6 +373,8 @@ export async function listDocuments(
   const subject = input.subject
     ? (validateSubject(input.subject) ?? undefined)
     : undefined;
+  const tags =
+    input.tags && input.tags.length > 0 ? validateTags(input.tags) : undefined;
 
   const rows = await store.listDocuments(ctx.db, {
     workspaceId: ctx.actor.workspaceId,
@@ -379,6 +384,7 @@ export async function listDocuments(
     folderId,
     includeSubfolders: Boolean(input.includeSubfolders),
     subject,
+    tags,
     cursor,
   });
 
@@ -395,6 +401,95 @@ export async function listDocuments(
         ? encodeDocumentCursor({ date: last.created_at, id: last.id })
         : null,
   };
+}
+
+export async function listWorkspaceTags(
+  ctx: CoreContext,
+): Promise<WorkspaceTagList> {
+  assertPermission(ctx.actor, "documents:read");
+
+  const rows = await store.listWorkspaceDocumentTags(
+    ctx.db,
+    ctx.actor.workspaceId,
+  );
+
+  const buckets = new Map<
+    string,
+    {
+      casingCounts: Map<string, number>;
+      documentCount: number;
+      latestUpdatedAt: string;
+      kinds: Set<DocumentKind>;
+    }
+  >();
+  let totalTaggedDocuments = 0;
+
+  for (const row of rows) {
+    const parsed = store.parseTagsJson(row.tags_json);
+    const seenInDoc = new Set<string>();
+    for (const rawTag of parsed) {
+      const cleaned = rawTag.trim().replace(/^#+/, "").trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seenInDoc.has(key)) continue;
+      seenInDoc.add(key);
+
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          casingCounts: new Map(),
+          documentCount: 0,
+          latestUpdatedAt: row.updated_at,
+          kinds: new Set(),
+        };
+        buckets.set(key, bucket);
+      }
+      bucket.documentCount += 1;
+      bucket.casingCounts.set(
+        cleaned,
+        (bucket.casingCounts.get(cleaned) ?? 0) + 1,
+      );
+      if (row.updated_at > bucket.latestUpdatedAt) {
+        bucket.latestUpdatedAt = row.updated_at;
+      }
+      bucket.kinds.add(row.kind);
+    }
+    if (seenInDoc.size > 0) {
+      totalTaggedDocuments += 1;
+    }
+  }
+
+  const tags: WorkspaceTagSummary[] = Array.from(buckets.values())
+    .map((bucket) => {
+      let bestLabel = "";
+      let bestCount = -1;
+      for (const [label, count] of bucket.casingCounts.entries()) {
+        if (
+          count > bestCount ||
+          (count === bestCount && label.localeCompare(bestLabel) < 0)
+        ) {
+          bestLabel = label;
+          bestCount = count;
+        }
+      }
+      return {
+        tag: bestLabel,
+        documentCount: bucket.documentCount,
+        latestUpdatedAt: bucket.latestUpdatedAt,
+        kinds: Array.from(bucket.kinds),
+      };
+    })
+    .sort((a, b) => {
+      if (b.documentCount !== a.documentCount) {
+        return b.documentCount - a.documentCount;
+      }
+      if (b.latestUpdatedAt !== a.latestUpdatedAt) {
+        return b.latestUpdatedAt.localeCompare(a.latestUpdatedAt);
+      }
+      return a.tag.localeCompare(b.tag, undefined, { sensitivity: "base" });
+    });
+
+  return { tags, totalTaggedDocuments };
 }
 
 export interface SearchDocumentsInput {

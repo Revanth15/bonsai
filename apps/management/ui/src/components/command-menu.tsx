@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Hash } from "lucide-react";
 import { Layers } from "kubai-icons-react";
 import {
   Check,
@@ -33,6 +34,7 @@ import {
 import type {
   DocumentMetadata,
   FolderRecord,
+  WorkspaceTagSummary,
 } from "../../../../../packages/contracts/src/index";
 import { Dialog } from "@/components/ui/dialog";
 import { SpaceIcon } from "@/components/space-icon";
@@ -46,6 +48,7 @@ interface CommandMenuProps {
   onOpenChange: (open: boolean) => void;
   documents: DocumentMetadata[];
   spaces: FolderRecord[];
+  workspaceTags?: WorkspaceTagSummary[];
   activeSpaceId: string | null;
   selected?: DocumentMetadata;
   activeViewUrl?: string;
@@ -56,6 +59,7 @@ interface CommandMenuProps {
   sidebarCollapsed: boolean;
   onSelectDocument: (doc: DocumentMetadata) => void;
   onSelectSpace: (spaceId: string | null) => void;
+  onOpenTags?: (tag?: string) => void;
   onCreateSpace: () => void;
   onOpenMoveToSpace?: () => void;
   onUpload: () => void;
@@ -75,7 +79,7 @@ interface CommandMenuProps {
 
 interface PaletteItem {
   id: string;
-  group: "Current document" | "Spaces" | "Actions" | "Documents";
+  group: "Current document" | "Hashtags" | "Spaces" | "Actions" | "Documents";
   searchText: string;
   destructive?: boolean;
   onSelect: () => void;
@@ -95,6 +99,7 @@ export function CommandMenu({
   onOpenChange,
   documents,
   spaces,
+  workspaceTags = [],
   activeSpaceId,
   selected,
   activeViewUrl,
@@ -105,6 +110,7 @@ export function CommandMenu({
   sidebarCollapsed,
   onSelectDocument,
   onSelectSpace,
+  onOpenTags,
   onCreateSpace,
   onOpenMoveToSpace,
   onUpload,
@@ -563,11 +569,48 @@ export function CommandMenu({
       ),
     });
 
+    if (onOpenTags) {
+      allItems.push({
+        id: "action-hashtags-repo",
+        group: "Actions",
+        searchText: "hashtags tags search repository #tags filter files",
+        onSelect: () => run(() => onOpenTags()),
+        render: () => (
+          <>
+            <Search className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
+            <span>Search files &amp; hashtags</span>
+          </>
+        ),
+      });
+
+      for (const item of workspaceTags) {
+        allItems.push({
+          id: `tag:${item.tag.toLowerCase()}`,
+          group: "Hashtags",
+          searchText: `#${item.tag} ${item.tag} hashtag tag`,
+          onSelect: () => run(() => onOpenTags(item.tag)),
+          render: () => (
+            <>
+              <Hash
+                className="h-3.5 w-3.5 shrink-0 text-primary-text"
+                aria-hidden="true"
+              />
+              <span className="truncate font-medium">#{item.tag}</span>
+              <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                {item.documentCount} {item.documentCount === 1 ? "file" : "files"}
+              </span>
+            </>
+          ),
+        });
+      }
+    }
+
     for (const doc of mergedDocuments) {
+      const tagsText = doc.tags.map((t) => `#${t} ${t}`).join(" ");
       allItems.push({
         id: `doc:${doc.id}`,
         group: "Documents",
-        searchText: `${doc.title} ${doc.filename} ${doc.id}`,
+        searchText: `${doc.title} ${doc.filename} ${doc.subject ?? ""} ${tagsText} ${doc.id}`,
         onSelect: () => run(() => onSelectDocument(doc)),
         render: () => (
           <>
@@ -610,6 +653,7 @@ export function CommandMenu({
     theme,
     mergedDocuments,
     spaces,
+    workspaceTags,
     activeSpaceId,
     query,
     onOpenChange,
@@ -629,6 +673,7 @@ export function CommandMenu({
     onGoHome,
     onSelectDocument,
     onSelectSpace,
+    onOpenTags,
     onCreateSpace,
   ]);
 

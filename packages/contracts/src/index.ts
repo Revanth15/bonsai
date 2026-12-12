@@ -322,6 +322,18 @@ export interface DocumentList {
   nextCursor: string | null;
 }
 
+export interface WorkspaceTagSummary {
+  tag: string;
+  documentCount: number;
+  latestUpdatedAt: string;
+  kinds: DocumentKind[];
+}
+
+export interface WorkspaceTagList {
+  tags: WorkspaceTagSummary[];
+  totalTaggedDocuments: number;
+}
+
 export interface DocumentVersionSummary {
   id: string;
   documentId: string;

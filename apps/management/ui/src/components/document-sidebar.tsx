@@ -70,6 +70,7 @@ interface DocumentSidebarProps {
   activeDriveFolderId?: string | null;
   selectedId?: string;
   insightsOpen?: boolean;
+  tagsOpen?: boolean;
   settingsSection?: SettingsSectionId;
   search: string;
   debouncedSearch: string;
@@ -82,6 +83,7 @@ interface DocumentSidebarProps {
   onSelect: (doc: DocumentMetadata) => void;
   onPrefetch?: (doc: DocumentMetadata) => void;
   onOpenInsights: () => void;
+  onOpenTags?: () => void;
   onOpenCommandMenu: () => void;
   onToggleSidebar: () => void;
   onUpload: () => void;
@@ -1167,6 +1169,7 @@ function SidebarContent({
   activeDriveFolderId,
   selectedId,
   insightsOpen,
+  tagsOpen,
   settingsSection,
   search,
   debouncedSearch,
@@ -1179,6 +1182,7 @@ function SidebarContent({
   onSelect,
   onPrefetch,
   onOpenInsights,
+  onOpenTags,
   onOpenCommandMenu,
   onToggleSidebar,
   onUpload,
@@ -1638,7 +1642,7 @@ function SidebarContent({
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <div className="shrink-0 px-2 pt-2 pb-1.5">
+        <div className="shrink-0 space-y-0.5 px-2 pt-2 pb-1.5">
           <button
             id={activeIds ? "nav-study-insights" : undefined}
             type="button"
@@ -1654,6 +1658,24 @@ function SidebarContent({
             <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Study &amp; Growth</span>
           </button>
+
+          {onOpenTags ? (
+            <button
+              id={activeIds ? "nav-hashtags" : undefined}
+              type="button"
+              aria-pressed={Boolean(tagsOpen)}
+              onClick={onOpenTags}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-2 rounded-[7px] border px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors",
+                tagsOpen
+                  ? "border-primary-border bg-primary-soft text-primary-text"
+                  : "border-transparent bg-transparent text-secondary hover:bg-surface-elevated hover:text-foreground",
+              )}
+            >
+              <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Search</span>
+            </button>
+          ) : null}
 
           {/* Arc-style Grouped Split View Tab Pill */}
           {splitPair ? (

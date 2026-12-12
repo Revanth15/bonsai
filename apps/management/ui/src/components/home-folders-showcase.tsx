@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Layers } from "lucide-react";
 import { FolderPlus } from "kubai-icons-react";
-import { Plus, Upload } from "kubai-icons-react/line";
+import { Plus, Search, Upload } from "kubai-icons-react/line";
 import type {
   DocumentMetadata,
   FolderRecord,
@@ -30,6 +30,7 @@ interface HomeFoldersShowcaseProps {
   dueFlashcardsCount?: number;
   onOpenReviewDue?: () => void;
   onPrefetchReviewDue?: () => void;
+  onOpenTagsRepository?: (tag?: string) => void;
   onSelectSpace: (spaceId: string) => void;
   onOpenDrive: (spaceId: string, folderId?: string) => void;
   onPrefetchSpace?: (spaceId: string) => void;
@@ -88,6 +89,7 @@ export function HomeFoldersShowcase({
   dueFlashcardsCount = 0,
   onOpenReviewDue,
   onPrefetchReviewDue,
+  onOpenTagsRepository,
   onSelectSpace,
   onOpenDrive,
   onPrefetchSpace,
@@ -214,6 +216,18 @@ export function HomeFoldersShowcase({
               <Upload className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
               <span>Upload Files</span>
             </Button>
+            {onOpenTagsRepository ? (
+              <Button
+                type="button"
+                variant="default"
+                data-testid="home-open-hashtags-btn"
+                onClick={() => onOpenTagsRepository()}
+                className="px-4 py-2"
+              >
+                <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Search</span>
+              </Button>
+            ) : null}
           </div>
         </div>
       </div>
@@ -258,6 +272,18 @@ export function HomeFoldersShowcase({
               >
                 <Layers className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Review Due ({dueFlashcardsCount})</span>
+              </Button>
+            ) : null}
+            {onOpenTagsRepository ? (
+              <Button
+                type="button"
+                variant="default"
+                data-testid="home-open-hashtags-btn"
+                onClick={() => onOpenTagsRepository()}
+                className="shrink-0"
+              >
+                <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Search</span>
               </Button>
             ) : null}
             <Button

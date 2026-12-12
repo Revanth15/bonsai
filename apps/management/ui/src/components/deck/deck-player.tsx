@@ -30,6 +30,7 @@ import {
   type FlashcardProgressRecord,
   type FlashcardRating,
 } from "../../../../../../packages/contracts/src/index";
+import { HashtagList } from "@/components/hashtag";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -888,6 +889,9 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
             <span className="text-[11.5px] text-muted-foreground tabular-nums">
               {stats.totalCards} {stats.totalCards === 1 ? "card" : "cards"}
             </span>
+            {doc.tags.length > 0 ? (
+              <HashtagList tags={doc.tags} size="xs" />
+            ) : null}
           </div>
           {deck.description ? (
             <p className="m-0 line-clamp-1 text-[12px] text-secondary">

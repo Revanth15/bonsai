@@ -1,5 +1,5 @@
 import { Fragment, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Columns2 } from "lucide-react";
+import { Columns2, Hash } from "lucide-react";
 import {
   ArrowLeft,
   Check,
@@ -31,7 +31,9 @@ import type {
   FolderRecord,
   WorkspaceEntitlementsSummary,
   WorkspaceFeatureUsageSummary,
+  WorkspaceTagSummary,
 } from "../../../../../packages/contracts/src/index";
+import { HashtagEditor, HashtagList } from "@/components/hashtag";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SidebarIcon } from "@/components/ui/sidebar-icon";
@@ -69,6 +71,7 @@ import { cn, formatBytes, formatDate, formatDateTime } from "@/lib/utils";
 interface DocumentDetailProps {
   document: DocumentMetadata;
   allFolders?: FolderRecord[];
+  workspaceTags?: WorkspaceTagSummary[];
   entitlements?: WorkspaceEntitlementsSummary;
   featureUsage?: WorkspaceFeatureUsageSummary;
   attemptId?: string;
@@ -117,6 +120,7 @@ interface DocumentDetailProps {
     doc: DocumentMetadata,
     description: string | null,
   ) => void;
+  onUpdateTags?: (doc: DocumentMetadata, tags: string[]) => void;
   splitDocumentId?: string | null;
   splitSide?: "left" | "right";
   splitInitialDocument?: DocumentMetadata;
@@ -131,6 +135,7 @@ interface DocumentDetailProps {
 export function DocumentDetail({
   document: doc,
   allFolders = [],
+  workspaceTags = [],
   entitlements,
   featureUsage,
   attemptId,
@@ -176,6 +181,7 @@ export function DocumentDetail({
   onChangeAttemptId,
   onNavigateFolder,
   onUpdateDescription,
+  onUpdateTags,
   splitDocumentId = null,
   splitSide = "right",
   splitInitialDocument,
@@ -190,6 +196,8 @@ export function DocumentDetail({
   const [splitPickerOpen, setSplitPickerOpen] = useState(false);
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
   const [metaOpen, setMetaOpen] = useState(false);
+  const [editingMetaTags, setEditingMetaTags] = useState(false);
+  const [metaTagsDraft, setMetaTagsDraft] = useState<string[]>(doc.tags);
   const [zoomDraft, setZoomDraft] = useState(String(previewZoom));
   const [dropSide, setDropSide] = useState<"left" | "right" | null>(null);
   const [splitRatio, setSplitRatio] = useState<number>(() => {
@@ -264,7 +272,15 @@ export function DocumentDetail({
     setMenuOpen(false);
     setSyncMenuOpen(false);
     setMetaOpen(false);
+    setEditingMetaTags(false);
+    setMetaTagsDraft(doc.tags);
   }, [doc.id]);
+
+  useEffect(() => {
+    if (!editingMetaTags) {
+      setMetaTagsDraft(doc.tags);
+    }
+  }, [doc.tags, editingMetaTags]);
 
   useDismissable({
     open: metaOpen,
@@ -588,6 +604,67 @@ export function DocumentDetail({
                   </dd>
                 </dl>
                 <div className="mt-2.5 border-t border-border pt-2">
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                      <Hash className="h-3 w-3" aria-hidden="true" />
+                      Hashtags
+                    </span>
+                    {onUpdateTags && !editingMetaTags ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMetaTagsDraft(doc.tags);
+                          setEditingMetaTags(true);
+                        }}
+                        className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-primary-text hover:underline"
+                      >
+                        {doc.tags.length > 0 ? "Edit" : "+ Add"}
+                      </button>
+                    ) : null}
+                  </div>
+                  {editingMetaTags && onUpdateTags ? (
+                    <div className="flex flex-col gap-2">
+                      <HashtagEditor
+                        tags={metaTagsDraft}
+                        onChange={setMetaTagsDraft}
+                        suggestions={workspaceTags.map((t) => t.tag)}
+                        compact
+                      />
+                      <div className="flex justify-end gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setMetaTagsDraft(doc.tags);
+                            setEditingMetaTags(false);
+                          }}
+                          className="h-6 px-2 text-[11px]"
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          onClick={() => {
+                            onUpdateTags(doc, metaTagsDraft);
+                            setEditingMetaTags(false);
+                          }}
+                          className="h-6 px-2 text-[11px]"
+                        >
+                          Save
+                        </Button>
+                      </div>
+                    </div>
+                  ) : doc.tags.length > 0 ? (
+                    <HashtagList tags={doc.tags} size="xs" />
+                  ) : (
+                    <p className="m-0 text-[11px] text-muted-foreground">
+                      No hashtags yet.
+                    </p>
+                  )}
+                </div>
+                <div className="mt-2.5 border-t border-border pt-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -602,6 +679,14 @@ export function DocumentDetail({
                 </div>
               </div>
             </div>
+            {doc.tags.length > 0 ? (
+              <div
+                data-testid="document-header-hashtags"
+                className="ml-1 hidden shrink-0 items-center lg:flex"
+              >
+                <HashtagList tags={doc.tags} maxVisible={3} size="xs" />
+              </div>
+            ) : null}
             </div>
           </nav>
         </div>
@@ -1432,12 +1517,14 @@ export function DocumentDetail({
                 <FilePreviewStage
                   document={doc}
                   allFolders={allFolders}
+                  workspaceTags={workspaceTags}
                   previewZoom={previewZoom}
                   reloadNonce={reloadNonce}
                   onNavigateFolder={(spaceId, folderId) =>
                     onNavigateFolder?.(spaceId, folderId)
                   }
                   onUpdateDescription={onUpdateDescription}
+                  onUpdateTags={onUpdateTags}
                 />
               ) : (
                 <PreviewStage
