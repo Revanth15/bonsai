@@ -57,7 +57,7 @@ export function DropdownMenu({
 }
 
 const menuItemBase =
-  "flex w-full items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-xs font-medium whitespace-nowrap no-underline cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-wait";
+  "flex flex-nowrap w-full items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-xs font-medium whitespace-nowrap no-underline cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-wait";
 
 export function DropdownMenuItem({
   className,

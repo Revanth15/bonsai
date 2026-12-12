@@ -53,6 +53,7 @@ import type {
 import { HashtagList } from "@/components/hashtag";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { DifficultyGauge } from "@/components/quiz/difficulty-gauge";
 import {
   CodeBlock,
   RichMarkdown,
@@ -350,6 +351,13 @@ function QuestionCard({
 
   const isFocusedExam = mode === "exam" && !submitted;
 
+  const canShowHint =
+    !submitted &&
+    mode === "practice" &&
+    showHintsInPractice &&
+    "hint" in q &&
+    Boolean(q.hint);
+
   const canSelfGrade =
     submitted &&
     allowSelfGradeInPractice &&
@@ -399,12 +407,35 @@ function QuestionCard({
             </span>
           ) : null}
           {!isFocusedExam && q.difficulty ? (
-            <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10.5px] text-muted-foreground capitalize">
-              {q.difficulty}
-            </span>
+            <DifficultyGauge difficulty={q.difficulty} />
           ) : null}
         </div>
         <div className="flex items-center gap-1.5">
+          {canShowHint ? (
+            <button
+              type="button"
+              data-testid={`hint-q-${q.id}`}
+              aria-expanded={hintOpen}
+              aria-label={hintOpen ? "Hide hint" : "Show hint"}
+              title={hintOpen ? "Hide hint" : "Show hint"}
+              onClick={() => setHintOpen((v) => !v)}
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors print:hidden",
+                hintOpen
+                  ? "border-primary-border bg-primary-soft text-primary-text"
+                  : "border-border bg-background text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+              )}
+            >
+              <CircleHelp
+                className="h-3 w-3"
+                trigger="parent"
+                aria-hidden="true"
+              />
+              <span className="hidden sm:inline">
+                {hintOpen ? "Hide hint" : "Hint"}
+              </span>
+            </button>
+          ) : null}
           {!submitted ? (
             <button
               type="button"
@@ -473,29 +504,12 @@ function QuestionCard({
         ) : null}
       </div>
 
-      {!submitted &&
-      mode === "practice" &&
-      showHintsInPractice &&
-      "hint" in q &&
-      q.hint ? (
-        <div className={cn("mb-3", !hintOpen && "print:hidden")}>
-          <button
-            type="button"
-            onClick={() => setHintOpen((v) => !v)}
-            className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[12px] font-medium text-primary-text hover:underline print:hidden"
-          >
-            <CircleHelp
-              className="h-3.5 w-3.5"
-              trigger="parent"
-              aria-hidden="true"
-            />
-            <span>{hintOpen ? "Hide hint" : "Show hint"}</span>
-          </button>
-          {hintOpen ? (
-            <div className="mt-1.5 rounded-lg border border-primary-border bg-primary-soft px-3 py-2 text-[12.5px] text-foreground">
-              <RichMarkdown text={q.hint} />
-            </div>
-          ) : null}
+      {canShowHint && hintOpen && "hint" in q && q.hint ? (
+        <div
+          data-testid={`hint-content-${q.id}`}
+          className="mb-3 rounded-lg border border-primary-border bg-primary-soft px-3 py-2 text-[12.5px] text-foreground"
+        >
+          <RichMarkdown text={q.hint} />
         </div>
       ) : null}
 
@@ -2929,7 +2943,7 @@ export function QuizPlayer({
           {activeAttempt && submitted ? (
             <div
               data-testid="quiz-results-summary"
-              className="space-y-3 rounded-xl border border-primary-border bg-surface p-4 sm:p-5"
+              className="space-y-3 rounded-xl border border-border bg-surface p-4 sm:p-5"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">

@@ -97,7 +97,10 @@ export function AiProviderAction({
   return (
     <div
       data-testid="ai-tutor-deeplinks"
-      className={cn("inline-flex items-center gap-1.5 print:hidden", className)}
+      className={cn(
+        "inline-flex max-w-full flex-nowrap items-center gap-1.5 print:hidden",
+        className,
+      )}
     >
       <a
         data-testid={`deeplink-${primary.id}`}
@@ -106,7 +109,7 @@ export function AiProviderAction({
         rel="noopener noreferrer"
         onClick={() => handleProviderClick(primary)}
         className={cn(
-          "inline-flex h-8 items-center gap-2 rounded-lg border px-3 text-[12.5px] font-medium no-underline transition-colors",
+          "inline-flex h-8 min-w-0 flex-nowrap items-center gap-2 rounded-lg border px-3 text-[12.5px] font-medium whitespace-nowrap no-underline transition-colors",
           primary.buttonClass,
         )}
       >
@@ -119,7 +122,7 @@ export function AiProviderAction({
             primary.buttonLogoClass,
           )}
         />
-        <span>
+        <span className="truncate">
           {actionLabel} {primary.name}
         </span>
         <ExternalLink
@@ -132,7 +135,7 @@ export function AiProviderAction({
         menuId={menuId}
         open={menuOpen}
         onOpenChange={setMenuOpen}
-        menuClassName="right-0 left-auto min-w-[220px]"
+        menuClassName="right-0 left-auto w-max min-w-[220px] max-w-[calc(100vw-2rem)]"
         trigger={
           <button
             type="button"
@@ -157,9 +160,9 @@ export function AiProviderAction({
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => handleProviderClick(provider)}
-            className="justify-between"
+            className="flex-nowrap justify-between"
           >
-            <span className="inline-flex items-center gap-2">
+            <span className="inline-flex min-w-0 flex-1 flex-nowrap items-center gap-2">
               <img
                 src={provider.logo}
                 alt=""
@@ -169,12 +172,12 @@ export function AiProviderAction({
                   provider.surfaceLogoClass,
                 )}
               />
-              <span>
+              <span className="truncate whitespace-nowrap">
                 {actionLabel} {provider.name}
               </span>
             </span>
             <ExternalLink
-              className="h-3 w-3 shrink-0 text-muted-foreground"
+              className="ml-2 h-3 w-3 shrink-0 text-muted-foreground"
               aria-hidden="true"
             />
           </DropdownMenuLink>
