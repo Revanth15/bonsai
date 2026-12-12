@@ -46,7 +46,7 @@ const BACK_CARD_LAYERS = [
 const SWIPE_PREVIEW_THRESHOLD = 36;
 const SWIPE_COMMIT_THRESHOLD = 95;
 const SWIPE_VELOCITY_THRESHOLD = 0.55; // px/ms
-const FLIP_HINT_HIDE_DELAY_MS = 5000;
+const FLIP_HINT_HIDE_DELAY_MS = 3000;
 
 const INTERACTIVE_SELECTOR =
   'button, a, input, textarea, select, pre, code, [data-no-drag="true"]';
@@ -114,7 +114,7 @@ export function FlashcardStack({
     onDragPreviewChange(null);
   }, [cardKey, onDragPreviewChange]);
 
-  // Auto-tuck the front flip hint capsule after 5 seconds
+  // Auto-tuck the front flip hint capsule after 3 seconds
   useEffect(() => {
     setIsFlipHintTucked(false);
     setIsFlipHintHovered(false);
