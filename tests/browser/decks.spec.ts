@@ -62,7 +62,7 @@ test.describe("Native Flashcard Decks Player", () => {
     await page.goto(`/documents/${created.document.id}`);
 
     // Verify deck header & first card
-    await expect(page.getByText("FLASHCARDS")).toBeVisible();
+    await expect(page.getByText("2 cards")).toBeVisible();
     await expect(page.getByText("Card 1 of 2")).toBeVisible();
     await expect(page.getByText("What is the derivative of")).toBeVisible();
 
@@ -87,14 +87,14 @@ test.describe("Native Flashcard Decks Player", () => {
     await expect(page.getByText("Session complete!")).toBeVisible();
     await expect(page.getByText("You reviewed 2 cards in this session.")).toBeVisible();
 
-    // Switch to All Cards tab and add a new card inline
-    await page.getByRole("tab", { name: /All Cards/ }).click();
+    // Switch to Edit view and add a new flashcard
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByRole("button", { name: "Add Card" }).click();
     await page.getByLabel(/Front/).fill("What is the derivative of $e^x$?");
-    await page.getByLabel(/^Back$/).fill("$e^x$");
+    await page.getByLabel(/Back/).fill("$e^x$");
     await page.getByRole("button", { name: "Save Card" }).click();
 
-    await expect(page.getByRole("tab", { name: "All Cards (3)" })).toBeVisible();
+    await expect(page.getByText("3 cards")).toBeVisible();
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });

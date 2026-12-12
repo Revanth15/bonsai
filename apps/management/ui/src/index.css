@@ -2033,11 +2033,27 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   }
 }
 
+@keyframes flashcard-inline-drawer {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.flashcard-inline-drawer {
+  animation: flashcard-inline-drawer 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .flashcard-stack-enter,
   .flashcard-exit-again,
   .flashcard-exit-good,
-  .flashcard-exit-easy {
+  .flashcard-exit-easy,
+  .flashcard-inline-drawer {
     animation: none;
   }
   .flashcard-inner {

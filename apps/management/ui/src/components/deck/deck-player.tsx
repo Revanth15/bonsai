@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  ArrowLeft,
   CheckCircle2,
-  Layers,
   Pencil,
   Plus,
   RotateCcw,
@@ -25,6 +25,8 @@ import {
 } from "../../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import {
   RichMarkdown,
   hasMathSyntax,
@@ -502,6 +504,10 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
 
   const openEditCard = (card: FlashcardItem) => {
     setAddingCard(false);
+    if (editingCardId === card.id) {
+      setEditingCardId(null);
+      return;
+    }
     setEditingCardId(card.id);
     setDraftFront(card.front);
     setDraftBack(card.back);
@@ -597,10 +603,6 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface/60 px-4 py-3 sm:px-6">
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold tracking-wide text-primary-text">
-              <Layers className="h-3 w-3" aria-hidden="true" />
-              FLASHCARDS
-            </span>
             {deck.subject ? (
               <span className="rounded-full border border-border bg-surface-elevated px-2 py-0.5 text-[11px] font-medium text-secondary">
                 {deck.subject}
@@ -636,41 +638,30 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
             ) : null}
           </div>
 
-          {/* Study / All Cards segmented toggle */}
-          <div
-            role="tablist"
-            aria-label="Deck view mode"
-            className="inline-flex rounded-lg border border-border bg-surface-elevated p-0.5"
-          >
-            <button
+          {/* Edit / Back to Study button */}
+          {activeTab === "study" ? (
+            <Button
               type="button"
-              role="tab"
-              aria-selected={activeTab === "study"}
-              onClick={() => setActiveTab("study")}
-              className={cn(
-                "cursor-pointer rounded-md border-0 px-3 py-1 text-[12px] font-medium transition-colors",
-                activeTab === "study"
-                  ? "bg-background text-foreground shadow-2xs"
-                  : "bg-transparent text-secondary hover:text-foreground",
-              )}
-            >
-              Study
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "browse"}
+              size="sm"
               onClick={() => setActiveTab("browse")}
-              className={cn(
-                "cursor-pointer rounded-md border-0 px-3 py-1 text-[12px] font-medium transition-colors",
-                activeTab === "browse"
-                  ? "bg-background text-foreground shadow-2xs"
-                  : "bg-transparent text-secondary hover:text-foreground",
-              )}
             >
-              All Cards ({stats.totalCards})
-            </button>
-          </div>
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              Edit
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setActiveTab("study");
+                setAddingCard(false);
+                setEditingCardId(null);
+              }}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Back to Study
+            </Button>
+          )}
         </div>
       </div>
 
@@ -957,7 +948,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                   type="button"
                   onClick={() => setActiveTab("browse")}
                 >
-                  Browse Cards
+                  Edit Cards
                 </Button>
                 <Button
                   type="button"
@@ -973,85 +964,86 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
           )}
         </div>
       ) : (
-        /* Browse & Edit Tab */
+        /* Edit Cards View */
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 sm:px-6">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[200px] flex-1">
                 <Search
-                  className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                  className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
                   aria-hidden="true"
                 />
                 <Input
                   value={browseSearch}
                   onChange={(e) => setBrowseSearch(e.target.value)}
-                  placeholder="Search cards..."
-                  className="pl-8 text-[13px]"
+                  placeholder="Search flashcards..."
+                  className="h-[38px] pl-8.5 text-[13px]"
                 />
               </div>
 
               {topics.length > 0 ? (
-                <select
-                  aria-label="Filter cards by topic"
+                <Select
+                  ariaLabel="Filter flashcards by topic"
                   value={selectedTopic}
-                  onChange={(e) => setSelectedTopic(e.target.value)}
-                  className="h-9 rounded-lg border border-border bg-surface px-2.5 text-[12.5px] text-foreground"
-                >
-                  <option value="all">All topics</option>
-                  {topics.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setSelectedTopic}
+                  className="w-44 shrink-0"
+                  options={[
+                    { value: "all", label: "All topics" },
+                    ...topics.map((t) => ({ value: t, label: t })),
+                  ]}
+                />
               ) : null}
 
-              <Button type="button" variant="primary" onClick={openAddCard}>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={openAddCard}
+                className="h-[38px] shrink-0 px-3.5"
+              >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Add Card
               </Button>
             </div>
 
-            {/* Inline Add / Edit Card Form */}
-            {addingCard || editingCardId ? (
-              <div className="rounded-xl border border-primary-border bg-surface p-4 shadow-xs">
+            {/* Inline Add New Flashcard Form */}
+            {addingCard ? (
+              <div className="flashcard-inline-drawer rounded-xl border border-primary-border bg-surface p-4 shadow-xs">
                 <div className="mb-3 flex items-center justify-between">
                   <h3 className="m-0 text-[13.5px] font-semibold text-foreground">
-                    {addingCard ? "New Flashcard" : `Edit Card (${editingCardId})`}
+                    New Flashcard
                   </h3>
                   <button
                     type="button"
-                    aria-label="Close card editor"
-                    onClick={() => {
-                      setAddingCard(false);
-                      setEditingCardId(null);
-                    }}
+                    aria-label="Close new flashcard editor"
+                    onClick={() => setAddingCard(false)}
                     className="cursor-pointer rounded-md border-0 bg-transparent p-1 text-secondary hover:bg-surface-hover hover:text-foreground"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
                 <div className="grid gap-3">
-                  <label className="block text-[12px] font-medium text-secondary">
-                    Front (Markdown + KaTeX supported)
-                    <textarea
-                      value={draftFront}
-                      onChange={(e) => setDraftFront(e.target.value)}
-                      rows={2}
-                      placeholder="e.g. What is the time complexity of binary search?"
-                      className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px] text-foreground focus:border-primary focus:outline-none"
-                    />
-                  </label>
-                  <label className="block text-[12px] font-medium text-secondary">
-                    Back
-                    <textarea
-                      value={draftBack}
-                      onChange={(e) => setDraftBack(e.target.value)}
-                      rows={3}
-                      placeholder="e.g. $O(\log n)$ time and $O(1)$ space iteratively."
-                      className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px] text-foreground focus:border-primary focus:outline-none"
-                    />
-                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-[12px] font-medium text-secondary">
+                      Question (Front)
+                      <Textarea
+                        value={draftFront}
+                        onChange={(e) => setDraftFront(e.target.value)}
+                        rows={3}
+                        placeholder="e.g. What is the time complexity of binary search?"
+                        className="mt-1.5 resize-y"
+                      />
+                    </label>
+                    <label className="block text-[12px] font-medium text-secondary">
+                      Answer (Back)
+                      <Textarea
+                        value={draftBack}
+                        onChange={(e) => setDraftBack(e.target.value)}
+                        rows={3}
+                        placeholder="e.g. $O(\log n)$ time and $O(1)$ space iteratively."
+                        className="mt-1.5 resize-y"
+                      />
+                    </label>
+                  </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="block text-[12px] font-medium text-secondary">
                       Hint (optional)
@@ -1059,7 +1051,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                         value={draftHint}
                         onChange={(e) => setDraftHint(e.target.value)}
                         placeholder="Optional memory cue"
-                        className="mt-1 text-[13px]"
+                        className="mt-1.5 h-[36px] text-[13px]"
                       />
                     </label>
                     <label className="block text-[12px] font-medium text-secondary">
@@ -1068,17 +1060,14 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                         value={draftTopic}
                         onChange={(e) => setDraftTopic(e.target.value)}
                         placeholder="e.g. Algorithms"
-                        className="mt-1 text-[13px]"
+                        className="mt-1.5 h-[36px] text-[13px]"
                       />
                     </label>
                   </div>
                   <div className="flex justify-end gap-2 pt-1">
                     <Button
                       type="button"
-                      onClick={() => {
-                        setAddingCard(false);
-                        setEditingCardId(null);
-                      }}
+                      onClick={() => setAddingCard(false)}
                     >
                       Cancel
                     </Button>
@@ -1099,12 +1088,28 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
             <div className="flex flex-col gap-2.5">
               {filteredBrowseCards.map((card, idx) => {
                 const badge = getCardStatusBadge(progressMap[card.id]);
+                const isEditing = editingCardId === card.id;
                 return (
                   <div
                     key={card.id}
-                    className="rounded-xl border border-border bg-surface p-4 transition-colors hover:border-border/80"
+                    onKeyDown={(e) => {
+                      if (!isEditing) return;
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        setEditingCardId(null);
+                      } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                        e.preventDefault();
+                        handleSaveCard();
+                      }
+                    }}
+                    className={cn(
+                      "rounded-xl border bg-surface p-4 transition-all duration-200",
+                      isEditing
+                        ? "border-primary-border shadow-sm"
+                        : "border-border hover:border-border-hover",
+                    )}
                   >
-                    <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-[11px] text-muted-foreground">
                           #{idx + 1}
@@ -1124,18 +1129,29 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                         </span>
                       </div>
                       <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          aria-label={`Edit card ${card.id}`}
-                          onClick={() => openEditCard(card)}
-                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
-                        >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
+                        {isEditing ? (
+                          <button
+                            type="button"
+                            aria-label={`Cancel editing flashcard ${idx + 1}`}
+                            onClick={() => setEditingCardId(null)}
+                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`Edit flashcard ${idx + 1}`}
+                            onClick={() => openEditCard(card)}
+                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                         {deck.cards.length > 1 ? (
                           <button
                             type="button"
-                            aria-label={`Delete card ${card.id}`}
+                            aria-label={`Delete flashcard ${idx + 1}`}
                             disabled={patchMutation.isPending}
                             onClick={() =>
                               patchMutation.mutate({
@@ -1150,20 +1166,89 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                         ) : null}
                       </div>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="text-[13.5px] font-medium text-foreground">
-                        <RichMarkdown text={card.front} />
+
+                    {isEditing ? (
+                      <div className="flex flex-col gap-3">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="block text-[11.5px] font-medium text-secondary">
+                            Question
+                            <Textarea
+                              value={draftFront}
+                              onChange={(e) => setDraftFront(e.target.value)}
+                              rows={3}
+                              placeholder="Front of flashcard (Markdown + KaTeX)"
+                              className="mt-1 resize-y"
+                            />
+                          </label>
+                          <label className="block text-[11.5px] font-medium text-secondary">
+                            Answer
+                            <Textarea
+                              value={draftBack}
+                              onChange={(e) => setDraftBack(e.target.value)}
+                              rows={3}
+                              placeholder="Back of flashcard (Markdown + KaTeX)"
+                              className="mt-1 resize-y"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="flashcard-inline-drawer flex flex-col gap-3 border-t border-border/60 pt-3">
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="block text-[11.5px] font-medium text-secondary">
+                              Hint (optional)
+                              <Input
+                                value={draftHint}
+                                onChange={(e) => setDraftHint(e.target.value)}
+                                placeholder="Optional memory cue"
+                                className="mt-1 h-[36px] text-[13px]"
+                              />
+                            </label>
+                            <label className="block text-[11.5px] font-medium text-secondary">
+                              Topic (optional)
+                              <Input
+                                value={draftTopic}
+                                onChange={(e) => setDraftTopic(e.target.value)}
+                                placeholder="e.g. Algorithms"
+                                className="mt-1 h-[36px] text-[13px]"
+                              />
+                            </label>
+                          </div>
+                          <div className="flex items-center justify-end gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => setEditingCardId(null)}
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="primary"
+                              disabled={patchMutation.isPending}
+                              onClick={handleSaveCard}
+                            >
+                              {patchMutation.isPending ? "Saving…" : "Save"}
+                            </Button>
+                          </div>
+                        </div>
                       </div>
-                      <div className="border-t border-border/60 pt-2 text-[13px] text-secondary sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
-                        <RichMarkdown text={card.back} />
+                    ) : (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="text-[13.5px] font-medium text-foreground">
+                          <RichMarkdown text={card.front} />
+                        </div>
+                        <div className="border-t border-border/60 pt-2 text-[13px] text-secondary sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
+                          <RichMarkdown text={card.back} />
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 );
               })}
               {filteredBrowseCards.length === 0 ? (
                 <p className="py-8 text-center text-[13px] text-muted-foreground">
-                  No cards match your filter.
+                  No flashcards match your filter.
                 </p>
               ) : null}
             </div>

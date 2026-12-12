@@ -402,28 +402,24 @@ export function FlashcardStack({
                     flipped && "pointer-events-none",
                   )}
                 >
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[1.4px] text-muted-foreground uppercase">
-                        <span className="h-1.5 w-1.5 rounded-full bg-primary/80" />
-                        Question
-                      </span>
-                      {card.hint ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleHint();
-                          }}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[11px] font-medium text-secondary transition-colors hover:border-border-hover hover:text-foreground"
-                        >
-                          <Lightbulb className="h-3 w-3" aria-hidden="true" />
-                          {hintShown ? "Hide hint" : "Hint (H)"}
-                        </button>
-                      ) : null}
+                  {card.hint ? (
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleHint();
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[11px] font-medium text-secondary transition-colors hover:border-border-hover hover:text-foreground"
+                      >
+                        <Lightbulb className="h-3 w-3" aria-hidden="true" />
+                        {hintShown ? "Hide hint" : "Hint (H)"}
+                      </button>
                     </div>
+                  ) : null}
 
-                    <div className="py-4 text-[18px] leading-relaxed font-medium text-foreground select-text sm:text-[20px]">
+                  <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+                    <div className="w-full py-4 text-[18px] leading-relaxed font-medium text-foreground select-text sm:text-[20px]">
                       <RichMarkdown text={card.front} />
                     </div>
 
@@ -431,7 +427,7 @@ export function FlashcardStack({
                       <div
                         data-no-drag="true"
                         onClick={(e) => e.stopPropagation()}
-                        className="rounded-lg select-text"
+                        className="w-full rounded-lg text-left select-text"
                       >
                         <CodeBlock
                           content={card.code.content}
@@ -445,7 +441,7 @@ export function FlashcardStack({
                       <div
                         data-no-drag="true"
                         onClick={(e) => e.stopPropagation()}
-                        className="mt-1 rounded-lg border border-amber-500/25 bg-amber-500/8 px-3.5 py-2.5 text-[13px] text-foreground select-text"
+                        className="mt-1 w-full rounded-lg border border-amber-500/25 bg-amber-500/8 px-3.5 py-2.5 text-left text-[13px] text-foreground select-text"
                       >
                         <span className="mr-1.5 font-semibold text-amber-700 dark:text-amber-400">
                           Hint:
@@ -482,15 +478,8 @@ export function FlashcardStack({
                     !flipped && "pointer-events-none",
                   )}
                 >
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[1.4px] text-primary-text uppercase">
-                        <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                        Answer
-                      </span>
-                    </div>
-
-                    <div className="py-4 text-[16.5px] leading-relaxed text-foreground select-text sm:text-[18px]">
+                  <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+                    <div className="w-full py-4 text-[16.5px] leading-relaxed text-foreground select-text sm:text-[18px]">
                       <RichMarkdown text={card.back} />
                     </div>
                   </div>
@@ -553,17 +542,7 @@ export function FlashcardStack({
             )}
           >
             <div className="flex h-full flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span
-                  className={cn(
-                    "text-[10.5px] font-semibold tracking-[1.4px] uppercase",
-                    exitingCard.wasFlipped
-                      ? "text-primary-text"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {exitingCard.wasFlipped ? "Answer" : "Question"}
-                </span>
+              <div className="flex items-center justify-end">
                 <span
                   className={cn(
                     "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase",
@@ -581,7 +560,7 @@ export function FlashcardStack({
                       : "Good"}
                 </span>
               </div>
-              <div className="line-clamp-4 py-4 text-[17px] leading-relaxed text-foreground opacity-85">
+              <div className="line-clamp-4 py-4 text-center text-[17px] leading-relaxed text-foreground opacity-85">
                 <RichMarkdown
                   text={
                     exitingCard.wasFlipped
