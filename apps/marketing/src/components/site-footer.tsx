@@ -112,7 +112,7 @@ export function SiteFooter({
   const wordmarkOpacity = useTransform(
     progress,
     [0, 0.48],
-    prefersReduced ? [0.95, 0.95] : [0.82, 0.97],
+    prefersReduced ? [0.34, 0.34] : [0.24, 0.36],
   );
 
   return (
@@ -216,15 +216,17 @@ export function SiteFooter({
           src="/images/bonsai-footer-wordmark.jpg"
           alt="Bonsai"
           width={1344}
-          height={328}
+          height={304}
           loading="lazy"
           decoding="async"
-          className="mx-auto block max-h-[32svh] w-auto max-w-full object-contain mix-blend-lighten"
+          className="mx-auto block max-h-[30svh] w-auto max-w-full object-contain blur-[1.5px] saturate-[0.8] mix-blend-lighten"
           style={{
             maskImage:
-              "linear-gradient(90deg, transparent 0%, black 2.5%, black 97.5%, transparent 100%)",
+              "linear-gradient(180deg, transparent 0%, black 10%, black 100%), linear-gradient(90deg, transparent 0%, black 3%, black 97%, transparent 100%)",
             WebkitMaskImage:
-              "linear-gradient(90deg, transparent 0%, black 2.5%, black 97.5%, transparent 100%)",
+              "linear-gradient(180deg, transparent 0%, black 10%, black 100%), linear-gradient(90deg, transparent 0%, black 3%, black 97%, transparent 100%)",
+            maskComposite: "intersect",
+            WebkitMaskComposite: "source-in",
           }}
         />
       </motion.div>
