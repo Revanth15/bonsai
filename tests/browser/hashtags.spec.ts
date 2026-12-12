@@ -194,9 +194,15 @@ test.describe("Reusable Hashtags & Centralized Search Repository", () => {
     await page.locator("#rename-dialog button[type='submit']").click();
     await expect(page.locator("#rename-dialog")).toBeHidden();
 
-    // Clicking the newly added #OOP in the header brings us to /tags?tag=OOP showing doc3
+    // Hashtags must not appear in the document top bar; open the details popover to click #OOP
+    await expect(page.getByTestId("document-header-hashtags")).toHaveCount(0);
+    await page.locator("#meta").click();
+    await expect(page.locator("#meta-popover")).toHaveAttribute(
+      "data-open",
+      "true",
+    );
     await page
-      .getByTestId("document-header-hashtags")
+      .locator("#meta-popover")
       .getByTestId("hashtag-chip-OOP")
       .click();
     await expect(page).toHaveURL(/\/tags\?tag=OOP/);

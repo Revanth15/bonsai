@@ -679,14 +679,6 @@ export function DocumentDetail({
                 </div>
               </div>
             </div>
-            {doc.tags.length > 0 ? (
-              <div
-                data-testid="document-header-hashtags"
-                className="ml-1 hidden shrink-0 items-center lg:flex"
-              >
-                <HashtagList tags={doc.tags} maxVisible={3} size="xs" />
-              </div>
-            ) : null}
             </div>
           </nav>
         </div>
