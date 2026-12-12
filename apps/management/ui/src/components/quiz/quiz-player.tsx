@@ -12,7 +12,6 @@ import { Camera, Image as ImageIcon, Trash2 } from "lucide-react";
 import {
   ArrowDown,
   ArrowUp,
-  Ban,
   BookOpen as BookOpenLine,
   Check,
   ChevronRight,
@@ -23,7 +22,6 @@ import {
   ExternalLink,
   Flag,
   LayoutGrid,
-  Lightbulb,
   Lock,
   Play,
   Printer,
@@ -32,7 +30,6 @@ import {
   ShieldCheck as ShieldCheckLine,
   Sparkles,
   Sync,
-  Timer,
   X,
 } from "kubai-icons-react/line";
 import { toast } from "sonner";
@@ -88,9 +85,27 @@ function hasSolution(q: AnyQuestion): q is Tier1Question {
 
 function formatDuration(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
-  const mins = Math.floor(s / 60);
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
   const rem = s % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
   return `${mins}:${String(rem).padStart(2, "0")}`;
+}
+
+function formatAttemptDuration(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (hrs > 0) {
+    return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+  }
+  if (mins > 0) {
+    return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+  }
+  return `${rem}s`;
 }
 
 function isAnswered(
@@ -409,36 +424,38 @@ function QuestionCard({
               </span>
             </button>
           ) : null}
-          {submitted && (confidence || itemResult?.confidence) ? (() => {
-            const effectiveConf = itemResult?.confidence ?? confidence;
-            if (!effectiveConf) return null;
-            const isLuckyGuess =
-              itemResult?.isCorrect === true && effectiveConf === "guessed";
-            if (isLuckyGuess) {
-              return (
-                <span
-                  data-testid={`lucky-guess-${q.id}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-500"
-                  title="You answered correctly but marked it as a guess — review this concept!"
-                >
-                  Lucky guess
-                </span>
-              );
-            }
-            const meta = CONFIDENCE_OPTIONS.find(
-              (o) => o.value === effectiveConf,
-            );
-            return meta ? (
-              <span
-                className={cn(
-                  "inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-medium",
-                  meta.activeClass,
-                )}
-              >
-                {meta.label}
-              </span>
-            ) : null;
-          })() : null}
+          {submitted && (confidence || itemResult?.confidence)
+            ? (() => {
+                const effectiveConf = itemResult?.confidence ?? confidence;
+                if (!effectiveConf) return null;
+                const isLuckyGuess =
+                  itemResult?.isCorrect === true && effectiveConf === "guessed";
+                if (isLuckyGuess) {
+                  return (
+                    <span
+                      data-testid={`lucky-guess-${q.id}`}
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-500"
+                      title="You answered correctly but marked it as a guess — review this concept!"
+                    >
+                      Lucky guess
+                    </span>
+                  );
+                }
+                const meta = CONFIDENCE_OPTIONS.find(
+                  (o) => o.value === effectiveConf,
+                );
+                return meta ? (
+                  <span
+                    className={cn(
+                      "inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-medium",
+                      meta.activeClass,
+                    )}
+                  >
+                    {meta.label}
+                  </span>
+                ) : null;
+              })()
+            : null}
           {statusBadge}
         </div>
       </div>
@@ -466,7 +483,11 @@ function QuestionCard({
             onClick={() => setHintOpen((v) => !v)}
             className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[12px] font-medium text-primary-text hover:underline print:hidden"
           >
-            <CircleHelp className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
+            <CircleHelp
+              className="h-3.5 w-3.5"
+              trigger="parent"
+              aria-hidden="true"
+            />
             <span>{hintOpen ? "Hide hint" : "Show hint"}</span>
           </button>
           {hintOpen ? (
@@ -881,7 +902,8 @@ function QuestionCard({
             value={typeof answer === "string" ? answer : ""}
             onChange={(e) => onChangeAnswer(q.id, e.target.value)}
             onPaste={(e) => {
-              if (submitted || !canUploadWorkPhoto || !onUploadWorkPhoto) return;
+              if (submitted || !canUploadWorkPhoto || !onUploadWorkPhoto)
+                return;
               const items = Array.from(e.clipboardData?.items ?? []);
               const imgItem = items.find((it) => it.type.startsWith("image/"));
               const file = imgItem?.getAsFile();
@@ -935,7 +957,10 @@ function QuestionCard({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-secondary">
-                  <Camera className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  <Camera
+                    className="h-3.5 w-3.5 text-muted-foreground"
+                    aria-hidden="true"
+                  />
                   <span>
                     Handwritten work photos
                     {attachments.length > 0 ? ` (${attachments.length}/4)` : ""}
@@ -1028,7 +1053,11 @@ function QuestionCard({
           <span className="text-[11px] font-medium text-muted-foreground">
             Confidence
           </span>
-          <div className="inline-flex items-center gap-1" role="group" aria-label={`Confidence for question ${displayNumber}`}>
+          <div
+            className="inline-flex items-center gap-1"
+            role="group"
+            aria-label={`Confidence for question ${displayNumber}`}
+          >
             {CONFIDENCE_OPTIONS.map((opt) => {
               const selected = confidence === opt.value;
               return (
@@ -1111,17 +1140,11 @@ function QuestionCard({
             {hasExplanation ? (
               <div className="space-y-2 pt-0.5">
                 <div className="flex items-center gap-3">
-                  <span
-                    className="h-px flex-1 bg-border"
-                    aria-hidden="true"
-                  />
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
                   <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                     Explanation
                   </span>
-                  <span
-                    className="h-px flex-1 bg-border"
-                    aria-hidden="true"
-                  />
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
                 </div>
                 <div className="leading-[1.6] text-secondary">
                   <RichMarkdown text={explanationText} inline />
@@ -1513,9 +1536,8 @@ export function QuizPlayer({
   } | null>(null);
   const latestAnswersRef = useRef<Record<string, unknown>>(answers);
   latestAnswersRef.current = answers;
-  const latestConfidenceRef = useRef<Record<string, QuestionConfidence>>(
-    confidenceByQuestion,
-  );
+  const latestConfidenceRef =
+    useRef<Record<string, QuestionConfidence>>(confidenceByQuestion);
   latestConfidenceRef.current = confidenceByQuestion;
   const latestElapsedSecRef = useRef(0);
   latestElapsedSecRef.current = elapsedSec;
@@ -1577,7 +1599,8 @@ export function QuizPlayer({
   const activeAttempt =
     loadedAttempt && loadedAttempt.documentId === doc.id ? loadedAttempt : null;
   useEffect(() => {
-    const targetQuiz = activeAttempt?.quiz ?? publicQuiz?.quiz ?? quizQuery.data?.quiz;
+    const targetQuiz =
+      activeAttempt?.quiz ?? publicQuiz?.quiz ?? quizQuery.data?.quiz;
     if (!targetQuiz) return;
     if (hasMathSyntax(JSON.stringify(targetQuiz))) {
       void preloadKatex();
@@ -2555,7 +2578,6 @@ export function QuizPlayer({
                       <span className="font-medium text-foreground">
                         {Math.round(timeLimitSec / 60)} min
                       </span>
-                      <span>limit</span>
                     </span>
                   ) : null}
                   {bestScorePercent !== null ? (
@@ -2575,11 +2597,7 @@ export function QuizPlayer({
 
               {/* Mode Selection & Launch */}
               <section className="space-y-4 print:hidden">
-                <div className="text-[12px] font-medium text-muted-foreground">
-                  Choose a mode
-                </div>
-
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {/* Practice Mode Card */}
                   <button
                     type="button"
@@ -2588,72 +2606,51 @@ export function QuizPlayer({
                     aria-pressed={selectedMode === "practice"}
                     onClick={() => setSelectedMode("practice")}
                     className={cn(
-                      "group relative flex cursor-pointer flex-col rounded-2xl border p-5 text-left transition-all duration-150",
+                      "group relative flex cursor-pointer flex-col justify-between rounded-3xl border p-6 text-left transition-all duration-150",
                       selectedMode === "practice"
-                        ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
+                        ? "border-border-strong bg-surface-elevated shadow-sm ring-1 ring-border-strong/50"
                         : "border-border bg-surface hover:border-border-hover hover:bg-surface-elevated/60",
                     )}
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className={cn(
-                            "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors",
-                            selectedMode === "practice"
-                              ? "border-primary-border bg-primary-soft text-primary-text"
-                              : "border-border bg-background text-secondary group-hover:text-foreground",
-                          )}
-                        >
-                          <BookOpen className="h-5 w-5" trigger="parent" aria-hidden="true" />
-                        </span>
-                        <div>
-                          <div className="text-[14.5px] font-semibold tracking-[-0.01em] text-foreground">
-                            Practice Mode
-                          </div>
-                          <div className="text-[12px] text-secondary">
-                            Learn at your own pace
-                          </div>
-                        </div>
-                      </div>
+                      <span
+                        className={cn(
+                          "inline-flex shrink-0 transition-colors",
+                          selectedMode === "practice"
+                            ? "text-primary-text"
+                            : "text-secondary group-hover:text-foreground",
+                        )}
+                      >
+                        <BookOpen
+                          className="h-10 w-10"
+                          trigger="parent"
+                          aria-hidden="true"
+                        />
+                      </span>
 
                       <span
                         className={cn(
-                          "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors",
+                          "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors",
                           selectedMode === "practice"
-                            ? "border-primary bg-primary text-white"
-                            : "border-border-strong bg-background",
+                            ? "bg-foreground text-background"
+                            : "bg-border/80",
                         )}
                         aria-hidden="true"
                       >
                         {selectedMode === "practice" ? (
-                          <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                          <Check className="h-3.5 w-3.5" strokeWidth={2.75} />
                         ) : null}
                       </span>
                     </div>
 
-                    <ul className="mt-4 space-y-2 border-t border-border/70 pt-3.5 text-[12.5px] text-secondary">
-                      <li className="flex items-center gap-2">
-                        <Lightbulb
-                          className="h-3.5 w-3.5 shrink-0 text-primary-text/80"
-                          aria-hidden="true"
-                        />
-                        <span>Hints available anytime</span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Sparkles
-                          className="h-3.5 w-3.5 shrink-0 text-primary-text/80"
-                          aria-hidden="true"
-                        />
-                        <span>Instant explanations &amp; AI review</span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <RotateCcw
-                          className="h-3.5 w-3.5 shrink-0 text-primary-text/80"
-                          aria-hidden="true"
-                        />
-                        <span>Unlimited retries</span>
-                      </li>
-                    </ul>
+                    <div className="mt-8">
+                      <div className="text-[17px] font-semibold tracking-[-0.02em] text-foreground">
+                        Practice
+                      </div>
+                      <p className="mt-1 text-[13.5px] leading-snug text-secondary">
+                        Untimed with hints &amp; instant feedback
+                      </p>
+                    </div>
                   </button>
 
                   {/* Exam Mode Card */}
@@ -2676,39 +2673,33 @@ export function QuizPlayer({
                       setSelectedMode("exam");
                     }}
                     className={cn(
-                      "group relative flex cursor-pointer flex-col rounded-2xl border p-5 text-left transition-all duration-150",
+                      "group relative flex cursor-pointer flex-col justify-between rounded-3xl border p-6 text-left transition-all duration-150",
                       selectedMode === "exam" && !examModeLocked
-                        ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
+                        ? "border-border-strong bg-surface-elevated shadow-sm ring-1 ring-border-strong/50"
                         : "border-border bg-surface hover:border-border-hover hover:bg-surface-elevated/60",
                     )}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className={cn(
-                            "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors",
-                            selectedMode === "exam" && !examModeLocked
-                              ? "border-primary-border bg-primary-soft text-primary-text"
-                              : "border-border bg-background text-secondary group-hover:text-foreground",
-                          )}
-                        >
-                          <ShieldCheck className="h-5 w-5" trigger="parent" aria-hidden="true" />
-                        </span>
-                        <div>
-                          <div className="text-[14.5px] font-semibold tracking-[-0.01em] text-foreground">
-                            Exam Mode
-                          </div>
-                          <div className="text-[12px] text-secondary">
-                            Real test conditions
-                          </div>
-                        </div>
-                      </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <span
+                        className={cn(
+                          "inline-flex shrink-0 transition-colors",
+                          selectedMode === "exam" && !examModeLocked
+                            ? "text-primary-text"
+                            : "text-secondary group-hover:text-foreground",
+                        )}
+                      >
+                        <ShieldCheck
+                          className="h-10 w-10"
+                          trigger="parent"
+                          aria-hidden="true"
+                        />
+                      </span>
 
                       <div className="flex shrink-0 items-center gap-2">
                         {examModeLocked ? (
                           <span
                             data-testid="exam-mode-bloom-badge"
-                            className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold text-primary-text"
+                            className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary-text"
                           >
                             <Lock className="h-2.5 w-2.5" aria-hidden="true" />
                             Bloom
@@ -2716,7 +2707,7 @@ export function QuizPlayer({
                         ) : examRunsRemaining !== null ? (
                           <span
                             data-testid="exam-mode-free-badge"
-                            className="inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold text-primary-text tabular-nums"
+                            className="inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary-text tabular-nums"
                           >
                             {examRunsRemaining} free left
                           </span>
@@ -2725,61 +2716,41 @@ export function QuizPlayer({
                         {!examModeLocked ? (
                           <span
                             className={cn(
-                              "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors",
+                              "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors",
                               selectedMode === "exam"
-                                ? "border-primary bg-primary text-white"
-                                : "border-border-strong bg-background",
+                                ? "bg-foreground text-background"
+                                : "bg-border/80",
                             )}
                             aria-hidden="true"
                           >
                             {selectedMode === "exam" ? (
-                              <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                              <Check
+                                className="h-3.5 w-3.5"
+                                strokeWidth={2.75}
+                              />
                             ) : null}
                           </span>
                         ) : null}
                       </div>
                     </div>
 
-                    {examModeLocked && maxExamRuns !== null ? (
-                      <p className="mt-4 border-t border-border/70 pt-3.5 text-[12.5px] leading-relaxed text-secondary">
-                        All {maxExamRuns} free timed exam runs used. Upgrade to
-                        Bloom or grab a $9.99 Semester Pass for unlimited exam
-                        runs.
+                    <div className="mt-8">
+                      <div className="text-[17px] font-semibold tracking-[-0.02em] text-foreground">
+                        Exam
+                      </div>
+                      <p className="mt-1 text-[13.5px] leading-snug text-secondary">
+                        {examModeLocked && maxExamRuns !== null
+                          ? `All ${maxExamRuns} free runs used — upgrade to unlock`
+                          : timeLimitSec
+                            ? `${Math.round(timeLimitSec / 60)}-min timer, no hints, one attempt`
+                            : "Timed, no hints, one attempt"}
                       </p>
-                    ) : (
-                      <ul className="mt-4 space-y-2 border-t border-border/70 pt-3.5 text-[12.5px] text-secondary">
-                        <li className="flex items-center gap-2">
-                          <Ban
-                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                          <span>Distraction-free — no hints or topic tags</span>
-                        </li>
-                        <li className="flex items-center gap-2">
-                          <Timer
-                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            {timeLimitSec
-                              ? `${Math.round(timeLimitSec / 60)}-minute countdown timer`
-                              : "Timed session"}
-                          </span>
-                        </li>
-                        <li className="flex items-center gap-2">
-                          <Lock
-                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                          <span>One final submission, no retries</span>
-                        </li>
-                      </ul>
-                    )}
+                    </div>
                   </button>
                 </div>
 
                 {/* Primary CTA Row */}
-                <div className="flex flex-wrap items-center gap-3.5 pt-1">
+                <div className="flex items-center justify-end pt-1">
                   <Button
                     id="start-quiz-btn"
                     type="button"
@@ -2802,13 +2773,6 @@ export function QuizPlayer({
                           : "Start Practice"}
                     </span>
                   </Button>
-                  <span className="text-[12.5px] text-muted-foreground">
-                    {selectedMode === "exam"
-                      ? timeLimitSec
-                        ? `Timer starts immediately (${Math.round(timeLimitSec / 60)} min).`
-                        : "Timer starts when you begin."
-                      : "Progress saves automatically as you go."}
-                  </span>
                 </div>
               </section>
 
@@ -2841,10 +2805,10 @@ export function QuizPlayer({
                           onClick={() => setActiveAttemptId(att.id)}
                           className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover/70"
                         >
-                          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                          <div className="flex min-w-0 flex-wrap items-center gap-3">
                             <span
                               className={cn(
-                                "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium capitalize",
+                                "inline-flex w-[78px] shrink-0 items-center justify-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium capitalize",
                                 att.mode === "exam"
                                   ? "border-primary-border/60 bg-primary-soft/50 text-primary-text"
                                   : "border-border bg-background text-secondary",
@@ -2852,23 +2816,23 @@ export function QuizPlayer({
                             >
                               {att.mode === "exam" ? (
                                 <ShieldCheckLine
-                                  className="h-3 w-3"
+                                  className="h-3 w-3 shrink-0"
                                   aria-hidden="true"
                                 />
                               ) : (
                                 <BookOpenLine
-                                  className="h-3 w-3"
+                                  className="h-3 w-3 shrink-0"
                                   aria-hidden="true"
                                 />
                               )}
                               {att.mode}
                             </span>
-                            <span className="text-[13px] text-foreground">
+                            <span className="text-[13px] text-foreground tabular-nums">
                               {formatDateTime(att.startedAt)}
                             </span>
                             {!isInProgress && att.durationSec ? (
                               <span className="text-[12px] text-muted-foreground tabular-nums">
-                                · {formatDuration(att.durationSec)}
+                                · {formatAttemptDuration(att.durationSec)}
                               </span>
                             ) : null}
                           </div>
@@ -3047,7 +3011,7 @@ export function QuizPlayer({
                       Auto-graded: {activeAttempt.autoScore} pts · Open-ended:{" "}
                       {activeAttempt.manualScore} pts
                       {activeAttempt.durationSec !== null
-                        ? ` · Time: ${formatDuration(activeAttempt.durationSec)}`
+                        ? ` · Time: ${formatAttemptDuration(activeAttempt.durationSec)}`
                         : ""}
                     </div>
                   </div>
@@ -3098,7 +3062,10 @@ export function QuizPlayer({
                           onClick={() => onSaveGuestAttempt(activeAttempt)}
                           className="shrink-0"
                         >
-                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Sparkles
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
                           <span>
                             {missedCount > 0
                               ? "Save to Mistake Bank (Free)"
