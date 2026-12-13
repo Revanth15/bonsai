@@ -391,6 +391,19 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   await page.locator("#start-quiz-btn").click();
   await expect(page).toHaveURL(/\/documents\/[^/]+\/attempts\/att_[0-9a-f]+$/);
 
+  // Quizzes default to One-by-one mode: only Q1 is shown until navigating or toggling to All.
+  await expect(
+    page.locator('[data-testid="view-mode-single"]'),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.locator('[data-testid="quiz-question-counter"]'),
+  ).toHaveText("Question 1 of 9");
+  await expect(page.locator('[data-testid="question-q_mcq1"]')).toBeVisible();
+  await expect(page.locator('[data-testid="question-q_mcqm"]')).toBeHidden();
+  await expect(
+    page.locator('[data-testid="stimulus-group-sg_1"]'),
+  ).toBeHidden();
+
   // Verify KaTeX rendered, syntax highlighting works, Question mini-map works, and SVG XSS script was stripped!
   await expect(page.locator(".katex").first()).toBeVisible();
   await expect(
@@ -405,6 +418,17 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
       '[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"]',
     ),
   ).toContainText("--");
+
+  // Clicking a Question mini-map tile switches directly to that question (including its stimulus group).
+  await page
+    .locator(
+      '[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_fr"]',
+    )
+    .click();
+  await expect(
+    page.locator('[data-testid="quiz-question-counter"]'),
+  ).toHaveText("Question 9 of 9");
+  await expect(page.locator('[data-testid="question-q_mcq1"]')).toBeHidden();
   const svgXss = await page.evaluate(
     () => (window as unknown as { __svgXss?: boolean }).__svgXss,
   );
@@ -414,6 +438,19 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
       '[data-testid="stimulus-group-sg_1"] svg circle[fill="#2ea06a"]',
     ),
   ).toBeVisible();
+
+  // Navigate back to Q1 via minimap and test Next / Previous buttons.
+  await page
+    .locator(
+      '[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"]',
+    )
+    .click();
+  await expect(page.locator('[data-testid="question-q_mcq1"]')).toBeVisible();
+  await page.locator('[data-testid="quiz-next-btn"]').click();
+  await expect(page.locator('[data-testid="question-q_mcqm"]')).toBeVisible();
+  await expect(page.locator('[data-testid="question-q_mcq1"]')).toBeHidden();
+  await page.locator('[data-testid="quiz-prev-btn"]').click();
+  await expect(page.locator('[data-testid="question-q_mcq1"]')).toBeVisible();
 
   // Answer all 9 question types (intentionally miss q_sa so it appears in Mistake Bank!)
   const savePatchPromise = page.waitForResponse(
@@ -437,6 +474,22 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
       '[data-testid="question-minimap-rail"] [data-testid="minimap-tile-q_mcq1"] [aria-label="Answered"]',
     ),
   ).toBeVisible();
+
+  // Toggle to "All" view mode and verify all questions render together without the question count.
+  await page.locator('[data-testid="view-mode-all"]').click();
+  await expect(page.locator('[data-testid="view-mode-all"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(
+    page.locator('[data-testid="quiz-question-counter"]'),
+  ).toHaveCount(0);
+  await expect(page.locator('[data-testid="question-q_mcq1"]')).toBeVisible();
+  await expect(page.locator('[data-testid="question-q_mcqm"]')).toBeVisible();
+  await expect(
+    page.locator('[data-testid="stimulus-group-sg_1"]'),
+  ).toBeVisible();
+
   await page.locator('[data-testid="q-q_mcqm-opt-p2"]').click();
   await page.locator('[data-testid="q-q_mcqm-opt-p5"]').click();
   await page.locator('[data-testid="q-q_tf-tf-true"]').click();

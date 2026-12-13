@@ -14,6 +14,7 @@ import {
   ArrowUp,
   BookOpen as BookOpenLine,
   Check,
+  ChevronLeft,
   ChevronRight,
   CircleCheck,
   CircleHelp,
@@ -267,6 +268,7 @@ interface QuestionCardProps {
   displayNumber: string;
   mode: QuizMode;
   submitted: boolean;
+  hiddenOnScreen?: boolean;
   answer: unknown;
   confidence?: QuestionConfidence | null;
   attachments?: AttemptWorkAttachment[];
@@ -298,6 +300,7 @@ function QuestionCard({
   displayNumber,
   mode,
   submitted,
+  hiddenOnScreen = false,
   answer,
   confidence = null,
   attachments = [],
@@ -394,7 +397,10 @@ function QuestionCard({
       id={`quiz-q-${q.id}`}
       data-question-id={q.id}
       data-testid={`question-${q.id}`}
-      className="quiz-question-card scroll-mt-16 rounded-xl border border-border bg-surface p-4 sm:p-5 lg:scroll-mt-5"
+      className={cn(
+        "quiz-question-card scroll-mt-16 rounded-xl border border-border bg-surface p-4 sm:p-5 lg:scroll-mt-5",
+        hiddenOnScreen && "hidden print:block",
+      )}
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -1425,6 +1431,28 @@ function writeStoredPublicAttempt(
   }
 }
 
+type QuizViewMode = "single" | "all";
+
+const QUIZ_VIEW_MODE_STORAGE_KEY = "hd-quiz-view-mode";
+
+function readStoredViewMode(): QuizViewMode {
+  try {
+    const raw = window.localStorage.getItem(QUIZ_VIEW_MODE_STORAGE_KEY);
+    if (raw === "all" || raw === "single") return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return "single";
+}
+
+function writeStoredViewMode(mode: QuizViewMode) {
+  try {
+    window.localStorage.setItem(QUIZ_VIEW_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function readStoredFlags(attemptId: string | null): Set<string> {
   if (!attemptId) return new Set();
   try {
@@ -1529,6 +1557,9 @@ export function QuizPlayer({
   >(null);
   const [flaggedIds, setFlaggedIds] = useState<Set<string>>(() =>
     readStoredFlags(activeAttemptId),
+  );
+  const [viewMode, setViewMode] = useState<QuizViewMode>(() =>
+    readStoredViewMode(),
   );
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
   const [mobileMapOpen, setMobileMapOpen] = useState(false);
@@ -1888,6 +1919,7 @@ export function QuizPlayer({
         ]);
       }
       onAttemptCompleted?.();
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
       toast.success(
         graded.pendingManualCount > 0
           ? `Submitted! Auto-graded ${graded.autoScore}/${graded.maxScore}. ${graded.pendingManualCount} open-ended question(s) ready for review.`
@@ -2138,40 +2170,150 @@ export function QuizPlayer({
     [activeAttemptId],
   );
 
-  const handleJumpToQuestion = useCallback((questionId: string) => {
-    scrollSpyLockedRef.current = true;
-    if (scrollSpyUnlockTimerRef.current) {
-      clearTimeout(scrollSpyUnlockTimerRef.current);
-    }
-    setActiveQuestionId(questionId);
-    setMobileMapOpen(false);
-    const el = document.getElementById(`quiz-q-${questionId}`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-    const root = scrollContainerRef.current;
-    const unlock = () => {
-      scrollSpyLockedRef.current = false;
+  const submitted = Boolean(
+    activeAttempt && activeAttempt.status !== "in_progress",
+  );
+  const currentQuestionIndex = useMemo(() => {
+    if (flatQuestions.length === 0) return 0;
+    if (!activeQuestionId) return 0;
+    const idx = flatQuestions.findIndex(
+      (entry) => entry.question.id === activeQuestionId,
+    );
+    return idx >= 0 ? idx : 0;
+  }, [flatQuestions, activeQuestionId]);
+  const currentQuestionId =
+    flatQuestions[currentQuestionIndex]?.question.id ?? null;
+
+  const handleJumpToQuestion = useCallback(
+    (questionId: string) => {
+      setActiveQuestionId(questionId);
+      setMobileMapOpen(false);
+      if (viewMode === "single") {
+        if (!submitted) {
+          scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+        } else {
+          window.requestAnimationFrame(() => {
+            const el = document.getElementById(`quiz-q-${questionId}`);
+            el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          });
+        }
+        return;
+      }
+      scrollSpyLockedRef.current = true;
       if (scrollSpyUnlockTimerRef.current) {
         clearTimeout(scrollSpyUnlockTimerRef.current);
-        scrollSpyUnlockTimerRef.current = undefined;
+      }
+      const el = document.getElementById(`quiz-q-${questionId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      const root = scrollContainerRef.current;
+      const unlock = () => {
+        scrollSpyLockedRef.current = false;
+        if (scrollSpyUnlockTimerRef.current) {
+          clearTimeout(scrollSpyUnlockTimerRef.current);
+          scrollSpyUnlockTimerRef.current = undefined;
+        }
+      };
+      if (root) {
+        root.addEventListener("scrollend", unlock, { once: true });
+      }
+      scrollSpyUnlockTimerRef.current = setTimeout(() => {
+        if (root) {
+          root.removeEventListener("scrollend", unlock);
+        }
+        unlock();
+      }, 800);
+    },
+    [viewMode, submitted],
+  );
+
+  const handleChangeViewMode = useCallback(
+    (nextMode: QuizViewMode) => {
+      setViewMode(nextMode);
+      writeStoredViewMode(nextMode);
+      const targetId = currentQuestionId;
+      if (!targetId) return;
+      setActiveQuestionId(targetId);
+      if (nextMode === "single") {
+        if (!submitted) {
+          scrollContainerRef.current?.scrollTo({ top: 0, behavior: "auto" });
+        }
+        return;
+      }
+      if (currentQuestionIndex > 0) {
+        scrollSpyLockedRef.current = true;
+        if (scrollSpyUnlockTimerRef.current) {
+          clearTimeout(scrollSpyUnlockTimerRef.current);
+        }
+        window.requestAnimationFrame(() => {
+          const el = document.getElementById(`quiz-q-${targetId}`);
+          el?.scrollIntoView({ behavior: "auto", block: "start" });
+          scrollSpyUnlockTimerRef.current = setTimeout(() => {
+            scrollSpyLockedRef.current = false;
+            scrollSpyUnlockTimerRef.current = undefined;
+          }, 250);
+        });
+      }
+    },
+    [currentQuestionId, currentQuestionIndex, submitted],
+  );
+
+  // Keyboard Left/Right navigation between questions in One-by-one mode.
+  useEffect(() => {
+    if (
+      !activeAttempt ||
+      viewMode !== "single" ||
+      flatQuestions.length <= 1 ||
+      confirmBlankOpen ||
+      Boolean(previewAttachment)
+    ) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest(
+          'input, textarea, select, [contenteditable="true"], [role="radiogroup"], [role="textbox"]',
+        )
+      ) {
+        return;
+      }
+      if (e.key === "ArrowLeft" && currentQuestionIndex > 0) {
+        e.preventDefault();
+        handleJumpToQuestion(
+          flatQuestions[currentQuestionIndex - 1].question.id,
+        );
+      } else if (
+        e.key === "ArrowRight" &&
+        currentQuestionIndex < flatQuestions.length - 1
+      ) {
+        e.preventDefault();
+        handleJumpToQuestion(
+          flatQuestions[currentQuestionIndex + 1].question.id,
+        );
       }
     };
-    if (root) {
-      root.addEventListener("scrollend", unlock, { once: true });
-    }
-    scrollSpyUnlockTimerRef.current = setTimeout(() => {
-      if (root) {
-        root.removeEventListener("scrollend", unlock);
-      }
-      unlock();
-    }, 800);
-  }, []);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    activeAttempt,
+    viewMode,
+    flatQuestions,
+    currentQuestionIndex,
+    confirmBlankOpen,
+    previewAttachment,
+    handleJumpToQuestion,
+  ]);
 
   // Track which question card is currently in view for the mini-map highlight
   // without fighting programmatic smooth-scroll jumps from clicking tiles.
   useEffect(() => {
-    if (!activeAttempt || flatQuestions.length === 0) return;
+    if (viewMode !== "all" || !activeAttempt || flatQuestions.length === 0) {
+      return;
+    }
     setActiveQuestionId((prev) => prev ?? flatQuestions[0].question.id);
     const root = scrollContainerRef.current;
     if (!root) return;
@@ -2245,7 +2387,7 @@ export function QuizPlayer({
         scrollSpyUnlockTimerRef.current = undefined;
       }
     };
-  }, [activeAttempt?.id, flatQuestions]);
+  }, [viewMode, activeAttempt?.id, flatQuestions]);
 
   const handleCopyPrompt = async (promptText: string) => {
     try {
@@ -2304,9 +2446,6 @@ export function QuizPlayer({
     );
   }
 
-  const submitted = Boolean(
-    activeAttempt && activeAttempt.status !== "in_progress",
-  );
   const timeLimitSec = quizData.settings?.timeLimitSec ?? null;
   const remainingSec =
     timeLimitSec !== null && activeAttempt?.mode === "exam"
@@ -2323,17 +2462,25 @@ export function QuizPlayer({
       ? Math.max(...completedAttempts.map((a) => a.scorePercent))
       : null;
 
+  const isSingleView = Boolean(activeAttempt) && viewMode === "single";
+
   const renderItems = (items: PublicQuizItem[]) => {
     let top = 0;
     return items.map((item) => {
       top += 1;
       if (item.type === "stimulus_group") {
         const groupNum = top;
+        const groupHasActive =
+          !isSingleView ||
+          item.questions.some((subQ) => subQ.id === currentQuestionId);
         return (
           <section
             key={item.id}
             data-testid={`stimulus-group-${item.id}`}
-            className="space-y-3 rounded-xl border border-border-strong bg-surface-sub p-4"
+            className={cn(
+              "space-y-3 rounded-xl border border-border-strong bg-surface-sub p-4",
+              !groupHasActive && "hidden print:block",
+            )}
           >
             <div className="border-b border-border pb-3">
               <div className="mb-1.5 flex items-center gap-2">
@@ -2358,7 +2505,7 @@ export function QuizPlayer({
                 />
               ) : null}
             </div>
-            <div className="space-y-3">
+            <div className="flex flex-col gap-3 print:block print:space-y-3">
               {item.questions.map((subQ, subIdx) => (
                 <QuestionCard
                   key={subQ.id}
@@ -2366,6 +2513,7 @@ export function QuizPlayer({
                   displayNumber={`${groupNum}(${String.fromCharCode(97 + (subIdx % 26))})`}
                   mode={activeAttempt?.mode ?? selectedMode}
                   submitted={submitted}
+                  hiddenOnScreen={isSingleView && subQ.id !== currentQuestionId}
                   answer={answers[subQ.id]}
                   confidence={confidenceByQuestion[subQ.id] ?? null}
                   attachments={
@@ -2415,6 +2563,7 @@ export function QuizPlayer({
           displayNumber={String(top)}
           mode={activeAttempt?.mode ?? selectedMode}
           submitted={submitted}
+          hiddenOnScreen={isSingleView && item.id !== currentQuestionId}
           answer={answers[item.id]}
           confidence={confidenceByQuestion[item.id] ?? null}
           attachments={
@@ -2929,7 +3078,7 @@ export function QuizPlayer({
                     questions={flatQuestions}
                     answers={answers}
                     flaggedIds={flaggedIds}
-                    activeQuestionId={activeQuestionId}
+                    activeQuestionId={currentQuestionId}
                     submitted={submitted}
                     itemsByQuestionId={itemsByQuestionId}
                     onJumpToQuestion={handleJumpToQuestion}
@@ -3148,12 +3297,138 @@ export function QuizPlayer({
             </div>
           ) : null}
 
+          {/* Question View Mode Bar (One by one vs All) */}
+          {activeAttempt && flatQuestions.length > 0 ? (
+            <div
+              data-testid="quiz-view-bar"
+              className="flex flex-wrap items-center justify-between gap-2.5 print:hidden"
+            >
+              {viewMode === "single" ? (
+                <div
+                  data-testid="quiz-question-counter"
+                  className="text-[12.5px] font-medium text-secondary tabular-nums"
+                >
+                  Question{" "}
+                  <span className="font-semibold text-foreground">
+                    {currentQuestionIndex + 1}
+                  </span>{" "}
+                  of {flatQuestions.length}
+                </div>
+              ) : null}
+
+              <div
+                role="group"
+                aria-label="Question view mode"
+                data-testid="quiz-view-mode-toggle"
+                className="ml-auto inline-flex items-center rounded-[10px] border border-border bg-surface p-0.5"
+              >
+                {(
+                  [
+                    { value: "single", label: "One by one" },
+                    { value: "all", label: "All" },
+                  ] as const
+                ).map((opt) => {
+                  const active = viewMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      data-testid={`view-mode-${opt.value}`}
+                      aria-pressed={active}
+                      onClick={() => handleChangeViewMode(opt.value)}
+                      className={cn(
+                        "cursor-pointer rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors",
+                        active
+                          ? "border-primary-border bg-primary-soft text-primary-text"
+                          : "border-transparent text-secondary hover:text-foreground",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           {/* Questions List (shown during active attempt, post-submit review, or print preview) */}
           <div
-            className={cn("space-y-4", !activeAttempt && "hidden print:block")}
+            className={cn(
+              "flex flex-col gap-4 print:block print:space-y-4",
+              !activeAttempt && "hidden print:block",
+            )}
           >
             {renderItems(quizData.items)}
-            {activeAttempt && !submitted ? (
+            {activeAttempt &&
+            viewMode === "single" &&
+            flatQuestions.length > 0 ? (
+              <div
+                data-testid="quiz-single-nav"
+                className="flex items-center justify-between gap-3 pt-1 print:hidden"
+              >
+                <Button
+                  type="button"
+                  variant="default"
+                  data-testid="quiz-prev-btn"
+                  disabled={currentQuestionIndex <= 0}
+                  onClick={() => {
+                    if (currentQuestionIndex > 0) {
+                      handleJumpToQuestion(
+                        flatQuestions[currentQuestionIndex - 1].question.id,
+                      );
+                    }
+                  }}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Previous</span>
+                </Button>
+
+                <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
+                  {currentQuestionIndex + 1} / {flatQuestions.length}
+                </span>
+
+                {currentQuestionIndex < flatQuestions.length - 1 ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    data-testid="quiz-next-btn"
+                    onClick={() =>
+                      handleJumpToQuestion(
+                        flatQuestions[currentQuestionIndex + 1].question.id,
+                      )
+                    }
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                ) : !submitted ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    data-testid="quiz-finish-submit-btn"
+                    disabled={submitMutation.isPending}
+                    onClick={handleRequestSubmit}
+                  >
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {submitMutation.isPending
+                        ? "Grading…"
+                        : "Submit & Grade Quiz"}
+                    </span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="default"
+                    data-testid="quiz-next-btn"
+                    disabled
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                )}
+              </div>
+            ) : activeAttempt && !submitted ? (
               <div className="flex justify-end pt-2 print:hidden">
                 <Button
                   type="button"
@@ -3249,7 +3524,7 @@ export function QuizPlayer({
                 questions={flatQuestions}
                 answers={answers}
                 flaggedIds={flaggedIds}
-                activeQuestionId={activeQuestionId}
+                activeQuestionId={currentQuestionId}
                 submitted={submitted}
                 itemsByQuestionId={itemsByQuestionId}
                 onJumpToQuestion={handleJumpToQuestion}
