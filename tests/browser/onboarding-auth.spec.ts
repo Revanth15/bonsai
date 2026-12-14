@@ -57,14 +57,19 @@ test.describe("Hybrid Dia-style Auth + Persistent Onboarding Flow", () => {
     await expect(
       page.getByRole("heading", { name: "Welcome, Revanth" }),
     ).toBeVisible();
+    // Skip for now should NOT be shown on Step 1 (referral)
+    await expect(page.locator('[data-testid="onboarding-skip-btn"]')).toHaveCount(0);
 
-    // Select referral source
+    // Select referral source and press Enter -> advances directly to Step 2 (instead of toggling Reddit off)
     await page.getByRole("radio", { name: "Reddit" }).click();
-    await page.locator('[data-testid="onboarding-next-btn"]').click();
+    await page.keyboard.press("Enter");
 
-    // 4. Step 2: Name your first Space
+    // 4. Step 2: Name your first Space (Skip for now IS available here)
     await expect(
       page.getByRole("heading", { name: "What are you studying?" }),
+    ).toBeVisible();
+    await expect(
+      page.locator('[data-testid="onboarding-skip-btn"]'),
     ).toBeVisible();
     await page.locator("#onboarding-space-name").fill("Organic Chemistry");
     await page.locator('[data-testid="onboarding-next-btn"]').click();

@@ -38,6 +38,7 @@ test("Stage 2 auth UI: Email+Password sign-up/sign-out, Continue with Google but
     await pageA.locator("#auth-password").fill("alice-secret-pass-123");
     await pageA.locator("#auth-name").fill("Alice UI");
     await pageA.locator("#auth-submit").click();
+    await pageA.locator('[data-testid="onboarding-next-btn"]').click();
     await pageA.locator('[data-testid="onboarding-skip-btn"]').click();
 
     // Alice lands in her personal workspace.
@@ -126,6 +127,7 @@ test("Stage 2 auth UI: Email+Password sign-up/sign-out, Continue with Google but
     await pageB.locator("#auth-password").fill("bob-secret-pass-123");
     await pageB.locator("#auth-name").fill("Bob UI");
     await pageB.locator("#auth-submit").click();
+    await pageB.locator('[data-testid="onboarding-next-btn"]').click();
     await pageB.locator('[data-testid="onboarding-skip-btn"]').click();
     await expect(pageB.locator("#account-menu-trigger")).toContainText(
       "Bob UI",

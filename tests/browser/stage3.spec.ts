@@ -194,6 +194,7 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   await page.locator("#auth-password").fill("stage3-secret-pass-123");
   await page.locator("#auth-name").fill("Stage3 Student");
   await page.locator("#auth-submit").click();
+  await page.locator('[data-testid="onboarding-next-btn"]').click();
   await page.locator('[data-testid="onboarding-skip-btn"]').click();
   await expect(page.locator("#account-menu-trigger")).toContainText(
     "Stage3 Student",

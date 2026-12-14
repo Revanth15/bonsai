@@ -953,34 +953,6 @@ function LiveWorkspacePreview({
             </div>
           </div>
         </div>
-
-        {/* Floating pointer cursor + selected agent emblem on Step 5 */}
-        {step === 5 ? (
-          <div
-            key={selectedAgent.id}
-            aria-hidden="true"
-            className="onboarding-agent-float pointer-events-none absolute right-8 bottom-7 flex items-start"
-          >
-            <svg
-              width="20"
-              height="22"
-              viewBox="0 0 20 22"
-              fill="none"
-              className="-mr-1.5 -mt-2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
-            >
-              <path
-                d="M2.2 1.8L16.8 10.6L10.3 12.1L7.3 18.2L2.2 1.8Z"
-                fill="#ffffff"
-                stroke="#171819"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border-strong bg-surface-elevated shadow-[0_12px_28px_rgba(0,0,0,0.28)]">
-              {selectedAgent.previewLogo}
-            </div>
-          </div>
-        ) : null}
       </div>
     </div>
   );
@@ -1692,6 +1664,11 @@ export function OnboardingFlowContent({
       }
       const target = event.target as HTMLElement | null;
       if (!target) return;
+      if (target.closest('[data-enter-advance="true"]')) {
+        event.preventDefault();
+        handleAdvance();
+        return;
+      }
       const tag = target.tagName;
       if (
         tag === "BUTTON" ||
@@ -1782,31 +1759,34 @@ export function OnboardingFlowContent({
             </div>
 
             {step > 1 ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setStepDir("back");
-                  setStep((prev) =>
-                    prev > 1 ? ((prev - 1) as OnboardingStep) : 1,
-                  );
-                }}
-                disabled={saving}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-1.5 py-1 text-[12px] font-medium text-secondary transition-colors hover:text-foreground disabled:opacity-50"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Back</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid="onboarding-skip-btn"
-                onClick={() => void handleSkip()}
-                disabled={saving}
-                className="cursor-pointer border-0 bg-transparent px-1.5 py-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-              >
-                Skip for now
-              </button>
-            )}
+              <div className="flex shrink-0 items-center gap-2.5">
+                {step === 2 || step === 3 ? (
+                  <button
+                    type="button"
+                    data-testid="onboarding-skip-btn"
+                    onClick={() => void handleSkip()}
+                    disabled={saving}
+                    className="cursor-pointer border-0 bg-transparent px-1 py-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+                  >
+                    Skip for now
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStepDir("back");
+                    setStep((prev) =>
+                      prev > 1 ? ((prev - 1) as OnboardingStep) : 1,
+                    );
+                  }}
+                  disabled={saving}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-1.5 py-1 text-[12px] font-medium text-secondary transition-colors hover:text-foreground disabled:opacity-50"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Back</span>
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {/* STEP 1: HOW DID YOU HEAR ABOUT US? */}
@@ -1835,6 +1815,7 @@ export function OnboardingFlowContent({
                       type="button"
                       role="radio"
                       aria-checked={selected}
+                      data-enter-advance="true"
                       onClick={() =>
                         setReferralSource((prev) =>
                           prev === opt.id ? null : opt.id,
@@ -1892,6 +1873,7 @@ export function OnboardingFlowContent({
                       <button
                         key={item.name}
                         type="button"
+                        data-enter-advance="true"
                         onClick={() => {
                           setSpaceName(item.name);
                           setSpaceIcon(item.icon);
@@ -1947,6 +1929,7 @@ export function OnboardingFlowContent({
                         key={folder.id}
                         type="button"
                         aria-pressed={checked}
+                        data-enter-advance="true"
                         onClick={() => toggleFolder(folder.id)}
                         className={cn(
                           "inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[12.5px] font-medium transition-colors",
@@ -2333,7 +2316,7 @@ export function OnboardingFlowContent({
         </div>
       </div>
 
-      {/* RIGHT PANEL: Centered preview with tight bottom-left alpha mask */}
+      {/* RIGHT PANEL: Centered preview with visible floating agent badge on Step 5 */}
       <div className="dia-stage-backdrop relative hidden items-center justify-center overflow-hidden py-8 pr-0 pl-4 md:flex">
         <LiveWorkspacePreview
           step={step}
@@ -2344,6 +2327,34 @@ export function OnboardingFlowContent({
           selectedAgent={selectedAgent}
           agentConnected={agentConnected}
         />
+
+        {/* Floating pointer cursor + selected agent emblem anchored inside the visible right panel */}
+        {step === 5 ? (
+          <div
+            key={selectedAgent.id}
+            aria-hidden="true"
+            className="onboarding-agent-float pointer-events-none absolute right-8 bottom-14 z-20 flex items-start"
+          >
+            <svg
+              width="20"
+              height="22"
+              viewBox="0 0 20 22"
+              fill="none"
+              className="-mr-1.5 -mt-2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
+            >
+              <path
+                d="M2.2 1.8L16.8 10.6L10.3 12.1L7.3 18.2L2.2 1.8Z"
+                fill="#ffffff"
+                stroke="#171819"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border-strong bg-surface-elevated shadow-[0_12px_28px_rgba(0,0,0,0.28)]">
+              {selectedAgent.previewLogo}
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

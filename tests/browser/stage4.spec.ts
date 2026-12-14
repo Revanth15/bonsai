@@ -60,6 +60,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   await page.locator("#auth-password").fill("stage4-secret-pass-123");
   await page.locator("#auth-name").fill("Stage4 Student");
   await page.locator("#auth-submit").click();
+  await page.locator('[data-testid="onboarding-next-btn"]').click();
   await page.locator('[data-testid="onboarding-skip-btn"]').click();
   await expect(page.locator("#account-menu-trigger")).toContainText(
     "Stage4 Student",

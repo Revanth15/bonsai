@@ -50,6 +50,7 @@ test("Clone to my Space E2E: unauthenticated student signs up from shared quiz, 
   await page.locator("#auth-password").fill("author-secret-pass-123");
   await page.locator("#auth-name").fill("Author Teacher");
   await page.locator("#auth-submit").click();
+  await page.locator('[data-testid="onboarding-next-btn"]').click();
   await page.locator('[data-testid="onboarding-skip-btn"]').click();
   await expect(page.locator("#account-menu-trigger")).toContainText(
     "Author Teacher",

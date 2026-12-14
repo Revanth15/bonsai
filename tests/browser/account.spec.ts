@@ -19,6 +19,7 @@ test("BON-6 E2E: Support link, edit display name, change password, and permanent
   await page.locator("#auth-password").fill(initialPassword);
   await page.locator("#auth-name").fill("Student Initial");
   await page.locator("#auth-submit").click();
+  await page.locator('[data-testid="onboarding-next-btn"]').click();
   await page.locator('[data-testid="onboarding-skip-btn"]').click();
   await expect(page.locator("#account-menu-trigger")).toContainText(
     "Student Initial",

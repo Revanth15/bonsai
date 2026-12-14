@@ -8,7 +8,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Camera, FileUp, FolderUp } from "lucide-react";
-import { ChevronDown, FolderPlus, Plus } from "kubai-icons-react/line";
+import { FolderPlus, Plus } from "kubai-icons-react/line";
 import { useDismissable } from "@/hooks/use-dismissable";
 import { cn } from "@/lib/utils";
 
@@ -204,32 +204,6 @@ export function NewActionMenu({
         >
           &ldquo;{label}&rdquo;
         </button>
-      ) : variant === "header" ? (
-        <button
-          ref={triggerRef}
-          id={id}
-          data-testid={testId}
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          disabled={isUploading}
-          onClick={() => setMenuOpen(!open)}
-          className={cn(
-            "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-3 py-[7px] text-xs font-medium whitespace-nowrap transition-colors select-none disabled:cursor-wait disabled:opacity-50",
-            buttonToneClass,
-            className,
-          )}
-        >
-          <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{isUploading ? "Uploading…" : label}</span>
-          <ChevronDown
-            className={cn(
-              "h-3 w-3 shrink-0 opacity-80 transition-transform duration-150",
-              open && "rotate-180",
-            )}
-            aria-hidden="true"
-          />
-        </button>
       ) : (
         <button
           ref={triggerRef}
@@ -238,23 +212,20 @@ export function NewActionMenu({
           type="button"
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-label="New space, folder, or upload"
+          aria-label={
+            variant === "sidebar" ? "New space, folder, or upload" : undefined
+          }
+          disabled={variant === "header" ? isUploading : undefined}
           onClick={() => setMenuOpen(!open)}
           className={cn(
-            "inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border px-3 py-[7px] text-xs font-medium whitespace-nowrap transition-colors select-none disabled:cursor-wait disabled:opacity-50",
+            "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-medium whitespace-nowrap transition-colors select-none disabled:cursor-wait disabled:opacity-50",
+            variant === "header" ? "h-[30px] shrink-0" : "w-full py-[7px]",
             buttonToneClass,
             className,
           )}
         >
           <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{isUploading ? "Uploading…" : label}</span>
-          <ChevronDown
-            className={cn(
-              "h-3 w-3 shrink-0 opacity-80 transition-transform duration-150",
-              open && "rotate-180",
-            )}
-            aria-hidden="true"
-          />
         </button>
       )}
 
