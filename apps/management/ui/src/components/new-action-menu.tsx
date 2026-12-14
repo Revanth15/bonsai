@@ -7,7 +7,7 @@ import {
   type CSSProperties,
 } from "react";
 import { createPortal } from "react-dom";
-import { Camera, FileUp, FolderUp } from "lucide-react";
+import { Camera, FileUp, FolderUp, Layers } from "lucide-react";
 import { FolderPlus, Plus } from "kubai-icons-react/line";
 import { useDismissable } from "@/hooks/use-dismissable";
 import { cn } from "@/lib/utils";
@@ -41,6 +41,8 @@ export interface NewActionMenuProps {
   onUploadFolder?: () => void;
   /** Handler to open Quick Camera Snap. */
   onOpenCameraSnap?: () => void;
+  /** Handler to open the Anki / Quizlet / CSV flashcard importer. */
+  onImportFlashcards?: () => void;
   /** Notifies parent (e.g. sidebar peek) when the menu opens/closes. */
   onOpenChange?: (open: boolean) => void;
   /** Additional classes on the trigger button. */
@@ -66,6 +68,7 @@ export function NewActionMenu({
   onUploadFiles,
   onUploadFolder,
   onOpenCameraSnap,
+  onImportFlashcards,
   onOpenChange,
   className,
 }: NewActionMenuProps) {
@@ -166,7 +169,9 @@ export function NewActionMenu({
   };
 
   const hasCreateGroup = Boolean(onCreateSpace || onCreateFolder);
-  const hasUploadGroup = Boolean(onUploadFiles || onUploadFolder);
+  const hasUploadGroup = Boolean(
+    onUploadFiles || onUploadFolder || onImportFlashcards,
+  );
   const hasCaptureGroup = Boolean(onOpenCameraSnap);
 
   const menuStyle: CSSProperties | undefined = coords
@@ -318,6 +323,25 @@ export function NewActionMenu({
                     aria-hidden="true"
                   />
                   <span className="min-w-0 flex-1 truncate">Folder upload</span>
+                </button>
+              ) : null}
+
+              {onImportFlashcards ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`${menuTestIdPrefix}-import-flashcards`}
+                  disabled={isUploading}
+                  onClick={() => runAction(onImportFlashcards)}
+                  className={itemClass}
+                >
+                  <Layers
+                    className="h-4 w-4 shrink-0 text-primary-text"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 truncate">
+                    Import flashcards
+                  </span>
                 </button>
               ) : null}
 

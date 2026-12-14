@@ -285,6 +285,7 @@ interface SpaceDriveViewProps {
   ) => void;
   onTriggerUploadToFolder: (targetFolderId: string) => void;
   onTriggerFolderUploadToFolder?: (targetFolderId: string) => void;
+  onImportFlashcards?: (targetFolderId: string) => void;
   onOpenCameraSnap?: (targetFolderId: string) => void;
 }
 
@@ -309,6 +310,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
   onUploadEntries,
   onTriggerUploadToFolder,
   onTriggerFolderUploadToFolder,
+  onImportFlashcards,
   onOpenCameraSnap,
 }: SpaceDriveViewProps) {
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
@@ -971,6 +973,9 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                         onTriggerUploadToFolder(currentFolder.id),
                       onUploadFolder: onTriggerFolderUploadToFolder
                         ? () => onTriggerFolderUploadToFolder(currentFolder.id)
+                        : undefined,
+                      onImportFlashcards: onImportFlashcards
+                        ? () => onImportFlashcards(currentFolder.id)
                         : undefined,
                       onOpenCameraSnap: onOpenCameraSnap
                         ? () => onOpenCameraSnap(currentFolder.id)

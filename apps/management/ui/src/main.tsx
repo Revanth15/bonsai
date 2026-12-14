@@ -92,6 +92,8 @@ function isOnboardingBypassRoute(pathname: string, search: string): boolean {
   if (
     normalized === "/oauth/authorize" ||
     normalized === "/import/exam-plan" ||
+    normalized === "/import/deck" ||
+    normalized === "/import/flashcards" ||
     normalized.startsWith("/documents/") ||
     normalized.startsWith("/spaces/")
   ) {
@@ -276,9 +278,12 @@ function App() {
     (sessionQuery.isPending && isAuthRoute) ||
     needsOnboarding
   ) {
+    const normalizedPath = normalizeAuthPath(window.location.pathname);
     const initialMode =
       isSignUpPathname(window.location.pathname) ||
-      normalizeAuthPath(window.location.pathname) === "/import/exam-plan"
+      normalizedPath === "/import/exam-plan" ||
+      normalizedPath === "/import/deck" ||
+      normalizedPath === "/import/flashcards"
         ? "signup"
         : "signin";
     return (

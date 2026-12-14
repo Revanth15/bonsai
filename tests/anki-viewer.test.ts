@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { zipSync } from "../apps/marketing/node_modules/fflate/esm/browser.js";
+import { zipSync } from "fflate";
 import {
   exportCardsToCsv,
   parseApkgBuffer,
@@ -31,17 +31,34 @@ describe("Anki (.apkg) Viewer utilities", () => {
     expect(back1).toContain("oxidative phosphorylation");
   });
 
-  it("strips Anki HTML, style/script blocks, and decodes entities cleanly", () => {
-    const html =
-      "<style>.card { color: red; }</style><div>Na<sup>+</sup>/K<sup>+</sup> &amp; 3 &rarr; 2<br>Line 2[sound:audio.mp3]</div><script>alert(1)</script>";
-    expect(stripAnkiHtml(html)).toBe("Na+/K+ & 3 → 2\nLine 2");
+  it("handles nested clozes and answers containing :: without corruption", () => {
+    const nested = "{{c1::The {{c2::mitochondria::organelle}} is the powerhouse}} of the cell.";
+    expect(renderClozeFront(nested, 0)).toBe('<span class="anki-cloze">[…]</span> of the cell.');
+    expect(renderClozeBack(nested, 0)).toBe(
+      '<mark class="anki-cloze-answer">The mitochondria is the powerhouse</mark> of the cell.',
+    );
+    expect(renderClozeFront(nested, 1)).toBe(
+      'The <span class="anki-cloze">[organelle]</span> is the powerhouse of the cell.',
+    );
+
+    const cpp = "Use {{c1::std::vector::dynamic array}} for contiguous storage.";
+    expect(renderClozeFront(cpp, 0)).toContain('[dynamic array]');
+    expect(renderClozeBack(cpp, 0)).toContain(
+      '<mark class="anki-cloze-answer">std::vector</mark>',
+    );
   });
 
-  it("sanitizes dangerous tags and attributes while resolving local media", () => {
+  it("strips Anki HTML, formats ruby furigana, and decodes extended entities cleanly", () => {
+    const html =
+      "<style>.card { color: red; }</style><div>Na<sup>+</sup>/K<sup>+</sup> &amp; 3 &rarr; 2 &le; 5 &rsquo;caf&eacute;&rsquo;<br><ruby>日本語<rt>にほんご</rt></ruby>[sound:audio.mp3]</div><script>alert(1)</script>";
+    expect(stripAnkiHtml(html)).toBe("Na+/K+ & 3 → 2 ≤ 5 ’café’\n日本語 (にほんご)");
+  });
+
+  it("sanitizes dangerous tags and attributes while resolving local and URL-encoded media", () => {
     const dirty =
-      '<b onclick="alert(1)">Cell</b><script>evil()</script><img src="diagram.png" onerror="x()" alt="Cell diagram" />';
+      '<b onclick="alert(1)">Cell</b><script>evil()</script><img src="my%20diagram.png" onerror="x()" alt="Cell diagram" />';
     const sanitized = sanitizeAnkiHtml(dirty, {
-      "diagram.png": "blob:https://mybonsai.space/123",
+      "my diagram.png": "blob:https://mybonsai.space/123",
     });
 
     expect(sanitized).toContain("<b>Cell</b>");

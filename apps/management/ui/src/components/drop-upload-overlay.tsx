@@ -28,7 +28,8 @@ export function DropUploadOverlay({
           <span className="font-semibold text-foreground">{targetLabel}</span>
         </p>
         <p className="m-0 text-[11.5px] text-muted-foreground">
-          PDF, DOCX, PPTX, Markdown, TXT, CSV, Images, HTML &amp; Quiz JSON
+          Anki .apkg, PDF, DOCX, PPTX, Markdown, TXT, CSV, Images, HTML &amp;
+          Quiz JSON
         </p>
       </div>
     </div>

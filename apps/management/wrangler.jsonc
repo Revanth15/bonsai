@@ -55,6 +55,7 @@
       "!/robots.txt",
       "!/manifest.webmanifest",
       "!/theme-init.js",
+      "!/wasm/*",
     ],
   },
   "env": {

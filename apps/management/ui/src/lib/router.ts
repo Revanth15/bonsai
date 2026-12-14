@@ -16,6 +16,11 @@ export type StudyDaysWindow = 7 | 30 | 90;
 export type AppRoute =
   | { kind: "home" }
   | { kind: "importExamPlan"; plan: ExamPlanImportParams }
+  | {
+      kind: "importDeck";
+      token?: string;
+      tab?: "anki" | "quizlet" | "csv";
+    }
   | { kind: "drive"; spaceId: string; folderId?: string }
   | {
       kind: "tags";
@@ -78,6 +83,21 @@ export function parseAppRoute(pathname: string, search: string): AppRoute {
     return {
       kind: "importExamPlan",
       plan: parseExamPlanSearchParams(search),
+    };
+  }
+
+  if (normalized === "/import/deck" || normalized === "/import/flashcards") {
+    const params = new URLSearchParams(search);
+    const rawToken = params.get("token")?.trim() || undefined;
+    const rawTab = params.get("tab")?.trim().toLowerCase();
+    const tab: "anki" | "quizlet" | "csv" | undefined =
+      rawTab === "anki" || rawTab === "quizlet" || rawTab === "csv"
+        ? rawTab
+        : undefined;
+    return {
+      kind: "importDeck",
+      ...(rawToken ? { token: rawToken } : {}),
+      ...(tab ? { tab } : {}),
     };
   }
 
@@ -227,6 +247,13 @@ export function buildAppUrl(route: AppRoute): string {
       const qs = serializeExamPlanSearchParams(route.plan);
       return qs ? `/import/exam-plan?${qs}` : "/import/exam-plan";
     }
+    case "importDeck": {
+      const params = new URLSearchParams();
+      if (route.token) params.set("token", route.token);
+      if (route.tab) params.set("tab", route.tab);
+      const qs = params.toString();
+      return qs ? `/import/deck?${qs}` : "/import/deck";
+    }
     case "drive":
       return route.folderId && route.folderId !== route.spaceId
         ? `/spaces/${encodeURIComponent(route.spaceId)}/folders/${encodeURIComponent(route.folderId)}`
@@ -300,6 +327,12 @@ export function routesEqual(a: AppRoute, b: AppRoute): boolean {
     return (
       serializeExamPlanSearchParams(a.plan) ===
       serializeExamPlanSearchParams(b.plan)
+    );
+  }
+  if (a.kind === "importDeck" && b.kind === "importDeck") {
+    return (
+      (a.token ?? undefined) === (b.token ?? undefined) &&
+      (a.tab ?? undefined) === (b.tab ?? undefined)
     );
   }
   if (a.kind === "drive" && b.kind === "drive") {

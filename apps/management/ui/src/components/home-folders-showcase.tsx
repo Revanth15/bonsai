@@ -43,6 +43,7 @@ interface HomeFoldersShowcaseProps {
   ) => void;
   onTriggerUploadToFolder: (targetFolderId: string | null) => void;
   onTriggerFolderUploadToFolder?: (targetFolderId: string | null) => void;
+  onImportFlashcards?: (targetFolderId: string | null) => void;
   onOpenCameraSnap?: (targetFolderId: string | null) => void;
 }
 
@@ -101,6 +102,7 @@ export function HomeFoldersShowcase({
   onUploadEntries,
   onTriggerUploadToFolder,
   onTriggerFolderUploadToFolder,
+  onImportFlashcards,
   onOpenCameraSnap,
 }: HomeFoldersShowcaseProps) {
   const firstName = userName?.trim().split(/\s+/)[0] || null;
@@ -155,6 +157,9 @@ export function HomeFoldersShowcase({
             onUploadFiles: () => onTriggerUploadToFolder(null),
             onUploadFolder: onTriggerFolderUploadToFolder
               ? () => onTriggerFolderUploadToFolder(null)
+              : undefined,
+            onImportFlashcards: onImportFlashcards
+              ? () => onImportFlashcards(null)
               : undefined,
             onOpenCameraSnap: onOpenCameraSnap
               ? () => onOpenCameraSnap(null)

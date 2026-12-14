@@ -9,6 +9,7 @@ import {
   PASSCODE_HEADER,
   viewUrl,
 } from "../../../packages/contracts/src/index";
+import { StagedDeckImportPayloadSchema } from "../../../packages/contracts/src/deck";
 import {
   applyResponseBookmark,
   createDefaultEdgeCache,
@@ -75,6 +76,51 @@ function oauthDiscoveryCorsHeaders(): Record<string, string> {
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
   };
 }
+
+const TRUSTED_IMPORT_ORIGINS = new Set([
+  "https://mybonsai.space",
+  "https://www.mybonsai.space",
+  "http://localhost:3100",
+  "http://127.0.0.1:3100",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+]);
+
+function publicDeckImportCorsHeaders(
+  originHeader: string | null,
+  selfOrigin: string,
+): Record<string, string> {
+  if (
+    !originHeader ||
+    (originHeader !== selfOrigin && !TRUSTED_IMPORT_ORIGINS.has(originHeader))
+  ) {
+    return {};
+  }
+  return {
+    "Access-Control-Allow-Origin": originHeader,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    Vary: "Origin",
+  };
+}
+
+function generateDeckImportToken(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  const base64url = btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  return `imp_${base64url}`;
+}
+
+const DECK_IMPORT_TTL_SECONDS = 3600;
+const DECK_IMPORT_KV_PREFIX = "deck_import:";
+const DECK_IMPORT_TOKEN_RE = /^imp_[A-Za-z0-9_-]{16,64}$/;
 
 function oauthErrorResponse(
   status: number,
@@ -725,6 +771,129 @@ async function route(
       },
     );
     return json(graded);
+  }
+
+  // --- Public Staged Deck Imports (Marketing Anki Viewer -> app.mybonsai.space direct clone) ---
+
+  if (path === "/v1/public/deck-imports") {
+    const cors = publicDeckImportCorsHeaders(
+      request.headers.get("Origin"),
+      url.origin,
+    );
+    if (method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: cors });
+    }
+    if (method !== "POST") {
+      return new Response(null, {
+        status: 405,
+        headers: { Allow: "POST, OPTIONS", ...cors },
+      });
+    }
+    const originHeader = request.headers.get("Origin");
+    if (
+      originHeader &&
+      originHeader !== url.origin &&
+      !TRUSTED_IMPORT_ORIGINS.has(originHeader)
+    ) {
+      throw new ApiError(403, "FORBIDDEN_ORIGIN", "Origin not allowed.");
+    }
+    await core.assertRateLimit({
+      kv: env.AUTH_KV,
+      namespace: "public-deck-import",
+      key: core.extractClientIp(request),
+      limit: 30,
+      windowSeconds: 300,
+    });
+    const rawBody = await readJson(request, true, MAX_DECK_BYTES);
+    const parsed = StagedDeckImportPayloadSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new ApiError(
+        400,
+        "INVALID_DECK_IMPORT",
+        parsed.error.issues[0]?.message ?? "Invalid flashcard deck payload.",
+      );
+    }
+    const token = generateDeckImportToken();
+    const now = Date.now();
+    const createdAt = new Date(now).toISOString();
+    const expiresAt = new Date(now + DECK_IMPORT_TTL_SECONDS * 1000).toISOString();
+    const record = {
+      token,
+      ...parsed.data,
+      createdAt,
+      expiresAt,
+    };
+    if (!env.AUTH_KV) {
+      throw new ApiError(
+        503,
+        "SERVICE_UNAVAILABLE",
+        "Temporary deck import staging is not configured.",
+      );
+    }
+    await env.AUTH_KV.put(
+      `${DECK_IMPORT_KV_PREFIX}${token}`,
+      JSON.stringify(record),
+      { expirationTtl: DECK_IMPORT_TTL_SECONDS },
+    );
+    const totalCards = parsed.data.decks.reduce(
+      (sum, d) => sum + d.cards.length,
+      0,
+    );
+    return json(
+      {
+        token,
+        expiresAt,
+        deckCount: parsed.data.decks.length,
+        totalCards,
+      },
+      201,
+      cors,
+    );
+  }
+
+  const publicDeckImportMatch = /^\/v1\/public\/deck-imports\/([^/]+)$/.exec(
+    path,
+  );
+  if (publicDeckImportMatch) {
+    const cors = publicDeckImportCorsHeaders(
+      request.headers.get("Origin"),
+      url.origin,
+    );
+    if (method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: cors });
+    }
+    if (method !== "GET") {
+      return new Response(null, {
+        status: 405,
+        headers: { Allow: "GET, OPTIONS", ...cors },
+      });
+    }
+    const token = publicDeckImportMatch[1];
+    if (!DECK_IMPORT_TOKEN_RE.test(token)) {
+      throw new ApiError(
+        404,
+        "NOT_FOUND",
+        "This imported deck link has expired or could not be found.",
+      );
+    }
+    const raw = env.AUTH_KV
+      ? await env.AUTH_KV.get(`${DECK_IMPORT_KV_PREFIX}${token}`)
+      : null;
+    if (!raw) {
+      throw new ApiError(
+        404,
+        "NOT_FOUND",
+        "This imported deck link has expired or could not be found.",
+      );
+    }
+    return new Response(raw, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        ...cors,
+      },
+    });
   }
 
   const publicDocContentMatch = /^\/v1\/public\/documents\/([^/]+)\/content$/.exec(
@@ -2751,7 +2920,7 @@ export default {
       const contentOrigin = exactContentOrigin.replace("example.", "*.");
       response.headers.set(
         "Content-Security-Policy",
-        `default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://lh3.googleusercontent.com; connect-src 'self'; frame-src ${contentOrigin} blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
+        `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://lh3.googleusercontent.com; connect-src 'self'; frame-src ${contentOrigin} blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
       );
       if (
         response.status === 200 &&

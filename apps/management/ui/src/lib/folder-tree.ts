@@ -398,6 +398,12 @@ async function traverseEntry(
 export async function extractDroppedFiles(
   dataTransfer: DataTransfer,
 ): Promise<DroppedFileEntry[]> {
+  // Snapshot files synchronously before any async entry traversal, because browsers
+  // clear `dataTransfer.files` once the synchronous `drop` event turn finishes.
+  const fallbackFiles = Array.from(dataTransfer.files ?? [])
+    .filter((file) => file.size > 0)
+    .map((file) => ({ file, relativeFolderPath: [] as string[] }));
+
   const items = Array.from(dataTransfer.items ?? []);
   const entries: WebKitEntry[] = [];
   for (const item of items) {
@@ -418,10 +424,8 @@ export async function extractDroppedFiles(
     if (out.length > 0) return out;
   }
 
-  return Array.from(dataTransfer.files ?? [])
-    .filter((file) => file.size > 0)
-    .map((file) => ({ file, relativeFolderPath: [] }));
+  return fallbackFiles;
 }
 
 export const DRIVE_FILE_ACCEPT =
-  ".pdf,.docx,.pptx,.xlsx,.md,.markdown,.txt,.csv,.tsv,.json,.html,.htm,.png,.jpg,.jpeg,.webp,.gif,.heic,.heif,.svg,.py,.js,.ts,.tsx,.jsx,.java,.c,.cpp,.sql,.tex,.yaml,.yml,.xml,.ipynb";
+  ".apkg,.colpkg,.pdf,.docx,.pptx,.xlsx,.md,.markdown,.txt,.csv,.tsv,.json,.html,.htm,.png,.jpg,.jpeg,.webp,.gif,.heic,.heif,.svg,.py,.js,.ts,.tsx,.jsx,.java,.c,.cpp,.sql,.tex,.yaml,.yml,.xml,.ipynb";

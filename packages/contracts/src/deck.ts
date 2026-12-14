@@ -81,10 +81,33 @@ export const DeckPatchRequestSchema = z.object({
   changeSummary: z.string().trim().max(200).optional(),
 });
 
+export const StagedDeckImportPayloadSchema = z.object({
+  source: z.enum(["anki-viewer", "quizlet", "csv"]).default("anki-viewer"),
+  sourceFileName: z.string().trim().max(200).optional(),
+  decks: z.array(DeckDocumentV1Schema).min(1).max(10),
+  warnings: z.array(z.string().trim().max(300)).max(20).optional(),
+});
+
 export type DeckCodeBlock = z.infer<typeof DeckCodeBlockSchema>;
 export type FlashcardItem = z.infer<typeof FlashcardItemSchema>;
 export type DeckDocumentV1 = z.infer<typeof DeckDocumentV1Schema>;
 export type DeckPatchOperation = z.infer<typeof DeckPatchOperationSchema>;
+export type StagedDeckImportPayload = z.infer<
+  typeof StagedDeckImportPayloadSchema
+>;
+
+export interface StagedDeckImportCreateResponse {
+  token: string;
+  expiresAt: string;
+  deckCount: number;
+  totalCards: number;
+}
+
+export interface StagedDeckImportRecord extends StagedDeckImportPayload {
+  token: string;
+  createdAt: string;
+  expiresAt: string;
+}
 
 export type FlashcardRating = "again" | "hard" | "good" | "easy";
 export type FlashcardReviewState = "new" | "learning" | "review" | "relearning";

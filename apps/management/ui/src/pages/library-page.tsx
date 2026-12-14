@@ -89,6 +89,15 @@ const ImportExamPlanDialog = lazyWithRetry(() =>
     default: m.ImportExamPlanDialog,
   })),
 );
+const ImportFlashcardsDialog = lazyWithRetry(() =>
+  import("@/components/import-flashcards-dialog").then((m) => ({
+    default: m.ImportFlashcardsDialog,
+  })),
+);
+import type {
+  FlashcardImportTab,
+  ImportFlashcardsConfirmPayload,
+} from "@/components/import-flashcards-dialog";
 const QuickCameraSnapDialog = lazyWithRetry(() =>
   import("@/components/quick-camera-snap-dialog").then((m) => ({
     default: m.QuickCameraSnapDialog,
@@ -328,6 +337,17 @@ export function LibraryPage({
     useState<DocumentStateSummary | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [cameraSnapOpen, setCameraSnapOpen] = useState(false);
+  const [flashcardImportState, setFlashcardImportState] = useState<{
+    open: boolean;
+    initialTab: FlashcardImportTab;
+    initialFile: File | null;
+    targetFolderId: string | null;
+  }>({
+    open: false,
+    initialTab: "anki",
+    initialFile: null,
+    targetFolderId: null,
+  });
   const [onboardingOpen, setOnboardingOpen] = useState(() => {
     if (typeof window === "undefined") return false;
     const pathname = window.location.pathname.replace(/\/+$/, "");
@@ -1264,9 +1284,11 @@ export function LibraryPage({
         toast.success(
           item.kind === "quiz"
             ? "Quiz saved."
-            : item.kind === "file"
-              ? `Uploaded ${item.filename} to Study Drive.`
-              : "Document saved.",
+            : item.kind === "deck"
+              ? "Flashcard deck saved."
+              : item.kind === "file"
+                ? `Uploaded ${item.filename} to Study Drive.`
+                : "Document saved.",
         );
       } else if (uploaded.length > 0) {
         const folderNote =
@@ -1294,6 +1316,26 @@ export function LibraryPage({
       navigateOnSingle = false,
     ) => {
       if (entries.length === 0) return;
+      const ankiEntry = entries.find((entry) => {
+        const lower = entry.file.name.toLowerCase();
+        return lower.endsWith(".apkg") || lower.endsWith(".colpkg");
+      });
+      if (ankiEntry) {
+        setFlashcardImportState({
+          open: true,
+          initialTab: "anki",
+          initialFile: ankiEntry.file,
+          targetFolderId,
+        });
+        const remaining = entries.filter((entry) => entry !== ankiEntry);
+        if (remaining.length === 0) return;
+        uploadBatchMutation.mutate({
+          entries: remaining,
+          baseFolderId: targetFolderId,
+          navigateOnSingle: false,
+        });
+        return;
+      }
       uploadBatchMutation.mutate({
         entries,
         baseFolderId: targetFolderId,
@@ -2822,6 +2864,99 @@ export function LibraryPage({
     },
   });
 
+  const importFlashcardsMutation = useMutation({
+    mutationFn: async (payload: ImportFlashcardsConfirmPayload) => {
+      const targetFolderId = payload.targetFolderId;
+      const targetSpaceName = targetFolderId
+        ? (folderTree.byId.get(targetFolderId)?.name ?? null)
+        : null;
+
+      const createdDocs: DocumentMetadata[] = [];
+      for (const deck of payload.decks) {
+        const slug = deck.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 80);
+        const created = await createDeck({
+          deck,
+          filename: `${slug || "flashcards"}.deck.json`,
+          ...(targetFolderId ? { folderId: targetFolderId } : {}),
+        });
+        docMutationQueueRef.current!.recordVersion(
+          created.document.id,
+          created.document.version,
+        );
+        queryClient.setQueryData(
+          documentKeys.detail(created.document.id),
+          created.document,
+        );
+        createdDocs.push(created.document);
+      }
+
+      const totalCards = payload.decks.reduce(
+        (sum, d) => sum + d.cards.length,
+        0,
+      );
+      return {
+        createdDocs,
+        totalCards,
+        targetFolderId,
+        targetSpaceName,
+      };
+    },
+    onSuccess: async ({
+      createdDocs,
+      totalCards,
+      targetFolderId,
+      targetSpaceName,
+    }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: documentKeys.folders() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.tags() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.tagSearches() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.dueDecks() }),
+      ]);
+      setFlashcardImportState({
+        open: false,
+        initialTab: "anki",
+        initialFile: null,
+        targetFolderId: null,
+      });
+      const destLabel = targetSpaceName ? ` into "${targetSpaceName}"` : "";
+      if (createdDocs.length === 1) {
+        toast.success(
+          `Imported ${totalCards.toLocaleString()} ${totalCards === 1 ? "card" : "cards"}${destLabel}.`,
+        );
+        onNavigate(
+          { kind: "document", documentId: createdDocs[0].id },
+          { replace: route.kind === "importDeck" },
+        );
+        if (isMobile) setCollapsed(true);
+      } else {
+        toast.success(
+          `Imported ${createdDocs.length} decks (${totalCards.toLocaleString()} cards)${destLabel}.`,
+        );
+        if (targetFolderId) {
+          onNavigate(
+            { kind: "drive", spaceId: targetFolderId },
+            { replace: route.kind === "importDeck" },
+          );
+        } else if (route.kind === "importDeck") {
+          onNavigate({ kind: "home" }, { replace: true });
+        }
+      }
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Failed to import flashcard deck.",
+      );
+    },
+  });
+
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
   const handleGoHome = useCallback(() => {
@@ -2858,6 +2993,21 @@ export function LibraryPage({
     setCameraSnapDefaultFolderId(resolvedTarget);
     setCameraSnapOpen(true);
   }, []);
+  const handleOpenFlashcardImport = useCallback(
+    (targetFolderId?: string | null, initialTab: FlashcardImportTab = "anki") => {
+      const resolvedTarget =
+        targetFolderId !== undefined
+          ? targetFolderId
+          : (activeDriveFolderIdRef.current ?? activeSpaceIdRef.current ?? null);
+      setFlashcardImportState({
+        open: true,
+        initialTab,
+        initialFile: null,
+        targetFolderId: resolvedTarget,
+      });
+    },
+    [],
+  );
   const handleUploadCameraPhoto = useCallback(
     async (input: {
       file: File;
@@ -2965,6 +3115,7 @@ export function LibraryPage({
           onToggleSidebar={toggleSidebar}
           onUpload={handleTriggerUpload}
           onUploadFolder={handleTriggerFolderUpload}
+          onImportFlashcards={() => handleOpenFlashcardImport()}
           onOpenCameraSnap={() => handleOpenCameraSnap()}
           onToggleTheme={toggleTheme}
           onGoHome={handleGoHome}
@@ -3215,6 +3366,7 @@ export function LibraryPage({
                         }
                         onUploadFiles={handleTriggerUpload}
                         onUploadFolder={handleTriggerFolderUpload}
+                        onImportFlashcards={() => handleOpenFlashcardImport()}
                         onOpenCameraSnap={() => handleOpenCameraSnap()}
                       />
                     </div>
@@ -3364,6 +3516,9 @@ export function LibraryPage({
                       onTriggerFolderUploadToFolder={(targetId) =>
                         handleTriggerFolderUploadToFolder(targetId)
                       }
+                      onImportFlashcards={(targetId) =>
+                        handleOpenFlashcardImport(targetId)
+                      }
                       onOpenCameraSnap={(targetId) =>
                         handleOpenCameraSnap(targetId)
                       }
@@ -3407,6 +3562,9 @@ export function LibraryPage({
                       }
                       onTriggerFolderUploadToFolder={(targetId) =>
                         handleTriggerFolderUploadToFolder(targetId)
+                      }
+                      onImportFlashcards={(targetId) =>
+                        handleOpenFlashcardImport(targetId)
                       }
                       onOpenCameraSnap={(targetId) =>
                         handleOpenCameraSnap(targetId)
@@ -3800,6 +3958,54 @@ export function LibraryPage({
             isPending={importExamPlanMutation.isPending}
             onCancel={() => onNavigate({ kind: "home" }, { replace: true })}
             onConfirm={(payload) => importExamPlanMutation.mutate(payload)}
+          />
+        </Suspense>
+      ) : null}
+      {flashcardImportState.open || route.kind === "importDeck" ? (
+        <Suspense fallback={null}>
+          <ImportFlashcardsDialog
+            key={
+              route.kind === "importDeck"
+                ? `staged-${route.token ?? "direct"}-${route.tab ?? "anki"}`
+                : `modal-${flashcardImportState.initialFile?.name ?? flashcardImportState.initialTab}-${flashcardImportState.targetFolderId ?? "root"}`
+            }
+            open
+            initialTab={
+              route.kind === "importDeck"
+                ? (route.tab ?? "anki")
+                : flashcardImportState.initialTab
+            }
+            initialFile={
+              route.kind === "importDeck"
+                ? null
+                : flashcardImportState.initialFile
+            }
+            stagedToken={route.kind === "importDeck" ? (route.token ?? null) : null}
+            spaces={spaces}
+            defaultFolderId={
+              route.kind === "importDeck"
+                ? null
+                : flashcardImportState.targetFolderId
+            }
+            defaultFolderLabel={
+              route.kind !== "importDeck" && flashcardImportState.targetFolderId
+                ? (folderTree.byId.get(flashcardImportState.targetFolderId)
+                    ?.name ?? null)
+                : null
+            }
+            isPending={importFlashcardsMutation.isPending}
+            onCancel={() => {
+              setFlashcardImportState({
+                open: false,
+                initialTab: "anki",
+                initialFile: null,
+                targetFolderId: null,
+              });
+              if (route.kind === "importDeck") {
+                onNavigate({ kind: "home" }, { replace: true });
+              }
+            }}
+            onConfirm={(payload) => importFlashcardsMutation.mutate(payload)}
           />
         </Suspense>
       ) : null}

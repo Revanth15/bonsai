@@ -14,6 +14,7 @@ import {
   type CreatedApiKey,
   type DeckDocumentResponse,
   type DeckPatchOperation,
+  type StagedDeckImportRecord,
   type DeleteAccountResponse,
   type DocumentKind,
   type DocumentList,
@@ -1108,6 +1109,16 @@ export function getDeck(
   signal?: AbortSignal,
 ): Promise<DeckDocumentResponse> {
   return apiFetch<DeckDocumentResponse>(`/v1/decks/${documentId}`, { signal });
+}
+
+export function getStagedDeckImport(
+  token: string,
+  signal?: AbortSignal,
+): Promise<StagedDeckImportRecord> {
+  return apiFetch<StagedDeckImportRecord>(
+    `/v1/public/deck-imports/${encodeURIComponent(token)}`,
+    { signal },
+  );
 }
 
 export function patchDeck(

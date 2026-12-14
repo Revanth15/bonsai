@@ -31,6 +31,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  convertAnkiToBonsaiDecks,
   exportCardsToCsv,
   parseApkgBuffer,
   sanitizeAnkiHtml,
@@ -45,7 +46,8 @@ type ExportScope = "filtered" | "all";
 
 const PAGE_SIZE = 50;
 
-const STUDY_IN_BONSAI_URL = `${APP_URLS.signup}?utm_source=anki-viewer&utm_medium=tool&utm_campaign=bon-37`;
+const APP_BASE_URL =
+  process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "") || APP_URLS.app;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -56,7 +58,7 @@ function formatBytes(bytes: number): string {
 function formatDeckVersion(format: ParsedAnkiDeck["format"]): string {
   switch (format) {
     case "anki21b":
-      return "Anki 2.1.50+";
+      return "Anki 23.10+";
     case "anki21":
       return "Anki 2.1";
     case "anki2":
@@ -106,19 +108,19 @@ function downloadTextFile(content: string, filename: string, mimeType: string) {
 const TOOL_FAQ: ReadonlyArray<{ q: string; a: string }> = [
   {
     q: "Is my .apkg file uploaded to a server?",
-    a: "Never. Your Anki package is unzipped and queried with WebAssembly SQLite directly inside your browser tab. Nothing is sent over the network, and no account is required.",
+    a: "Never while viewing or exporting CSV/TSV. Your Anki package is unzipped and queried with WebAssembly SQLite directly inside your browser tab. Only if you explicitly click 'Clone to My Bonsai Space' are the converted cards temporarily staged (auto-deleted after 1 hour) so they open straight inside your workspace.",
   },
   {
     q: "Which Anki deck formats are supported?",
-    a: "Standard .apkg and .colpkg exports from Anki 2.0 (collection.anki2), Anki 2.1 (collection.anki21), and modern Anki 2.1.50+ zstd-compressed packages (collection.anki21b), including Basic, Reversed, and Cloze note types.",
+    a: "Standard .apkg and .colpkg exports from Anki 2.0 (collection.anki2), Anki 2.1 (collection.anki21), and modern Anki 23.10+/24.x zstd-compressed packages (collection.anki21b), including Basic, Reversed, multi-template, and nested Cloze note types.",
   },
   {
     q: "Will the exported CSV open cleanly in Excel, Google Sheets, and Notion?",
     a: "Yes. Exports use RFC-4180 quoting with a UTF-8 BOM so accents, Japanese/Korean characters, and math symbols render properly in Excel, Google Sheets, Notion, Quizlet, and Bonsai. You can also switch to TSV (tab-separated) in Export Options.",
   },
   {
-    q: "How does studying this deck in Bonsai differ from Anki?",
-    a: "Bonsai combines SM-2 spaced repetition flashcards with timed practice quizzes, lecture PDFs, and built-in Claude/ChatGPT MCP support — so you can review cards and drill exam-style questions in one workspace without configuring add-ons.",
+    q: "How does cloning directly to Bonsai work?",
+    a: "Click 'Clone to My Bonsai Space' after inspecting your deck. Bonsai converts your Anki HTML, cloze deletions, and MathJax/LaTeX into clean SM-2 flashcards and opens them directly in your Space picker — no re-uploading required.",
   },
 ];
 
@@ -151,6 +153,8 @@ export function AnkiViewerTool() {
   const [includeAllFieldsCol, setIncludeAllFieldsCol] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScope>("filtered");
   const [copiedState, setCopiedState] = useState<"idle" | "copied">("idle");
+  const [isCloningToBonsai, setIsCloningToBonsai] = useState(false);
+  const [cloneError, setCloneError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -184,6 +188,7 @@ export function AnkiViewerTool() {
     setFlashcardIndex(0);
     setIsFlipped(false);
     setError(null);
+    setCloneError(null);
   }, []);
 
   const handleFile = useCallback(
@@ -374,6 +379,76 @@ export function AnkiViewerTool() {
     searchQuery.trim().length > 0 ||
     selectedDeck !== "all" ||
     selectedTag !== "all";
+
+  const cloneCardCount =
+    hasActiveFilters && exportScope === "filtered"
+      ? filteredCards.length
+      : (deck?.cards.length ?? 0);
+
+  const handleCloneToBonsai = async () => {
+    if (!deck || isCloningToBonsai) return;
+    setIsCloningToBonsai(true);
+    setCloneError(null);
+    try {
+      const targetCards =
+        hasActiveFilters && exportScope === "filtered"
+          ? filteredCards
+          : deck.cards;
+      const scopedDeck: ParsedAnkiDeck = {
+        ...deck,
+        cards: targetCards,
+      };
+      const converted = convertAnkiToBonsaiDecks(scopedDeck, {
+        selectedDeck:
+          hasActiveFilters && exportScope === "filtered"
+            ? "all"
+            : selectedDeck,
+      });
+      if (converted.decks.length === 0) {
+        throw new Error(
+          "No text cards were available to clone (image-only cards cannot be imported yet).",
+        );
+      }
+      const decksToStage = converted.decks.slice(0, 10);
+      const warnings = [...converted.warnings];
+      if (converted.decks.length > 10) {
+        warnings.push(
+          `Staged the first 10 decks (${decksToStage.reduce((s, d) => s + d.cards.length, 0).toLocaleString()} cards). Drop the .apkg directly in Bonsai to import the rest.`,
+        );
+      }
+
+      const response = await fetch(`${APP_BASE_URL}/v1/public/deck-imports`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source: "anki-viewer",
+          sourceFileName: deck.fileName,
+          decks: decksToStage,
+          ...(warnings.length > 0 ? { warnings } : {}),
+        }),
+      });
+      if (!response.ok) {
+        const errBody = (await response.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        throw new Error(
+          errBody?.error?.message ||
+            "Could not prepare this deck for Bonsai. You can still upload the .apkg directly inside Bonsai.",
+        );
+      }
+      const staged = (await response.json()) as { token: string };
+      window.location.assign(
+        `${APP_BASE_URL}/import/deck?token=${encodeURIComponent(staged.token)}`,
+      );
+    } catch (err) {
+      setCloneError(
+        err instanceof Error
+          ? err.message
+          : "Could not send this deck to Bonsai. Try uploading the .apkg directly in app.mybonsai.space.",
+      );
+      setIsCloningToBonsai(false);
+    }
+  };
 
   return (
     <div
@@ -622,10 +697,25 @@ export function AnkiViewerTool() {
                 <button
                   type="button"
                   onClick={handleDownloadCsv}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-accent px-4 text-[13px] font-semibold text-white transition-colors hover:bg-accent-hover"
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border-strong bg-background px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-surface-sub"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Export {delimiter === "\t" ? "TSV" : "CSV"}
+                </button>
+                <button
+                  type="button"
+                  disabled={isCloningToBonsai || cloneCardCount === 0}
+                  onClick={() => void handleCloneToBonsai()}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-accent px-4 text-[13px] font-semibold text-white transition-colors hover:bg-accent-hover disabled:cursor-wait disabled:opacity-60"
+                >
+                  {isCloningToBonsai ? (
+                    <RotateCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {isCloningToBonsai ? "Cloning…" : "Clone to Bonsai"}
+                  </span>
                 </button>
               </div>
             </div>
@@ -751,32 +841,60 @@ export function AnkiViewerTool() {
             ) : null}
           </div>
 
-          {/* Prominent "Study this deck in Bonsai →" CTA on the Results View */}
+          {/* Prominent "Clone to My Bonsai Space →" CTA on the Results View */}
           <div className="forest-band overflow-hidden rounded-3xl border border-white/10 p-5 sm:p-6">
             <div className="flex flex-col justify-between gap-5 md:flex-row md:items-center">
               <div className="max-w-xl space-y-1.5">
                 <div className="inline-flex items-center gap-1.5 text-[11.5px] font-medium uppercase tracking-[0.14em] text-[#8fd4b0]">
                   <Sparkles className="h-3.5 w-3.5" />
-                  Bonsai Study Workspace
+                  One-Click Clone to Bonsai Space
                 </div>
                 <h3 className="editorial-sans text-[20px] leading-snug text-[#f3f1eb] sm:text-[23px]">
-                  Turn these {deck.cards.length.toLocaleString()} cards into
-                  spaced repetition, timed exams &amp; AI drills.
+                  Clone these {cloneCardCount.toLocaleString()}{" "}
+                  {cloneCardCount === 1 ? "card" : "cards"} straight into your
+                  Bonsai Space.
                 </h3>
                 <p className="text-[13.5px] leading-relaxed text-[#f3f1eb]/75">
-                  Keep your flashcards right beside your lecture PDFs and
-                  connect Claude or ChatGPT via MCP — free to start, no Anki
-                  add-on rabbit hole.
+                  Automatically converts your Anki HTML, clozes &amp; MathJax
+                  into SM-2 flashcards right beside your lecture PDFs, timed
+                  exams, and Claude/ChatGPT MCP — free to start, no re-upload
+                  needed.
                 </p>
+                {cloneError ? (
+                  <p className="pt-1 text-[12.5px] text-amber-200">
+                    {cloneError}{" "}
+                    <a
+                      href={`${APP_BASE_URL}/import/deck?tab=anki`}
+                      className="font-semibold text-white underline"
+                    >
+                      Open Bonsai Importer →
+                    </a>
+                  </p>
+                ) : null}
               </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-3">
-                <a
-                  href={STUDY_IN_BONSAI_URL}
-                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#2ea06a] px-5 text-[14px] font-semibold text-white no-underline shadow-sm transition-colors hover:bg-[#38b57a]"
+              <div className="flex shrink-0 flex-col items-start gap-1.5 md:items-end">
+                <button
+                  type="button"
+                  disabled={isCloningToBonsai || cloneCardCount === 0}
+                  onClick={() => void handleCloneToBonsai()}
+                  className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl bg-[#2ea06a] px-5 text-[14px] font-semibold text-white shadow-sm transition-colors hover:bg-[#38b57a] disabled:cursor-wait disabled:opacity-60"
                 >
-                  <span>Study this deck in Bonsai →</span>
-                </a>
+                  {isCloningToBonsai ? (
+                    <>
+                      <RotateCw className="h-4 w-4 animate-spin" />
+                      <span>Preparing deck for Bonsai…</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Clone to My Bonsai Space</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </>
+                  )}
+                </button>
+                <span className="text-[11.5px] text-[#f3f1eb]/60">
+                  Instant transfer · No re-upload · Free plan included
+                </span>
               </div>
             </div>
           </div>

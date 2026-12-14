@@ -84,6 +84,7 @@ interface DocumentSidebarProps {
   onToggleSidebar: () => void;
   onUpload: () => void;
   onUploadFolder?: () => void;
+  onImportFlashcards?: () => void;
   onOpenCameraSnap?: () => void;
   onToggleTheme: () => void;
   onGoHome: () => void;
@@ -1215,6 +1216,7 @@ function SidebarContent({
   onToggleSidebar,
   onUpload,
   onUploadFolder,
+  onImportFlashcards,
   onOpenCameraSnap,
   onToggleTheme,
   onGoHome,
@@ -1633,6 +1635,7 @@ function SidebarContent({
           }
           onUploadFiles={onUpload}
           onUploadFolder={onUploadFolder}
+          onImportFlashcards={onImportFlashcards}
           onOpenCameraSnap={onOpenCameraSnap}
           onOpenChange={onNewMenuOpenChange}
           className="ml-auto"
@@ -2045,6 +2048,14 @@ export function DocumentSidebar({
                     ? () => {
                         setPeeking(false);
                         props.onUploadFolder?.();
+                      }
+                    : undefined
+                }
+                onImportFlashcards={
+                  props.onImportFlashcards
+                    ? () => {
+                        setPeeking(false);
+                        props.onImportFlashcards?.();
                       }
                     : undefined
                 }
