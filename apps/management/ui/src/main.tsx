@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import "sonner/dist/styles.css";
 import { AppErrorBoundary } from "@/components/app-error-boundary";
+import type { OnboardingCompleteResult } from "@/components/onboarding-dialog";
 import { LibraryPage } from "@/pages/library-page";
 import { documentKeys, getSession, signOut } from "@/lib/api";
 import {
@@ -68,6 +69,39 @@ function resolveSafeNextPath(): string | null {
   }
 }
 
+function normalizeAuthPath(pathname: string): string {
+  return pathname.length > 1 ? pathname.replace(/\/+$/, "").toLowerCase() : pathname;
+}
+
+function isSignUpPathname(pathname: string): boolean {
+  const p = normalizeAuthPath(pathname);
+  return p === "/signup" || p === "/sign-up" || p === "/register";
+}
+
+function isLoginPathname(pathname: string): boolean {
+  const p = normalizeAuthPath(pathname);
+  return p === "/login" || p === "/signin" || p === "/sign-in";
+}
+
+function isAuthPathname(pathname: string): boolean {
+  return isSignUpPathname(pathname) || isLoginPathname(pathname);
+}
+
+function isOnboardingBypassRoute(pathname: string, search: string): boolean {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  if (
+    normalized === "/oauth/authorize" ||
+    normalized === "/import/exam-plan" ||
+    normalized.startsWith("/documents/") ||
+    normalized.startsWith("/spaces/")
+  ) {
+    return true;
+  }
+  const params = new URLSearchParams(search);
+  if (params.get("action") === "snap") return true;
+  return false;
+}
+
 const AUTH_HINT_KEY = "bonsai:auth-hint";
 
 function readAuthHint(): boolean {
@@ -119,18 +153,11 @@ function App() {
   const handleAuthenticated = useCallback(async () => {
     writeAuthHint(true);
     const nextPath = resolveSafeNextPath();
-    if (
-      nextPath &&
-      (window.location.pathname === "/login" ||
-        window.location.pathname === "/signup")
-    ) {
+    if (nextPath && isAuthPathname(window.location.pathname)) {
       window.location.assign(nextPath);
       return;
     }
-    if (
-      window.location.pathname === "/login" ||
-      window.location.pathname === "/signup"
-    ) {
+    if (isAuthPathname(window.location.pathname)) {
       navigate({ kind: "home" }, { replace: true });
     }
     qc.removeQueries({
@@ -139,6 +166,24 @@ function App() {
     const freshSession = await getSession();
     qc.setQueryData(documentKeys.session(), freshSession);
   }, [qc, navigate]);
+
+  const handleOnboardingComplete = useCallback(
+    async (result: OnboardingCompleteResult) => {
+      const freshSession = await getSession();
+      qc.setQueryData(documentKeys.session(), freshSession);
+      void qc.invalidateQueries({ queryKey: documentKeys.folders() });
+      void qc.invalidateQueries({ queryKey: documentKeys.lists() });
+      if (result.createdSpaceId) {
+        navigate(
+          { kind: "drive", spaceId: result.createdSpaceId },
+          { replace: true },
+        );
+      } else {
+        navigate({ kind: "home" }, { replace: true });
+      }
+    },
+    [qc, navigate],
+  );
 
   const handleSignOut = useCallback(async () => {
     writeAuthHint(false);
@@ -196,18 +241,44 @@ function App() {
     );
   }
 
-  const isAuthRoute =
-    window.location.pathname === "/login" ||
-    window.location.pathname === "/signup";
+  const isAuthRoute = isAuthPathname(window.location.pathname);
   const session = sessionQuery.data ?? null;
+
+  if (window.location.pathname === "/oauth/authorize") {
+    if (!sessionQuery.isPending && (!session || !session.authenticated)) {
+      return (
+        <Suspense fallback={null}>
+          <AuthScreen
+            providers={
+              session?.providers ?? { emailPassword: true, google: false }
+            }
+            initialMode="signin"
+            onAuthenticated={handleAuthenticated}
+          />
+        </Suspense>
+      );
+    }
+    if (!session) return null;
+    return (
+      <Suspense fallback={null}>
+        <OAuthConsentScreen session={session} />
+      </Suspense>
+    );
+  }
+
+  const needsOnboarding =
+    Boolean(session?.authenticated) &&
+    session?.settings?.onboardingCompletedAt === null &&
+    !isOnboardingBypassRoute(window.location.pathname, window.location.search);
 
   if (
     (!sessionQuery.isPending && (!session || !session.authenticated)) ||
-    (sessionQuery.isPending && isAuthRoute)
+    (sessionQuery.isPending && isAuthRoute) ||
+    needsOnboarding
   ) {
     const initialMode =
-      window.location.pathname === "/signup" ||
-      window.location.pathname === "/import/exam-plan"
+      isSignUpPathname(window.location.pathname) ||
+      normalizeAuthPath(window.location.pathname) === "/import/exam-plan"
         ? "signup"
         : "signin";
     return (
@@ -217,17 +288,10 @@ function App() {
             session?.providers ?? { emailPassword: true, google: false }
           }
           initialMode={initialMode}
+          authenticatedSession={needsOnboarding ? session : null}
           onAuthenticated={handleAuthenticated}
+          onOnboardingComplete={handleOnboardingComplete}
         />
-      </Suspense>
-    );
-  }
-
-  if (window.location.pathname === "/oauth/authorize") {
-    if (!session) return null;
-    return (
-      <Suspense fallback={null}>
-        <OAuthConsentScreen session={session} />
       </Suspense>
     );
   }

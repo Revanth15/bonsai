@@ -9,30 +9,43 @@ import {
 } from "react";
 import {
   ArrowLeft,
-  ArrowRight,
+  BarChart3,
   Check,
   ChevronDown,
+  ChevronRight,
   Copy,
+  CornerDownLeft,
   FileText,
   Folder,
+  Home,
+  LoaderCircle,
   MessageCircle,
   Plug,
+  Plus,
   RotateCcw,
+  Search,
   Sparkles,
   Upload,
   Users,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import type { AiProviderId } from "../../../../../packages/contracts/src/index";
 import {
   SpaceIcon,
   SPACE_BUILTIN_ICONS,
   SPACE_EMOJI_PRESETS,
 } from "@/components/space-icon";
-import { Button } from "@/components/ui/button";
+import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Dialog } from "@/components/ui/dialog";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { useDismissable } from "@/hooks/use-dismissable";
+import {
+  createDocument,
+  createFolder,
+  updateAccountSettings,
+  uploadFile,
+} from "@/lib/api";
 import { DRIVE_FILE_ACCEPT } from "@/lib/folder-tree";
 import { cn, formatBytes } from "@/lib/utils";
 
@@ -84,6 +97,7 @@ interface StagedFile {
   size: number;
   category: FileCategoryId;
   mimeType: string;
+  file?: File;
   isSample?: boolean;
 }
 
@@ -115,36 +129,36 @@ const STARTER_FOLDERS: ReadonlyArray<StarterFolderDef> = [
     id: "past-year-papers",
     name: "Past Year Papers",
     shortLabel: "Past Papers",
-    pillClass: "bg-[#24324a]/90 text-[#8ab4f8] border-[#33486b]/80",
-    iconColorClass: "text-[#8ab4f8]",
+    pillClass: "bg-sky-500/15 text-sky-500 border-sky-500/25",
+    iconColorClass: "text-sky-500",
   },
   {
     id: "grading-rubrics",
     name: "Grading Rubrics",
     shortLabel: "Rubrics",
-    pillClass: "bg-[#1d372b]/90 text-[#6ee7b7] border-[#28503e]/80",
-    iconColorClass: "text-[#6ee7b7]",
+    pillClass: "bg-primary-soft text-primary-text border-primary-border",
+    iconColorClass: "text-primary-text",
   },
   {
     id: "lecture-notes",
     name: "Lecture Notes",
     shortLabel: "Notes",
-    pillClass: "bg-[#3d3019]/90 text-[#fcd34d] border-[#594622]/80",
-    iconColorClass: "text-[#fcd34d]",
+    pillClass: "bg-amber-500/15 text-amber-500 border-amber-500/25",
+    iconColorClass: "text-amber-500",
   },
   {
     id: "sample-solutions",
     name: "Sample Solutions",
     shortLabel: "Solutions",
-    pillClass: "bg-[#312344]/90 text-[#c4b5fd] border-[#483463]/80",
-    iconColorClass: "text-[#c4b5fd]",
+    pillClass: "bg-violet-500/15 text-violet-500 border-violet-500/25",
+    iconColorClass: "text-violet-500",
   },
   {
     id: "formula-sheets",
     name: "Formula Sheets",
     shortLabel: "Formulas",
-    pillClass: "bg-[#3f232c]/90 text-[#fda4af] border-[#5d3340]/80",
-    iconColorClass: "text-[#fda4af]",
+    pillClass: "bg-rose-500/15 text-rose-500 border-rose-500/25",
+    iconColorClass: "text-rose-500",
   },
 ];
 
@@ -715,118 +729,232 @@ function LiveWorkspacePreview({
   const skeletonCount = Math.max(0, 5 - activeRowCount);
 
   return (
-    <div className="relative flex w-full max-w-[396px] flex-col">
-      {/* Clean floating miniature macOS window (no redundant columns, no footer bar) */}
-      <div className="onboarding-preview-window relative overflow-hidden rounded-2xl border border-white/10 bg-[#171819] text-[#ededed] shadow-[0_28px_64px_-16px_rgba(0,0,0,0.62),0_4px_18px_rgba(0,0,0,0.36)]">
-        {/* Top bar */}
-        <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]/90" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]/90" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]/90" />
-            </div>
-
-            {step === 1 && !hasNamedSpace ? (
-              <div className="h-2.5 w-28 rounded-full bg-white/[0.11]" aria-hidden="true" />
-            ) : (
-              <div className="mcp-row-enter flex min-w-0 items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 text-[11.5px] font-medium text-white/90">
-                <SpaceIcon
-                  icon={spaceIcon}
-                  className="h-3 w-3 shrink-0"
-                  emojiClassName="text-[12px] leading-none"
-                  showFallbackFolder
-                />
-                <span className="truncate">{displaySpaceName}</span>
+    <div className="relative flex w-full max-w-[560px] flex-col pl-4 md:pl-6 md:-mr-28">
+      {/* Live miniature of Bonsai's actual 2-pane UI (Sidebar + Space Drive Canvas) */}
+      <div className="dia-bleed-window onboarding-preview-window relative overflow-hidden rounded-2xl bg-background text-foreground">
+        <div className="grid min-h-[410px] grid-cols-[172px_minmax(0,1fr)]">
+          {/* MINI REAL BONSAI SIDEBAR */}
+          <aside className="flex flex-col border-r border-border bg-surface">
+            <div className="space-y-2 border-b border-border/80 p-2.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="flex h-4.5 w-4.5 items-center justify-center rounded-[5px] bg-primary text-white">
+                    <BonsaiMark className="h-2.5 w-2.5" />
+                  </span>
+                  <span className="text-[11.5px] font-semibold tracking-[-0.02em] text-foreground">
+                    Bonsai
+                  </span>
+                </div>
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold text-white transition-colors",
+                    step === 5 && agentConnected ? "bg-primary" : "bg-primary/95",
+                  )}
+                >
+                  <Plus className="h-2.5 w-2.5" strokeWidth={2.5} />
+                  <span>{step === 4 ? "Upload" : "New"}</span>
+                </span>
               </div>
-            )}
-          </div>
 
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center rounded-md px-2.5 py-1 text-[10.5px] font-semibold text-white transition-colors",
-              step === 5 && agentConnected ? "bg-[#2ea06a]" : "bg-[#2ea06a]/90",
-            )}
-          >
-            {step === 4 ? "Upload" : "New"}
-          </span>
-        </div>
-
-        {/* Clean 2-column header */}
-        <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-2 text-[10.5px] font-medium text-white/40">
-          <span>Name</span>
-          <span>{showFiles ? "Folder" : "Items"}</span>
-        </div>
-
-        {/* Clean minimal rows */}
-        <div className="divide-y divide-white/[0.05] px-4 pt-1 pb-3">
-          {showFiles
-            ? fileRows.map((row, idx) => (
-                <div
-                  key={row.key}
-                  style={{ animationDelay: `${idx * 35}ms` }}
-                  className="mcp-row-enter flex items-center justify-between gap-3 py-2.5 text-[11.5px]"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <FileText
-                      className="h-3.5 w-3.5 shrink-0 text-white/45"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate font-medium text-white/90">
-                      {row.name}
-                    </span>
-                  </div>
-                  <span
-                    className={cn(
-                      "inline-flex shrink-0 items-center rounded-md border px-2 py-[2px] text-[10px] font-medium leading-tight",
-                      row.pillClass,
-                    )}
-                  >
-                    {row.folderLabel}
-                  </span>
-                </div>
-              ))
-            : null}
-
-          {showFolders
-            ? folderRows.map((row, idx) => (
-                <div
-                  key={row.key}
-                  style={{ animationDelay: `${idx * 35}ms` }}
-                  className="mcp-row-enter flex items-center justify-between gap-3 py-2.5 text-[11.5px]"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <Folder
-                      className={cn("h-3.5 w-3.5 shrink-0 opacity-85", row.iconColorClass)}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate font-medium text-white/90">
-                      {row.name}
-                    </span>
-                  </div>
-                  <span className="shrink-0 text-[10.5px] text-white/35 tabular-nums">
-                    0 files
-                  </span>
-                </div>
-              ))
-            : null}
-
-          {Array.from({ length: skeletonCount }).map((_, idx) => (
-            <div
-              key={`skeleton-${idx}`}
-              className="flex items-center justify-between gap-3 py-3"
-              aria-hidden="true"
-            >
-              <div
-                className="h-2 rounded-full bg-white/[0.08]"
-                style={{ width: `${56 - idx * 6}%` }}
-              />
-              <div className="h-2 w-10 rounded-full bg-white/[0.06]" />
+              <div className="flex items-center gap-1.5 rounded-md border border-border-strong bg-background px-2 py-1 text-muted-foreground">
+                <Search className="h-2.5 w-2.5 shrink-0" />
+                <span className="flex-1 truncate text-[9.5px]">
+                  Search documents…
+                </span>
+                <span className="rounded border border-border bg-surface px-1 py-0.5 font-mono text-[8px] leading-none text-muted-foreground">
+                  ⌘K
+                </span>
+              </div>
             </div>
-          ))}
+
+            <div className="flex-1 space-y-2 px-2 py-2">
+              <div className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[10px] font-medium text-secondary">
+                <BarChart3 className="h-3 w-3 shrink-0" />
+                <span>Study &amp; Growth</span>
+              </div>
+
+              <div className="space-y-1">
+                {step === 1 && !hasNamedSpace ? (
+                  <div className="px-2 py-1">
+                    <div className="h-2 w-24 rounded-full bg-foreground/10" />
+                  </div>
+                ) : (
+                  <div className="mcp-row-enter flex items-center gap-1.5 px-2 text-[9px] font-semibold tracking-[0.05em] text-muted-foreground uppercase">
+                    <SpaceIcon
+                      icon={spaceIcon}
+                      className="h-3 w-3 shrink-0"
+                      emojiClassName="text-[11px] leading-none"
+                      showFallbackFolder
+                    />
+                    <span className="truncate">{displaySpaceName}</span>
+                  </div>
+                )}
+
+                {step >= 3
+                  ? folderRows.slice(0, 4).map((row, idx) => (
+                      <div
+                        key={`side-${row.key}`}
+                        style={{ animationDelay: `${idx * 30}ms` }}
+                        className={cn(
+                          "mcp-row-enter flex items-center justify-between rounded-md px-2 py-1 text-[10px]",
+                          idx === 0
+                            ? "bg-surface-active font-semibold text-foreground ring-1 ring-border"
+                            : "font-medium text-secondary",
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <Folder
+                            className={cn(
+                              "h-3 w-3 shrink-0 opacity-90",
+                              row.iconColorClass,
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{row.name}</span>
+                        </span>
+                        <ChevronRight className="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
+                      </div>
+                    ))
+                  : Array.from({ length: 3 }).map((_, idx) => (
+                      <div
+                        key={`side-skel-${idx}`}
+                        className="flex items-center gap-2 px-2 py-1.5"
+                        aria-hidden="true"
+                      >
+                        <span className="h-2.5 w-2.5 rounded bg-foreground/[0.08]" />
+                        <span
+                          className="h-2 rounded-full bg-foreground/[0.08]"
+                          style={{ width: `${72 - idx * 12}%` }}
+                        />
+                      </div>
+                    ))}
+              </div>
+            </div>
+
+            <div className="border-t border-border p-2">
+              <div className="flex items-center gap-1">
+                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-surface-active text-[10px] ring-1 ring-primary-border">
+                  <SpaceIcon
+                    icon={spaceIcon}
+                    className="h-3 w-3"
+                    emojiClassName="text-[11px] leading-none"
+                    showFallbackFolder
+                  />
+                </span>
+                <span className="ml-auto flex h-6 w-6 items-center justify-center rounded-md border border-dashed border-border-strong text-muted-foreground">
+                  <Plus className="h-2.5 w-2.5" />
+                </span>
+              </div>
+            </div>
+          </aside>
+
+          {/* MINI REAL BONSAI SPACE DRIVE CANVAS */}
+          <div className="flex min-w-0 flex-col bg-background p-3.5">
+            {/* Breadcrumb header */}
+            <div className="flex items-center justify-between gap-2 border-b border-border/80 pb-2.5">
+              <div className="flex min-w-0 items-center gap-1 text-[10px] text-secondary">
+                <Home className="h-3 w-3 shrink-0" />
+                <span>Spaces</span>
+                <ChevronRight className="h-2.5 w-2.5 shrink-0 opacity-50" />
+                {step === 1 && !hasNamedSpace ? (
+                  <div
+                    className="h-2 w-24 rounded-full bg-foreground/10"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <span className="mcp-row-enter flex min-w-0 items-center gap-1 font-semibold text-foreground">
+                    <SpaceIcon
+                      icon={spaceIcon}
+                      className="h-3 w-3 shrink-0"
+                      emojiClassName="text-[11px] leading-none"
+                      showFallbackFolder
+                    />
+                    <span className="truncate">{displaySpaceName}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Section heading */}
+            <div className="mt-3 mb-2 flex items-center justify-between text-[8.5px] font-semibold tracking-[0.07em] text-muted-foreground uppercase">
+              <span>{showFiles ? `Files (${fileRows.length})` : showFolders ? `Folders (${folderRows.length})` : "Workspace"}</span>
+              <span>{showFiles ? "Folder" : "Items"}</span>
+            </div>
+
+            {/* Live rows */}
+            <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface px-3">
+              {showFiles
+                ? fileRows.map((row, idx) => (
+                    <div
+                      key={row.key}
+                      style={{ animationDelay: `${idx * 35}ms` }}
+                      className="mcp-row-enter flex items-center justify-between gap-2.5 py-2.5 text-[11px]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <FileText
+                          className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate font-medium text-foreground">
+                          {row.name}
+                        </span>
+                      </div>
+                      <span
+                        className={cn(
+                          "inline-flex shrink-0 items-center rounded-md border px-1.5 py-[2px] text-[9.5px] font-medium leading-tight",
+                          row.pillClass,
+                        )}
+                      >
+                        {row.folderLabel}
+                      </span>
+                    </div>
+                  ))
+                : null}
+
+              {showFolders
+                ? folderRows.map((row, idx) => (
+                    <div
+                      key={row.key}
+                      style={{ animationDelay: `${idx * 35}ms` }}
+                      className="mcp-row-enter flex items-center justify-between gap-2.5 py-2.5 text-[11px]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Folder
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0 opacity-85",
+                            row.iconColorClass,
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate font-medium text-foreground">
+                          {row.name}
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                        0 files
+                      </span>
+                    </div>
+                  ))
+                : null}
+
+              {Array.from({ length: skeletonCount }).map((_, idx) => (
+                <div
+                  key={`skeleton-${idx}`}
+                  className="flex items-center justify-between gap-3 py-3"
+                  aria-hidden="true"
+                >
+                  <div
+                    className="h-2 rounded-full bg-foreground/[0.08]"
+                    style={{ width: `${56 - idx * 6}%` }}
+                  />
+                  <div className="h-2 w-10 rounded-full bg-foreground/[0.06]" />
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
 
-        {/* Floating pointer cursor + selected agent emblem on Step 5 (matches reference) */}
+        {/* Floating pointer cursor + selected agent emblem on Step 5 */}
         {step === 5 ? (
           <div
             key={selectedAgent.id}
@@ -838,7 +966,7 @@ function LiveWorkspacePreview({
               height="22"
               viewBox="0 0 20 22"
               fill="none"
-              className="-mr-1.5 -mt-2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)]"
+              className="-mr-1.5 -mt-2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
             >
               <path
                 d="M2.2 1.8L16.8 10.6L10.3 12.1L7.3 18.2L2.2 1.8Z"
@@ -848,7 +976,7 @@ function LiveWorkspacePreview({
                 strokeLinejoin="round"
               />
             </svg>
-            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-[#1e1f22]/95 shadow-[0_12px_28px_rgba(0,0,0,0.65)] ring-1 ring-black/40">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border-strong bg-surface-elevated shadow-[0_12px_28px_rgba(0,0,0,0.28)]">
               {selectedAgent.previewLogo}
             </div>
           </div>
@@ -856,6 +984,80 @@ function LiveWorkspacePreview({
       </div>
     </div>
   );
+}
+
+function mapAgentToAiProvider(agentId: AgentId): AiProviderId | undefined {
+  if (agentId === "claude-web" || agentId === "claude-code") return "claude";
+  if (agentId === "chatgpt" || agentId === "codex") return "chatgpt";
+  if (agentId === "gemini") return "gemini";
+  return undefined;
+}
+
+interface OnboardingDraft {
+  step: OnboardingStep;
+  referralSource: ReferralSourceId | null;
+  spaceName: string;
+  spaceIcon: string;
+  preset: SpacePresetId;
+  selectedFolders: Array<Exclude<FileCategoryId, "general">>;
+  selectedAgentId: AgentId;
+}
+
+function getDraftStorageKey(userId?: string | null): string | null {
+  return userId ? `bonsai:onboarding-draft:${userId}` : null;
+}
+
+function readOnboardingDraft(userId?: string | null): Partial<OnboardingDraft> | null {
+  const key = getDraftStorageKey(userId);
+  if (!key) return null;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<OnboardingDraft>;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeOnboardingDraft(
+  userId: string | null | undefined,
+  draft: OnboardingDraft,
+): void {
+  const key = getDraftStorageKey(userId);
+  if (!key) return;
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(draft));
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
+
+function clearOnboardingDraft(userId?: string | null): void {
+  const key = getDraftStorageKey(userId);
+  if (!key) return;
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export interface OnboardingCompleteResult {
+  createdSpaceId?: string | null;
+  skipped?: boolean;
+}
+
+export interface OnboardingFlowContentProps {
+  mode?: "preview" | "live";
+  userId?: string | null;
+  userName?: string | null;
+  progressOffset?: number;
+  totalProgressSteps?: number;
+  embedded?: boolean;
+  onClose: () => void;
+  onComplete?: (result: OnboardingCompleteResult) => Promise<void> | void;
+  onReplay?: () => void;
 }
 
 interface OnboardingDialogProps {
@@ -876,10 +1078,12 @@ export function OnboardingDialog({
       id="onboarding-dialog"
       open={open}
       onOpenChange={onOpenChange}
-      className="onboarding-dialog-shell max-w-[940px] w-[calc(100%-24px)] sm:w-[calc(100%-40px)] overflow-hidden rounded-3xl border border-border-strong bg-surface p-0"
+      className="onboarding-dialog-shell dia-split-shell max-w-[1000px] w-[calc(100%-24px)] sm:w-[calc(100%-40px)] overflow-hidden rounded-3xl p-0"
     >
+      <div aria-hidden="true" className="dia-seam-blur" />
       {open ? (
         <OnboardingFlowContent
+          mode="preview"
           userName={userName}
           onClose={() => onOpenChange(false)}
           onReplay={onReplay}
@@ -889,40 +1093,89 @@ export function OnboardingDialog({
   );
 }
 
-function OnboardingFlowContent({
+export function OnboardingFlowContent({
+  mode = "preview",
+  userId,
   userName,
+  progressOffset = 0,
+  totalProgressSteps = TOTAL_STEPS,
+  embedded = false,
   onClose,
+  onComplete,
   onReplay,
-}: {
-  userName?: string | null;
-  onClose: () => void;
-  onReplay?: () => void;
-}) {
+}: OnboardingFlowContentProps) {
+  const isLive = mode === "live";
   const firstName = userName?.trim().split(/\s+/)[0] || null;
-
-  // All onboarding state is local-only (unsaved) so the design can be replayed & refined freely.
-  const [step, setStep] = useState<OnboardingStep>(1);
-  const [referralSource, setReferralSource] = useState<ReferralSourceId | null>(
-    null,
+  const initialDraft = useMemo(
+    () => (isLive ? readOnboardingDraft(userId) : null),
+    // Only hydrate initial state once on mount per userId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [userId, isLive],
   );
-  const [spaceName, setSpaceName] = useState("");
-  const [spaceIcon, setSpaceIcon] = useState("📚");
-  const [preset, setPreset] = useState<SpacePresetId>("exam-prep");
+
+  const [step, setStep] = useState<OnboardingStep>(() => {
+    const saved = initialDraft?.step;
+    return saved && saved >= 1 && saved <= TOTAL_STEPS ? saved : 1;
+  });
+  const [stepDir, setStepDir] = useState<"forward" | "back">("forward");
+  const [referralSource, setReferralSource] = useState<ReferralSourceId | null>(
+    () => initialDraft?.referralSource ?? null,
+  );
+  const [spaceName, setSpaceName] = useState(() => initialDraft?.spaceName ?? "");
+  const [spaceIcon, setSpaceIcon] = useState(
+    () => initialDraft?.spaceIcon ?? "📚",
+  );
+  const [preset, setPreset] = useState<SpacePresetId>(
+    () => initialDraft?.preset ?? "exam-prep",
+  );
   const [selectedFolders, setSelectedFolders] = useState<
     Array<Exclude<FileCategoryId, "general">>
-  >(["past-year-papers", "grading-rubrics", "lecture-notes"]);
+  >(
+    () =>
+      initialDraft?.selectedFolders ?? [
+        "past-year-papers",
+        "grading-rubrics",
+        "lecture-notes",
+      ],
+  );
 
   const [files, setFiles] = useState<StagedFile[]>([]);
   const [draggingFolderId, setDraggingFolderId] =
     useState<FileCategoryId | null>(null);
   const activeBrowseFolderRef = useRef<FileCategoryId>("general");
 
-  const [selectedAgentId, setSelectedAgentId] = useState<AgentId>("chatgpt");
+  const [selectedAgentId, setSelectedAgentId] = useState<AgentId>(
+    () => initialDraft?.selectedAgentId ?? "chatgpt",
+  );
   const [agentConnected, setAgentConnected] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isLive) return;
+    writeOnboardingDraft(userId, {
+      step,
+      referralSource,
+      spaceName,
+      spaceIcon,
+      preset,
+      selectedFolders,
+      selectedAgentId,
+    });
+  }, [
+    isLive,
+    userId,
+    step,
+    referralSource,
+    spaceName,
+    spaceIcon,
+    preset,
+    selectedFolders,
+    selectedAgentId,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -956,7 +1209,7 @@ function OnboardingFlowContent({
             src="/logos/openai.svg"
             alt=""
             aria-hidden="true"
-            className="h-6 w-6 object-contain invert"
+            className="h-6 w-6 object-contain [html:not([data-theme='light'])_&]:invert"
           />
         ),
         stepTwoLabel: "Click continue and follow your agent’s instructions",
@@ -1023,7 +1276,7 @@ function OnboardingFlowContent({
             src="/logos/cursor.svg"
             alt=""
             aria-hidden="true"
-            className="h-6 w-6 object-contain invert"
+            className="h-6 w-6 object-contain [html:not([data-theme='light'])_&]:invert"
           />
         ),
         stepTwoLabel: "Click continue to install Bonsai MCP in Cursor",
@@ -1092,7 +1345,7 @@ function OnboardingFlowContent({
         label: "Other MCP client",
         badgeText: "HTTP",
         icon: <Plug className="h-4 w-4 text-secondary" aria-hidden="true" />,
-        previewLogo: <Plug className="h-5 w-5 text-white/90" aria-hidden="true" />,
+        previewLogo: <Plug className="h-5 w-5 text-foreground" aria-hidden="true" />,
         stepTwoLabel: "Copy the Streamable HTTP URL into your MCP client",
         ctaLabel: "Copy MCP URL",
         actionKind: "copy",
@@ -1184,6 +1437,7 @@ function OnboardingFlowContent({
         size: file.size,
         category: targetFolder,
         mimeType: file.type || "application/octet-stream",
+        file,
       }));
 
       setFiles((prev) => [...prev, ...nextItems]);
@@ -1267,21 +1521,199 @@ function OnboardingFlowContent({
     }
   };
 
-  const handleFinish = () => {
-    onClose();
-    toast.success("Onboarding preview complete — nothing was saved.", {
-      duration: 5000,
-      action: onReplay
-        ? {
-            label: "Replay",
-            onClick: onReplay,
+  const handleSkip = useCallback(async () => {
+    if (saving) return;
+    if (!isLive) {
+      onClose();
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateAccountSettings({
+        onboardingCompletedAt: new Date().toISOString(),
+        ...(referralSource ? { referralSource } : {}),
+      });
+      clearOnboardingDraft(userId);
+      if (onComplete) {
+        await onComplete({ skipped: true });
+      } else {
+        onClose();
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not finish onboarding.",
+      );
+      setSaving(false);
+    }
+  }, [saving, isLive, onClose, referralSource, userId, onComplete]);
+
+  const handleFinish = useCallback(async () => {
+    if (saving) return;
+    if (!isLive) {
+      onClose();
+      toast.success("Onboarding preview complete — nothing was saved.", {
+        duration: 5000,
+        action: onReplay
+          ? {
+              label: "Replay",
+              onClick: onReplay,
+            }
+          : undefined,
+      });
+      return;
+    }
+
+    setSaving(true);
+    let createdSpaceId: string | null = null;
+    try {
+      const trimmedSpaceName = spaceName.trim();
+      const realFiles = files.filter(
+        (item): item is StagedFile & { file: File } =>
+          !item.isSample && item.file instanceof File,
+      );
+      const shouldCreateSpace = trimmedSpaceName.length > 0 || realFiles.length > 0;
+
+      if (shouldCreateSpace) {
+        const createdSpace = await createFolder({
+          name: trimmedSpaceName || "My First Space",
+          icon: spaceIcon || null,
+        });
+        createdSpaceId = createdSpace.id;
+
+        const folderIdByCategory = new Map<FileCategoryId, string>();
+        for (const folderId of selectedFolders) {
+          const def = STARTER_FOLDER_MAP.get(folderId);
+          if (!def) continue;
+          try {
+            const sub = await createFolder({
+              name: def.name,
+              parentId: createdSpace.id,
+              icon: null,
+            });
+            folderIdByCategory.set(folderId, sub.id);
+          } catch {
+            // Continue creating remaining folders even if one fails.
           }
-        : undefined,
-    });
-  };
+        }
+
+        let uploadedCount = 0;
+        for (const item of realFiles) {
+          const targetFolderId =
+            folderIdByCategory.get(item.category) ?? createdSpace.id;
+          try {
+            const lowerName = item.file.name.toLowerCase();
+            if (lowerName.endsWith(".html") || lowerName.endsWith(".htm")) {
+              const html = await item.file.text();
+              await createDocument({
+                title: item.file.name.replace(/\.(html?|HTML?)$/, ""),
+                filename: item.file.name,
+                html,
+                folderId: targetFolderId,
+              });
+            } else {
+              await uploadFile({
+                file: item.file,
+                folderId: targetFolderId,
+              });
+            }
+            uploadedCount += 1;
+          } catch {
+            // Don't block onboarding completion if an individual upload fails.
+          }
+        }
+
+        if (uploadedCount > 0) {
+          toast.success(
+            `Created ${createdSpace.name} with ${uploadedCount} ${uploadedCount === 1 ? "file" : "files"}.`,
+          );
+        } else {
+          toast.success(`Created your ${createdSpace.name} Space.`);
+        }
+      }
+
+      const preferredProvider = mapAgentToAiProvider(selectedAgentId);
+      await updateAccountSettings({
+        onboardingCompletedAt: new Date().toISOString(),
+        ...(referralSource ? { referralSource } : {}),
+        ...(preferredProvider ? { preferredAiProvider: preferredProvider } : {}),
+      });
+      clearOnboardingDraft(userId);
+
+      if (onComplete) {
+        await onComplete({ createdSpaceId });
+      } else {
+        onClose();
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not save your setup.",
+      );
+      setSaving(false);
+    }
+  }, [
+    saving,
+    isLive,
+    onClose,
+    onReplay,
+    spaceName,
+    spaceIcon,
+    files,
+    selectedFolders,
+    selectedAgentId,
+    referralSource,
+    userId,
+    onComplete,
+  ]);
+
+  const handleAdvance = useCallback(() => {
+    if (saving) return;
+    if (step < TOTAL_STEPS) {
+      setStepDir("forward");
+      setStep((prev) =>
+        prev < TOTAL_STEPS ? ((prev + 1) as OnboardingStep) : TOTAL_STEPS,
+      );
+    } else {
+      void handleFinish();
+    }
+  }, [saving, step, handleFinish]);
+
+  // Enter-key shortcut matching the Dia `↵` CTA cue when not interacting with a button/listbox.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Enter" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        event.isComposing
+      ) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      const tag = target.tagName;
+      if (
+        tag === "BUTTON" ||
+        tag === "A" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.getAttribute("role") === "option" ||
+        target.getAttribute("role") === "radio"
+      ) {
+        return;
+      }
+      event.preventDefault();
+      handleAdvance();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleAdvance]);
 
   const effectiveSpaceName = spaceName.trim() || "your Space";
-  const progressPercent = (step / TOTAL_STEPS) * 100;
+  const currentProgressStep = progressOffset + step;
+  const effectiveTotalSteps = Math.max(totalProgressSteps, currentProgressStep);
+  const progressPercent = (currentProgressStep / effectiveTotalSteps) * 100;
   const hasEdits =
     step > 1 ||
     referralSource !== null ||
@@ -1292,56 +1724,96 @@ function OnboardingFlowContent({
   return (
     <div
       data-testid="onboarding-modal"
-      className="relative grid grid-cols-1 md:h-[min(580px,calc(100dvh-48px))] md:grid-cols-[minmax(0,1fr)_minmax(0,1.06fr)]"
+      className={cn(
+        "relative z-10 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)]",
+        embedded
+          ? "min-h-[580px] md:h-[min(640px,calc(100dvh-72px))]"
+          : "md:h-[min(610px,calc(100dvh-48px))]",
+      )}
     >
-      {/* Top-right floating close button */}
-      <button
-        type="button"
-        data-testid="onboarding-close-btn"
-        aria-label="Close onboarding"
-        onClick={onClose}
-        className="absolute top-3.5 right-3.5 z-20 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface-elevated/85 text-secondary backdrop-blur-md transition-colors hover:bg-surface-hover hover:text-foreground md:border-black/10 md:bg-white/55 md:text-neutral-700 md:hover:bg-white/85 md:hover:text-neutral-950"
-      >
-        <X className="h-4 w-4" aria-hidden="true" />
-      </button>
+      {/* Top-right floating close / skip button */}
+      {!embedded ? (
+        <button
+          type="button"
+          data-testid="onboarding-close-btn"
+          aria-label="Close onboarding"
+          onClick={() => void handleSkip()}
+          disabled={saving}
+          className="absolute top-3.5 right-3.5 z-20 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/35 text-white/80 backdrop-blur-md transition-colors hover:bg-black/55 hover:text-white disabled:opacity-50"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      ) : null}
 
-      {/* LEFT PANEL: Clean, one-focus-per-step flow */}
-      <div className="flex min-h-0 flex-col bg-surface px-6 pt-6 pb-5 sm:px-8 sm:pt-7 sm:pb-5">
+      {/* LEFT PANEL: Dia-inspired clean editorial one-focus-per-step flow (seamless green blend) */}
+      <div
+        data-dir={stepDir}
+        className="dia-step-stage dia-left-feather flex min-h-0 flex-col overflow-x-hidden px-7 pt-7 pb-6 text-foreground sm:px-9 sm:pt-8 sm:pb-7"
+      >
         <div className="flex min-h-0 flex-1 flex-col">
-          {/* Minimal progress bar */}
-          <div className="mb-6 flex shrink-0 items-center gap-3 pr-10 md:pr-0">
-            <div
-              role="progressbar"
-              aria-label="Onboarding progress"
-              aria-valuemin={1}
-              aria-valuemax={TOTAL_STEPS}
-              aria-valuenow={step}
-              className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-elevated"
-            >
+          {/* Glowing warm progress pill (Dia-inspired) */}
+          <div className="mb-7 flex shrink-0 items-center justify-between gap-3 pr-10 md:pr-0">
+            <div className="flex flex-1 items-center gap-3">
               <div
-                className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
-                style={{ width: `${progressPercent}%` }}
-              />
+                role="progressbar"
+                aria-label="Onboarding progress"
+                aria-valuemin={1}
+                aria-valuemax={effectiveTotalSteps}
+                aria-valuenow={currentProgressStep}
+                className="dia-progress-track max-w-[220px] flex-1"
+              >
+                <div
+                  className="dia-progress-fill"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+
+              {!isLive && hasEdits ? (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  title="Reset preview"
+                  aria-label="Reset preview"
+                  className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : null}
             </div>
 
-            {hasEdits ? (
+            {step > 1 ? (
               <button
                 type="button"
-                onClick={handleReset}
-                title="Reset preview"
-                aria-label="Reset preview"
-                className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                onClick={() => {
+                  setStepDir("back");
+                  setStep((prev) =>
+                    prev > 1 ? ((prev - 1) as OnboardingStep) : 1,
+                  );
+                }}
+                disabled={saving}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-1.5 py-1 text-[12px] font-medium text-secondary transition-colors hover:text-foreground disabled:opacity-50"
               >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Back</span>
               </button>
-            ) : null}
+            ) : (
+              <button
+                type="button"
+                data-testid="onboarding-skip-btn"
+                onClick={() => void handleSkip()}
+                disabled={saving}
+                className="cursor-pointer border-0 bg-transparent px-1.5 py-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+              >
+                Skip for now
+              </button>
+            )}
           </div>
 
           {/* STEP 1: HOW DID YOU HEAR ABOUT US? */}
           {step === 1 ? (
-            <div key="step-1" className="onboarding-step-enter space-y-6">
-              <div>
-                <h2 className="m-0 text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-foreground">
+            <div key="step-1" className="space-y-6">
+              <div className="dia-stagger-1">
+                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-foreground sm:text-[33px]">
                   {firstName ? `Welcome, ${firstName}` : "Welcome to Bonsai"}
                 </h2>
                 <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
@@ -1353,7 +1825,7 @@ function OnboardingFlowContent({
               <div
                 role="radiogroup"
                 aria-label="How did you hear about Bonsai?"
-                className="flex flex-wrap gap-2"
+                className="dia-stagger-2 flex flex-wrap gap-2"
               >
                 {REFERRAL_OPTIONS.map((opt) => {
                   const selected = referralSource === opt.id;
@@ -1386,9 +1858,9 @@ function OnboardingFlowContent({
 
           {/* STEP 2: NAME YOUR FIRST SPACE */}
           {step === 2 ? (
-            <div key="step-2" className="onboarding-step-enter space-y-6">
-              <div>
-                <h2 className="m-0 text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-foreground">
+            <div key="step-2" className="space-y-6">
+              <div className="dia-stagger-1">
+                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-foreground sm:text-[33px]">
                   What are you studying?
                 </h2>
                 <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
@@ -1397,7 +1869,7 @@ function OnboardingFlowContent({
                 </p>
               </div>
 
-              <div className="space-y-3">
+              <div className="dia-stagger-2 space-y-3">
                 <div className="flex items-center gap-2">
                   <CompactIconPopover value={spaceIcon} onChange={setSpaceIcon} />
                   <input
@@ -1443,9 +1915,9 @@ function OnboardingFlowContent({
 
           {/* STEP 3: CHOOSE FOLDERS TO INCLUDE */}
           {step === 3 ? (
-            <div key="step-3" className="onboarding-step-enter space-y-6">
-              <div>
-                <h2 className="m-0 text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-foreground">
+            <div key="step-3" className="space-y-6">
+              <div className="dia-stagger-1">
+                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-foreground sm:text-[33px]">
                   Choose folders to include
                 </h2>
                 <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
@@ -1457,7 +1929,7 @@ function OnboardingFlowContent({
                 </p>
               </div>
 
-              <div className="space-y-3.5">
+              <div className="dia-stagger-2 space-y-3.5">
                 <Select
                   value={preset}
                   onValueChange={handlePresetChange}
@@ -1510,10 +1982,10 @@ function OnboardingFlowContent({
 
           {/* STEP 4: DIRECT PER-FOLDER DROP BOXES */}
           {step === 4 ? (
-            <div key="step-4" className="onboarding-step-enter flex min-h-0 flex-1 flex-col gap-3.5">
-              <div className="flex shrink-0 items-start justify-between gap-3">
+            <div key="step-4" className="flex min-h-0 flex-1 flex-col gap-3.5">
+              <div className="dia-stagger-1 flex shrink-0 items-start justify-between gap-3">
                 <div>
-                  <h2 className="m-0 text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-foreground">
+                  <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-foreground sm:text-[33px]">
                     Add files to {effectiveSpaceName}
                   </h2>
                   <p className="mt-2 mb-0 text-[13.5px] leading-[1.55] text-secondary">
@@ -1523,7 +1995,7 @@ function OnboardingFlowContent({
                 </div>
               </div>
 
-              <div className="library-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5 pb-1">
+              <div className="dia-stagger-2 library-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5 pb-1">
                 {dropTargetFolders.map((folder) => {
                   const folderFiles = files.filter(
                     (item) => item.category === folder.id,
@@ -1640,7 +2112,7 @@ function OnboardingFlowContent({
                 })}
               </div>
 
-              {files.length === 0 ? (
+              {!isLive && files.length === 0 ? (
                 <div className="flex shrink-0 justify-end">
                   <button
                     type="button"
@@ -1675,9 +2147,9 @@ function OnboardingFlowContent({
 
           {/* STEP 5: CONNECT AGENT TO MCP (mirrors Notion reference) */}
           {step === 5 ? (
-            <div key="step-5" className="onboarding-step-enter space-y-6">
-              <div>
-                <h2 className="m-0 text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-foreground">
+            <div key="step-5" className="space-y-6">
+              <div className="dia-stagger-1">
+                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-foreground sm:text-[33px]">
                   Let your agent study with you
                 </h2>
                 <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
@@ -1686,6 +2158,7 @@ function OnboardingFlowContent({
                 </p>
               </div>
 
+              <div className="dia-stagger-2 space-y-6">
               <div className="space-y-2.5">
                 <div className="flex items-start gap-2.5">
                   <StepBadge number={1} />
@@ -1798,83 +2271,70 @@ function OnboardingFlowContent({
                   ) : null}
                 </div>
               </div>
+              </div>
             </div>
           ) : null}
         </div>
 
-        {/* BOTTOM NAVIGATION FOOTER */}
-        <div className="mt-3 flex shrink-0 items-center justify-between gap-3 border-t border-border/70 pt-3.5">
-          {step === 1 ? (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={onClose}
-              className="px-2 text-muted-foreground"
-            >
-              Skip for now
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() =>
-                setStep((prev) =>
-                  prev > 1 ? ((prev - 1) as OnboardingStep) : 1,
-                )
-              }
-              className="px-2.5"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Back</span>
-            </Button>
-          )}
-
-          <div className="flex items-center gap-2">
-            {step === 4 && files.length === 0 ? (
-              <Button
+        {/* PINNED BOTTOM DIA-STYLE CTA FOOTER */}
+        <div
+          key={`cta-step-${step}`}
+          className="dia-stagger-3 mt-5 flex shrink-0 flex-col gap-2.5 pt-2"
+        >
+          {step === 4 && files.length === 0 ? (
+            <div className="flex items-center justify-between text-[12px] text-muted-foreground">
+              <span>You can always drag files in later.</span>
+              <button
                 type="button"
-                variant="ghost"
-                onClick={() => setStep(5)}
-                className="text-secondary"
+                onClick={() => {
+                  setStepDir("forward");
+                  setStep(5);
+                }}
+                disabled={saving}
+                className="cursor-pointer border-0 bg-transparent p-0 font-medium text-secondary transition-colors hover:text-foreground"
               >
                 Skip upload
-              </Button>
-            ) : null}
+              </button>
+            </div>
+          ) : null}
 
-            {step < TOTAL_STEPS ? (
-              <Button
-                type="button"
-                variant="primary"
-                data-testid="onboarding-next-btn"
-                onClick={() =>
-                  setStep((prev) =>
-                    prev < TOTAL_STEPS
-                      ? ((prev + 1) as OnboardingStep)
-                      : TOTAL_STEPS,
-                  )
-                }
-                className="h-9 rounded-lg px-4 text-[13px]"
-              >
-                <span>Continue</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="primary"
-                data-testid="onboarding-finish-btn"
-                onClick={handleFinish}
-                className="h-9 rounded-lg px-4 text-[13px]"
-              >
-                <span>Finish setup</span>
-              </Button>
-            )}
-          </div>
+          {step < TOTAL_STEPS ? (
+            <button
+              type="button"
+              data-testid="onboarding-next-btn"
+              onClick={handleAdvance}
+              disabled={saving}
+              className="dia-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[14px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <span>Next</span>
+              <CornerDownLeft className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="onboarding-finish-btn"
+              onClick={() => void handleFinish()}
+              disabled={saving}
+              className="dia-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[14px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {saving ? (
+                <>
+                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Setting up workspace…</span>
+                </>
+              ) : (
+                <>
+                  <span>Finish setup</span>
+                  <CornerDownLeft className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* RIGHT PANEL: Warm atmospheric backdrop + clean miniature preview window */}
-      <div className="onboarding-preview-backdrop relative hidden items-center justify-center overflow-hidden p-8 md:flex">
+      {/* RIGHT PANEL: Centered preview with tight bottom-left alpha mask */}
+      <div className="dia-stage-backdrop relative hidden items-center justify-center overflow-hidden py-8 pr-0 pl-4 md:flex">
         <LiveWorkspacePreview
           step={step}
           spaceName={spaceName}

@@ -4,36 +4,62 @@ import {
   Eye,
   EyeOff,
   LoaderCircle,
-  Lock,
-  Mail,
   Moon,
   Sun,
-  User,
 } from "kubai-icons-react/line";
-import type { AuthProvidersInfo } from "../../../../../packages/contracts/src/index";
+import {
+  BarChart3,
+  ChevronDown,
+  ChevronRight,
+  CornerDownLeft,
+  FileText,
+  Folder,
+  Home,
+  LayoutGrid,
+  List,
+  Plus,
+  Search,
+} from "lucide-react";
+import { Toaster } from "sonner";
+import type {
+  AuthIdentifyResponse,
+  AuthProvidersInfo,
+  SessionResponse,
+} from "../../../../../packages/contracts/src/index";
+import {
+  OnboardingFlowContent,
+  type OnboardingCompleteResult,
+} from "@/components/onboarding-dialog";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/hooks/use-theme";
 import {
+  identifyAuthEmail,
   signInWithEmail,
   signUpWithEmail,
   startGoogleSignIn,
 } from "@/lib/api";
 
-interface AuthScreenProps {
+export interface AuthScreenProps {
   providers: AuthProvidersInfo;
   initialMode?: "signin" | "signup";
-  onAuthenticated: () => Promise<void> | void;
+  authenticatedSession?: SessionResponse | null;
+  onAuthenticated: (options?: {
+    createdAccount?: boolean;
+  }) => Promise<void> | void;
+  onOnboardingComplete?: (
+    result: OnboardingCompleteResult,
+  ) => Promise<void> | void;
 }
 
+type AuthStep =
+  | "login"
+  | "signup-email"
+  | "signup-password"
+  | "signin-password"
+  | "signin-google";
+
 const MARKETING_URL = "https://mybonsai.space";
-
-const VALUE_PROP_PILLS = [
-  "Quizzes & Timed Exams",
-  "SM-2 Flashcards",
-  "PDF Notes & MCP",
-] as const;
-
 const LAST_AUTH_METHOD_KEY = "html-daemon:last-auth-method";
 
 function readLastAuthMethod(): "google" | "email" | null {
@@ -51,6 +77,17 @@ function saveLastAuthMethod(method: "google" | "email") {
   } catch {
     // Ignore storage errors in restricted contexts.
   }
+}
+
+function deriveNameFromEmail(email: string): string {
+  const local = email.split("@")[0]?.trim() ?? "";
+  const cleaned = local.replace(/[._-]+/g, " ").trim();
+  if (!cleaned) return "Student";
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function isLikelyEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 function GoogleIcon() {
@@ -80,53 +117,477 @@ function GoogleIcon() {
   );
 }
 
+function AuthWorkspaceShowcase({
+  email,
+  name,
+}: {
+  email: string;
+  name: string;
+  step: AuthStep;
+}) {
+  const trimmedName = name.trim();
+  const userLabel = trimmedName
+    ? trimmedName
+    : email.includes("@")
+      ? deriveNameFromEmail(email)
+      : "Alex Chen";
+  const initials = userLabel
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("") || "AC";
+
+  return (
+    <div className="relative flex w-full max-w-[560px] flex-col pl-4 md:pl-6 md:-mr-28">
+      <div
+        aria-hidden="true"
+        className="dia-bleed-window relative overflow-hidden rounded-2xl bg-background text-foreground"
+      >
+        {/* Actual Bonsai 2-pane workspace layout: Sidebar (left) + Space Drive Canvas (right) */}
+        <div className="grid min-h-[410px] grid-cols-[178px_minmax(0,1fr)]">
+          {/* REAL BONSAI SIDEBAR */}
+          <aside className="flex flex-col border-r border-border bg-surface">
+            {/* Top Brand + New button */}
+            <div className="space-y-2 border-b border-border/80 p-2.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="flex h-4.5 w-4.5 items-center justify-center rounded-[5px] bg-primary text-white">
+                    <BonsaiMark className="h-2.5 w-2.5" />
+                  </span>
+                  <span className="text-[11.5px] font-semibold tracking-[-0.02em] text-foreground">
+                    Bonsai
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-white shadow-xs">
+                  <Plus className="h-2.5 w-2.5" strokeWidth={2.5} />
+                  <span>New</span>
+                </span>
+              </div>
+
+              {/* Search documents + ⌘K */}
+              <div className="flex items-center gap-1.5 rounded-md border border-border-strong bg-background px-2 py-1 text-muted-foreground">
+                <Search className="h-2.5 w-2.5 shrink-0" />
+                <span className="flex-1 truncate text-[9.5px]">
+                  Search documents…
+                </span>
+                <span className="rounded border border-border bg-surface px-1 py-0.5 font-mono text-[8px] leading-none text-muted-foreground">
+                  ⌘K
+                </span>
+              </div>
+            </div>
+
+            {/* Study & Growth + Active Space Tree */}
+            <div className="flex-1 space-y-2 px-2 py-2">
+              <div className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[10px] font-medium text-secondary">
+                <BarChart3 className="h-3 w-3 shrink-0" />
+                <span>Study &amp; Growth</span>
+              </div>
+
+              <div className="space-y-1">
+                <div className="px-2 text-[8.5px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                  Organic Chemistry
+                </div>
+
+                {/* Expanded folder */}
+                <div className="flex items-center justify-between rounded-md bg-surface-active px-2 py-1 text-[10px] font-semibold text-foreground ring-1 ring-border">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Folder className="h-3 w-3 shrink-0 text-primary-text" />
+                    <span className="truncate">Past Year Papers</span>
+                  </span>
+                  <ChevronDown className="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
+                </div>
+
+                {/* Nested docs under Past Year Papers */}
+                <div className="ml-2.5 space-y-0.5 border-l border-border-strong pl-2">
+                  <div className="flex items-center justify-between gap-1 rounded px-1.5 py-1 text-[9.5px] text-foreground/85">
+                    <span className="truncate">2024 Final Exam</span>
+                    <span className="shrink-0 rounded bg-sky-500/15 px-1 py-[1px] font-mono text-[7.5px] font-semibold text-sky-500">
+                      PDF
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-1 rounded px-1.5 py-1 text-[9.5px] text-foreground/85">
+                    <span className="truncate">Midterm Drill</span>
+                    <span className="shrink-0 rounded bg-primary-soft px-1 py-[1px] font-mono text-[7.5px] font-semibold text-primary-text">
+                      QUIZ
+                    </span>
+                  </div>
+                </div>
+
+                {/* Collapsed sibling folders */}
+                <div className="flex items-center justify-between rounded-md px-2 py-1 text-[10px] font-medium text-secondary">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Folder className="h-3 w-3 shrink-0 text-primary-text/80" />
+                    <span className="truncate">Grading Rubrics</span>
+                  </span>
+                  <ChevronRight className="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
+                </div>
+                <div className="flex items-center justify-between rounded-md px-2 py-1 text-[10px] font-medium text-secondary">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Folder className="h-3 w-3 shrink-0 text-primary-text/80" />
+                    <span className="truncate">Lecture Notes</span>
+                  </span>
+                  <ChevronRight className="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Space Switcher + Account bar */}
+            <div className="space-y-1.5 border-t border-border p-2">
+              <div className="flex items-center gap-1">
+                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-surface-active text-[10px] ring-1 ring-primary-border">
+                  🧪
+                </span>
+                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-surface-sub text-[10px] opacity-80">
+                  📐
+                </span>
+                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-surface-sub text-[10px] opacity-80">
+                  💻
+                </span>
+                <span className="ml-auto flex h-6 w-6 items-center justify-center rounded-md border border-dashed border-border-strong text-muted-foreground">
+                  <Plus className="h-2.5 w-2.5" />
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 rounded-md bg-surface-sub px-1.5 py-1">
+                <span className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-primary-soft text-[8.5px] font-semibold text-primary-text">
+                  {initials}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[9.5px] font-medium text-foreground/90">
+                  {userLabel}
+                </span>
+                <span className="rounded bg-surface-hover px-1 py-0.5 text-[7.5px] font-medium text-secondary">
+                  Bloom
+                </span>
+              </div>
+            </div>
+          </aside>
+
+          {/* REAL BONSAI SPACE DRIVE CANVAS */}
+          <div className="flex min-w-0 flex-col bg-background p-3.5">
+            {/* Breadcrumb + View Mode Toolbar */}
+            <div className="space-y-2 border-b border-border/80 pb-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1 text-[10px] text-secondary">
+                  <Home className="h-3 w-3 shrink-0" />
+                  <span>Spaces</span>
+                  <ChevronRight className="h-2.5 w-2.5 shrink-0 opacity-50" />
+                  <span className="flex items-center gap-1 truncate font-semibold text-foreground">
+                    <span>🧪</span>
+                    <span className="truncate">Organic Chemistry</span>
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-0.5 rounded border border-border bg-surface p-0.5">
+                  <span className="flex h-4 w-4 items-center justify-center rounded bg-surface-active text-foreground">
+                    <LayoutGrid className="h-2.5 w-2.5" />
+                  </span>
+                  <span className="flex h-4 w-4 items-center justify-center rounded text-muted-foreground">
+                    <List className="h-2.5 w-2.5" />
+                  </span>
+                </div>
+              </div>
+
+              {/* Type filter + Add Exam */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 rounded-md border border-border-strong bg-surface px-2 py-0.5 text-[9.5px] font-medium text-foreground/85">
+                  <span>Type</span>
+                  <ChevronDown className="h-2.5 w-2.5 opacity-70" />
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-md border border-border-strong bg-surface-elevated px-2 py-0.5 text-[9.5px] font-medium text-foreground">
+                  <Plus className="h-2.5 w-2.5" />
+                  <span>Add Exam</span>
+                </span>
+              </div>
+            </div>
+
+            {/* Folders (3) */}
+            <div className="mt-3 space-y-2">
+              <div className="text-[8.5px] font-semibold tracking-[0.07em] text-muted-foreground uppercase">
+                Folders (3)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-2.5 py-2">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-sky-500/15 text-sky-500">
+                    <Folder className="h-3.5 w-3.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-[10px] font-medium text-foreground">
+                      Past Year Papers
+                    </div>
+                    <div className="text-[8.5px] text-muted-foreground">
+                      4 files
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-2.5 py-2">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary-text">
+                    <Folder className="h-3.5 w-3.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-[10px] font-medium text-foreground">
+                      Grading Rubrics
+                    </div>
+                    <div className="text-[8.5px] text-muted-foreground">
+                      2 files
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Files Grid depicting actual Bonsai Quiz / Deck / PDF cards */}
+            <div className="mt-3.5 space-y-2">
+              <div className="text-[8.5px] font-semibold tracking-[0.07em] text-muted-foreground uppercase">
+                Files (3)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {/* Quiz Card */}
+                <div className="overflow-hidden rounded-xl border border-border bg-surface">
+                  <div className="border-b border-border/80 bg-surface-sub p-2.5">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="rounded bg-primary-soft px-1.5 py-[1px] font-mono text-[8px] font-semibold text-primary-text">
+                        QUIZ
+                      </span>
+                      <span className="text-[8.5px] font-medium text-primary-text">
+                        92%
+                      </span>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="h-1.5 w-4/5 rounded-full bg-foreground/15" />
+                      <div className="h-1.5 w-3/5 rounded-full bg-primary/45" />
+                    </div>
+                  </div>
+                  <div className="px-2.5 py-2">
+                    <div className="truncate text-[10px] font-medium text-foreground">
+                      Midterm Practice Paper
+                    </div>
+                    <div className="mt-0.5 text-[8.5px] text-muted-foreground">
+                      24 questions · Timed
+                    </div>
+                  </div>
+                </div>
+
+                {/* Deck Card */}
+                <div className="overflow-hidden rounded-xl border border-border bg-surface">
+                  <div className="border-b border-border/80 bg-surface-sub p-2.5">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="rounded bg-amber-500/15 px-1.5 py-[1px] font-mono text-[8px] font-semibold text-amber-500">
+                        DECK
+                      </span>
+                      <span className="text-[8.5px] font-medium text-amber-500">
+                        14 due
+                      </span>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="h-1.5 w-3/4 rounded-full bg-foreground/15" />
+                      <div className="h-1.5 w-1/2 rounded-full bg-amber-500/35" />
+                    </div>
+                  </div>
+                  <div className="px-2.5 py-2">
+                    <div className="truncate text-[10px] font-medium text-foreground">
+                      Reaction Mechanisms
+                    </div>
+                    <div className="mt-0.5 text-[8.5px] text-muted-foreground">
+                      48 cards · SM-2
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Compact PDF Row */}
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface px-2.5 py-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                  <span className="truncate text-[10px] font-medium text-foreground">
+                    2024_Final_Exam_Paper.pdf
+                  </span>
+                </div>
+                <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-[1px] font-mono text-[8px] font-semibold text-sky-500">
+                  PDF
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AuthScreen({
   providers,
   initialMode = "signin",
+  authenticatedSession = null,
   onAuthenticated,
+  onOnboardingComplete,
 }: AuthScreenProps) {
   const { theme, toggleTheme } = useTheme();
-  const [mode, setMode] = useState<"signin" | "signup">(initialMode);
+  const [step, setStep] = useState<AuthStep>(() =>
+    initialMode === "signup" ? "signup-email" : "login",
+  );
+  const [stepDir, setStepDir] = useState<"forward" | "back">("forward");
+  const [cameFromEmailSignup, setCameFromEmailSignup] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [identified, setIdentified] = useState<AuthIdentifyResponse | null>(
+    null,
+  );
   const [submitting, setSubmitting] = useState(false);
   const [googlePending, setGooglePending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<
+    "email" | "password" | "both" | null
+  >(null);
+  const [wiggling, setWiggling] = useState(false);
   const [lastMethod] = useState<"google" | "email" | null>(readLastAuthMethod);
 
-  const isSignUp = mode === "signup";
+  const isOnboarding = Boolean(authenticatedSession?.authenticated);
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const clearError = () => {
     setError(null);
+    setErrorField(null);
+    setWiggling(false);
+  };
 
+  const triggerError = (
+    message: string,
+    field: "email" | "password" | "both" | null,
+  ) => {
+    setError(message);
+    setErrorField(field);
+    if (field) {
+      setWiggling(false);
+      requestAnimationFrame(() => setWiggling(true));
+    }
+  };
+
+  const emailInvalid =
+    Boolean(error) && (errorField === "email" || errorField === "both");
+  const passwordInvalid =
+    Boolean(error) && (errorField === "password" || errorField === "both");
+
+  const goToStep = (next: AuthStep, dir: "forward" | "back") => {
+    setStepDir(dir);
+    setStep(next);
+    clearError();
+  };
+
+  const switchToLogin = () => {
+    goToStep("login", "back");
+    setIdentified(null);
+  };
+
+  const switchToSignup = () => {
+    goToStep("signup-email", "forward");
+    setIdentified(null);
+  };
+
+  const handleGoogleSignIn = async () => {
+    clearError();
+    if (!providers.google) {
+      triggerError(
+        "Google sign-in is not configured in this local environment. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .dev.vars to enable it.",
+        null,
+      );
+      return;
+    }
+    setGooglePending(true);
+    try {
+      saveLastAuthMethod("google");
+      const normalizedPath = window.location.pathname
+        .replace(/\/+$/, "")
+        .toLowerCase();
+      const isAuthPage =
+        normalizedPath === "/login" ||
+        normalizedPath === "/signin" ||
+        normalizedPath === "/sign-in" ||
+        normalizedPath === "/signup" ||
+        normalizedPath === "/sign-up" ||
+        normalizedPath === "/register";
+      const callbackURL = isAuthPage
+        ? "/"
+        : window.location.pathname + window.location.search;
+      const result = await startGoogleSignIn(callbackURL);
+      if (result.url) {
+        window.location.assign(result.url);
+      } else {
+        triggerError("Unable to start Google sign-in.", null);
+        setGooglePending(false);
+      }
+    } catch (err) {
+      triggerError(
+        err instanceof Error ? err.message : "Unable to start Google sign-in.",
+        null,
+      );
+      setGooglePending(false);
+    }
+  };
+
+  const handleEmailContinue = async (event: FormEvent) => {
+    event.preventDefault();
     const trimmedEmail = email.trim();
-    const trimmedName = name.trim();
-    if (!trimmedEmail) {
-      setError("Enter your email address.");
+    if (!trimmedEmail || !isLikelyEmail(trimmedEmail)) {
+      triggerError("Enter a valid email address.", "email");
       return;
     }
-    if (isSignUp && !trimmedName) {
-      setError("Enter your name.");
-      return;
-    }
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
-      return;
-    }
+    clearError();
 
     setSubmitting(true);
     try {
-      if (isSignUp) {
+      const lookup = await identifyAuthEmail(trimmedEmail);
+      setIdentified(lookup);
+      if (lookup.exists) {
+        if (lookup.methods.password) {
+          setPassword("");
+          goToStep("signin-password", "forward");
+        } else if (lookup.methods.google) {
+          goToStep("signin-google", "forward");
+        } else {
+          setPassword("");
+          goToStep("signin-password", "forward");
+        }
+      } else {
+        setPassword("");
+        goToStep("signup-password", "forward");
+      }
+    } catch {
+      // Fall back cleanly to password creation if identify fails transiently.
+      setIdentified(null);
+      goToStep("signup-password", "forward");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePasswordSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !isLikelyEmail(trimmedEmail)) {
+      triggerError("Enter a valid email address.", "email");
+      return;
+    }
+    if (password.length < 8) {
+      triggerError("Password must be at least 8 characters.", "password");
+      return;
+    }
+    clearError();
+
+    const isCreatingAccount = step === "signup-password";
+    const resolvedName = name.trim() || deriveNameFromEmail(trimmedEmail);
+
+    setSubmitting(true);
+    try {
+      if (isCreatingAccount) {
         await signUpWithEmail({
-          name: trimmedName,
+          name: resolvedName,
           email: trimmedEmail,
           password,
         });
+        setCameFromEmailSignup(true);
       } else {
         await signInWithEmail({
           email: trimmedEmail,
@@ -134,81 +595,40 @@ export function AuthScreen({
         });
       }
       saveLastAuthMethod("email");
-      await onAuthenticated();
+      await onAuthenticated({ createdAccount: isCreatingAccount });
     } catch (err) {
-      setError(
+      triggerError(
         err instanceof Error ? err.message : "Authentication failed. Try again.",
+        step === "login" ? "both" : "password",
       );
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleGoogleSignIn = async () => {
-    setError(null);
-    if (!providers.google) {
-      setError(
-        "Google sign-in is not configured in this local environment. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .dev.vars to enable it.",
-      );
-      return;
-    }
-    setGooglePending(true);
-    try {
-      saveLastAuthMethod("google");
-      const callbackURL =
-        window.location.pathname === "/login" ||
-        window.location.pathname === "/signup"
-          ? "/"
-          : window.location.pathname + window.location.search;
-      const result = await startGoogleSignIn(callbackURL);
-      if (result.url) {
-        window.location.assign(result.url);
-      } else {
-        setError("Unable to start Google sign-in.");
-        setGooglePending(false);
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Unable to start Google sign-in.",
-      );
-      setGooglePending(false);
-    }
-  };
+  const progressPercent =
+    step === "signup-email"
+      ? (1 / 7) * 100
+      : step === "signup-password"
+        ? (2 / 7) * 100
+        : 0;
 
   return (
-    <div className="auth-canvas relative flex min-h-dvh w-full flex-col items-center justify-center overflow-hidden px-4 py-10 text-foreground">
-      {/* Subtle geometric orbital arcs in the atmospheric backdrop */}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 1200 800"
-        fill="none"
-        className="pointer-events-none fixed inset-0 h-full w-full object-cover select-none"
-        preserveAspectRatio="xMidYMid slice"
-      >
-        <circle
-          cx="600"
-          cy="680"
-          r="460"
-          className="auth-arc-stroke"
-          strokeWidth="1.2"
-        />
-        <circle
-          cx="600"
-          cy="680"
-          r="640"
-          className="auth-arc-stroke"
-          strokeWidth="1"
-        />
-        <circle
-          cx="600"
-          cy="680"
-          r="820"
-          className="auth-arc-stroke"
-          strokeWidth="1"
-        />
-      </svg>
-
-      <div className="fixed top-4 left-4 z-10">
+    <div className="dia-viewport relative flex min-h-dvh w-full flex-col items-center justify-center overflow-x-hidden px-3 py-14 text-foreground sm:px-6 sm:py-12">
+      <Toaster
+        position="top-center"
+        theme={theme}
+        offset={14}
+        toastOptions={{
+          classNames: {
+            toast: "hd-sonner-toast",
+            success: "hd-sonner-success",
+            error: "hd-sonner-error",
+          },
+        }}
+      />
+      {/* Subtle floating top navigation */}
+      <div className="fixed top-4 left-4 z-20">
         <a
           id="auth-marketing-link"
           href={MARKETING_URL}
@@ -219,7 +639,7 @@ export function AuthScreen({
         </a>
       </div>
 
-      <div className="fixed top-4 right-4 z-10">
+      <div className="fixed top-4 right-4 z-20">
         <Button
           id="auth-toggle-theme"
           type="button"
@@ -238,311 +658,836 @@ export function AuthScreen({
         </Button>
       </div>
 
-      {/* Floating brand lockup above the card */}
-      <a
-        href={MARKETING_URL}
-        aria-label="Bonsai home"
-        className="relative z-10 mb-5 flex items-center gap-2.5 text-foreground no-underline transition-opacity hover:opacity-85"
-      >
-        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
-          <BonsaiMark className="h-4 w-4" />
-        </span>
-        <span className="text-[18px] font-semibold tracking-[-0.4px] text-foreground">
-          Bonsai
-        </span>
-      </a>
-
-      {/* Elevated frosted card */}
-      <div className="auth-card relative z-10 w-full max-w-[404px] rounded-[24px] px-7 pt-8 pb-7 sm:px-8">
-        {/* Centered tactile squircle badge */}
-        <div className="mb-5 flex flex-col items-center text-center">
-          <div className="auth-badge-tile mb-4 flex h-12 w-12 items-center justify-center rounded-[15px] text-primary-text">
-            <BonsaiMark className="h-6 w-6" />
-          </div>
-          <h1 className="m-0 text-[22px] leading-tight font-semibold tracking-[-0.45px] text-foreground">
-            {isSignUp ? "Create your workspace" : "Sign in to Bonsai"}
-          </h1>
-          <p className="mt-2 mb-0 max-w-[310px] text-[13px] leading-[1.55] text-secondary">
-            {isSignUp
-              ? "Start free with quizzes, SM-2 flashcards, PDF active reading, and Claude or ChatGPT via MCP."
-              : "Your quizzes, flashcard decks, PDF notes, and AI study tools — synced everywhere."}
-          </p>
-        </div>
-
-        <form onSubmit={(event) => void handleSubmit(event)} noValidate>
-          <div className="flex flex-col gap-3">
-            {isSignUp ? (
-              <label className="auth-field flex h-11 items-center gap-2.5 rounded-xl px-3.5">
-                <User
-                  className="h-4 w-4 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <input
-                  id="auth-name"
-                  type="text"
-                  autoComplete="name"
-                  aria-label="Name"
-                  placeholder="Full name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  disabled={submitting}
-                  className="w-full min-w-0 border-0 bg-transparent text-[13.5px] text-foreground outline-none placeholder:text-muted-foreground"
-                  required
-                />
-              </label>
-            ) : null}
-
-            <label className="auth-field flex h-11 items-center gap-2.5 rounded-xl px-3.5">
-              <Mail
-                className="h-4 w-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                id="auth-email"
-                type="email"
-                autoComplete="email"
-                aria-label="Email"
-                placeholder="Email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={submitting}
-                className="w-full min-w-0 border-0 bg-transparent text-[13.5px] text-foreground outline-none placeholder:text-muted-foreground"
-                required
-              />
-            </label>
-
-            <label className="auth-field flex h-11 items-center gap-2.5 rounded-xl pr-2 pl-3.5">
-              <Lock
-                className="h-4 w-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                id="auth-password"
-                type={showPassword ? "text" : "password"}
-                autoComplete={isSignUp ? "new-password" : "current-password"}
-                aria-label="Password"
-                placeholder={
-                  isSignUp ? "Password (min 8 characters)" : "Password"
-                }
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={submitting}
-                className="w-full min-w-0 border-0 bg-transparent text-[13.5px] text-foreground outline-none placeholder:text-muted-foreground"
-                required
-              />
-              <button
-                type="button"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {showPassword ? (
-                  <EyeOff className="h-4 w-4" trigger="parent" aria-hidden="true" />
-                ) : (
-                  <Eye className="h-4 w-4" trigger="parent" aria-hidden="true" />
-                )}
-              </button>
-            </label>
-
-            {error ? (
-              <div
-                id="auth-error"
-                role="alert"
-                className="rounded-xl border border-destructive-border bg-destructive-bg px-3.5 py-2.5 text-[12px] leading-[1.45] text-destructive"
-              >
-                {error}
-              </div>
-            ) : null}
-
-            <div className="relative mt-1">
-              {!isSignUp && lastMethod === "email" ? (
-                <span
-                  data-last-used="email"
-                  className="pointer-events-none absolute -top-2.5 right-3 z-10 rounded-full border border-border-strong bg-surface-elevated px-2 py-0.5 text-[10px] leading-none font-medium text-secondary shadow-xs"
+      {/* Unified Dia-inspired split-screen frame (auth seamlessly flows into onboarding without remounting) */}
+      <div className="dia-split-shell relative z-10 w-full max-w-[1000px] overflow-hidden rounded-3xl">
+        <div aria-hidden="true" className="dia-seam-blur" />
+        {isOnboarding && authenticatedSession ? (
+          <OnboardingFlowContent
+            mode="live"
+            embedded
+            userId={authenticatedSession.user?.id}
+            userName={authenticatedSession.user?.name}
+            progressOffset={cameFromEmailSignup ? 2 : 0}
+            totalProgressSteps={cameFromEmailSignup ? 7 : 5}
+            onClose={() => {
+              void onOnboardingComplete?.({ skipped: true });
+            }}
+            onComplete={onOnboardingComplete}
+          />
+        ) : (
+          <div className="relative z-10 grid grid-cols-1 md:h-[min(640px,calc(100dvh-72px))] md:min-h-[580px] md:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)]">
+            {/* LEFT PANEL (seamless feathered fade over unified green-blurred canvas) */}
+            <div className="dia-left-feather flex min-h-0 flex-col overflow-x-hidden px-7 pt-7 pb-6 text-foreground sm:px-9 sm:pt-8 sm:pb-7">
+              {/* STEP: /signup Step 1 — Email (Dia-style progressive entry) */}
+              {step === "signup-email" ? (
+                <form
+                  key="step-signup-email"
+                  data-dir={stepDir}
+                  onSubmit={(event) => void handleEmailContinue(event)}
+                  noValidate
+                  className="dia-step-stage flex min-h-0 flex-1 flex-col"
                 >
-                  Last used
-                </span>
+                  <div className="mb-8 flex items-center justify-between gap-3">
+                    <div
+                      role="progressbar"
+                      aria-label="Sign up progress"
+                      aria-valuemin={1}
+                      aria-valuemax={7}
+                      aria-valuenow={1}
+                      className="dia-progress-track max-w-[180px] flex-1"
+                    >
+                      <div
+                        className="dia-progress-fill"
+                        style={{ width: `${progressPercent}%` }}
+                      />
+                    </div>
+                    <button
+                      id="auth-tab-signin"
+                      type="button"
+                      onClick={switchToLogin}
+                      className="cursor-pointer border-0 bg-transparent px-1 py-1 text-[12.5px] font-medium text-secondary transition-colors hover:text-foreground"
+                    >
+                      Sign in
+                    </button>
+                  </div>
+
+                  <div className="flex-1 space-y-6">
+                    <h1 className="dia-stagger-1 font-editorial m-0 text-[32px] leading-[1.12] font-semibold text-foreground sm:text-[36px]">
+                      What&apos;s your email?
+                    </h1>
+
+                    <div className="dia-stagger-2 space-y-2">
+                      <label
+                        htmlFor="auth-email"
+                        className="block text-[13px] font-medium text-secondary"
+                      >
+                        Email
+                      </label>
+                      <div
+                        data-invalid={emailInvalid || undefined}
+                        onAnimationEnd={() => setWiggling(false)}
+                        className={`dia-input-shell flex h-12 items-center rounded-xl px-3.5 ${emailInvalid && wiggling ? "dia-field-wiggle" : ""}`}
+                      >
+                        <input
+                          id="auth-email"
+                          name="email"
+                          type="email"
+                          autoFocus
+                          autoComplete="username"
+                          aria-invalid={emailInvalid}
+                          placeholder="you@email.com"
+                          value={email}
+                          onChange={(e) => {
+                            setEmail(e.target.value);
+                            if (emailInvalid) clearError();
+                          }}
+                          disabled={submitting || googlePending}
+                          className="w-full min-w-0 border-0 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
+                          required
+                        />
+                      </div>
+
+                      {error ? (
+                        <p
+                          id="auth-error"
+                          role="alert"
+                          className="m-0 pt-0.5 pl-0.5 text-[12.5px] leading-[1.45] font-medium text-destructive"
+                        >
+                          {error}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {/* Bottom pinned CTA area */}
+                  <div className="dia-stagger-3 mt-8 flex flex-col">
+                    <p className="mt-0 mb-2 text-[12px] leading-relaxed text-secondary">
+                      By continuing, I accept the{" "}
+                      <a
+                        href={`${MARKETING_URL}/terms`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-foreground/90 underline decoration-border-strong underline-offset-2 transition-colors hover:text-foreground"
+                      >
+                        Terms of Service
+                      </a>{" "}
+                      and{" "}
+                      <a
+                        href={`${MARKETING_URL}/privacy`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-foreground/90 underline decoration-border-strong underline-offset-2 transition-colors hover:text-foreground"
+                      >
+                        Privacy Policy
+                      </a>
+                      .
+                    </p>
+
+                    <div className="flex flex-col gap-3">
+                    <button
+                      id="auth-submit"
+                      data-testid="auth-email-next"
+                      type="submit"
+                      disabled={submitting || googlePending}
+                      className="dia-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[14px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {submitting ? (
+                        <>
+                          <LoaderCircle
+                            className="h-4 w-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                          <span>Checking…</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Next</span>
+                          <CornerDownLeft
+                            className="h-3.5 w-3.5 opacity-70"
+                            aria-hidden="true"
+                          />
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      id="auth-google"
+                      type="button"
+                      disabled={googlePending || submitting}
+                      onClick={() => void handleGoogleSignIn()}
+                      className="auth-social-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl text-[13.5px] font-medium disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {googlePending ? (
+                        <LoaderCircle
+                          className="h-4 w-4 animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <GoogleIcon />
+                      )}
+                      <span>Continue with Google</span>
+                    </button>
+
+                    {!providers.google ? (
+                      <p className="m-0 text-center text-[11px] text-muted-foreground">
+                        Set{" "}
+                        <code className="font-mono text-[10.5px]">
+                          GOOGLE_CLIENT_ID
+                        </code>{" "}
+                        &amp;{" "}
+                        <code className="font-mono text-[10.5px]">
+                          GOOGLE_CLIENT_SECRET
+                        </code>{" "}
+                        in <code className="font-mono text-[10.5px]">.dev.vars</code>{" "}
+                        for local Google OAuth.
+                      </p>
+                    ) : null}
+                    </div>
+                  </div>
+                </form>
               ) : null}
-              <button
-                id="auth-submit"
-                type="submit"
-                disabled={submitting || googlePending}
-                className="auth-primary-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[13.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? (
-                  <>
-                    <LoaderCircle
-                      className="h-4 w-4 animate-spin"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      {isSignUp ? "Creating workspace…" : "Signing in…"}
-                    </span>
-                  </>
-                ) : isSignUp ? (
-                  "Get Started"
-                ) : (
-                  "Continue"
-                )}
-              </button>
+
+              {/* STEP: /signup Step 2 — Set Password (+ optional Name) */}
+              {step === "signup-password" ? (
+                <form
+                  key="step-signup-password"
+                  data-dir={stepDir}
+                  onSubmit={(event) => void handlePasswordSubmit(event)}
+                  noValidate
+                  className="dia-step-stage flex min-h-0 flex-1 flex-col"
+                >
+                  {/* Read-only email input for password manager credential pairing */}
+                  <input
+                    type="email"
+                    name="email"
+                    value={email}
+                    readOnly
+                    autoComplete="username"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    className="sr-only"
+                  />
+
+                  <div className="mb-7 flex items-center justify-between gap-3">
+                    <div
+                      role="progressbar"
+                      aria-label="Sign up progress"
+                      aria-valuemin={1}
+                      aria-valuemax={7}
+                      aria-valuenow={2}
+                      className="dia-progress-track max-w-[180px] flex-1"
+                    >
+                      <div
+                        className="dia-progress-fill"
+                        style={{ width: `${progressPercent}%` }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        goToStep("signup-email", "back");
+                        setError(null);
+                      }}
+                      disabled={submitting}
+                      className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent px-1 py-1 text-[12.5px] font-medium text-secondary transition-colors hover:text-foreground"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Back</span>
+                    </button>
+                  </div>
+
+                  <div className="flex-1 space-y-5">
+                    <div className="dia-stagger-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          goToStep("signup-email", "back");
+                          setError(null);
+                        }}
+                        className="mb-3 inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated/80 px-3 py-1 text-[12px] text-secondary transition-colors hover:border-border-hover hover:text-foreground"
+                      >
+                        <span className="truncate">{email.trim()}</span>
+                        <span className="text-[11px] text-muted-foreground">
+                          Edit
+                        </span>
+                      </button>
+                      <h1 className="font-editorial m-0 text-[32px] leading-[1.12] font-semibold text-foreground sm:text-[35px]">
+                        Set a password
+                      </h1>
+                    </div>
+
+                    <div className="dia-stagger-2 space-y-4">
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="auth-password"
+                          className="block text-[13px] font-medium text-secondary"
+                        >
+                          Password
+                        </label>
+                        <div
+                          data-invalid={passwordInvalid || undefined}
+                          onAnimationEnd={() => setWiggling(false)}
+                          className={`dia-input-shell flex h-12 items-center gap-2 rounded-xl pr-2 pl-3.5 ${passwordInvalid && wiggling ? "dia-field-wiggle" : ""}`}
+                        >
+                          <input
+                            id="auth-password"
+                            name="password"
+                            type={showPassword ? "text" : "password"}
+                            autoFocus
+                            autoComplete="new-password"
+                            aria-invalid={passwordInvalid}
+                            placeholder="At least 8 characters"
+                            value={password}
+                            onChange={(e) => {
+                              setPassword(e.target.value);
+                              if (passwordInvalid) clearError();
+                            }}
+                            disabled={submitting}
+                            className="w-full min-w-0 border-0 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
+                            required
+                          />
+                          <button
+                            type="button"
+                            aria-label={
+                              showPassword ? "Hide password" : "Show password"
+                            }
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted-foreground transition-colors hover:text-foreground"
+                          >
+                            {showPassword ? (
+                              <EyeOff
+                                className="h-4 w-4"
+                                trigger="parent"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Eye
+                                className="h-4 w-4"
+                                trigger="parent"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        </div>
+
+                        {error ? (
+                          <p
+                            id="auth-error"
+                            role="alert"
+                            className="m-0 pt-0.5 pl-0.5 text-[12.5px] leading-[1.45] font-medium text-destructive"
+                          >
+                            {error}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="auth-name"
+                          className="flex items-center justify-between text-[13px] font-medium text-secondary"
+                        >
+                          <span>Your name</span>
+                          <span className="text-[11.5px] font-normal text-muted-foreground">
+                            Optional
+                          </span>
+                        </label>
+                        <div className="dia-input-shell flex h-11 items-center rounded-xl px-3.5">
+                          <input
+                            id="auth-name"
+                            name="name"
+                            type="text"
+                            autoComplete="name"
+                            placeholder="What should we call you?"
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            disabled={submitting}
+                            className="w-full min-w-0 border-0 bg-transparent text-[14.5px] text-foreground outline-none placeholder:text-muted-foreground"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="dia-stagger-3 mt-6 space-y-3">
+                    <button
+                      id="auth-submit"
+                      type="submit"
+                      disabled={submitting}
+                      className="dia-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[14px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {submitting ? (
+                        <>
+                          <LoaderCircle
+                            className="h-4 w-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                          <span>Creating account…</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Continue</span>
+                          <CornerDownLeft
+                            className="h-3.5 w-3.5 opacity-70"
+                            aria-hidden="true"
+                          />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+
+              {/* STEP: Smart-routed existing password account */}
+              {step === "signin-password" ? (
+                <form
+                  key="step-signin-password"
+                  data-dir={stepDir}
+                  onSubmit={(event) => void handlePasswordSubmit(event)}
+                  noValidate
+                  className="dia-step-stage flex min-h-0 flex-1 flex-col"
+                >
+                  <input
+                    type="email"
+                    name="email"
+                    value={email}
+                    readOnly
+                    autoComplete="username"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    className="sr-only"
+                  />
+
+                  <div className="mb-7 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
+                        <BonsaiMark className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="text-[15px] font-semibold tracking-[-0.02em]">
+                        Bonsai
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        goToStep("signup-email", "back");
+                        setError(null);
+                      }}
+                      disabled={submitting}
+                      className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent px-1 py-1 text-[12.5px] font-medium text-secondary transition-colors hover:text-foreground"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Change email</span>
+                    </button>
+                  </div>
+
+                  <div className="flex-1 space-y-5">
+                    <div className="dia-stagger-1">
+                      <span className="mb-3 inline-flex max-w-full items-center rounded-full border border-border-strong bg-surface-elevated/80 px-3 py-1 text-[12px] text-secondary">
+                        <span className="truncate">{email.trim()}</span>
+                      </span>
+                      <h1 className="font-editorial m-0 text-[32px] leading-[1.12] font-semibold text-foreground sm:text-[35px]">
+                        Welcome back
+                      </h1>
+                      <p className="mt-2 mb-0 text-[13.5px] leading-[1.55] text-secondary">
+                        We found your Bonsai account. Enter your password to
+                        continue.
+                      </p>
+                    </div>
+
+                    <div className="dia-stagger-2 space-y-1.5">
+                      <label
+                        htmlFor="auth-password"
+                        className="block text-[13px] font-medium text-secondary"
+                      >
+                        Password
+                      </label>
+                      <div
+                        data-invalid={passwordInvalid || undefined}
+                        onAnimationEnd={() => setWiggling(false)}
+                        className={`dia-input-shell flex h-12 items-center gap-2 rounded-xl pr-2 pl-3.5 ${passwordInvalid && wiggling ? "dia-field-wiggle" : ""}`}
+                      >
+                        <input
+                          id="auth-password"
+                          name="password"
+                          type={showPassword ? "text" : "password"}
+                          autoFocus
+                          autoComplete="current-password"
+                          aria-invalid={passwordInvalid}
+                          placeholder="Enter your password"
+                          value={password}
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            if (passwordInvalid) clearError();
+                          }}
+                          disabled={submitting}
+                          className="w-full min-w-0 border-0 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
+                          required
+                        />
+                        <button
+                          type="button"
+                          aria-label={
+                            showPassword ? "Hide password" : "Show password"
+                          }
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted-foreground transition-colors hover:text-foreground"
+                        >
+                          {showPassword ? (
+                            <EyeOff
+                              className="h-4 w-4"
+                              trigger="parent"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Eye
+                              className="h-4 w-4"
+                              trigger="parent"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      </div>
+
+                      {error ? (
+                        <p
+                          id="auth-error"
+                          role="alert"
+                          className="m-0 pt-0.5 pl-0.5 text-[12.5px] leading-[1.45] font-medium text-destructive"
+                        >
+                          {error}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="dia-stagger-3 mt-6 space-y-3">
+                    <button
+                      id="auth-submit"
+                      type="submit"
+                      disabled={submitting || googlePending}
+                      className="dia-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[14px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {submitting ? (
+                        <>
+                          <LoaderCircle
+                            className="h-4 w-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                          <span>Signing in…</span>
+                        </>
+                      ) : (
+                        <span>Sign in</span>
+                      )}
+                    </button>
+
+                    {identified?.methods.google ? (
+                      <button
+                        id="auth-google"
+                        type="button"
+                        disabled={googlePending || submitting}
+                        onClick={() => void handleGoogleSignIn()}
+                        className="auth-social-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl text-[13.5px] font-medium disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {googlePending ? (
+                          <LoaderCircle
+                            className="h-4 w-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <GoogleIcon />
+                        )}
+                        <span>Continue with Google</span>
+                      </button>
+                    ) : null}
+                  </div>
+                </form>
+              ) : null}
+
+              {/* STEP: Smart-routed existing Google-only account */}
+              {step === "signin-google" ? (
+                <div
+                  key="step-signin-google"
+                  data-dir={stepDir}
+                  className="dia-step-stage flex min-h-0 flex-1 flex-col"
+                >
+                  <div className="mb-7 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
+                        <BonsaiMark className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="text-[15px] font-semibold tracking-[-0.02em]">
+                        Bonsai
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        goToStep("signup-email", "back");
+                        setError(null);
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent px-1 py-1 text-[12.5px] font-medium text-secondary transition-colors hover:text-foreground"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Change email</span>
+                    </button>
+                  </div>
+
+                  <div className="flex-1 space-y-4">
+                    <div className="dia-stagger-1 space-y-4">
+                      <span className="inline-flex max-w-full items-center rounded-full border border-border-strong bg-surface-elevated/80 px-3 py-1 text-[12px] text-secondary">
+                        <span className="truncate">{email.trim()}</span>
+                      </span>
+                      <h1 className="font-editorial m-0 text-[32px] leading-[1.12] font-semibold text-foreground sm:text-[35px]">
+                        Welcome back
+                      </h1>
+                    </div>
+                    <p className="dia-stagger-2 m-0 text-[13.5px] leading-[1.6] text-secondary">
+                      This account was created with Google. Continue with Google
+                      to jump right back into your workspace.
+                    </p>
+
+                    {error ? (
+                      <p
+                        id="auth-error"
+                        role="alert"
+                        className="m-0 pl-0.5 text-[12.5px] leading-[1.45] font-medium text-destructive"
+                      >
+                        {error}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="dia-stagger-3 mt-6 space-y-3">
+                    <button
+                      id="auth-google"
+                      type="button"
+                      disabled={googlePending}
+                      onClick={() => void handleGoogleSignIn()}
+                      className="dia-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl text-[14px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {googlePending ? (
+                        <LoaderCircle
+                          className="h-4 w-4 animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <GoogleIcon />
+                      )}
+                      <span>Continue with Google</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* STEP: /login — Direct 1-step Sign In for returning users */}
+              {step === "login" ? (
+                <form
+                  key="step-login"
+                  data-dir={stepDir}
+                  onSubmit={(event) => void handlePasswordSubmit(event)}
+                  noValidate
+                  className="dia-step-stage flex min-h-0 flex-1 flex-col"
+                >
+                  <div className="mb-7 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
+                        <BonsaiMark className="h-4 w-4" />
+                      </span>
+                      <span className="text-[16px] font-semibold tracking-[-0.02em]">
+                        Bonsai
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 space-y-5">
+                    <div className="dia-stagger-1">
+                      <h1 className="font-editorial m-0 text-[32px] leading-[1.12] font-semibold text-foreground sm:text-[35px]">
+                        Welcome back
+                      </h1>
+                      <p className="mt-2 mb-0 text-[13.5px] leading-[1.55] text-secondary">
+                        Your quizzes, flashcard decks, PDF notes, and AI study
+                        tools — synced everywhere.
+                      </p>
+                    </div>
+
+                    <div className="dia-stagger-2 space-y-3.5">
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="auth-email"
+                          className="block text-[13px] font-medium text-secondary"
+                        >
+                          Email
+                        </label>
+                        <div
+                          data-invalid={emailInvalid || undefined}
+                          onAnimationEnd={() => setWiggling(false)}
+                          className={`dia-input-shell flex h-11 items-center rounded-xl px-3.5 ${emailInvalid && wiggling ? "dia-field-wiggle" : ""}`}
+                        >
+                          <input
+                            id="auth-email"
+                            name="email"
+                            type="email"
+                            autoFocus
+                            autoComplete="username"
+                            aria-invalid={emailInvalid}
+                            placeholder="you@email.com"
+                            value={email}
+                            onChange={(e) => {
+                              setEmail(e.target.value);
+                              if (emailInvalid) clearError();
+                            }}
+                            disabled={submitting || googlePending}
+                            className="w-full min-w-0 border-0 bg-transparent text-[14.5px] text-foreground outline-none placeholder:text-muted-foreground"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="auth-password"
+                          className="block text-[13px] font-medium text-secondary"
+                        >
+                          Password
+                        </label>
+                        <div
+                          data-invalid={passwordInvalid || undefined}
+                          onAnimationEnd={() => setWiggling(false)}
+                          className={`dia-input-shell flex h-11 items-center gap-2 rounded-xl pr-2 pl-3.5 ${passwordInvalid && wiggling ? "dia-field-wiggle" : ""}`}
+                        >
+                          <input
+                            id="auth-password"
+                            name="password"
+                            type={showPassword ? "text" : "password"}
+                            autoComplete="current-password"
+                            aria-invalid={passwordInvalid}
+                            placeholder="Password"
+                            value={password}
+                            onChange={(e) => {
+                              setPassword(e.target.value);
+                              if (passwordInvalid) clearError();
+                            }}
+                            disabled={submitting || googlePending}
+                            className="w-full min-w-0 border-0 bg-transparent text-[14.5px] text-foreground outline-none placeholder:text-muted-foreground"
+                            required
+                          />
+                          <button
+                            type="button"
+                            aria-label={
+                              showPassword ? "Hide password" : "Show password"
+                            }
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted-foreground transition-colors hover:text-foreground"
+                          >
+                            {showPassword ? (
+                              <EyeOff
+                                className="h-4 w-4"
+                                trigger="parent"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Eye
+                                className="h-4 w-4"
+                                trigger="parent"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {error ? (
+                        <p
+                          id="auth-error"
+                          role="alert"
+                          className="m-0 pt-0.5 pl-0.5 text-[12.5px] leading-[1.45] font-medium text-destructive"
+                        >
+                          {error}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {/* Bottom pinned CTA area */}
+                  <div className="dia-stagger-3 mt-6 space-y-3">
+                    <div className="relative">
+                      {lastMethod === "email" ? (
+                        <span
+                          data-last-used="email"
+                          className="pointer-events-none absolute -top-2.5 right-3 z-10 rounded-full border border-border-strong bg-surface-elevated px-2 py-0.5 text-[10px] leading-none font-medium text-secondary shadow-xs"
+                        >
+                          Last used
+                        </span>
+                      ) : null}
+                      <button
+                        id="auth-submit"
+                        type="submit"
+                        disabled={submitting || googlePending}
+                        className="dia-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[14px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {submitting ? (
+                          <>
+                            <LoaderCircle
+                              className="h-4 w-4 animate-spin"
+                              aria-hidden="true"
+                            />
+                            <span>Signing in…</span>
+                          </>
+                        ) : (
+                          <span>Sign in</span>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="relative">
+                      {lastMethod === "google" ? (
+                        <span
+                          data-last-used="google"
+                          className="pointer-events-none absolute -top-2.5 right-3 z-10 rounded-full border border-border-strong bg-surface-elevated px-2 py-0.5 text-[10px] leading-none font-medium text-secondary shadow-xs"
+                        >
+                          Last used
+                        </span>
+                      ) : null}
+                      <button
+                        id="auth-google"
+                        type="button"
+                        disabled={googlePending || submitting}
+                        onClick={() => void handleGoogleSignIn()}
+                        className="auth-social-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl text-[13.5px] font-medium disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {googlePending ? (
+                          <LoaderCircle
+                            className="h-4 w-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <GoogleIcon />
+                        )}
+                        <span>Continue with Google</span>
+                      </button>
+                    </div>
+
+                    <div className="pt-1 text-center text-[12.5px] text-secondary">
+                      New to Bonsai?{" "}
+                      <button
+                        id="auth-tab-signup"
+                        type="button"
+                        onClick={switchToSignup}
+                        className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-foreground underline-offset-4 hover:underline"
+                      >
+                        Create an account
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+
+            {/* RIGHT PANEL: Centered preview with tight bottom-left alpha mask */}
+            <div className="dia-stage-backdrop relative hidden items-center justify-center overflow-hidden py-8 pr-0 pl-4 md:flex">
+              <AuthWorkspaceShowcase email={email} name={name} step={step} />
             </div>
           </div>
-        </form>
-
-        {/* Dashed divider */}
-        <div className="my-5 flex items-center gap-3">
-          <div className="h-px flex-1 border-t border-dashed border-border-strong" />
-          <span className="text-[11.5px] font-medium text-muted-foreground">
-            or continue with
-          </span>
-          <div className="h-px flex-1 border-t border-dashed border-border-strong" />
-        </div>
-
-        {/* Continue with Google tactile button + optional Last used badge */}
-        <div className="relative">
-          {!isSignUp && lastMethod === "google" ? (
-            <span
-              data-last-used="google"
-              className="pointer-events-none absolute -top-2.5 right-3 z-10 rounded-full border border-border-strong bg-surface-elevated px-2 py-0.5 text-[10px] leading-none font-medium text-secondary shadow-xs"
-            >
-              Last used
-            </span>
-          ) : null}
-          <button
-            id="auth-google"
-            type="button"
-            disabled={googlePending || submitting}
-            onClick={() => void handleGoogleSignIn()}
-            className="auth-social-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl text-[13.5px] font-medium disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {googlePending ? (
-              <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <GoogleIcon />
-            )}
-            <span>Continue with Google</span>
-          </button>
-        </div>
-
-        {!providers.google ? (
-          <p className="mt-2.5 mb-0 text-center text-[11px] text-muted-foreground">
-            Set{" "}
-            <code className="font-mono text-[10.5px]">GOOGLE_CLIENT_ID</code> &amp;{" "}
-            <code className="font-mono text-[10.5px]">GOOGLE_CLIENT_SECRET</code>{" "}
-            in <code className="font-mono text-[10.5px]">.dev.vars</code> to
-            enable Google OAuth locally.
-          </p>
-        ) : null}
-
-        {/* Subtle footer mode switch */}
-        <div className="mt-5 text-center text-[12.5px] text-secondary">
-          {isSignUp ? (
-            <>
-              Already have an account?{" "}
-              <button
-                id="auth-tab-signin"
-                type="button"
-                onClick={() => {
-                  setMode("signin");
-                  setError(null);
-                }}
-                className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-foreground underline-offset-4 hover:underline"
-              >
-                Sign in
-              </button>
-            </>
-          ) : (
-            <>
-              New to Bonsai?{" "}
-              <button
-                id="auth-tab-signup"
-                type="button"
-                onClick={() => {
-                  setMode("signup");
-                  setError(null);
-                }}
-                className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-foreground underline-offset-4 hover:underline"
-              >
-                Create an account
-              </button>
-            </>
-          )}
-        </div>
-
-        <p className="mt-4 mb-0 text-center text-[11px] leading-relaxed text-muted-foreground">
-          By continuing, you agree to our{" "}
-          <a
-            href={`${MARKETING_URL}/terms`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-secondary underline decoration-border-strong underline-offset-2 transition-colors hover:text-foreground"
-          >
-            Terms of Service
-          </a>{" "}
-          and{" "}
-          <a
-            href={`${MARKETING_URL}/privacy`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-secondary underline decoration-border-strong underline-offset-2 transition-colors hover:text-foreground"
-          >
-            Privacy Policy
-          </a>
-          .
-        </p>
-      </div>
-
-      {/* Concise value prop & legal footer below card */}
-      <div className="relative z-10 mt-6 flex w-full max-w-[404px] flex-col items-center gap-3 text-center">
-        <div className="flex flex-wrap items-center justify-center gap-1.5">
-          {VALUE_PROP_PILLS.map((label) => (
-            <span
-              key={label}
-              className="rounded-full border border-border bg-surface/75 px-2.5 py-1 text-[11px] font-medium text-secondary backdrop-blur-sm"
-            >
-              {label}
-            </span>
-          ))}
-        </div>
-
-        <a
-          href={MARKETING_URL}
-          className="text-[12px] font-medium text-secondary no-underline underline-offset-4 transition-colors hover:text-foreground hover:underline"
-        >
-          Explore features &amp; pricing on mybonsai.space →
-        </a>
-
-        <nav
-          aria-label="Legal"
-          className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground"
-        >
-          <a
-            href={`${MARKETING_URL}/privacy`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-muted-foreground no-underline underline-offset-4 transition-colors hover:text-foreground hover:underline"
-          >
-            Privacy Policy
-          </a>
-          <span aria-hidden="true">·</span>
-          <a
-            href={`${MARKETING_URL}/terms`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-muted-foreground no-underline underline-offset-4 transition-colors hover:text-foreground hover:underline"
-          >
-            Terms of Service
-          </a>
-          <span aria-hidden="true">·</span>
-          <a
-            href={`${MARKETING_URL}/refunds`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-muted-foreground no-underline underline-offset-4 transition-colors hover:text-foreground hover:underline"
-          >
-            Refund Policy
-          </a>
-        </nav>
+        )}
       </div>
     </div>
   );

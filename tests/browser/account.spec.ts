@@ -11,13 +11,15 @@ test("BON-6 E2E: Support link, edit display name, change password, and permanent
   const initialPassword = "initial-password-123";
   const updatedPassword = "updated-password-456";
 
-  // 1. Sign up as a fresh student
+  // 1. Sign up as a fresh student (Dia 2-step flow -> skip onboarding)
   await page.goto("/");
   await page.locator("#auth-tab-signup").click();
-  await page.locator("#auth-name").fill("Student Initial");
   await page.locator("#auth-email").fill(email);
-  await page.locator("#auth-password").fill(initialPassword);
   await page.locator("#auth-submit").click();
+  await page.locator("#auth-password").fill(initialPassword);
+  await page.locator("#auth-name").fill("Student Initial");
+  await page.locator("#auth-submit").click();
+  await page.locator('[data-testid="onboarding-skip-btn"]').click();
   await expect(page.locator("#account-menu-trigger")).toContainText(
     "Student Initial",
   );

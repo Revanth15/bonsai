@@ -122,6 +122,14 @@ export function isAiProviderId(value: unknown): value is AiProviderId {
 
 export interface UserSettings {
   preferredAiProvider: AiProviderId;
+  /**
+   * Onboarding completion state:
+   * - `undefined`: pre-existing account created before onboarding tracking (skip onboarding)
+   * - `null`: newly created account with onboarding pending
+   * - ISO-8601 string: timestamp when onboarding was completed or skipped
+   */
+  onboardingCompletedAt?: string | null;
+  referralSource?: string | null;
 }
 
 export type UserSettingsPatch = Partial<UserSettings>;
@@ -134,6 +142,14 @@ export interface UserSettingsResponse {
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   preferredAiProvider: "claude",
 };
+
+export interface AuthIdentifyResponse {
+  exists: boolean;
+  methods: {
+    password: boolean;
+    google: boolean;
+  };
+}
 
 export interface DeleteAccountResponse {
   deleted: boolean;

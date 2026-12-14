@@ -636,6 +636,24 @@ async function route(
     return json(result, 200);
   }
 
+  // Email lookup for smart auth routing (rate-limited + same-origin guarded).
+  if (path === "/v1/auth/identify") {
+    if (method !== "POST") {
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    }
+    checkSameOriginMutation(request, url);
+    await core.assertRateLimit({
+      kv: env.AUTH_KV,
+      namespace: "auth-identify",
+      key: core.extractClientIp(request),
+      limit: 30,
+      windowSeconds: 60,
+    });
+    const body = await readJson(request);
+    checkFields(body, ["email"]);
+    return json(await core.identifyAuthEmail(db, body.email));
+  }
+
   // Session & auth provider discovery endpoint (always returns 200 so SPA boots cleanly).
   if (path === "/v1/session") {
     if (method === "GET") {
@@ -960,7 +978,11 @@ async function route(
     }
     if (method === "PATCH") {
       const body = await readJson(request);
-      checkFields(body, ["preferredAiProvider"]);
+      checkFields(body, [
+        "preferredAiProvider",
+        "onboardingCompletedAt",
+        "referralSource",
+      ]);
       return json(await core.updateAccountSettings(coreCtx, body));
     }
     return new Response(null, {

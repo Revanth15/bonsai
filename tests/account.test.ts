@@ -537,40 +537,78 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
       password: "settings-pass-123",
     });
 
-    // Defaults hydrated in /v1/session
+    // Newly signed-up accounts start with onboardingCompletedAt: null in /v1/session
     expect(alice.session.settings).toEqual({
       preferredAiProvider: "claude",
+      onboardingCompletedAt: null,
     });
 
-    // GET /v1/account/settings returns defaults before any row is written
+    // GET /v1/account/settings returns the seeded row with onboardingCompletedAt: null
     const initialRes = await mgmtFetch("/v1/account/settings", {
       headers: { Cookie: alice.cookie },
     });
     expect(initialRes.status).toBe(200);
     const initialBody = (await initialRes.json()) as UserSettingsResponse;
-    expect(initialBody.settings).toEqual({ preferredAiProvider: "claude" });
-    expect(initialBody.updatedAt).toBeNull();
+    expect(initialBody.settings).toEqual({
+      preferredAiProvider: "claude",
+      onboardingCompletedAt: null,
+    });
+    expect(initialBody.updatedAt).toBeTruthy();
 
-    // PATCH persists to D1
+    // PATCH persists to D1 while preserving onboardingCompletedAt
+    const completedAt = "2026-12-15T01:30:00.000Z";
     const patchRes = await mgmtFetch("/v1/account/settings", {
       method: "PATCH",
       headers: {
         Cookie: alice.cookie,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ preferredAiProvider: "gemini" }),
+      body: JSON.stringify({
+        preferredAiProvider: "gemini",
+        onboardingCompletedAt: completedAt,
+        referralSource: "reddit",
+      }),
     });
     expect(patchRes.status).toBe(200);
     const patched = (await patchRes.json()) as UserSettingsResponse;
-    expect(patched.settings).toEqual({ preferredAiProvider: "gemini" });
+    expect(patched.settings).toEqual({
+      preferredAiProvider: "gemini",
+      onboardingCompletedAt: completedAt,
+      referralSource: "reddit",
+    });
     expect(patched.updatedAt).toBeTruthy();
 
-    // Subsequent /v1/session reflects the persisted D1 value
+    // Subsequent /v1/session reflects the persisted D1 values
     const sessionRes = await mgmtFetch("/v1/session", {
       headers: { Cookie: alice.cookie },
     });
     const session = (await sessionRes.json()) as SessionResponse;
-    expect(session.settings).toEqual({ preferredAiProvider: "gemini" });
+    expect(session.settings).toEqual({
+      preferredAiProvider: "gemini",
+      onboardingCompletedAt: completedAt,
+      referralSource: "reddit",
+    });
+
+    // Rejects invalid onboardingCompletedAt & referralSource values
+    const badOnboardingRes = await mgmtFetch("/v1/account/settings", {
+      method: "PATCH",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ onboardingCompletedAt: "not-a-timestamp" }),
+    });
+    expect(badOnboardingRes.status).toBe(400);
+
+    const badReferralRes = await mgmtFetch("/v1/account/settings", {
+      method: "PATCH",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ referralSource: "bad value with spaces!" }),
+    });
+    expect(badReferralRes.status).toBe(400);
 
     // Rejects invalid provider value
     const invalidRes = await mgmtFetch("/v1/account/settings", {
@@ -645,5 +683,71 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
       .bind(alice.session.user!.id)
       .first<{ c: number }>();
     expect(remainingSettings?.c).toBe(0);
+  });
+
+  it("identifies auth methods by email via POST /v1/auth/identify for new, password, and Google-only accounts", async () => {
+    // 1. Unknown email -> exists: false
+    const unknownRes = await mgmtFetch("/v1/auth/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "brand-new@example.com" }),
+    });
+    expect(unknownRes.status).toBe(200);
+    expect(await unknownRes.json()).toEqual({
+      exists: false,
+      methods: { password: false, google: false },
+    });
+
+    // 2. Password account (case-insensitive lookup)
+    await signUpUser({
+      name: "Identify User",
+      email: "identify-pw@example.com",
+      password: "identify-pass-123",
+    });
+    const pwRes = await mgmtFetch("/v1/auth/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "  IDENTIFY-PW@Example.COM " }),
+    });
+    expect(pwRes.status).toBe(200);
+    expect(await pwRes.json()).toEqual({
+      exists: true,
+      methods: { password: true, google: false },
+    });
+
+    // 3. Google-only account (no credential password)
+    const now = new Date().toISOString();
+    const googleUserId = "google-only-identify-user";
+    await bindings.DB.prepare(
+      `INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt)
+       VALUES (?, 'Google Student', 'google-only@example.com', 1, ?, ?)`,
+    )
+      .bind(googleUserId, now, now)
+      .run();
+    await bindings.DB.prepare(
+      `INSERT INTO account (id, accountId, providerId, userId, createdAt, updatedAt)
+       VALUES ('acc-google-only', 'sub-google-123', 'google', ?, ?, ?)`,
+    )
+      .bind(googleUserId, now, now)
+      .run();
+
+    const googleRes = await mgmtFetch("/v1/auth/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "google-only@example.com" }),
+    });
+    expect(googleRes.status).toBe(200);
+    expect(await googleRes.json()).toEqual({
+      exists: true,
+      methods: { password: false, google: true },
+    });
+
+    // 4. Rejects malformed email
+    const invalidRes = await mgmtFetch("/v1/auth/identify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "not-an-email" }),
+    });
+    expect(invalidRes.status).toBe(400);
   });
 });

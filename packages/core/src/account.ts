@@ -2,6 +2,7 @@ import {
   ApiError,
   DEFAULT_USER_SETTINGS,
   isAiProviderId,
+  type AuthIdentifyResponse,
   type ChangePasswordResponse,
   type DeleteAccountResponse,
   type UpdateProfileResponse,
@@ -329,19 +330,95 @@ export async function deleteAccount(
   };
 }
 
+// --- Auth Email Identification ---
+
+export async function identifyAuthEmail(
+  db: store.D1Queryable,
+  emailInput: unknown,
+): Promise<AuthIdentifyResponse> {
+  if (typeof emailInput !== "string") {
+    throw new ApiError(400, "INVALID_FIELD", "Enter a valid email address.");
+  }
+  const email = emailInput.trim().toLowerCase();
+  if (
+    email.length < 3 ||
+    email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ) {
+    throw new ApiError(400, "INVALID_FIELD", "Enter a valid email address.");
+  }
+
+  const row = await store.getAuthMethodsByEmail(db, email);
+  if (!row) {
+    return {
+      exists: false,
+      methods: { password: false, google: false },
+    };
+  }
+  return {
+    exists: true,
+    methods: {
+      password: Boolean(row.has_password),
+      google: Boolean(row.has_google),
+    },
+  };
+}
+
 // --- User Settings (Cloudflare D1 JSON store) ---
+
+const REFERRAL_SOURCE_PATTERN = /^[a-z0-9_-]{1,40}$/;
+
+function isValidIsoTimestamp(value: unknown): value is string {
+  if (typeof value !== "string" || value.length < 10 || value.length > 64) {
+    return false;
+  }
+  return Number.isFinite(Date.parse(value));
+}
 
 function normalizeUserSettings(raw: unknown): UserSettings {
   const obj =
     raw && typeof raw === "object" && !Array.isArray(raw)
       ? (raw as Record<string, unknown>)
       : {};
-  return {
+  const out: UserSettings = {
     ...DEFAULT_USER_SETTINGS,
     ...(isAiProviderId(obj.preferredAiProvider)
       ? { preferredAiProvider: obj.preferredAiProvider }
       : {}),
   };
+
+  if (obj.onboardingCompletedAt === null) {
+    out.onboardingCompletedAt = null;
+  } else if (isValidIsoTimestamp(obj.onboardingCompletedAt)) {
+    out.onboardingCompletedAt = obj.onboardingCompletedAt;
+  }
+
+  if (obj.referralSource === null) {
+    out.referralSource = null;
+  } else if (
+    typeof obj.referralSource === "string" &&
+    REFERRAL_SOURCE_PATTERN.test(obj.referralSource)
+  ) {
+    out.referralSource = obj.referralSource;
+  }
+
+  return out;
+}
+
+export async function seedNewUserOnboardingSettings(
+  db: store.D1Queryable,
+  userId: string,
+): Promise<void> {
+  const now = new Date().toISOString();
+  const initial: UserSettings = {
+    ...DEFAULT_USER_SETTINGS,
+    onboardingCompletedAt: null,
+  };
+  await store.insertUserSettingsIfAbsent(db, {
+    userId,
+    settingsJson: JSON.stringify(initial),
+    updatedAt: now,
+  });
 }
 
 function parseSettingsJson(jsonText: string | null | undefined): UserSettings {
@@ -391,6 +468,39 @@ export async function updateAccountSettings(
       );
     }
     next.preferredAiProvider = input.preferredAiProvider;
+  }
+
+  if ("onboardingCompletedAt" in input && input.onboardingCompletedAt !== undefined) {
+    if (input.onboardingCompletedAt === null) {
+      next.onboardingCompletedAt = null;
+    } else if (isValidIsoTimestamp(input.onboardingCompletedAt)) {
+      next.onboardingCompletedAt = new Date(
+        Date.parse(input.onboardingCompletedAt),
+      ).toISOString();
+    } else {
+      throw new ApiError(
+        400,
+        "INVALID_FIELD",
+        "onboardingCompletedAt must be an ISO timestamp or null.",
+      );
+    }
+  }
+
+  if ("referralSource" in input && input.referralSource !== undefined) {
+    if (input.referralSource === null) {
+      next.referralSource = null;
+    } else if (
+      typeof input.referralSource === "string" &&
+      REFERRAL_SOURCE_PATTERN.test(input.referralSource.trim().toLowerCase())
+    ) {
+      next.referralSource = input.referralSource.trim().toLowerCase();
+    } else {
+      throw new ApiError(
+        400,
+        "INVALID_FIELD",
+        "referralSource must be a short identifier string or null.",
+      );
+    }
   }
 
   const now = currentTimestamp(ctx);

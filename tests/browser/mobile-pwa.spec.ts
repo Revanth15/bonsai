@@ -18,6 +18,10 @@ async function signUpFreshUser(page: Page) {
     },
   });
   expect(res.status()).toBe(200);
+  const settingsRes = await page.request.patch("/v1/account/settings", {
+    data: { onboardingCompletedAt: new Date().toISOString() },
+  });
+  expect(settingsRes.status()).toBe(200);
   return { email };
 }
 

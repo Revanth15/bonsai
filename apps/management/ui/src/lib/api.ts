@@ -4,6 +4,7 @@ import {
   WORKSPACE_ID_HEADER,
   type ApiKeyList,
   type AttemptWorkAttachment,
+  type AuthIdentifyResponse,
   type BillingStatusResponse,
   type ChangePasswordResponse,
   type CheckoutPlanId,
@@ -233,6 +234,16 @@ export const documentKeys = {
 
 export function getSession(signal?: AbortSignal): Promise<SessionResponse> {
   return apiFetch<SessionResponse>("/v1/session", { signal });
+}
+
+export function identifyAuthEmail(
+  email: string,
+): Promise<AuthIdentifyResponse> {
+  return apiFetch<AuthIdentifyResponse>("/v1/auth/identify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
 }
 
 export function signInWithEmail(input: {

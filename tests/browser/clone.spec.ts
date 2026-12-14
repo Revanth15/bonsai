@@ -45,10 +45,12 @@ test("Clone to my Space E2E: unauthenticated student signs up from shared quiz, 
   // 1. Author signs up and creates an unlisted quiz + unlisted HTML guide
   await page.goto("/");
   await page.locator("#auth-tab-signup").click();
-  await page.locator("#auth-name").fill("Author Teacher");
   await page.locator("#auth-email").fill(authorEmail);
-  await page.locator("#auth-password").fill("author-secret-pass-123");
   await page.locator("#auth-submit").click();
+  await page.locator("#auth-password").fill("author-secret-pass-123");
+  await page.locator("#auth-name").fill("Author Teacher");
+  await page.locator("#auth-submit").click();
+  await page.locator('[data-testid="onboarding-skip-btn"]').click();
   await expect(page.locator("#account-menu-trigger")).toContainText(
     "Author Teacher",
   );
@@ -94,9 +96,10 @@ test("Clone to my Space E2E: unauthenticated student signs up from shared quiz, 
 
     // Student signs up -> returns automatically to /q/<quizId> with Clone dialog open!
     await studentPage.locator("#auth-tab-signup").click();
-    await studentPage.locator("#auth-name").fill("New Student");
     await studentPage.locator("#auth-email").fill(studentEmail);
+    await studentPage.locator("#auth-submit").click();
     await studentPage.locator("#auth-password").fill("student-secret-pass-123");
+    await studentPage.locator("#auth-name").fill("New Student");
     await studentPage.locator("#auth-submit").click();
 
     await expect(studentPage.locator("#clone-to-space-dialog")).toBeVisible({

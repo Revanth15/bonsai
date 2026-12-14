@@ -31,12 +31,14 @@ test("Stage 2 auth UI: Email+Password sign-up/sign-out, Continue with Google but
     await expect(pageA.locator("#auth-email")).toBeVisible();
     await expect(pageA.locator("#auth-password")).toBeVisible();
 
-    // Switch to Create account tab and register Alice.
+    // Switch to Create account flow and register Alice (2-step email -> password -> onboarding).
     await pageA.locator("#auth-tab-signup").click();
-    await pageA.locator("#auth-name").fill("Alice UI");
     await pageA.locator("#auth-email").fill(aliceEmail);
-    await pageA.locator("#auth-password").fill("alice-secret-pass-123");
     await pageA.locator("#auth-submit").click();
+    await pageA.locator("#auth-password").fill("alice-secret-pass-123");
+    await pageA.locator("#auth-name").fill("Alice UI");
+    await pageA.locator("#auth-submit").click();
+    await pageA.locator('[data-testid="onboarding-skip-btn"]').click();
 
     // Alice lands in her personal workspace.
     await expect(
@@ -119,10 +121,12 @@ test("Stage 2 auth UI: Email+Password sign-up/sign-out, Continue with Google but
     const pageB = await ctxB.newPage();
     await pageB.goto("/");
     await pageB.locator("#auth-tab-signup").click();
-    await pageB.locator("#auth-name").fill("Bob UI");
     await pageB.locator("#auth-email").fill(bobEmail);
-    await pageB.locator("#auth-password").fill("bob-secret-pass-123");
     await pageB.locator("#auth-submit").click();
+    await pageB.locator("#auth-password").fill("bob-secret-pass-123");
+    await pageB.locator("#auth-name").fill("Bob UI");
+    await pageB.locator("#auth-submit").click();
+    await pageB.locator('[data-testid="onboarding-skip-btn"]').click();
     await expect(pageB.locator("#account-menu-trigger")).toContainText(
       "Bob UI",
     );
@@ -154,6 +158,9 @@ test("Stage 2 UI: API key lifecycle and Workspaces settings", async ({
         email,
         password: "claim-password-12345",
       },
+    });
+    await page.request.patch("/v1/account/settings", {
+      data: { onboardingCompletedAt: new Date().toISOString() },
     });
 
     // Signed-in user opens management UI, creates, tests, and revokes an API key.

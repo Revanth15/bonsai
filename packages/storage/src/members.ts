@@ -397,6 +397,56 @@ export function getUserSettingsRow(
     .first<UserSettingsRow>();
 }
 
+export interface AuthEmailLookupRow {
+  user_id: string;
+  has_password: number | boolean;
+  has_google: number | boolean;
+}
+
+export function getAuthMethodsByEmail(
+  db: D1Queryable,
+  email: string,
+): Promise<AuthEmailLookupRow | null> {
+  return db
+    .prepare(
+      `SELECT u.id AS user_id,
+              EXISTS (
+                SELECT 1 FROM account a
+                WHERE a.userId = u.id
+                  AND a.providerId = 'credential'
+                  AND a.password IS NOT NULL
+                  AND length(a.password) > 0
+              ) AS has_password,
+              EXISTS (
+                SELECT 1 FROM account a
+                WHERE a.userId = u.id
+                  AND a.providerId = 'google'
+              ) AS has_google
+       FROM user u
+       WHERE lower(u.email) = lower(?)
+       LIMIT 1`,
+    )
+    .bind(email)
+    .first<AuthEmailLookupRow>();
+}
+
+export async function insertUserSettingsIfAbsent(
+  db: D1Queryable,
+  input: {
+    userId: string;
+    settingsJson: string;
+    updatedAt: string;
+  },
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO user_settings (user_id, settings_json, updated_at)
+       VALUES (?, ?, ?)`,
+    )
+    .bind(input.userId, input.settingsJson, input.updatedAt)
+    .run();
+}
+
 export async function upsertUserSettingsRow(
   db: D1Queryable,
   input: {

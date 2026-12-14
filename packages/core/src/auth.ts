@@ -13,6 +13,7 @@ import {
 } from "../../contracts/src/index";
 import * as store from "../../storage/src/index";
 import { createD1Kysely } from "../../storage/src/kysely-d1";
+import { seedNewUserOnboardingSettings } from "./account";
 import { authenticateApiKey } from "./api-keys";
 import type { ActorContext } from "./authz";
 import {
@@ -261,6 +262,7 @@ export function createBetterAuth(options: {
               name: user.name,
               email: user.email,
             });
+            await seedNewUserOnboardingSettings(options.db, user.id);
           },
         },
       },
