@@ -998,61 +998,31 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                         badgeClassName: badge.className,
                       });
                     }}
-                    className="group/file relative isolate flex flex-col overflow-hidden rounded-xl border border-border bg-surface transition-all select-none hover:border-border-hover hover:bg-surface-elevated hover:shadow-sm"
+                    className="group/file relative isolate flex flex-col overflow-hidden rounded-[20px] border border-border bg-surface p-2 transition-all select-none hover:border-border-hover hover:bg-surface-elevated hover:shadow-sm"
                   >
                     <button
                       type="button"
                       onClick={() => onSelectDocument(doc)}
                       onMouseEnter={() => onPrefetchDocument?.(doc)}
                       onFocus={() => onPrefetchDocument?.(doc)}
-                      className="flex flex-1 cursor-pointer flex-col border-0 bg-transparent p-0 text-left"
+                      className="flex w-full min-w-0 flex-1 cursor-pointer flex-col border-0 bg-transparent p-0 text-left"
                     >
-                      <div className="relative h-[138px] w-full overflow-hidden border-b border-border/70 bg-background">
+                      <div className="relative h-[184px] w-full overflow-hidden rounded-xl border border-border/60 bg-background">
                         <MiniFilePreview document={doc} enabled={canFetch} />
-                        <span
-                          className={cn(
-                            "pointer-events-none absolute top-2 left-2 rounded-md border px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold backdrop-blur-xs",
-                            badge.className,
-                          )}
-                        >
-                          {badge.label}
-                        </span>
                       </div>
 
-                      <div className="flex flex-1 flex-col gap-1 px-3 pt-3 pb-2">
-                        <h3 className="m-0 line-clamp-2 text-[13px] leading-[1.35] font-medium text-foreground">
+                      <div className="w-full min-w-0 px-1 pt-2.5 pb-1">
+                        <h3
+                          title={doc.title}
+                          className="m-0 truncate text-[13px] leading-[1.35] font-medium text-foreground"
+                        >
                           {doc.title}
                         </h3>
-                        {doc.description ? (
-                          <p className="m-0 line-clamp-1 text-[11.5px] text-secondary">
-                            {doc.description}
-                          </p>
-                        ) : null}
                       </div>
                     </button>
 
-                    <div className="flex flex-col gap-2 px-3 pb-3">
-                      {doc.tags.length > 0 ? (
-                        <HashtagList
-                          tags={doc.tags}
-                          maxVisible={3}
-                          size="xs"
-                        />
-                      ) : null}
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
-                        <span>
-                          {doc.kind === "quiz" && doc.questionCount !== null
-                            ? `${doc.questionCount} Qs`
-                            : doc.kind === "deck" && doc.questionCount !== null
-                              ? `${doc.questionCount} cards`
-                              : formatBytes(doc.sizeBytes)}{" "}
-                          · {formatDate(doc.updatedAt)}
-                        </span>
-                      </div>
-                    </div>
-
                     {/* Hover Quick Actions */}
-                    <div className="absolute top-2 right-2 flex items-center gap-0.5 rounded-lg border border-border/80 bg-surface-elevated/95 p-0.5 opacity-0 shadow-xs backdrop-blur-xs transition-opacity group-hover/file:opacity-100 focus-within:opacity-100">
+                    <div className="absolute top-3.5 right-3.5 flex items-center gap-0.5 rounded-md border border-border/80 bg-surface-elevated/95 p-0.5 opacity-0 shadow-xs backdrop-blur-xs transition-opacity group-hover/file:opacity-100 focus-within:opacity-100">
                       <button
                         type="button"
                         aria-label={`Move ${doc.title}`}
@@ -1061,7 +1031,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                           event.stopPropagation();
                           onOpenMoveDocumentDialog(doc);
                         }}
-                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
                       >
                         <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -1072,7 +1042,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                         aria-label={`Download ${doc.title}`}
                         title="Download file"
                         onClick={(event) => event.stopPropagation()}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-secondary no-underline transition-colors hover:bg-surface-hover hover:text-foreground"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-secondary no-underline transition-colors hover:bg-surface-hover hover:text-foreground"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       </a>
@@ -1084,7 +1054,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                           event.stopPropagation();
                           onDeleteDocument(doc);
                         }}
-                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-destructive-bg hover:text-destructive"
+                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent text-secondary transition-colors hover:bg-destructive-bg hover:text-destructive"
                       >
                         <Trash className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                       </button>

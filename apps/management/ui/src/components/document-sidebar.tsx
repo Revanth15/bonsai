@@ -16,7 +16,7 @@ import {
 import { BarChart3, X } from "lucide-react";
 import {
   ArrowLeft,
-  ChevronRight,
+  ChevronDown,
   FolderInput,
   Pencil,
   Plus,
@@ -459,6 +459,8 @@ const SpacePane = memo(function SpacePane({
     });
   }, []);
 
+  const lastAutoExpandedTargetRef = useRef<string | null>(null);
+
   // Auto-expand ancestor folders in the sidebar when navigating to a nested folder or document.
   useEffect(() => {
     if (!spaceId) return;
@@ -479,6 +481,8 @@ const SpacePane = memo(function SpacePane({
         targetFolderId = selectedDoc.folderId;
       }
     }
+    if (targetFolderId === lastAutoExpandedTargetRef.current) return;
+    lastAutoExpandedTargetRef.current = targetFolderId;
     if (!targetFolderId) return;
     const ancestors = folderTree
       .getPath(targetFolderId)
@@ -571,7 +575,7 @@ const SpacePane = memo(function SpacePane({
     }
   };
 
-  const renderDocRow = (item: DocumentMetadata, indentPx = 0) => {
+  const renderDocRow = (item: DocumentMetadata, isTreeChild = false) => {
     const active = item.id === selectedId && !insightsOpen;
     const isQuiz = item.kind === "quiz";
     const badge = getFileBadge(item);
@@ -655,7 +659,6 @@ const SpacePane = memo(function SpacePane({
             onSplitDocuments?.(item.id, droppedId);
           }
         }}
-        style={indentPx > 0 ? { paddingLeft: `${indentPx}px` } : undefined}
         className="group/doc relative"
       >
         {isSplitDropTarget ? (
@@ -719,13 +722,25 @@ const SpacePane = memo(function SpacePane({
             onMouseEnter={() => onPrefetch?.(item)}
             onFocus={() => onPrefetch?.(item)}
             className={cn(
-              "block w-full cursor-pointer rounded-[7px] border px-2.5 py-[8px] pr-8 text-left whitespace-normal transition-colors",
+              "block w-full cursor-pointer border px-2.5 py-[8px] pr-8 text-left whitespace-normal transition-all duration-150",
+              isTreeChild ? "rounded-[10px]" : "rounded-[7px]",
               active
-                ? "border-border-strong bg-surface-active"
-                : "border-transparent bg-transparent hover:bg-surface-elevated",
+                ? isTreeChild
+                  ? "sidebar-tree-active"
+                  : "border-border-strong bg-surface-active"
+                : "border-transparent bg-transparent hover:bg-surface-hover/65",
             )}
           >
-            <span className="flex items-center gap-[9px] text-[12.5px] leading-[1.35] font-medium [overflow-wrap:anywhere] text-foreground">
+            <span
+              className={cn(
+                "flex items-center gap-[9px] text-[12.5px] leading-[1.35] [overflow-wrap:anywhere] transition-colors",
+                active
+                  ? "font-semibold text-foreground"
+                  : isTreeChild
+                    ? "font-medium text-secondary group-hover/doc:text-foreground"
+                    : "font-medium text-foreground",
+              )}
+            >
               <span
                 className={cn(
                   "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[9.5px] leading-none font-semibold",
@@ -782,7 +797,7 @@ const SpacePane = memo(function SpacePane({
     );
   };
 
-  const renderSubfolderTree = (parentId: string, depth: number) => {
+  const renderSubfolderTree = (parentId: string, isNested = false) => {
     const children = folderTree.childrenByParent.get(parentId) ?? [];
     if (children.length === 0) return null;
 
@@ -792,10 +807,13 @@ const SpacePane = memo(function SpacePane({
       const directDocs = docsByFolderId.get(folder.id) ?? [];
       const isDropOver = dropFolderId === folder.id;
       const isCurrentDrive = activeDriveFolderId === folder.id;
-      const indentPx = depth * 12;
 
       return (
-        <div key={folder.id} className="flex flex-col">
+        <div
+          key={folder.id}
+          data-tree-kind={isNested ? "folder" : undefined}
+          className={cn("flex flex-col", isNested && "sidebar-tree-item")}
+        >
           <div
             data-testid={`sidebar-folder-${folder.id}`}
             onDragOver={(event) => handleFolderRowDragOver(event, folder.id)}
@@ -803,63 +821,58 @@ const SpacePane = memo(function SpacePane({
               setDropFolderId((prev) => (prev === folder.id ? null : prev))
             }
             onDrop={(event) => void handleFolderRowDrop(event, folder.id)}
-            style={{ paddingLeft: `${indentPx}px` }}
-            className="group/sfolder relative flex items-center"
+            className={cn(
+              "group/sfolder relative flex min-w-0 items-center rounded-[10px] border transition-all duration-150",
+              isDropOver
+                ? "border-primary bg-primary-soft text-primary-text"
+                : isCurrentDrive
+                  ? "sidebar-tree-active text-foreground"
+                  : isExpanded
+                    ? "border-transparent bg-transparent text-foreground hover:bg-surface-hover/65"
+                    : "border-transparent bg-transparent text-secondary hover:bg-surface-hover/65 hover:text-foreground",
+            )}
           >
             <button
               type="button"
-              aria-expanded={isExpanded}
-              aria-label={
-                isExpanded
-                  ? `Collapse ${folder.name}`
-                  : `Expand ${folder.name}`
-              }
-              onClick={() => toggleExpandFolder(folder.id)}
-              className="inline-flex h-6 w-5 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:text-foreground"
+              data-kubai-trigger
+              onClick={() => {
+                if (isCurrentDrive || !spaceId || !onOpenDrive) {
+                  toggleExpandFolder(folder.id);
+                  return;
+                }
+                onOpenDrive(spaceId, folder.id);
+                setExpandedFolderIds((prev) => {
+                  if (prev.has(folder.id)) return prev;
+                  const next = new Set(prev);
+                  next.add(folder.id);
+                  return next;
+                });
+              }}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent px-2 py-1.5 text-left text-[13px] text-inherit"
             >
-              <ChevronRight
+              <SpaceIcon
+                icon={folder.icon}
                 className={cn(
-                  "h-3 w-3 transition-transform duration-200 ease-out motion-reduce:transition-none",
-                  isExpanded && "rotate-90",
+                  "h-4 w-4 shrink-0 transition-colors",
+                  isExpanded || isCurrentDrive
+                    ? "text-foreground"
+                    : "text-primary-text/85",
                 )}
-                aria-hidden="true"
+                emojiClassName="text-[13.5px] leading-none"
+                showFallbackFolder
               />
+              <span
+                className={cn(
+                  "truncate",
+                  isExpanded || isCurrentDrive ? "font-semibold" : "font-medium",
+                )}
+              >
+                {folder.name}
+              </span>
             </button>
 
-            <div
-              className={cn(
-                "flex min-w-0 flex-1 items-center rounded-[7px] border transition-colors",
-                isDropOver
-                  ? "border-primary bg-primary-soft text-primary-text"
-                  : isCurrentDrive
-                    ? "border-border-strong bg-surface-active text-foreground"
-                    : "border-transparent bg-transparent text-secondary group-hover/sfolder:bg-surface-elevated group-hover/sfolder:text-foreground",
-              )}
-            >
-              <button
-                type="button"
-                data-kubai-trigger
-                onClick={() => {
-                  if (spaceId && onOpenDrive) {
-                    onOpenDrive(spaceId, folder.id);
-                  } else {
-                    toggleExpandFolder(folder.id);
-                  }
-                }}
-                className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 border-0 bg-transparent px-2 py-1.5 text-left text-[12.5px] font-medium text-inherit"
-              >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <SpaceIcon
-                    icon={folder.icon}
-                    className="h-3.5 w-3.5 shrink-0 text-primary-text/85"
-                    emojiClassName="text-[12px] leading-none"
-                    showFallbackFolder
-                  />
-                  <span className="truncate">{folder.name}</span>
-                </span>
-              </button>
-
-              <div className="flex w-0 shrink-0 items-center gap-0.5 overflow-hidden opacity-0 transition-opacity group-hover/sfolder:w-auto group-hover/sfolder:pr-1 group-hover/sfolder:opacity-100 group-focus-within/sfolder:w-auto group-focus-within/sfolder:pr-1 group-focus-within/sfolder:opacity-100">
+            <div className="flex shrink-0 items-center gap-0.5 pr-1">
+              <div className="flex w-0 shrink-0 items-center gap-0.5 overflow-hidden opacity-0 transition-opacity group-hover/sfolder:w-auto group-hover/sfolder:opacity-100 group-focus-within/sfolder:w-auto group-focus-within/sfolder:opacity-100">
                 {onCreateSubfolder ? (
                   <button
                     type="button"
@@ -901,6 +914,29 @@ const SpacePane = memo(function SpacePane({
                   </button>
                 ) : null}
               </div>
+
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                aria-label={
+                  isExpanded
+                    ? `Collapse ${folder.name}`
+                    : `Expand ${folder.name}`
+                }
+                onClick={(event) => {
+                  event.stopPropagation();
+                  toggleExpandFolder(folder.id);
+                }}
+                className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+              >
+                <ChevronDown
+                  className={cn(
+                    "h-3.5 w-3.5 transition-transform duration-200 ease-out motion-reduce:transition-none",
+                    isExpanded && "rotate-180 text-foreground",
+                  )}
+                  aria-hidden="true"
+                />
+              </button>
             </div>
           </div>
 
@@ -917,20 +953,27 @@ const SpacePane = memo(function SpacePane({
             <div className="overflow-hidden">
               <div
                 className={cn(
-                  "flex flex-col gap-0.5 pt-0.5 transition-transform duration-200 ease-out motion-reduce:transition-none",
+                  "sidebar-tree-list transition-transform duration-200 ease-out motion-reduce:transition-none",
                   isExpanded ? "translate-y-0" : "-translate-y-1",
                 )}
               >
                 {nestedFolders.length > 0
-                  ? renderSubfolderTree(folder.id, depth + 1)
+                  ? renderSubfolderTree(folder.id, true)
                   : null}
-                {directDocs.map((doc) => renderDocRow(doc, (depth + 1) * 14))}
-                {nestedFolders.length === 0 && directDocs.length === 0 ? (
+                {directDocs.map((doc) => (
                   <div
-                    style={{ paddingLeft: `${(depth + 1) * 14 + 10}px` }}
-                    className="py-1 text-[11px] text-muted-foreground/80 italic"
+                    key={doc.id}
+                    data-tree-kind="doc"
+                    className="sidebar-tree-item"
                   >
-                    Empty folder
+                    {renderDocRow(doc, true)}
+                  </div>
+                ))}
+                {nestedFolders.length === 0 && directDocs.length === 0 ? (
+                  <div data-tree-kind="empty" className="sidebar-tree-item">
+                    <div className="px-2 py-1 text-[11px] text-muted-foreground/80 italic">
+                      Empty folder
+                    </div>
                   </div>
                 ) : null}
               </div>
@@ -1067,7 +1110,7 @@ const SpacePane = memo(function SpacePane({
 
       {showHierarchy && directSubfolders.length > 0 && spaceId ? (
         <div className="mb-1.5 flex flex-col gap-0.5 border-b border-border/60 pb-1.5">
-          {renderSubfolderTree(spaceId, 0)}
+          {renderSubfolderTree(spaceId, false)}
         </div>
       ) : null}
 

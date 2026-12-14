@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Image as ImageIcon } from "kubai-icons-react";
-import {
-  BookOpen,
-  FileCode,
-  FileSpreadsheet,
-  FileText,
-  LayoutGrid,
-} from "kubai-icons-react/line";
+import { LayoutGrid } from "kubai-icons-react/line";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
 import { documentKeys, fetchDocumentBlob } from "@/lib/api";
 import { getFileBadge, getFileCategory } from "@/lib/folder-tree";
@@ -61,6 +55,7 @@ function MiniHtmlPreview({
     return () => observer.disconnect();
   }, []);
 
+  const badge = getFileBadge(doc);
   const previewUrl = previewTokenQuery.viewerUrl;
   const isLoaded = Boolean(previewUrl) && loadedFrameKey === frameKey;
   const scale = containerWidth / VIRTUAL_VIEWPORT_WIDTH;
@@ -81,12 +76,14 @@ function MiniHtmlPreview({
           isLoaded ? "opacity-0" : "opacity-100",
         )}
       >
-        <div className="flex items-center gap-1">
-          <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center rounded-[3px] border border-border bg-surface-elevated text-muted-foreground">
-            <FileCode className="h-2 w-2" aria-hidden="true" />
-          </span>
-          <span className="truncate text-[7.5px] font-medium tracking-[0.01em] text-muted-foreground uppercase">
-            HTML
+        <div className="flex min-w-0 items-center justify-between gap-1">
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center rounded-[4px] border px-2 py-0.5 font-mono text-[10.5px] leading-none font-semibold",
+              badge.className,
+            )}
+          >
+            {badge.label}
           </span>
         </div>
 
@@ -152,9 +149,8 @@ function MiniQuizPreview({ document: doc }: { document: DocumentMetadata }) {
       className="flex h-full w-full flex-col gap-1.5 overflow-hidden bg-background p-2 text-left select-none"
     >
       {/* QuizPlayer header pills */}
-      <div className="flex min-w-0 items-center gap-1">
-        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-primary-border bg-primary-soft px-1.5 py-[1px] text-[7px] leading-[1.2] font-semibold text-primary-text">
-          <BookOpen className="h-2 w-2" aria-hidden="true" />
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="inline-flex shrink-0 items-center rounded-[4px] border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] leading-none font-semibold text-primary-text">
           Quiz
         </span>
         {doc.subject ? (
@@ -217,7 +213,7 @@ function MiniDeckPreview({ document: doc }: { document: DocumentMetadata }) {
   return (
     <div className="flex h-full w-full flex-col justify-between gap-1.5 bg-background p-2.5 text-left select-none">
       <div className="flex items-center justify-between gap-1">
-        <span className="inline-flex items-center rounded-[3px] border border-violet-500/30 bg-violet-500/12 px-1 py-[1px] text-[6.5px] font-semibold tracking-wide text-violet-600 dark:text-violet-400">
+        <span className="inline-flex items-center rounded-[4px] border border-violet-500/30 bg-violet-500/12 px-2 py-0.5 font-mono text-[10.5px] leading-none font-semibold tracking-wide text-violet-600 dark:text-violet-400">
           DECK
         </span>
         <span className="text-[7px] font-medium text-muted-foreground tabular-nums">
@@ -293,7 +289,7 @@ function MiniImagePreview({
           </span>
         </div>
       )}
-      <span className="pointer-events-none absolute right-1 bottom-1 rounded bg-black/65 px-1 py-[1px] font-mono text-[6.5px] font-semibold text-white uppercase backdrop-blur-xs">
+      <span className="pointer-events-none absolute right-2 bottom-2 rounded-[4px] bg-black/65 px-2 py-0.5 font-mono text-[10.5px] leading-none font-semibold text-white uppercase backdrop-blur-xs">
         IMG
       </span>
     </div>
@@ -313,12 +309,6 @@ function MiniStudyFilePreview({
   }
 
   const badge = getFileBadge(doc);
-  const Icon =
-    category === "csv"
-      ? FileSpreadsheet
-      : category === "code"
-        ? FileCode
-        : FileText;
 
   return (
     <div
@@ -328,11 +318,10 @@ function MiniStudyFilePreview({
       <div className="flex min-w-0 items-center justify-between gap-1">
         <span
           className={cn(
-            "inline-flex shrink-0 items-center gap-0.5 rounded-[4px] border px-1 py-[1px] font-mono text-[6.5px] leading-[1.2] font-semibold",
+            "inline-flex shrink-0 items-center rounded-[4px] border px-2 py-0.5 font-mono text-[10.5px] leading-none font-semibold",
             badge.className,
           )}
         >
-          <Icon className="h-2 w-2" aria-hidden="true" />
           {badge.label}
         </span>
         <span className="truncate text-[6.5px] text-muted-foreground tabular-nums">
