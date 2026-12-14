@@ -1603,20 +1603,18 @@ function SidebarContent({
               onGoHome();
             }
           }}
-          className="flex items-center gap-2 rounded-md py-1 pr-2 pl-1 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline transition-colors hover:bg-surface-hover"
+          className="flex min-w-0 items-center gap-2 rounded-md py-1 pr-2 pl-1 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline transition-colors hover:bg-surface-hover"
         >
-          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-primary text-white">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary text-white">
             <BonsaiMark className="h-3.5 w-3.5" />
           </span>
-          <span>Bonsai</span>
+          <span className="truncate">Bonsai</span>
         </a>
-      </div>
 
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border px-2.5 pt-2.5 pb-2.5">
         <NewActionMenu
-          variant="sidebar"
+          variant="header"
           emphasis={selectedId ? "default" : "primary"}
-          align="left"
+          align="right"
           id={activeIds ? "upload" : undefined}
           testId={activeIds ? "sidebar-new-btn" : undefined}
           menuTestIdPrefix="sidebar-new-menu"
@@ -1637,54 +1635,55 @@ function SidebarContent({
           onUploadFolder={onUploadFolder}
           onOpenCameraSnap={onOpenCameraSnap}
           onOpenChange={onNewMenuOpenChange}
+          className="ml-auto"
         />
+      </div>
 
-        <div className="flex items-center gap-1.5">
-          <label className="flex min-w-0 flex-1 items-center gap-[7px] rounded-md border border-border-strong bg-background px-2.5 py-[6px] text-muted-foreground focus-within:border-border-focus">
-            <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <input
-              id={activeIds ? "search" : undefined}
-              type="search"
-              value={search}
-              onChange={(event) => onSearchChange(event.target.value)}
-              placeholder="Search documents..."
-              aria-label="Search documents"
-              className="w-full min-w-0 border-0 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
-            />
-            {!search ? (
-              <button
-                type="button"
-                aria-label="Open command menu"
-                title="Open command menu (⌘K)"
-                onClick={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onOpenCommandMenu();
-                }}
-                className="shrink-0 cursor-pointer rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
-              >
-                <kbd className="font-mono">⌘K</kbd>
-              </button>
-            ) : null}
-          </label>
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2.5 py-2.5">
+        <label className="flex min-w-0 flex-1 items-center gap-[7px] rounded-md border border-border-strong bg-background px-2.5 py-[6px] text-muted-foreground focus-within:border-border-focus">
+          <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <input
+            id={activeIds ? "search" : undefined}
+            type="search"
+            value={search}
+            onChange={(event) => onSearchChange(event.target.value)}
+            placeholder="Search documents..."
+            aria-label="Search documents"
+            className="w-full min-w-0 border-0 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+          />
+          {!search ? (
+            <button
+              type="button"
+              aria-label="Open command menu"
+              title="Open command menu (⌘K)"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onOpenCommandMenu();
+              }}
+              className="shrink-0 cursor-pointer rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
+            >
+              <kbd className="font-mono">⌘K</kbd>
+            </button>
+          ) : null}
+        </label>
 
-          <Button
-            id={activeIds ? "refresh" : undefined}
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Refresh documents"
-            title="Refresh documents"
-            onClick={onRefresh}
-            className="shrink-0"
-          >
-            <Sync
-              className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin")}
-              trigger="parent"
-              aria-hidden="true"
-            />
-          </Button>
-        </div>
+        <Button
+          id={activeIds ? "refresh" : undefined}
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Refresh documents"
+          title="Refresh documents"
+          onClick={onRefresh}
+          className="shrink-0"
+        >
+          <Sync
+            className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin")}
+            trigger="parent"
+            aria-hidden="true"
+          />
+        </Button>
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
