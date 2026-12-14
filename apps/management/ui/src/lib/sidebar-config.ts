@@ -1,6 +1,7 @@
 import {
   Building2,
   CircleDollarSign,
+  Keyboard,
   Plug,
   User,
   type LucideIcon,
@@ -12,7 +13,8 @@ export type SettingsSectionId =
   | "profile"
   | "billing"
   | "workspace"
-  | "integrations";
+  | "integrations"
+  | "shortcuts";
 
 export interface SettingsNavItem {
   id: SettingsSectionId;
@@ -102,6 +104,36 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
           "api",
           "key",
           "bearer",
+        ],
+      },
+    ],
+  },
+  {
+    id: "preferences",
+    label: "Preferences",
+    items: [
+      {
+        id: "shortcuts",
+        label: "Keyboard shortcuts",
+        title: "Keyboard shortcuts",
+        description:
+          "View all keyboard bindings across navigation, previews, flashcards, and quizzes.",
+        icon: Keyboard,
+        keywords: [
+          "keyboard",
+          "shortcuts",
+          "hotkeys",
+          "keybindings",
+          "mac",
+          "windows",
+          "linux",
+          "cmd",
+          "ctrl",
+          "zoom",
+          "sidebar",
+          "command",
+          "flashcards",
+          "quiz",
         ],
       },
     ],

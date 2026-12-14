@@ -22,6 +22,7 @@ import {
   BillingTabPanel,
   type BillingSyncState,
 } from "@/components/billing-tab";
+import { KeyboardShortcutsPanel } from "@/components/keyboard-shortcuts-panel";
 import { McpIntegrationsPanel } from "@/components/mcp-integrations-panel";
 import { SettingsCardSection } from "@/components/settings-card";
 import { Button } from "@/components/ui/button";
@@ -927,6 +928,8 @@ export function SettingsPage({
                 activeWorkspaceName={activeWs?.name ?? "your workspace"}
               />
             ) : null}
+
+            {section === "shortcuts" ? <KeyboardShortcutsPanel /> : null}
           </div>
         </div>
       </div>
