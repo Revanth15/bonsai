@@ -7,9 +7,17 @@ import {
   type DragEvent,
 } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Camera } from "lucide-react";
-import { CloudUpload, Folder, FolderPlus } from "kubai-icons-react";
 import {
+  CloudUpload,
+  FileCode,
+  FileText,
+  Folder,
+  Layers,
+  Quiz,
+} from "kubai-icons-react";
+import {
+  Check,
+  ChevronDown,
   ChevronRight,
   Download,
   Folder as FolderLine,
@@ -17,19 +25,21 @@ import {
   FolderOpen,
   Grid,
   Home,
+  LayoutGrid,
   List,
   MoreVertical,
   Pencil,
   Plus,
   Sync,
   Trash,
-  Upload,
+  X,
 } from "kubai-icons-react/line";
 import type {
   DocumentKind,
   DocumentMetadata,
   FolderRecord,
 } from "../../../../../packages/contracts/src/index";
+import { EmptyBonsaiState } from "@/components/empty-bonsai-state";
 import { HashtagList } from "@/components/hashtag";
 import { MiniFilePreview } from "@/components/mini-file-preview";
 import { SpaceExamsPanel } from "@/components/space-exams-panel";
@@ -40,6 +50,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { useDismissable } from "@/hooks/use-dismissable";
 import { documentKeys, listDocuments } from "@/lib/api";
 import { setDragPreview } from "@/lib/drag-preview";
 import {
@@ -60,116 +71,183 @@ const STARTER_SUBFOLDERS = [
 const DRIVE_DOC_DRAG_MIME = "application/x-bonsai-doc-id";
 const DRIVE_FOLDER_DRAG_MIME = "application/x-bonsai-folder-id";
 
-function EmptyFolderIllustration() {
+type TypeFilterValue = "all" | DocumentKind;
+
+const TYPE_FILTER_OPTIONS = [
+  {
+    id: "file" as const,
+    label: "Files",
+    Icon: FileText,
+    iconClass: "text-sky-500",
+  },
+  {
+    id: "quiz" as const,
+    label: "Quizzes",
+    Icon: Quiz,
+    iconClass: "text-primary-text",
+  },
+  {
+    id: "deck" as const,
+    label: "Decks",
+    Icon: Layers,
+    iconClass: "text-amber-500",
+  },
+  {
+    id: "html" as const,
+    label: "HTML",
+    Icon: FileCode,
+    iconClass: "text-violet-500",
+  },
+] as const;
+
+function DriveTypeFilterDropdown({
+  value,
+  onChange,
+}: {
+  value: TypeFilterValue;
+  onChange: (next: TypeFilterValue) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useDismissable({
+    open,
+    refs: [wrapRef],
+    onClose: () => setOpen(false),
+    stopEscapePropagation: true,
+  });
+
+  const activeOption = TYPE_FILTER_OPTIONS.find((opt) => opt.id === value);
+
   return (
-    <svg
-      viewBox="0 0 220 156"
-      fill="none"
-      aria-hidden="true"
-      className="mb-4 h-[132px] w-[186px] select-none"
-    >
-      {/* Green rounded triangle peeking behind top-left */}
-      <path
-        d="M36 22C38.5 17.5 44.8 17.4 47.4 21.8L76.2 70.5C78.8 74.9 75.7 80.5 70.6 80.5H20.4C15.3 80.5 12.1 75 14.7 70.6L36 22Z"
-        transform="rotate(-14 45 52)"
-        fill="#1e8e5a"
-      />
-      {/* Warm amber rounded square floating top-right */}
-      <rect
-        x="146"
-        y="14"
-        width="26"
-        height="26"
-        rx="6"
-        fill="#f5b400"
-      />
-      {/* Soft coral diamond peeking bottom-right */}
-      <rect
-        x="154"
-        y="94"
-        width="32"
-        height="32"
-        rx="7"
-        transform="rotate(42 170 110)"
-        fill="#f28b82"
-        fillOpacity="0.28"
-      />
+    <div ref={wrapRef} className="relative inline-flex items-center">
+      <div
+        className={cn(
+          "inline-flex h-8 items-center rounded-lg border text-[12.5px] font-medium transition-colors",
+          activeOption
+            ? "border-primary-border bg-primary-soft text-primary-text"
+            : "border-border-strong bg-surface text-foreground hover:border-border-hover hover:bg-surface-hover",
+        )}
+      >
+        <button
+          type="button"
+          data-testid="drive-type-filter-btn"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-label="Filter by type"
+          onClick={() => setOpen((prev) => !prev)}
+          className={cn(
+            "inline-flex h-full cursor-pointer items-center gap-2 border-0 bg-transparent text-inherit focus:outline-none",
+            activeOption ? "pr-1.5 pl-2.5" : "px-3",
+          )}
+        >
+          {activeOption ? (
+            <>
+              <activeOption.Icon
+                className={cn("h-4 w-4 shrink-0", activeOption.iconClass)}
+                aria-hidden="true"
+              />
+              <span>{activeOption.label}</span>
+            </>
+          ) : (
+            <span>Type</span>
+          )}
+          <ChevronDown
+            className={cn(
+              "h-3.5 w-3.5 shrink-0 opacity-75 transition-transform duration-150",
+              open && "rotate-180",
+            )}
+            aria-hidden="true"
+          />
+        </button>
 
-      {/* Back stacked folder sheets */}
-      <rect
-        x="56"
-        y="46"
-        width="124"
-        height="78"
-        rx="8"
-        fill="#a8d5f7"
-        fillOpacity="0.65"
-        stroke="var(--border-strong)"
-        strokeWidth="1.5"
-      />
-      <rect
-        x="50"
-        y="41"
-        width="124"
-        height="78"
-        rx="8"
-        fill="#c2e7ff"
-        fillOpacity="0.82"
-        stroke="var(--border-strong)"
-        strokeWidth="1.5"
-      />
+        {activeOption ? (
+          <button
+            type="button"
+            aria-label="Clear type filter"
+            title="Clear type filter"
+            onClick={() => {
+              onChange("all");
+              setOpen(false);
+            }}
+            className="mr-1 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-primary-text/80 transition-colors hover:bg-primary/15 hover:text-primary-text"
+          >
+            <X className="h-3 w-3" aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
 
-      {/* Main front folder card with top-left folder tab */}
-      <path
-        d="M44 36C44 31.5817 47.5817 28 52 28H88.5C91.4 28 94.1 29.5 95.5 32L98.8 37.5H160C164.418 37.5 168 41.0817 168 45.5V106C168 110.418 164.418 114 160 114H52C47.5817 114 44 110.418 44 106V36Z"
-        fill="var(--surface-elevated)"
-        stroke="var(--border-strong)"
-        strokeWidth="1.5"
-      />
+      {open ? (
+        <div
+          role="listbox"
+          aria-label="Filter files by type"
+          data-testid="drive-type-filter-menu"
+          className="actions-menu-surface absolute top-[calc(100%+6px)] left-0 z-50 min-w-[200px] rounded-xl border border-border-strong bg-surface-elevated p-1.5 shadow-lg"
+        >
+          <button
+            type="button"
+            role="option"
+            aria-selected={value === "all"}
+            onClick={() => {
+              onChange("all");
+              setOpen(false);
+            }}
+            className={cn(
+              "flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border-0 px-2.5 py-2 text-left text-[13px] transition-colors",
+              value === "all"
+                ? "bg-primary-soft font-medium text-primary-text"
+                : "bg-transparent text-foreground hover:bg-surface-hover",
+            )}
+          >
+            <span className="flex items-center gap-3">
+              <LayoutGrid
+                className="h-4 w-4 shrink-0 text-secondary"
+                aria-hidden="true"
+              />
+              <span>All types</span>
+            </span>
+            {value === "all" ? (
+              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : null}
+          </button>
 
-      {/* Minimalist inner document / upload motif */}
-      <rect
-        x="62"
-        y="52"
-        width="88"
-        height="46"
-        rx="6"
-        fill="var(--surface)"
-        stroke="var(--border)"
-        strokeWidth="1.2"
-      />
-      <circle
-        cx="80"
-        cy="70"
-        r="7"
-        fill="#2ea06a"
-        fillOpacity="0.18"
-        stroke="#2ea06a"
-        strokeWidth="1.4"
-      />
-      <path
-        d="M80 67V73M77 70H83"
-        stroke="#2ea06a"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
-      <rect
-        x="95"
-        y="65"
-        width="40"
-        height="4.5"
-        rx="2.25"
-        fill="var(--border-strong)"
-      />
-      <rect
-        x="95"
-        y="74"
-        width="26"
-        height="4"
-        rx="2"
-        fill="var(--border)"
-      />
-    </svg>
+          <div role="separator" className="my-1 h-px bg-border" />
+
+          {TYPE_FILTER_OPTIONS.map((opt) => {
+            const selected = value === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onChange(opt.id);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border-0 px-2.5 py-2 text-left text-[13px] transition-colors",
+                  selected
+                    ? "bg-primary-soft font-medium text-primary-text"
+                    : "bg-transparent text-foreground hover:bg-surface-hover",
+                )}
+              >
+                <span className="flex items-center gap-3">
+                  <opt.Icon
+                    className={cn("h-4 w-4 shrink-0", opt.iconClass)}
+                    aria-hidden="true"
+                  />
+                  <span>{opt.label}</span>
+                </span>
+                {selected ? (
+                  <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -206,6 +284,7 @@ interface SpaceDriveViewProps {
     targetFolderId: string,
   ) => void;
   onTriggerUploadToFolder: (targetFolderId: string) => void;
+  onTriggerFolderUploadToFolder?: (targetFolderId: string) => void;
   onOpenCameraSnap?: (targetFolderId: string) => void;
 }
 
@@ -229,6 +308,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
   onDeleteDocument,
   onUploadEntries,
   onTriggerUploadToFolder,
+  onTriggerFolderUploadToFolder,
   onOpenCameraSnap,
 }: SpaceDriveViewProps) {
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
@@ -464,194 +544,82 @@ export const SpaceDriveView = memo(function SpaceDriveView({
       ) : null}
 
       <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-6 pb-8">
-        {/* Breadcrumb + Header Bar */}
-        <header className="flex flex-col gap-3 border-b border-border/70 pb-4">
-          {/* Breadcrumbs */}
-          <nav
-            aria-label="Folder breadcrumbs"
-            data-testid="drive-breadcrumbs"
-            className="flex flex-wrap items-center gap-1 text-[12px] text-muted-foreground"
-          >
-            <button
-              type="button"
-              onClick={onGoHome}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-1 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+        {/* Breadcrumb + Toolbar Header */}
+        <header className="flex flex-col gap-2.5 border-b border-border/70 pb-3.5">
+          {/* Top Row: Breadcrumbs (left) + Refresh & View Switcher (right) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <nav
+              aria-label="Folder breadcrumbs"
+              data-testid="drive-breadcrumbs"
+              className="flex min-w-0 flex-wrap items-center gap-1 text-[12px] text-muted-foreground"
             >
-              <Home className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Spaces</span>
-            </button>
-            <ChevronRight
-              className="h-3.5 w-3.5 shrink-0 opacity-50"
-              aria-hidden="true"
-            />
-
-            {breadcrumbs.map((crumb, index) => {
-              const isLast = index === breadcrumbs.length - 1;
-              const isDropOver = dropTargetFolderId === crumb.id;
-              return (
-                <span key={crumb.id} className="inline-flex items-center gap-1">
-                  {index > 0 ? (
-                    <ChevronRight
-                      className="h-3.5 w-3.5 shrink-0 opacity-50"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={isLast}
-                    onClick={() =>
-                      onNavigateFolder(
-                        space.id,
-                        crumb.id === space.id ? undefined : crumb.id,
-                      )
-                    }
-                    onDragOver={(event) =>
-                      !isLast && handleTargetDragOver(event, crumb.id)
-                    }
-                    onDragLeave={() =>
-                      setDropTargetFolderId((prev) =>
-                        prev === crumb.id ? null : prev,
-                      )
-                    }
-                    onDrop={(event) =>
-                      !isLast && void handleTargetDrop(event, crumb.id)
-                    }
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[12px] transition-colors",
-                      isDropOver
-                        ? "border-primary bg-primary-soft text-primary-text"
-                        : isLast
-                          ? "cursor-default border-transparent bg-transparent font-semibold text-foreground"
-                          : "cursor-pointer border-transparent bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground",
-                    )}
-                  >
-                    <SpaceIcon
-                      icon={crumb.icon}
-                      className="h-3.5 w-3.5 shrink-0"
-                      emojiClassName="text-[12px] leading-none"
-                      showFallbackFolder={index > 0}
-                    />
-                    <span className="max-w-[180px] truncate">{crumb.name}</span>
-                  </button>
-                </span>
-              );
-            })}
-          </nav>
-
-          {/* Title + Primary Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary-border bg-primary-soft text-primary-text">
-                <SpaceIcon
-                  icon={currentFolder.icon}
-                  className="h-5 w-5"
-                  emojiClassName="text-[18px] leading-none"
-                  showFallbackFolder
-                />
-              </div>
-              <div className="min-w-0">
-                <h1 className="m-0 truncate text-[17px] font-semibold tracking-[-0.02em] text-foreground">
-                  {currentFolder.name}
-                </h1>
-                <p className="m-0 mt-0.5 text-[12px] text-secondary tabular-nums">
-                  {directSubfolders.length}{" "}
-                  {directSubfolders.length === 1 ? "folder" : "folders"} ·{" "}
-                  {directDocs.length}{" "}
-                  {directDocs.length === 1 ? "file" : "files"}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {currentFolderId === space.id ? (
-                <Button
-                  type="button"
-                  variant="default"
-                  data-testid="add-exam-btn"
-                  onClick={() => setAddExamToken((prev) => prev + 1)}
-                  className="text-xs"
-                >
-                  <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-                  <span>Add Exam</span>
-                </Button>
-              ) : null}
-
-              <Button
+              <button
                 type="button"
-                variant="default"
-                data-testid="drive-new-folder-btn"
-                onClick={() => onCreateSubfolder(currentFolder.id)}
-                className="text-xs"
+                onClick={onGoHome}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-1 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
               >
-                <FolderPlus className="h-4 w-4" badgeColor="semantic" trigger="parent" aria-hidden="true" />
-                <span>New Folder</span>
-              </Button>
+                <Home className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Spaces</span>
+              </button>
+              <ChevronRight
+                className="h-3.5 w-3.5 shrink-0 opacity-50"
+                aria-hidden="true"
+              />
 
-              {onOpenCameraSnap ? (
-                <Button
-                  type="button"
-                  variant="default"
-                  data-testid="drive-camera-snap-btn"
-                  disabled={isUploading}
-                  onClick={() => onOpenCameraSnap(currentFolder.id)}
-                  className="text-xs"
-                >
-                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Snap</span>
-                </Button>
-              ) : null}
-
-              <Button
-                type="button"
-                variant="primary"
-                data-testid="drive-upload-btn"
-                disabled={isUploading}
-                onClick={() => onTriggerUploadToFolder(currentFolder.id)}
-                className="text-xs"
-              >
-                <Upload className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-                <span>{isUploading ? "Uploading…" : "Upload"}</span>
-              </Button>
-            </div>
-          </div>
-
-          {/* Filter & View Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <div
-              role="group"
-              aria-label="Filter files by type"
-              className="flex flex-wrap items-center gap-1"
-            >
-              {(
-                [
-                  { id: "all", label: "All" },
-                  { id: "file", label: "Files" },
-                  { id: "quiz", label: "Quizzes" },
-                  { id: "deck", label: "Decks" },
-                  { id: "html", label: "HTML" },
-                ] as const
-              ).map((tab) => {
-                const active = kindFilter === tab.id;
+              {breadcrumbs.map((crumb, index) => {
+                const isLast = index === breadcrumbs.length - 1;
+                const isDropOver = dropTargetFolderId === crumb.id;
                 return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setKindFilter(tab.id)}
-                    className={cn(
-                      "cursor-pointer rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors",
-                      active
-                        ? "border-primary-border bg-primary-soft text-primary-text"
-                        : "border-transparent bg-surface text-secondary hover:bg-surface-hover hover:text-foreground",
-                    )}
-                  >
-                    {tab.label}
-                  </button>
+                  <span key={crumb.id} className="inline-flex items-center gap-1">
+                    {index > 0 ? (
+                      <ChevronRight
+                        className="h-3.5 w-3.5 shrink-0 opacity-50"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={isLast}
+                      onClick={() =>
+                        onNavigateFolder(
+                          space.id,
+                          crumb.id === space.id ? undefined : crumb.id,
+                        )
+                      }
+                      onDragOver={(event) =>
+                        !isLast && handleTargetDragOver(event, crumb.id)
+                      }
+                      onDragLeave={() =>
+                        setDropTargetFolderId((prev) =>
+                          prev === crumb.id ? null : prev,
+                        )
+                      }
+                      onDrop={(event) =>
+                        !isLast && void handleTargetDrop(event, crumb.id)
+                      }
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[12px] transition-colors",
+                        isDropOver
+                          ? "border-primary bg-primary-soft text-primary-text"
+                          : isLast
+                            ? "cursor-default border-transparent bg-transparent font-semibold text-foreground"
+                            : "cursor-pointer border-transparent bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground",
+                      )}
+                    >
+                      <SpaceIcon
+                        icon={crumb.icon}
+                        className="h-3.5 w-3.5 shrink-0"
+                        emojiClassName="text-[12px] leading-none"
+                        showFallbackFolder={index > 0}
+                      />
+                      <span className="max-w-[180px] truncate">{crumb.name}</span>
+                    </button>
+                  </span>
                 );
               })}
-            </div>
+            </nav>
 
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               <Button
                 type="button"
                 variant="ghost"
@@ -701,6 +669,27 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                 </button>
               </div>
             </div>
+          </div>
+
+          {/* Second Row: Type Filter (left) + Add Exam (flush right) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <DriveTypeFilterDropdown
+              value={kindFilter}
+              onChange={setKindFilter}
+            />
+
+            {currentFolderId === space.id ? (
+              <Button
+                type="button"
+                variant="default"
+                data-testid="add-exam-btn"
+                onClick={() => setAddExamToken((prev) => prev + 1)}
+                className="h-8 text-xs"
+              >
+                <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
+                <span>Add Exam</span>
+              </Button>
+            ) : null}
           </div>
         </header>
 
@@ -959,35 +948,37 @@ export const SpaceDriveView = memo(function SpaceDriveView({
               ))}
             </div>
           ) : filteredDocs.length === 0 ? (
-            <div
-              data-testid="drive-empty-dropzone"
-              className="flex flex-col items-center justify-center px-6 py-12 text-center"
-            >
-              <EmptyFolderIllustration />
-              <p className="m-0 text-[18px] font-medium tracking-[-0.015em] text-foreground">
-                {kindFilter === "all"
+            <EmptyBonsaiState
+              testId="drive-empty-dropzone"
+              title={
+                kindFilter === "all"
                   ? "Drop files here"
-                  : `No matching ${kindFilter === "file" ? "study files" : kindFilter === "quiz" ? "quizzes" : kindFilter === "deck" ? "flashcard decks" : "HTML guides"}`}
-              </p>
-              <p className="mt-1.5 mb-0 text-[13.5px] text-secondary">
-                {kindFilter === "all" ? (
-                  <>
-                    or use the{" "}
-                    <button
-                      type="button"
-                      disabled={isUploading}
-                      onClick={() => onTriggerUploadToFolder(currentFolder.id)}
-                      className="cursor-pointer border-0 bg-transparent p-0 font-medium text-primary-text underline-offset-2 hover:underline disabled:cursor-wait disabled:opacity-50"
-                    >
-                      &ldquo;Upload&rdquo;
-                    </button>{" "}
-                    button.
-                  </>
-                ) : (
-                  "Try switching filters or uploading a new file."
-                )}
-              </p>
-            </div>
+                  : `No matching ${kindFilter === "file" ? "study files" : kindFilter === "quiz" ? "quizzes" : kindFilter === "deck" ? "flashcard decks" : "HTML guides"}`
+              }
+              subtitle={
+                kindFilter === "all"
+                  ? undefined
+                  : "Try switching filters or uploading a new file."
+              }
+              newMenuProps={
+                kindFilter === "all"
+                  ? {
+                      testId: "drive-empty-new-btn",
+                      menuTestIdPrefix: "drive-empty-new-menu",
+                      isUploading,
+                      onCreateFolder: () => onCreateSubfolder(currentFolder.id),
+                      onUploadFiles: () =>
+                        onTriggerUploadToFolder(currentFolder.id),
+                      onUploadFolder: onTriggerFolderUploadToFolder
+                        ? () => onTriggerFolderUploadToFolder(currentFolder.id)
+                        : undefined,
+                      onOpenCameraSnap: onOpenCameraSnap
+                        ? () => onOpenCameraSnap(currentFolder.id)
+                        : undefined,
+                    }
+                  : undefined
+              }
+            />
           ) : viewMode === "grid" ? (
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
               {filteredDocs.map((doc) => {

@@ -1,14 +1,20 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { X } from "lucide-react";
 import { Layers } from "kubai-icons-react";
 import { Check, Plus } from "kubai-icons-react/line";
 import type {
   DocumentMetadata,
   FolderRecord,
 } from "../../../../../packages/contracts/src/index";
-import { SpaceIcon, SpaceIconPicker } from "@/components/space-icon";
+import {
+  CompactIconPopover,
+  CreateSpaceWizardContent,
+  LiveCreatePreview,
+  type CreateSpaceWizardResult,
+} from "@/components/create-space-wizard";
+import { SpaceIcon } from "@/components/space-icon";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { buildFolderTreeIndex } from "@/lib/folder-tree";
 import { cn } from "@/lib/utils";
 
@@ -16,68 +22,7 @@ interface CreateSpaceDialogProps {
   open: boolean;
   isPending: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (values: { name: string; icon: string | null }) => void;
-}
-
-function CreateSpaceForm({
-  isPending,
-  onCancel,
-  onSubmit,
-}: {
-  isPending: boolean;
-  onCancel: () => void;
-  onSubmit: (values: { name: string; icon: string | null }) => void;
-}) {
-  const [name, setName] = useState("");
-  const [icon, setIcon] = useState<string | null>(null);
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    onSubmit({ name: trimmed, icon });
-  };
-
-  return (
-    <form id="create-space-form" onSubmit={handleSubmit}>
-      <h2 className="mt-0 mb-2 text-[19px] font-semibold tracking-[-0.3px]">
-        Create a Space
-      </h2>
-      <p className="mt-0 mb-4 text-[13px] leading-[1.5] text-secondary">
-        Group quizzes, notes, and study files by subject, class, or exam.
-      </p>
-      <label className="my-3.5 block text-xs text-secondary">
-        Space name
-        <Input
-          id="create-space-name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="e.g. Organic Chemistry, Finals..."
-          maxLength={100}
-          autoFocus
-          required
-          className="mt-1.5"
-        />
-      </label>
-      <div className="my-3.5 text-xs text-secondary">
-        <span>Icon</span>
-        <SpaceIconPicker value={icon} onChange={setIcon} />
-      </div>
-      <div className="mt-[22px] flex justify-end gap-2">
-        <Button id="create-space-cancel" type="button" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button
-          id="create-space-submit"
-          type="submit"
-          variant="primary"
-          disabled={isPending || !name.trim()}
-        >
-          {isPending ? "Creating…" : "Create Space"}
-        </Button>
-      </div>
-    </form>
-  );
+  onSubmit: (values: CreateSpaceWizardResult) => void;
 }
 
 export function CreateSpaceDialog({
@@ -87,9 +32,15 @@ export function CreateSpaceDialog({
   onSubmit,
 }: CreateSpaceDialogProps) {
   return (
-    <Dialog id="create-space-dialog" open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      id="create-space-dialog"
+      open={open}
+      onOpenChange={onOpenChange}
+      className="onboarding-dialog-shell max-w-[940px] w-[calc(100%-24px)] sm:w-[calc(100%-40px)] overflow-hidden rounded-3xl border border-border-strong bg-surface p-0"
+    >
       {open ? (
-        <CreateSpaceForm
+        <CreateSpaceWizardContent
+          mode="space"
           isPending={isPending}
           onCancel={() => onOpenChange(false)}
           onSubmit={onSubmit}
@@ -110,12 +61,14 @@ interface RenameSpaceDialogProps {
 function RenameSpaceForm({
   initialName,
   initialIcon,
+  isSubfolder,
   isPending,
   onCancel,
   onSubmit,
 }: {
   initialName: string;
   initialIcon: string | null;
+  isSubfolder: boolean;
   isPending: boolean;
   onCancel: () => void;
   onSubmit: (values: { name: string; icon: string | null }) => void;
@@ -131,38 +84,95 @@ function RenameSpaceForm({
   };
 
   return (
-    <form id="rename-space-form" onSubmit={handleSubmit}>
-      <h2 className="mt-0 mb-[18px] text-[19px] font-semibold tracking-[-0.3px]">
-        Edit Space
-      </h2>
-      <label className="my-3.5 block text-xs text-secondary">
-        Space name
-        <Input
-          id="rename-space-name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          maxLength={100}
-          autoFocus
-          required
-          className="mt-1.5"
-        />
-      </label>
-      <div className="my-3.5 text-xs text-secondary">
-        <span>Icon</span>
-        <SpaceIconPicker value={icon} onChange={setIcon} />
+    <form
+      id="rename-space-form"
+      onSubmit={handleSubmit}
+      className="relative grid grid-cols-1 md:h-[min(460px,calc(100dvh-48px))] md:grid-cols-[minmax(0,1fr)_minmax(0,1.06fr)]"
+    >
+      <button
+        type="button"
+        aria-label={isSubfolder ? "Close edit folder dialog" : "Close edit space dialog"}
+        onClick={onCancel}
+        className="absolute top-3.5 right-3.5 z-20 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface-elevated/85 text-secondary backdrop-blur-md transition-colors hover:bg-surface-hover hover:text-foreground md:border-black/10 md:bg-white/55 md:text-neutral-700 md:hover:bg-white/85 md:hover:text-neutral-950"
+      >
+        <X className="h-4 w-4" aria-hidden="true" />
+      </button>
+
+      {/* LEFT PANEL */}
+      <div className="flex min-h-0 flex-col bg-surface px-6 pt-6 pb-5 sm:px-8 sm:pt-7 sm:pb-5">
+        <div className="flex min-h-0 flex-1 flex-col space-y-6">
+          <div className="pr-10 md:pr-0">
+            <h2 className="m-0 text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-foreground">
+              {isSubfolder ? "Edit Folder" : "Edit Space"}
+            </h2>
+            <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
+              Update the name and icon so it&apos;s easy to spot in your sidebar
+              and Drive.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <label
+              htmlFor="rename-space-name"
+              className="block text-[12px] font-medium text-secondary"
+            >
+              {isSubfolder ? "Folder name" : "Space name"}
+            </label>
+            <div className="flex items-center gap-2">
+              <CompactIconPopover
+                value={icon}
+                onChange={setIcon}
+                ariaLabel={
+                  isSubfolder ? "Choose folder icon" : "Choose space icon"
+                }
+              />
+              <input
+                id="rename-space-name"
+                data-autofocus
+                autoFocus
+                type="text"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={100}
+                required
+                className="h-[42px] min-w-0 flex-1 rounded-lg border border-border-strong bg-surface-elevated px-3 text-[13.5px] text-foreground outline-none transition-colors placeholder:text-muted-foreground hover:border-border-hover focus:border-primary"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-6 flex shrink-0 items-center justify-between gap-3 border-t border-border/70 pt-3.5">
+          <Button
+            id="rename-space-cancel"
+            type="button"
+            variant="ghost"
+            onClick={onCancel}
+            className="px-2 text-muted-foreground"
+          >
+            Cancel
+          </Button>
+          <Button
+            id="rename-space-submit"
+            type="submit"
+            variant="primary"
+            disabled={isPending || !name.trim()}
+            className="h-9 rounded-lg px-4 text-[13px]"
+          >
+            {isPending ? "Saving…" : "Save changes"}
+          </Button>
+        </div>
       </div>
-      <div className="mt-[22px] flex justify-end gap-2">
-        <Button id="rename-space-cancel" type="button" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button
-          id="rename-space-submit"
-          type="submit"
-          variant="primary"
-          disabled={isPending || !name.trim()}
-        >
-          {isPending ? "Saving…" : "Save changes"}
-        </Button>
+
+      {/* RIGHT PANEL */}
+      <div className="onboarding-preview-backdrop relative hidden items-center justify-center overflow-hidden p-8 md:flex">
+        <LiveCreatePreview
+          mode={isSubfolder ? "folder" : "space"}
+          step={1}
+          name={name}
+          icon={icon}
+          selectedFolders={[]}
+          files={[]}
+        />
       </div>
     </form>
   );
@@ -176,12 +186,18 @@ export function RenameSpaceDialog({
   onSubmit,
 }: RenameSpaceDialogProps) {
   return (
-    <Dialog id="rename-space-dialog" open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      id="rename-space-dialog"
+      open={open}
+      onOpenChange={onOpenChange}
+      className="onboarding-dialog-shell max-w-[940px] w-[calc(100%-24px)] sm:w-[calc(100%-40px)] overflow-hidden rounded-3xl border border-border-strong bg-surface p-0"
+    >
       {open && space ? (
         <RenameSpaceForm
           key={`${space.id}:${space.updatedAt}`}
           initialName={space.name}
           initialIcon={space.icon ?? null}
+          isSubfolder={Boolean(space.parentId)}
           isPending={isPending}
           onCancel={() => onOpenChange(false)}
           onSubmit={onSubmit}
@@ -212,30 +228,60 @@ export function DeleteSpaceDialog({
   };
 
   return (
-    <Dialog id="delete-space-dialog" open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      id="delete-space-dialog"
+      open={open}
+      onOpenChange={onOpenChange}
+      className="max-w-[460px] w-[calc(100%-24px)] overflow-hidden rounded-3xl border border-border-strong bg-surface p-0"
+    >
       {open && space ? (
-        <form id="delete-space-form" onSubmit={handleSubmit}>
-          <p className="mt-0 mb-2.5 text-[10px] font-semibold tracking-[1.6px] text-muted-foreground">
-            DELETE SPACE
-          </p>
-          <h2 className="mt-0 mb-[18px] text-[19px] font-semibold tracking-[-0.3px]">
+        <form
+          id="delete-space-form"
+          onSubmit={handleSubmit}
+          className="relative flex flex-col px-6 pt-6 pb-5 sm:px-7 sm:pt-7 sm:pb-5"
+        >
+          <button
+            type="button"
+            aria-label="Close delete space dialog"
+            onClick={() => onOpenChange(false)}
+            className="absolute top-3.5 right-3.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface-elevated/85 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <h2 className="m-0 pr-10 text-[24px] leading-[1.15] font-semibold tracking-[-0.03em] text-foreground">
             Delete this Space?
           </h2>
-          <p
-            id="delete-space-name"
-            className="my-3 text-[13.5px] font-medium [overflow-wrap:anywhere] text-foreground"
-          >
-            {space.name}
-          </p>
-          <p className="m-0 text-[13px] leading-[1.5] text-secondary">
+
+          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-border bg-surface-sub px-3.5 py-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated text-foreground">
+              <SpaceIcon
+                icon={space.icon}
+                className="h-3.5 w-3.5"
+                emojiClassName="text-[14px] leading-none"
+                showFallbackFolder
+              />
+            </span>
+            <span
+              id="delete-space-name"
+              className="min-w-0 truncate text-[13.5px] font-medium text-foreground"
+            >
+              {space.name}
+            </span>
+          </div>
+
+          <p className="mt-3.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
             Files and quizzes inside this Space won&apos;t be deleted — they
             will remain available in All Documents.
           </p>
-          <div className="mt-[22px] flex justify-end gap-2">
+
+          <div className="mt-6 flex items-center justify-between gap-3 border-t border-border/70 pt-3.5">
             <Button
               id="delete-space-cancel"
               type="button"
+              variant="ghost"
               onClick={() => onOpenChange(false)}
+              className="px-2 text-muted-foreground"
             >
               Keep Space
             </Button>
@@ -244,6 +290,7 @@ export function DeleteSpaceDialog({
               type="submit"
               variant="destructive"
               disabled={isPending}
+              className="h-9 rounded-lg px-4 text-[13px]"
             >
               {isPending ? "Deleting…" : "Delete Space"}
             </Button>
@@ -388,74 +435,7 @@ interface CreateSubfolderDialogProps {
   parentFolderName?: string;
   isPending: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (values: { name: string; icon: string | null }) => void;
-}
-
-function CreateSubfolderForm({
-  parentFolderName,
-  isPending,
-  onCancel,
-  onSubmit,
-}: {
-  parentFolderName?: string;
-  isPending: boolean;
-  onCancel: () => void;
-  onSubmit: (values: { name: string; icon: string | null }) => void;
-}) {
-  const [name, setName] = useState("");
-  const [icon, setIcon] = useState<string | null>(null);
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    onSubmit({ name: trimmed, icon });
-  };
-
-  return (
-    <form id="create-subfolder-form" onSubmit={handleSubmit}>
-      <h2 className="mt-0 mb-2 text-[19px] font-semibold tracking-[-0.3px]">
-        New Folder
-      </h2>
-      <p className="mt-0 mb-4 text-[13px] leading-[1.5] text-secondary">
-        Create a subfolder inside{" "}
-        <span className="font-medium text-foreground">
-          {parentFolderName ?? "this Space"}
-        </span>{" "}
-        to organize rubrics, past year papers, or notes.
-      </p>
-      <label className="my-3.5 block text-xs text-secondary">
-        Folder name
-        <Input
-          id="create-subfolder-name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="e.g. Past Year Papers, Grading Rubrics..."
-          maxLength={100}
-          autoFocus
-          required
-          className="mt-1.5"
-        />
-      </label>
-      <div className="my-3.5 text-xs text-secondary">
-        <span>Icon</span>
-        <SpaceIconPicker value={icon} onChange={setIcon} />
-      </div>
-      <div className="mt-[22px] flex justify-end gap-2">
-        <Button id="create-subfolder-cancel" type="button" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button
-          id="create-subfolder-submit"
-          type="submit"
-          variant="primary"
-          disabled={isPending || !name.trim()}
-        >
-          {isPending ? "Creating…" : "Create Folder"}
-        </Button>
-      </div>
-    </form>
-  );
+  onSubmit: (values: CreateSpaceWizardResult) => void;
 }
 
 export function CreateSubfolderDialog({
@@ -466,9 +446,15 @@ export function CreateSubfolderDialog({
   onSubmit,
 }: CreateSubfolderDialogProps) {
   return (
-    <Dialog id="create-subfolder-dialog" open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      id="create-subfolder-dialog"
+      open={open}
+      onOpenChange={onOpenChange}
+      className="onboarding-dialog-shell max-w-[940px] w-[calc(100%-24px)] sm:w-[calc(100%-40px)] overflow-hidden rounded-3xl border border-border-strong bg-surface p-0"
+    >
       {open ? (
-        <CreateSubfolderForm
+        <CreateSpaceWizardContent
+          mode="folder"
           parentFolderName={parentFolderName}
           isPending={isPending}
           onCancel={() => onOpenChange(false)}
@@ -502,19 +488,46 @@ export function DeleteSubfolderDialog({
   };
 
   return (
-    <Dialog id="delete-subfolder-dialog" open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      id="delete-subfolder-dialog"
+      open={open}
+      onOpenChange={onOpenChange}
+      className="max-w-[460px] w-[calc(100%-24px)] overflow-hidden rounded-3xl border border-border-strong bg-surface p-0"
+    >
       {open && folder ? (
-        <form id="delete-subfolder-form" onSubmit={handleSubmit}>
-          <p className="mt-0 mb-2.5 text-[10px] font-semibold tracking-[1.6px] text-muted-foreground">
-            DELETE FOLDER
-          </p>
-          <h2 className="mt-0 mb-[18px] text-[19px] font-semibold tracking-[-0.3px]">
+        <form
+          id="delete-subfolder-form"
+          onSubmit={handleSubmit}
+          className="relative flex flex-col px-6 pt-6 pb-5 sm:px-7 sm:pt-7 sm:pb-5"
+        >
+          <button
+            type="button"
+            aria-label="Close delete folder dialog"
+            onClick={() => onOpenChange(false)}
+            className="absolute top-3.5 right-3.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface-elevated/85 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <h2 className="m-0 pr-10 text-[24px] leading-[1.15] font-semibold tracking-[-0.03em] text-foreground">
             Delete this folder?
           </h2>
-          <p className="my-3 text-[13.5px] font-medium [overflow-wrap:anywhere] text-foreground">
-            {folder.name}
-          </p>
-          <p className="m-0 text-[13px] leading-[1.5] text-secondary">
+
+          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-border bg-surface-sub px-3.5 py-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated text-foreground">
+              <SpaceIcon
+                icon={folder.icon}
+                className="h-3.5 w-3.5"
+                emojiClassName="text-[14px] leading-none"
+                showFallbackFolder
+              />
+            </span>
+            <span className="min-w-0 truncate text-[13.5px] font-medium text-foreground">
+              {folder.name}
+            </span>
+          </div>
+
+          <p className="mt-3.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
             Files and subfolders inside won&apos;t be deleted — they will move
             up to{" "}
             <span className="font-medium text-foreground">
@@ -522,10 +535,13 @@ export function DeleteSubfolderDialog({
             </span>
             .
           </p>
-          <div className="mt-[22px] flex justify-end gap-2">
+
+          <div className="mt-6 flex items-center justify-between gap-3 border-t border-border/70 pt-3.5">
             <Button
               type="button"
+              variant="ghost"
               onClick={() => onOpenChange(false)}
+              className="px-2 text-muted-foreground"
             >
               Keep Folder
             </Button>
@@ -534,6 +550,7 @@ export function DeleteSubfolderDialog({
               type="submit"
               variant="destructive"
               disabled={isPending}
+              className="h-9 rounded-lg px-4 text-[13px]"
             >
               {isPending ? "Deleting…" : "Delete Folder"}
             </Button>

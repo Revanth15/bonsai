@@ -230,7 +230,8 @@ test.describe("BON-30: Mobile PWA, Thumb Flashcard Swipes & Quick Camera Snap", 
     await page.goto(`/spaces/${space.id}`);
     await expect(page.getByTestId("space-drive-view")).toBeVisible();
 
-    await page.getByTestId("drive-camera-snap-btn").click();
+    await page.getByTestId("drive-new-btn").click();
+    await page.getByTestId("drive-new-menu-camera-snap").click();
     const dialog = page.getByTestId("quick-camera-snap-dialog");
     await expect(dialog).toBeVisible();
 

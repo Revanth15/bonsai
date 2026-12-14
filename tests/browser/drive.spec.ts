@@ -46,8 +46,9 @@ test.describe("Digital Study Drive: Hierarchical Folders, Drag & Drop & R2 Previ
     await driveView.getByRole("button", { name: /Past Year Papers/ }).click();
     await expect(driveView).toContainText("Past Year Papers");
 
-    // 2. Create another subfolder "Grading Rubrics" via New Folder dialog
-    await page.getByTestId("drive-new-folder-btn").click();
+    // 2. Create another subfolder "Grading Rubrics" via + New -> New folder dialog
+    await page.getByTestId("drive-new-btn").click();
+    await page.getByTestId("drive-new-menu-new-folder").click();
     const subfolderDialog = page.locator("#create-subfolder-dialog");
     await expect(subfolderDialog).toBeVisible();
     await subfolderDialog.locator("#create-subfolder-name").fill("Grading Rubrics");
@@ -252,18 +253,18 @@ endobj
     // Empty exams banner should not take up vertical space before any exam is added
     await expect(page.getByTestId("space-exams-panel")).toHaveCount(0);
 
-    // Add Exam button is compact and aligned in the top-right action row with New Folder & Upload
+    // Add Exam button is compact and aligned in the top-right action row with + New
     const addExamBtn = page.getByTestId("add-exam-btn");
-    const newFolderBtn = page.getByTestId("drive-new-folder-btn");
+    const newBtn = page.getByTestId("drive-new-btn");
     await expect(addExamBtn).toBeVisible();
-    const [addExamBox, newFolderBox] = await Promise.all([
+    const [addExamBox, newBtnBox] = await Promise.all([
       addExamBtn.boundingBox(),
-      newFolderBtn.boundingBox(),
+      newBtn.boundingBox(),
     ]);
     expect(addExamBox).not.toBeNull();
-    expect(newFolderBox).not.toBeNull();
-    expect(Math.abs(addExamBox!.y - newFolderBox!.y)).toBeLessThan(8);
-    expect(addExamBox!.x).toBeLessThan(newFolderBox!.x);
+    expect(newBtnBox).not.toBeNull();
+    expect(Math.abs(addExamBox!.y - newBtnBox!.y)).toBeLessThan(8);
+    expect(addExamBox!.x).toBeLessThan(newBtnBox!.x);
 
     await addExamBtn.click();
     await page.getByTestId("exam-title-input").fill("Midterm 1");
@@ -276,7 +277,7 @@ endobj
     expect(pageErrors).toEqual([]);
   });
 
-  test("sidebar subfolder count does not overlap hover action buttons", async ({
+  test("sidebar subfolder omits item count and matches space header action icon size", async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -315,22 +316,30 @@ endobj
     const sidebarRow = page.getByTestId(`sidebar-folder-${subfolder.id}`);
     await expect(sidebarRow).toBeVisible();
 
+    await expect(
+      page.getByTestId(`sidebar-folder-count-${subfolder.id}`),
+    ).toHaveCount(0);
+
     await sidebarRow.hover();
 
-    const countBadge = page.getByTestId(`sidebar-folder-count-${subfolder.id}`);
     const newSubBtn = sidebarRow.getByRole("button", {
       name: `New subfolder in ${subfolder.name}`,
     });
-    await expect(countBadge).toBeVisible();
+    const editSubBtn = sidebarRow.getByRole("button", {
+      name: `Edit ${subfolder.name}`,
+    });
     await expect(newSubBtn).toBeVisible();
+    await expect(editSubBtn).toBeVisible();
 
-    const [countBox, btnBox] = await Promise.all([
-      countBadge.boundingBox(),
-      newSubBtn.boundingBox(),
+    const editSpaceBtn = page.getByRole("button", { name: "Edit Physics" });
+    const [subIconBox, spaceIconBox] = await Promise.all([
+      editSubBtn.locator("svg").boundingBox(),
+      editSpaceBtn.locator("svg").boundingBox(),
     ]);
-    expect(countBox).not.toBeNull();
-    expect(btnBox).not.toBeNull();
-    expect(countBox!.x + countBox!.width).toBeLessThanOrEqual(btnBox!.x + 0.5);
+    expect(subIconBox).not.toBeNull();
+    expect(spaceIconBox).not.toBeNull();
+    expect(Math.abs(subIconBox!.width - spaceIconBox!.width)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(subIconBox!.height - spaceIconBox!.height)).toBeLessThanOrEqual(0.5);
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);

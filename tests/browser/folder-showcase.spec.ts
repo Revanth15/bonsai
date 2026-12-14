@@ -45,13 +45,18 @@ test.describe("Home Folder Showcase on /", () => {
 
     const emptyState = page.getByTestId("folder-empty-state");
     await expect(emptyState).toBeVisible();
+    await expect(
+      emptyState.getByTestId("empty-bonsai-illustration"),
+    ).toBeVisible();
 
-    await emptyState.getByRole("button", { name: "New Space" }).click();
+    await emptyState.getByTestId("home-empty-new-btn").click();
+    await page.getByTestId("home-empty-new-menu-new-space").click();
 
     const dialog = page.locator("#create-space-dialog");
     await expect(dialog).toBeVisible();
 
     await dialog.locator("#create-space-name").fill("Physics");
+    await dialog.getByRole("button", { name: "Choose space icon" }).click();
     await dialog.getByRole("button", { name: "Select ⚛️" }).click();
     await dialog.locator("#create-space-submit").click();
 
