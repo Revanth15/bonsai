@@ -13,7 +13,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Camera } from "lucide-react";
-import { Moon, Plus, Sun } from "kubai-icons-react/line";
+import { Moon, Sun } from "kubai-icons-react/line";
 import { Toaster, toast } from "sonner";
 import type {
   DocumentMetadata,
@@ -41,7 +41,9 @@ import {
   HashtagRepositoryPage,
   type HashtagRepositoryFilters,
 } from "@/components/hashtag-repository-page";
+import type { WizardStagedFile } from "@/components/create-space-wizard";
 import { HomeFoldersShowcase } from "@/components/home-folders-showcase";
+import { NewActionMenu } from "@/components/new-action-menu";
 import { SpaceDriveView } from "@/components/space-drive-view";
 import {
   DeleteDialog,
@@ -90,6 +92,11 @@ const ImportExamPlanDialog = lazyWithRetry(() =>
 const QuickCameraSnapDialog = lazyWithRetry(() =>
   import("@/components/quick-camera-snap-dialog").then((m) => ({
     default: m.QuickCameraSnapDialog,
+  })),
+);
+const OnboardingDialog = lazyWithRetry(() =>
+  import("@/components/onboarding-dialog").then((m) => ({
+    default: m.OnboardingDialog,
   })),
 );
 
@@ -254,7 +261,6 @@ export function LibraryPage({
     };
   }, [draggingDocId]);
   const insightsOpen = route.kind === "study";
-  const tagsOpen = route.kind === "tags";
   const tagsRoute = route.kind === "tags" ? route : null;
   const reviewOpen = route.kind === "review";
   const reviewSubject = route.kind === "review" ? route.subject : undefined;
@@ -322,6 +328,13 @@ export function LibraryPage({
     useState<DocumentStateSummary | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [cameraSnapOpen, setCameraSnapOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const pathname = window.location.pathname.replace(/\/+$/, "");
+    if (pathname === "/onboarding") return true;
+    const param = new URLSearchParams(window.location.search).get("onboarding");
+    return param === "1" || param === "true";
+  });
   const [cameraSnapDefaultFolderId, setCameraSnapDefaultFolderId] = useState<
     string | null
   >(null);
@@ -363,6 +376,7 @@ export function LibraryPage({
   } | null>(null);
   const pendingUploadFolderRef = useRef<string | null | undefined>(undefined);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const folderUploadInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const docMutationQueueRef = useRef<DocumentMutationQueue | null>(null);
   if (!docMutationQueueRef.current) {
@@ -1384,18 +1398,26 @@ export function LibraryPage({
       parentId: string;
       name: string;
       icon: string | null;
+      stagedFiles?: WizardStagedFile[];
     }) => {
       const resolvedParent = await resolveFolderId(parentId);
       if (!resolvedParent) throw new Error("Parent folder not found.");
       return createFolder({ name, parentId: resolvedParent, icon });
     },
-    onSuccess: (folder) => {
+    onSuccess: (folder, vars) => {
       setCreateSubfolderParentId(null);
       queryClient.setQueryData<FolderList>(documentKeys.folders(), (prev) => ({
         folders: [...(prev?.folders ?? []), folder],
       }));
       void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
       toast.success(`Folder "${folder.name}" created.`);
+      if (vars.stagedFiles && vars.stagedFiles.length > 0) {
+        const entries: DroppedFileEntry[] = vars.stagedFiles.map((item) => ({
+          file: item.file,
+          relativeFolderPath: [],
+        }));
+        handleUploadEntries(entries, folder.id, false);
+      }
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
@@ -1549,7 +1571,15 @@ export function LibraryPage({
   });
 
   const createSpaceMutation = useMutation({
-    onMutate: ({ name, icon }: { name: string; icon: string | null }) => {
+    onMutate: ({
+      name,
+      icon,
+    }: {
+      name: string;
+      icon: string | null;
+      starterFolders?: Array<{ name: string; icon: string | null }>;
+      stagedFiles?: WizardStagedFile[];
+    }) => {
       void queryClient.cancelQueries({ queryKey: documentKeys.folders() });
       const prevFolders = queryClient.getQueryData<FolderList>(
         documentKeys.folders(),
@@ -1588,9 +1618,16 @@ export function LibraryPage({
 
       return { tempId, prevFolders, prevActiveSpaceId, toastId };
     },
-    mutationFn: ({ name, icon }: { name: string; icon: string | null }) =>
-      createFolder({ name, icon }),
-    onSuccess: (folder, _vars, ctx) => {
+    mutationFn: ({
+      name,
+      icon,
+    }: {
+      name: string;
+      icon: string | null;
+      starterFolders?: Array<{ name: string; icon: string | null }>;
+      stagedFiles?: WizardStagedFile[];
+    }) => createFolder({ name, icon }),
+    onSuccess: async (folder, vars, ctx) => {
       if (ctx) {
         tempSpaceIdMapRef.current.set(ctx.tempId, folder.id);
         const resolver = tempSpaceResolversRef.current.get(ctx.tempId);
@@ -1601,7 +1638,40 @@ export function LibraryPage({
           handleSelectSpace(folder.id);
         }
       }
+
+      if (vars.starterFolders && vars.starterFolders.length > 0) {
+        const createdSubs: FolderRecord[] = [];
+        for (const sub of vars.starterFolders) {
+          try {
+            const created = await createFolder({
+              name: sub.name,
+              parentId: folder.id,
+              icon: sub.icon,
+            });
+            createdSubs.push(created);
+          } catch {
+            // Continue creating remaining starter folders even if one fails
+          }
+        }
+        if (createdSubs.length > 0) {
+          queryClient.setQueryData<FolderList>(
+            documentKeys.folders(),
+            (prev) => ({
+              folders: [...(prev?.folders ?? []), ...createdSubs],
+            }),
+          );
+        }
+      }
+
       void queryClient.invalidateQueries({ queryKey: documentKeys.folders() });
+
+      if (vars.stagedFiles && vars.stagedFiles.length > 0) {
+        const entries: DroppedFileEntry[] = vars.stagedFiles.map((item) => ({
+          file: item.file,
+          relativeFolderPath: item.folderName ? [item.folderName] : [],
+        }));
+        handleUploadEntries(entries, folder.id, false);
+      }
     },
     onError: (err, _vars, ctx) => {
       if (ctx) {
@@ -2769,6 +2839,17 @@ export function LibraryPage({
     },
     [],
   );
+  const handleTriggerFolderUpload = useCallback(() => {
+    pendingUploadFolderRef.current = undefined;
+    folderUploadInputRef.current?.click();
+  }, []);
+  const handleTriggerFolderUploadToFolder = useCallback(
+    (targetFolderId: string | null) => {
+      pendingUploadFolderRef.current = targetFolderId;
+      folderUploadInputRef.current?.click();
+    },
+    [],
+  );
   const handleOpenCameraSnap = useCallback((targetFolderId?: string | null) => {
     const resolvedTarget =
       targetFolderId !== undefined
@@ -2868,7 +2949,6 @@ export function LibraryPage({
           activeDriveFolderId={activeDriveFolderId}
           selectedId={selectedId ?? undefined}
           insightsOpen={insightsOpen}
-          tagsOpen={tagsOpen}
           settingsSection={settingsSection}
           search={searchInput}
           debouncedSearch={debouncedSearch}
@@ -2881,14 +2961,16 @@ export function LibraryPage({
           onSelect={handleSelect}
           onPrefetch={handlePrefetch}
           onOpenInsights={handleOpenInsights}
-          onOpenTags={() => handleOpenTagRepository()}
           onOpenCommandMenu={() => setCommandOpen(true)}
           onToggleSidebar={toggleSidebar}
           onUpload={handleTriggerUpload}
+          onUploadFolder={handleTriggerFolderUpload}
+          onOpenCameraSnap={() => handleOpenCameraSnap()}
           onToggleTheme={toggleTheme}
           onGoHome={handleGoHome}
           onOpenPlanBilling={handleOpenUpgrade}
           onOpenAccountSettings={handleOpenAccountSettings}
+          onOpenOnboarding={() => setOnboardingOpen(true)}
           onSelectSettingsSection={handleSelectSettingsSection}
           onExitSettings={handleExitSettings}
           onSelectSpace={handleSelectSpaceFromSidebar}
@@ -3107,18 +3189,34 @@ export function LibraryPage({
                       >
                         <Camera className="h-4 w-4" aria-hidden="true" />
                       </Button>
-                      <Button
+                      <NewActionMenu
+                        variant="header"
+                        emphasis="primary"
+                        align="right"
                         id={collapsed ? "upload" : undefined}
-                        type="button"
-                        variant="primary"
-                        aria-label="Upload HTML or study files"
-                        disabled={uploadBatchMutation.isPending}
-                        onClick={handleTriggerUpload}
-                      >
-                        <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-                        <span className="hidden sm:inline">Upload Files</span>
-                        <span className="sm:hidden">Upload</span>
-                      </Button>
+                        testId="welcome-header-new-btn"
+                        menuTestIdPrefix="welcome-header-new-menu"
+                        isUploading={uploadBatchMutation.isPending}
+                        currentFolderName={
+                          (activeDriveFolderId ?? activeSpaceId)
+                            ? (folderTree.byId.get(
+                                (activeDriveFolderId ?? activeSpaceId)!,
+                              )?.name ?? null)
+                            : null
+                        }
+                        onCreateSpace={() => setCreateSpaceOpen(true)}
+                        onCreateFolder={
+                          (activeDriveFolderId ?? activeSpaceId)
+                            ? () =>
+                                setCreateSubfolderParentId(
+                                  (activeDriveFolderId ?? activeSpaceId)!,
+                                )
+                            : undefined
+                        }
+                        onUploadFiles={handleTriggerUpload}
+                        onUploadFolder={handleTriggerFolderUpload}
+                        onOpenCameraSnap={() => handleOpenCameraSnap()}
+                      />
                     </div>
                   </header>
                 </div>
@@ -3263,6 +3361,9 @@ export function LibraryPage({
                       onTriggerUploadToFolder={(targetId) =>
                         handleTriggerUploadToFolder(targetId)
                       }
+                      onTriggerFolderUploadToFolder={(targetId) =>
+                        handleTriggerFolderUploadToFolder(targetId)
+                      }
                       onOpenCameraSnap={(targetId) =>
                         handleOpenCameraSnap(targetId)
                       }
@@ -3303,6 +3404,9 @@ export function LibraryPage({
                       }
                       onTriggerUploadToFolder={(targetId) =>
                         handleTriggerUploadToFolder(targetId)
+                      }
+                      onTriggerFolderUploadToFolder={(targetId) =>
+                        handleTriggerFolderUploadToFolder(targetId)
                       }
                       onOpenCameraSnap={(targetId) =>
                         handleOpenCameraSnap(targetId)
@@ -3370,6 +3474,52 @@ export function LibraryPage({
       />
 
       <input
+        ref={folderUploadInputRef}
+        id="upload-folder"
+        type="file"
+        multiple
+        hidden
+        {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+        onChange={(event) => {
+          const picked = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          if (picked.length === 0) return;
+          const explicitTarget = pendingUploadFolderRef.current;
+          pendingUploadFolderRef.current = undefined;
+          const targetId =
+            explicitTarget !== undefined
+              ? explicitTarget
+              : (activeDriveFolderIdRef.current ??
+                activeSpaceIdRef.current ??
+                null);
+          const entries: DroppedFileEntry[] = picked
+            .filter(
+              (file) =>
+                file.size > 0 &&
+                !file.name.startsWith(".") &&
+                file.name !== "Thumbs.db",
+            )
+            .map((file) => {
+              const relPath =
+                (file as File & { webkitRelativePath?: string })
+                  .webkitRelativePath ?? "";
+              const segments = relPath
+                .split("/")
+                .filter(
+                  (seg) =>
+                    Boolean(seg) && !seg.startsWith(".") && seg !== "__MACOSX",
+                );
+              return {
+                file,
+                relativeFolderPath:
+                  segments.length > 1 ? segments.slice(0, -1) : [],
+              };
+            });
+          handleUploadEntries(entries, targetId, false);
+        }}
+      />
+
+      <input
         ref={replaceInputRef}
         id="replace-file"
         type="file"
@@ -3411,6 +3561,7 @@ export function LibraryPage({
         }
         onUpload={handleTriggerUpload}
         onOpenCameraSnap={() => handleOpenCameraSnap()}
+        onOpenOnboarding={() => setOnboardingOpen(true)}
         onRefresh={handleRefresh}
         onToggleSidebar={toggleSidebar}
         onToggleTheme={toggleTheme}
@@ -3525,6 +3676,7 @@ export function LibraryPage({
               parentId: createSubfolderParentId,
               name: values.name,
               icon: values.icon,
+              stagedFiles: values.stagedFiles,
             });
           }
         }}
@@ -3626,6 +3778,16 @@ export function LibraryPage({
             onRequestCreateSpace={() => setCreateSpaceOpen(true)}
             onUploadPhoto={handleUploadCameraPhoto}
             onUploadComplete={handleCameraSnapComplete}
+          />
+        </Suspense>
+      ) : null}
+      {onboardingOpen ? (
+        <Suspense fallback={null}>
+          <OnboardingDialog
+            open={onboardingOpen}
+            userName={session?.user?.name ?? null}
+            onOpenChange={setOnboardingOpen}
+            onReplay={() => setOnboardingOpen(true)}
           />
         </Suspense>
       ) : null}

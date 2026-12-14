@@ -16,11 +16,8 @@ import {
 import { BarChart3, X } from "lucide-react";
 import {
   ArrowLeft,
-  ChevronDown,
   ChevronRight,
   FolderInput,
-  FolderOpen,
-  FolderPlus,
   Pencil,
   Plus,
   Search,
@@ -34,6 +31,7 @@ import type {
   SessionResponse,
 } from "../../../../../packages/contracts/src/index";
 import { AccountMenu } from "@/components/account-menu";
+import { NewActionMenu } from "@/components/new-action-menu";
 import { SpaceIcon } from "@/components/space-icon";
 import { SpaceSwitcher } from "@/components/space-switcher";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
@@ -70,7 +68,6 @@ interface DocumentSidebarProps {
   activeDriveFolderId?: string | null;
   selectedId?: string;
   insightsOpen?: boolean;
-  tagsOpen?: boolean;
   settingsSection?: SettingsSectionId;
   search: string;
   debouncedSearch: string;
@@ -83,14 +80,16 @@ interface DocumentSidebarProps {
   onSelect: (doc: DocumentMetadata) => void;
   onPrefetch?: (doc: DocumentMetadata) => void;
   onOpenInsights: () => void;
-  onOpenTags?: () => void;
   onOpenCommandMenu: () => void;
   onToggleSidebar: () => void;
   onUpload: () => void;
+  onUploadFolder?: () => void;
+  onOpenCameraSnap?: () => void;
   onToggleTheme: () => void;
   onGoHome: () => void;
   onOpenPlanBilling: () => void;
   onOpenAccountSettings: (section: SettingsSectionId) => void;
+  onOpenOnboarding?: () => void;
   onSelectSettingsSection: (section: SettingsSectionId) => void;
   onExitSettings: () => void;
   onSelectSpace: (spaceId: string | null) => void;
@@ -130,6 +129,7 @@ interface SidebarContentProps extends Omit<
   activeIds: boolean;
   isVisible: boolean;
   onAccountMenuOpenChange?: (open: boolean) => void;
+  onNewMenuOpenChange?: (open: boolean) => void;
 }
 
 function SettingsSidebarContent({
@@ -143,6 +143,7 @@ function SettingsSidebarContent({
   onToggleTheme,
   onOpenPlanBilling,
   onOpenAccountSettings,
+  onOpenOnboarding,
   onSelectSettingsSection,
   onExitSettings,
   onSignOut,
@@ -159,6 +160,7 @@ function SettingsSidebarContent({
   | "onToggleTheme"
   | "onOpenPlanBilling"
   | "onOpenAccountSettings"
+  | "onOpenOnboarding"
   | "onSelectSettingsSection"
   | "onExitSettings"
   | "onSignOut"
@@ -286,6 +288,7 @@ function SettingsSidebarContent({
           onToggleTheme={onToggleTheme}
           onOpenPlanBilling={onOpenPlanBilling}
           onOpenAccountSettings={onOpenAccountSettings}
+          onOpenOnboarding={onOpenOnboarding}
           onSignOut={onSignOut}
           onOpenChange={onAccountMenuOpenChange}
         />
@@ -787,17 +790,12 @@ const SpacePane = memo(function SpacePane({
       const isExpanded = expandedFolderIds.has(folder.id);
       const nestedFolders = folderTree.childrenByParent.get(folder.id) ?? [];
       const directDocs = docsByFolderId.get(folder.id) ?? [];
-      const subtreeIds = folderTree.getSubtreeIds(folder.id);
-      let totalInSubtree = 0;
-      for (const id of subtreeIds) {
-        totalInSubtree += docsByFolderId.get(id)?.length ?? 0;
-      }
       const isDropOver = dropFolderId === folder.id;
       const isCurrentDrive = activeDriveFolderId === folder.id;
       const indentPx = depth * 12;
 
       return (
-        <div key={folder.id} className="flex flex-col gap-0.5">
+        <div key={folder.id} className="flex flex-col">
           <div
             data-testid={`sidebar-folder-${folder.id}`}
             onDragOver={(event) => handleFolderRowDragOver(event, folder.id)}
@@ -810,6 +808,7 @@ const SpacePane = memo(function SpacePane({
           >
             <button
               type="button"
+              aria-expanded={isExpanded}
               aria-label={
                 isExpanded
                   ? `Collapse ${folder.name}`
@@ -818,11 +817,13 @@ const SpacePane = memo(function SpacePane({
               onClick={() => toggleExpandFolder(folder.id)}
               className="inline-flex h-6 w-5 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:text-foreground"
             >
-              {isExpanded ? (
-                <ChevronDown className="h-3 w-3" aria-hidden="true" />
-              ) : (
-                <ChevronRight className="h-3 w-3" aria-hidden="true" />
-              )}
+              <ChevronRight
+                className={cn(
+                  "h-3 w-3 transition-transform duration-200 ease-out motion-reduce:transition-none",
+                  isExpanded && "rotate-90",
+                )}
+                aria-hidden="true"
+              />
             </button>
 
             <div
@@ -856,14 +857,6 @@ const SpacePane = memo(function SpacePane({
                   />
                   <span className="truncate">{folder.name}</span>
                 </span>
-                {totalInSubtree > 0 ? (
-                  <span
-                    data-testid={`sidebar-folder-count-${folder.id}`}
-                    className="shrink-0 text-[10px] text-muted-foreground tabular-nums"
-                  >
-                    {totalInSubtree}
-                  </span>
-                ) : null}
               </button>
 
               <div className="flex w-0 shrink-0 items-center gap-0.5 overflow-hidden opacity-0 transition-opacity group-hover/sfolder:w-auto group-hover/sfolder:pr-1 group-hover/sfolder:opacity-100 group-focus-within/sfolder:w-auto group-focus-within/sfolder:pr-1 group-focus-within/sfolder:opacity-100">
@@ -876,9 +869,9 @@ const SpacePane = memo(function SpacePane({
                       event.stopPropagation();
                       onCreateSubfolder(folder.id);
                     }}
-                    className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
                   >
-                    <Plus className="h-3 w-3" aria-hidden="true" />
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 ) : null}
                 <button
@@ -889,9 +882,9 @@ const SpacePane = memo(function SpacePane({
                     event.stopPropagation();
                     onRenameSpace(folder);
                   }}
-                  className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
                 >
-                  <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
                 {onDeleteSubfolder ? (
                   <button
@@ -902,31 +895,47 @@ const SpacePane = memo(function SpacePane({
                       event.stopPropagation();
                       onDeleteSubfolder(folder);
                     }}
-                    className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-destructive-bg hover:text-destructive"
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-bg hover:text-destructive"
                   >
-                    <Trash className="h-2.5 w-2.5" trigger="parent" aria-hidden="true" />
+                    <Trash className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
                   </button>
                 ) : null}
               </div>
             </div>
           </div>
 
-          {isExpanded ? (
-            <div className="flex flex-col gap-0.5">
-              {nestedFolders.length > 0
-                ? renderSubfolderTree(folder.id, depth + 1)
-                : null}
-              {directDocs.map((doc) => renderDocRow(doc, (depth + 1) * 14))}
-              {nestedFolders.length === 0 && directDocs.length === 0 ? (
-                <div
-                  style={{ paddingLeft: `${(depth + 1) * 14 + 10}px` }}
-                  className="py-1 text-[11px] text-muted-foreground/80 italic"
-                >
-                  Empty folder
-                </div>
-              ) : null}
+          <div
+            aria-hidden={!isExpanded}
+            inert={!isExpanded}
+            className={cn(
+              "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+              isExpanded
+                ? "grid-rows-[1fr] opacity-100"
+                : "grid-rows-[0fr] opacity-0",
+            )}
+          >
+            <div className="overflow-hidden">
+              <div
+                className={cn(
+                  "flex flex-col gap-0.5 pt-0.5 transition-transform duration-200 ease-out motion-reduce:transition-none",
+                  isExpanded ? "translate-y-0" : "-translate-y-1",
+                )}
+              >
+                {nestedFolders.length > 0
+                  ? renderSubfolderTree(folder.id, depth + 1)
+                  : null}
+                {directDocs.map((doc) => renderDocRow(doc, (depth + 1) * 14))}
+                {nestedFolders.length === 0 && directDocs.length === 0 ? (
+                  <div
+                    style={{ paddingLeft: `${(depth + 1) * 14 + 10}px` }}
+                    className="py-1 text-[11px] text-muted-foreground/80 italic"
+                  >
+                    Empty folder
+                  </div>
+                ) : null}
+              </div>
             </div>
-          ) : null}
+          </div>
         </div>
       );
     });
@@ -1027,45 +1036,23 @@ const SpacePane = memo(function SpacePane({
         <div className="flex shrink-0 items-center gap-1">
           {space ? (
             <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/space-hdr:opacity-100 focus-within:opacity-100">
-              {onOpenDrive ? (
-                <button
-                  type="button"
-                  aria-label={`Open ${space.name} Drive`}
-                  title="Open Drive view"
-                  onClick={() => onOpenDrive(space.id)}
-                  className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-                >
-                  <FolderOpen className="h-2.5 w-2.5" aria-hidden="true" />
-                </button>
-              ) : null}
-              {onCreateSubfolder ? (
-                <button
-                  type="button"
-                  aria-label={`New folder in ${space.name}`}
-                  title="New subfolder"
-                  onClick={() => onCreateSubfolder(space.id)}
-                  className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-                >
-                  <FolderPlus className="h-2.5 w-2.5" aria-hidden="true" />
-                </button>
-              ) : null}
               <button
                 type="button"
                 aria-label={`Edit ${space.name}`}
                 title="Edit Space name & icon"
                 onClick={() => onRenameSpace(space)}
-                className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
               >
-                <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 aria-label={`Delete ${space.name}`}
                 title="Delete Space"
                 onClick={() => onDeleteSpace(space)}
-                className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-bg hover:text-destructive"
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-destructive-bg hover:text-destructive"
               >
-                <Trash className="h-2.5 w-2.5" trigger="parent" aria-hidden="true" />
+                <Trash className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
               </button>
             </div>
           ) : null}
@@ -1169,7 +1156,6 @@ function SidebarContent({
   activeDriveFolderId,
   selectedId,
   insightsOpen,
-  tagsOpen,
   settingsSection,
   search,
   debouncedSearch,
@@ -1182,14 +1168,16 @@ function SidebarContent({
   onSelect,
   onPrefetch,
   onOpenInsights,
-  onOpenTags,
   onOpenCommandMenu,
   onToggleSidebar,
   onUpload,
+  onUploadFolder,
+  onOpenCameraSnap,
   onToggleTheme,
   onGoHome,
   onOpenPlanBilling,
   onOpenAccountSettings,
+  onOpenOnboarding,
   onSelectSettingsSection,
   onExitSettings,
   onSelectSpace,
@@ -1211,6 +1199,7 @@ function SidebarContent({
   onDocDragStateChange,
   onSignOut,
   onAccountMenuOpenChange,
+  onNewMenuOpenChange,
 }: SidebarContentProps) {
   const carouselRef = useRef<HTMLDivElement>(null);
   const draggedDocRef = useRef<DocumentMetadata | null>(null);
@@ -1530,6 +1519,7 @@ function SidebarContent({
         onToggleTheme={onToggleTheme}
         onOpenPlanBilling={onOpenPlanBilling}
         onOpenAccountSettings={onOpenAccountSettings}
+        onOpenOnboarding={onOpenOnboarding}
         onSelectSettingsSection={onSelectSettingsSection}
         onExitSettings={onExitSettings}
         onSignOut={onSignOut}
@@ -1580,18 +1570,31 @@ function SidebarContent({
       </div>
 
       <div className="flex shrink-0 flex-col gap-2 border-b border-border px-2.5 pt-2.5 pb-2.5">
-        <Button
+        <NewActionMenu
+          variant="sidebar"
+          emphasis={selectedId ? "default" : "primary"}
+          align="left"
           id={activeIds ? "upload" : undefined}
-          type="button"
-          variant={selectedId ? "default" : "primary"}
-          aria-label="Upload HTML or study files"
-          disabled={isUploading}
-          onClick={onUpload}
-          className="w-full justify-center"
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Upload Files</span>
-        </Button>
+          testId={activeIds ? "sidebar-new-btn" : undefined}
+          menuTestIdPrefix="sidebar-new-menu"
+          isUploading={isUploading}
+          currentFolderName={
+            (activeDriveFolderId ?? activeSpaceId)
+              ? (folderTree.byId.get((activeDriveFolderId ?? activeSpaceId)!)
+                  ?.name ?? null)
+              : null
+          }
+          onCreateSpace={onCreateSpace}
+          onCreateFolder={
+            (activeDriveFolderId ?? activeSpaceId) && onCreateSubfolder
+              ? () => onCreateSubfolder((activeDriveFolderId ?? activeSpaceId)!)
+              : undefined
+          }
+          onUploadFiles={onUpload}
+          onUploadFolder={onUploadFolder}
+          onOpenCameraSnap={onOpenCameraSnap}
+          onOpenChange={onNewMenuOpenChange}
+        />
 
         <div className="flex items-center gap-1.5">
           <label className="flex min-w-0 flex-1 items-center gap-[7px] rounded-md border border-border-strong bg-background px-2.5 py-[6px] text-muted-foreground focus-within:border-border-focus">
@@ -1658,24 +1661,6 @@ function SidebarContent({
             <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Study &amp; Growth</span>
           </button>
-
-          {onOpenTags ? (
-            <button
-              id={activeIds ? "nav-hashtags" : undefined}
-              type="button"
-              aria-pressed={Boolean(tagsOpen)}
-              onClick={onOpenTags}
-              className={cn(
-                "flex w-full cursor-pointer items-center gap-2 rounded-[7px] border px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors",
-                tagsOpen
-                  ? "border-primary-border bg-primary-soft text-primary-text"
-                  : "border-transparent bg-transparent text-secondary hover:bg-surface-elevated hover:text-foreground",
-              )}
-            >
-              <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Search</span>
-            </button>
-          ) : null}
 
           {/* Arc-style Grouped Split View Tab Pill */}
           {splitPair ? (
@@ -1818,6 +1803,7 @@ function SidebarContent({
           onToggleTheme={onToggleTheme}
           onOpenPlanBilling={onOpenPlanBilling}
           onOpenAccountSettings={onOpenAccountSettings}
+          onOpenOnboarding={onOpenOnboarding}
           onSignOut={onSignOut}
           onOpenChange={onAccountMenuOpenChange}
           header={
@@ -1851,6 +1837,7 @@ export function DocumentSidebar({
   const peekRef = useRef<HTMLDivElement>(null);
   const hoveredRef = useRef(false);
   const peekAccountMenuOpenRef = useRef(false);
+  const peekNewMenuOpenRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -1867,6 +1854,7 @@ export function DocumentSidebar({
       clearCloseTimer();
       hoveredRef.current = false;
       peekAccountMenuOpenRef.current = false;
+      peekNewMenuOpenRef.current = false;
       setPeeking(false);
     }
   }, [collapsed, isMobile, clearCloseTimer]);
@@ -1897,7 +1885,7 @@ export function DocumentSidebar({
   useDismissable({
     open: peeking,
     refs: [peekRef],
-    disabled: () => peekAccountMenuOpenRef.current,
+    disabled: () => peekAccountMenuOpenRef.current || peekNewMenuOpenRef.current,
     onClose: () => {
       clearCloseTimer();
       hoveredRef.current = false;
@@ -1919,6 +1907,7 @@ export function DocumentSidebar({
       if (
         !hoveredRef.current &&
         !peekAccountMenuOpenRef.current &&
+        !peekNewMenuOpenRef.current &&
         !(
           activeEl instanceof HTMLInputElement &&
           peekRef.current?.contains(activeEl)
@@ -1981,7 +1970,11 @@ export function DocumentSidebar({
             onMouseEnter={openPeek}
             onMouseLeave={scheduleClosePeek}
             onBlurCapture={() => {
-              if (!hoveredRef.current && !peekAccountMenuOpenRef.current) {
+              if (
+                !hoveredRef.current &&
+                !peekAccountMenuOpenRef.current &&
+                !peekNewMenuOpenRef.current
+              ) {
                 scheduleClosePeek();
               }
             }}
@@ -2005,6 +1998,34 @@ export function DocumentSidebar({
                   setPeeking(false);
                   props.onUpload();
                 }}
+                onUploadFolder={
+                  props.onUploadFolder
+                    ? () => {
+                        setPeeking(false);
+                        props.onUploadFolder?.();
+                      }
+                    : undefined
+                }
+                onOpenCameraSnap={
+                  props.onOpenCameraSnap
+                    ? () => {
+                        setPeeking(false);
+                        props.onOpenCameraSnap?.();
+                      }
+                    : undefined
+                }
+                onCreateSpace={() => {
+                  setPeeking(false);
+                  props.onCreateSpace();
+                }}
+                onCreateSubfolder={
+                  props.onCreateSubfolder
+                    ? (parentId) => {
+                        setPeeking(false);
+                        props.onCreateSubfolder?.(parentId);
+                      }
+                    : undefined
+                }
                 onOpenPlanBilling={() => {
                   setPeeking(false);
                   props.onOpenPlanBilling();
@@ -2013,6 +2034,14 @@ export function DocumentSidebar({
                   setPeeking(false);
                   props.onOpenAccountSettings(section);
                 }}
+                onOpenOnboarding={
+                  props.onOpenOnboarding
+                    ? () => {
+                        setPeeking(false);
+                        props.onOpenOnboarding?.();
+                      }
+                    : undefined
+                }
                 onSelectSettingsSection={(section) => {
                   setPeeking(false);
                   props.onSelectSettingsSection(section);
@@ -2031,6 +2060,12 @@ export function DocumentSidebar({
                 }}
                 onAccountMenuOpenChange={(isOpen) => {
                   peekAccountMenuOpenRef.current = isOpen;
+                  if (!isOpen && !hoveredRef.current) {
+                    scheduleClosePeek();
+                  }
+                }}
+                onNewMenuOpenChange={(isOpen) => {
+                  peekNewMenuOpenRef.current = isOpen;
                   if (!isOpen && !hoveredRef.current) {
                     scheduleClosePeek();
                   }

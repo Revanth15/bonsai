@@ -1,11 +1,11 @@
 import { useMemo } from "react";
-import { Camera, Layers } from "lucide-react";
-import { FolderPlus } from "kubai-icons-react";
-import { Plus, Search, Upload } from "kubai-icons-react/line";
+import { Layers } from "lucide-react";
+import { Search } from "kubai-icons-react/line";
 import type {
   DocumentMetadata,
   FolderRecord,
 } from "../../../../../packages/contracts/src/index";
+import { EmptyBonsaiState } from "@/components/empty-bonsai-state";
 import {
   FOLDER_POCKET_HEIGHT,
   FOLDER_POCKET_PATH,
@@ -42,6 +42,7 @@ interface HomeFoldersShowcaseProps {
     targetFolderId: string | null,
   ) => void;
   onTriggerUploadToFolder: (targetFolderId: string | null) => void;
+  onTriggerFolderUploadToFolder?: (targetFolderId: string | null) => void;
   onOpenCameraSnap?: (targetFolderId: string | null) => void;
 }
 
@@ -99,16 +100,13 @@ export function HomeFoldersShowcase({
   onCreateSpace,
   onUploadEntries,
   onTriggerUploadToFolder,
+  onTriggerFolderUploadToFolder,
   onOpenCameraSnap,
 }: HomeFoldersShowcaseProps) {
   const firstName = userName?.trim().split(/\s+/)[0] || null;
   const folderTree = useMemo(
     () => buildFolderTreeIndex(allFolders),
     [allFolders],
-  );
-  const activeSpace = useMemo(
-    () => (activeSpaceId ? spaces.find((s) => s.id === activeSpaceId) ?? null : null),
-    [spaces, activeSpaceId],
   );
 
   if (isFoldersLoading && spaces.length === 0) {
@@ -145,48 +143,25 @@ export function HomeFoldersShowcase({
         data-testid="home-folders-showcase"
         className="library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto p-6 sm:p-10"
       >
-        <div
-          data-testid="folder-empty-state"
-          className="m-auto flex max-w-[420px] flex-col items-center text-center"
-        >
-          <div className="relative mb-6 flex items-center justify-center">
-            <div
-              aria-hidden="true"
-              className="relative h-[94px] w-[116px] overflow-visible"
-            >
-              {/* Upright matte backplate */}
-              <div className="folder-backplate absolute bottom-[2px] left-1/2 h-[82px] w-[87.27%] -translate-x-1/2 rounded-[11px]" />
-              {/* Miniature blank tucked sheet hint */}
-              <div className="folder-empty-sheet absolute bottom-[14px] left-1/2 h-[72px] w-[58px] -translate-x-[56%] -rotate-6 rounded-[7px]" />
-              {/* Smoked-glass front pocket silhouette */}
-              <svg
-                viewBox={`0 0 ${FOLDER_POCKET_WIDTH} ${FOLDER_POCKET_HEIGHT}`}
-                preserveAspectRatio="none"
-                className="folder-empty-pocket absolute inset-x-0 bottom-0 h-[70px] w-full"
-              >
-                <path
-                  d={FOLDER_POCKET_PATH}
-                  className="folder-empty-pocket-path"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </svg>
-            </div>
-            <span className="absolute -right-2 -bottom-1.5 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-primary-border bg-primary-soft text-primary-text shadow-xs">
-              <BonsaiMark className="h-4 w-4" />
-            </span>
-          </div>
-
-          <h2 className="mt-0 mb-2 text-xl font-medium tracking-[-0.3px] text-foreground">
-            Your study buddy
-          </h2>
-          <p className="m-0 mb-6 text-[13px] leading-[1.7] text-secondary">
-            {firstName ? `Welcome, ${firstName}. ` : ""}
-            Create a Space for each subject to organize your rubrics, past year
-            papers, study guides, and quizzes.
-          </p>
-
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {dueFlashcardsCount > 0 && onOpenReviewDue ? (
+        <EmptyBonsaiState
+          testId="folder-empty-state"
+          title="Drop files here"
+          className="m-auto max-w-[420px]"
+          newMenuProps={{
+            testId: "home-empty-new-btn",
+            menuTestIdPrefix: "home-empty-new-menu",
+            isUploading,
+            onCreateSpace,
+            onUploadFiles: () => onTriggerUploadToFolder(null),
+            onUploadFolder: onTriggerFolderUploadToFolder
+              ? () => onTriggerFolderUploadToFolder(null)
+              : undefined,
+            onOpenCameraSnap: onOpenCameraSnap
+              ? () => onOpenCameraSnap(null)
+              : undefined,
+          }}
+          footer={
+            dueFlashcardsCount > 0 && onOpenReviewDue ? (
               <Button
                 type="button"
                 variant="primary"
@@ -199,51 +174,9 @@ export function HomeFoldersShowcase({
                 <Layers className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Review Due ({dueFlashcardsCount})</span>
               </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant={dueFlashcardsCount > 0 ? "default" : "primary"}
-              onClick={onCreateSpace}
-              className="px-4 py-2"
-            >
-              <FolderPlus className="h-4 w-4" badgeColor="semantic" trigger="parent" aria-hidden="true" />
-              <span>New Space</span>
-            </Button>
-            <Button
-              type="button"
-              variant="default"
-              onClick={() => onTriggerUploadToFolder(null)}
-              className="px-4 py-2"
-            >
-              <Upload className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-              <span>Upload Files</span>
-            </Button>
-            {onOpenTagsRepository ? (
-              <Button
-                type="button"
-                variant="default"
-                data-testid="home-open-hashtags-btn"
-                onClick={() => onOpenTagsRepository()}
-                className="px-4 py-2"
-              >
-                <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Search</span>
-              </Button>
-            ) : null}
-            {onOpenCameraSnap ? (
-              <Button
-                type="button"
-                variant="default"
-                data-testid="home-camera-snap-btn"
-                onClick={() => onOpenCameraSnap(null)}
-                className="px-4 py-2"
-              >
-                <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Snap Note</span>
-              </Button>
-            ) : null}
-          </div>
-        </div>
+            ) : undefined
+          }
+        />
       </div>
     );
   }
@@ -300,38 +233,6 @@ export function HomeFoldersShowcase({
                 <span>Search</span>
               </Button>
             ) : null}
-            {onOpenCameraSnap ? (
-              <Button
-                type="button"
-                variant="default"
-                data-testid="home-camera-snap-btn"
-                disabled={isUploading}
-                onClick={() => onOpenCameraSnap(activeSpace?.id ?? null)}
-                className="shrink-0"
-              >
-                <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Snap Note</span>
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant="default"
-              disabled={isUploading}
-              onClick={() => onTriggerUploadToFolder(activeSpace?.id ?? null)}
-              className="shrink-0"
-            >
-              <Upload className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-              <span>Upload Files</span>
-            </Button>
-            <Button
-              type="button"
-              variant={dueFlashcardsCount > 0 ? "default" : "primary"}
-              onClick={onCreateSpace}
-              className="shrink-0"
-            >
-              <Plus className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-              <span>New Space</span>
-            </Button>
           </div>
         </header>
 

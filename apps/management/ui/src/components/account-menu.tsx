@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { Sparkles } from "lucide-react";
 import {
   ChevronDown,
   CurrencyDollar,
@@ -22,6 +23,10 @@ import type { SessionResponse } from "../../../../../packages/contracts/src/inde
 import { useDismissable } from "@/hooks/use-dismissable";
 import { usePwaInstall } from "@/hooks/use-pwa-install";
 import type { Theme } from "@/hooks/use-theme";
+import {
+  detectShortcutPlatform,
+  formatShortcutCompact,
+} from "@/lib/keyboard-shortcuts";
 import type { SettingsSectionId } from "@/lib/sidebar-config";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +38,7 @@ interface AccountMenuProps {
   onToggleTheme: () => void;
   onOpenPlanBilling: () => void;
   onOpenAccountSettings: (section: SettingsSectionId) => void;
+  onOpenOnboarding?: () => void;
   onSignOut: () => void;
   onOpenChange?: (open: boolean) => void;
   header?: ReactNode;
@@ -69,6 +75,7 @@ export function AccountMenu({
   onToggleTheme,
   onOpenPlanBilling,
   onOpenAccountSettings,
+  onOpenOnboarding,
   onSignOut,
   onOpenChange,
   header,
@@ -483,6 +490,25 @@ export function AccountMenu({
                 </button>
               ) : null}
 
+              {onOpenOnboarding ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="account-onboarding-btn"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenOnboarding();
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+                >
+                  <Sparkles
+                    className="h-4 w-4 shrink-0 text-secondary"
+                    aria-hidden="true"
+                  />
+                  <span className="flex-1">Onboarding preview</span>
+                </button>
+              ) : null}
+
               <a
                 id={activeIdPrefix ? "account-support-link" : undefined}
                 href="https://bonsai.userjot.com/"
@@ -601,20 +627,38 @@ export function AccountMenu({
                 </span>
               </div>
               <div className="border-t border-border pt-2">
-                <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                  Shortcuts
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Shortcuts
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInfoPopoverOpen(false);
+                      onOpenAccountSettings("shortcuts");
+                    }}
+                    className="cursor-pointer text-[10.5px] font-medium text-primary-text transition-opacity hover:underline"
+                  >
+                    View all
+                  </button>
                 </div>
                 <div className="flex flex-col gap-1 text-[11.5px] text-secondary">
                   <div className="flex items-center justify-between">
                     <span>Command menu</span>
                     <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                      ⌘K
+                      {formatShortcutCompact(
+                        ["mod", "K"],
+                        detectShortcutPlatform(),
+                      )}
                     </kbd>
                   </div>
                   <div className="flex items-center justify-between">
                     <span>Toggle sidebar</span>
                     <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                      ⌘B
+                      {formatShortcutCompact(
+                        ["mod", "B"],
+                        detectShortcutPlatform(),
+                      )}
                     </kbd>
                   </div>
                 </div>
