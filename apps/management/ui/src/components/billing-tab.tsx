@@ -61,57 +61,27 @@ const BLOOM_CYCLE_OPTIONS: ReadonlyArray<BloomCycleOption> = [
 ];
 
 const FREE_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
+  { title: "20 notes & quizzes", detail: "25 MB of storage" },
+  { title: "Practice & timed exams", detail: "Unlimited tries" },
   {
-    title: "20 study items",
-    detail: "Docs, quizzes, decks & PDFs · 25 MB storage",
+    title: "Connect your AI",
+    detail: "Claude & ChatGPT read notes and make quizzes",
   },
-  {
-    title: "Flashcard Decks & SM-2 Review",
-    detail: "Daily spaced repetition & Review Due",
-  },
-  {
-    title: "Study Drive & PDF Active Reading",
-    detail: "10 MB PDFs, highlights & Split View",
-  },
-  {
-    title: "Practice, Exam Mode & Space Rubrics",
-    detail: "Unlimited runs & syllabus checklists",
-  },
-  {
-    title: "Remote MCP & 3 cloud-synced docs",
-    detail: "128 KB state · 1 active API key",
-  },
-  {
-    title: "Free Bloom samples",
-    detail: "1 retry drill · 2 PDF exports · 5 versions",
-  },
+  { title: "Cloud sync", detail: "Up to 3 synced study docs" },
+  { title: "Try Bloom features", detail: "1 retry drill · 2 PDF exports" },
+  { title: "Version history", detail: "Last 5 saves kept" },
 ];
 
 const BLOOM_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
+  { title: "2,000 notes & quizzes", detail: "5 GB of storage" },
+  { title: "Unlimited Retry Drills", detail: "Keep drilling what you missed" },
+  { title: "Unlimited cloud sync", detail: "Switch between laptop & tablet" },
+  { title: "Clean PDF worksheets", detail: "Unlimited, unbranded exports" },
   {
-    title: "2,000 study items & 5 GB storage",
-    detail: "25 MB PDFs · 10 MB HTML docs",
+    title: "Smarter AI help",
+    detail: "Adds weak-topic & quiz-mistake context for your AI",
   },
-  {
-    title: "Unlimited cloud sync",
-    detail: "1 MB saved state per doc",
-  },
-  {
-    title: "Unlimited Retry Drills",
-    detail: "Plus MCP growth & mistake tools",
-  },
-  {
-    title: "Unbranded Print & PDF",
-    detail: "Unlimited clean worksheet exports",
-  },
-  {
-    title: "30-version history",
-    detail: "1-click snapshot restore",
-  },
-  {
-    title: "Protected share links",
-    detail: "Passcodes, expiry & 10 API keys",
-  },
+  { title: "Private share links", detail: "Passcodes & 30-version restore" },
 ];
 
 type ComparisonValue = boolean | string;
@@ -785,8 +755,8 @@ export function BillingTabPanel({
               ) : null}
             </div>
             <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-muted-foreground">
-              Quizzes, SM-2 flashcards, PDF active reading, space exams, and MCP
-              tools to get started.
+              Quizzes, timed exams, flashcards, and AI connection to get
+              started.
             </p>
 
             <div className="mt-4 mb-4">
@@ -864,8 +834,8 @@ export function BillingTabPanel({
               </span>
             </div>
             <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-secondary">
-              Built for full semesters — 5 GB for lecture PDFs, unlimited drills,
-              AI growth tools, and scale.
+              Built for busy semesters, unlimited mistake drills, and room for
+              every class.
             </p>
 
             <div className="mt-4 mb-4">
