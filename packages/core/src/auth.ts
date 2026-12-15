@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import { jwt, organization } from "better-auth/plugins";
+import { emailOTP, jwt, organization } from "better-auth/plugins";
 import {
   API_KEY_PREFIX,
   ApiError,
@@ -16,6 +16,7 @@ import { createD1Kysely } from "../../storage/src/kysely-d1";
 import { seedNewUserOnboardingSettings } from "./account";
 import { authenticateApiKey } from "./api-keys";
 import type { ActorContext } from "./authz";
+import { isRevmailConfigured, sendBonsaiOtpEmail } from "./email";
 import {
   resolveEntitlements,
   resolveWorkspaceEntitlements,
@@ -38,6 +39,8 @@ export interface AuthEnvConfig {
   BETTER_AUTH_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  REVMAIL_URL?: string;
+  REVMAIL_API_KEY?: string;
 }
 
 export function resolveAuthBaseUrl(
@@ -73,9 +76,12 @@ export function getAuthProvidersInfo(env: AuthEnvConfig): AuthProvidersInfo {
   const google = Boolean(
     env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim(),
   );
+  const emailDelivery = isRevmailConfigured(env);
   return {
     emailPassword: true,
     google,
+    emailVerification: emailDelivery,
+    passwordReset: emailDelivery,
   };
 }
 
@@ -181,6 +187,7 @@ export function createBetterAuth(options: {
   const isHttps = baseUrl.startsWith("https://");
   const googleClientId = options.env.GOOGLE_CLIENT_ID?.trim();
   const googleClientSecret = options.env.GOOGLE_CLIENT_SECRET?.trim();
+  const emailDeliveryEnabled = isRevmailConfigured(options.env);
   const includeJwt = options.includeJwt ?? true;
 
   const trustedOrigins = new Set<string>([baseUrl, options.requestUrl.origin]);
@@ -198,6 +205,7 @@ export function createBetterAuth(options: {
     emailAndPassword: {
       enabled: true,
       autoSignIn: true,
+      requireEmailVerification: emailDeliveryEnabled,
       minPasswordLength: 8,
       maxPasswordLength: 128,
       password: {
@@ -205,6 +213,15 @@ export function createBetterAuth(options: {
         verify: verifyPassword,
       },
     },
+    ...(emailDeliveryEnabled
+      ? {
+          emailVerification: {
+            sendOnSignUp: true,
+            sendOnSignIn: true,
+            autoSignInAfterVerification: true,
+          },
+        }
+      : {}),
     ...(googleClientId && googleClientSecret
       ? {
           socialProviders: {
@@ -269,6 +286,39 @@ export function createBetterAuth(options: {
     },
     plugins: [
       organization(),
+      ...(emailDeliveryEnabled
+        ? [
+            emailOTP({
+              otpLength: 6,
+              expiresIn: 600,
+              allowedAttempts: 5,
+              disableSignUp: true,
+              overrideDefaultEmailVerification: true,
+              sendVerificationOTP: async ({ email, otp, type }) => {
+                if (
+                  type !== "email-verification" &&
+                  type !== "forget-password"
+                ) {
+                  return;
+                }
+                try {
+                  await sendBonsaiOtpEmail(options.env, {
+                    to: email,
+                    otp,
+                    kind: type,
+                    expiresInMinutes: 10,
+                  });
+                } catch (err) {
+                  console.error(
+                    `[bonsai:email] failed to send ${type} OTP:`,
+                    err instanceof Error ? err.message : String(err),
+                  );
+                  throw err;
+                }
+              },
+            }),
+          ]
+        : []),
       ...(includeJwt
         ? [
             jwt({

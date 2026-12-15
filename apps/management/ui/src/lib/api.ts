@@ -130,11 +130,12 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
         message?: string;
         details?: Record<string, unknown>;
       };
+      code?: string;
       message?: string;
     } | null;
     throw new ApiClientError(
       response.status,
-      data?.error?.code ?? "REQUEST_FAILED",
+      data?.error?.code ?? data?.code ?? "REQUEST_FAILED",
       data?.error?.message ??
         data?.message ??
         `Request failed (${response.status}).`,
@@ -266,13 +267,84 @@ export function signUpWithEmail(input: {
   name: string;
   email: string;
   password: string;
-}): Promise<{ user: unknown; token?: string }> {
+}): Promise<{
+  user: { id?: string; email?: string; emailVerified?: boolean };
+  token?: string | null;
+}> {
   return apiFetch("/api/auth/sign-up/email", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       name: input.name,
       email: input.email,
+      password: input.password,
+    }),
+  });
+}
+
+export function verifyEmailOtp(input: {
+  email: string;
+  otp: string;
+}): Promise<{ status: boolean; token: string | null; user: unknown }> {
+  return apiFetch("/api/auth/email-otp/verify-email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: input.email,
+      otp: input.otp,
+    }),
+  });
+}
+
+export function sendEmailVerificationOtp(
+  email: string,
+): Promise<{ success: boolean }> {
+  return apiFetch("/api/auth/email-otp/send-verification-otp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email,
+      type: "email-verification",
+    }),
+  });
+}
+
+export function requestPasswordResetOtp(
+  email: string,
+): Promise<{ success: boolean }> {
+  return apiFetch("/api/auth/email-otp/request-password-reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function checkPasswordResetOtp(input: {
+  email: string;
+  otp: string;
+}): Promise<{ success: boolean }> {
+  return apiFetch("/api/auth/email-otp/check-verification-otp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: input.email,
+      type: "forget-password",
+      otp: input.otp,
+    }),
+  });
+}
+
+export function resetPasswordWithOtp(input: {
+  email: string;
+  otp: string;
+  password: string;
+}): Promise<{ success: boolean }> {
+  return apiFetch("/api/auth/email-otp/reset-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: input.email,
+      otp: input.otp,
       password: input.password,
     }),
   });

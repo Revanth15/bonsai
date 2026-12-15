@@ -249,7 +249,12 @@ describe("Stage 2: Email + Password Auth, Google OAuth, Host-Only Cookies & Mult
     const session = (await (
       await mgmtFetch("/v1/session", {}, googleEnv)
     ).json()) as SessionResponse;
-    expect(session.providers).toEqual({ emailPassword: true, google: true });
+    expect(session.providers).toEqual({
+      emailPassword: true,
+      google: true,
+      emailVerification: false,
+      passwordReset: false,
+    });
 
     const oauthStart = await mgmtFetch(
       "/api/auth/sign-in/social",

@@ -909,12 +909,28 @@ svg[data-state="open"] .sidebar-icon-fill {
   animation: dia-field-wiggle 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
+@keyframes dia-reveal-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.dia-reveal-down {
+  animation: dia-reveal-down 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .onboarding-step-enter,
   .dia-step-stage .dia-stagger-1,
   .dia-step-stage .dia-stagger-2,
   .dia-step-stage .dia-stagger-3,
   .dia-field-wiggle,
+  .dia-reveal-down,
   .onboarding-agent-float {
     animation: none;
   }
@@ -1549,6 +1565,12 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   box-shadow: 0 0 0 3px rgba(226, 109, 101, 0.18);
 }
 
+.dia-input-shell[data-verified="true"],
+.dia-input-shell[data-verified="true"]:hover {
+  border-color: rgba(76, 195, 138, 0.5);
+  background: rgba(46, 160, 106, 0.09);
+}
+
 :root[data-theme="light"] .dia-input-shell {
   background: rgba(255, 255, 255, 0.85);
   border: 1px solid rgba(15, 23, 42, 0.14);
@@ -1574,6 +1596,12 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   border-color: var(--danger);
   background: #ffffff;
   box-shadow: 0 0 0 3px rgba(198, 54, 46, 0.14);
+}
+
+:root[data-theme="light"] .dia-input-shell[data-verified="true"],
+:root[data-theme="light"] .dia-input-shell[data-verified="true"]:hover {
+  border-color: rgba(31, 138, 88, 0.45);
+  background: rgba(31, 138, 88, 0.06);
 }
 
 .dia-cta-btn {

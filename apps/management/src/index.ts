@@ -627,12 +627,27 @@ async function route(
     return json(rpcResult.body, rpcResult.status, mcpHeaders);
   }
 
-  // Better Auth endpoints (/api/auth/*): Email+Password, Google OAuth, Organization, JWKS.
+  // Better Auth endpoints (/api/auth/*): Email+Password, OTP Verification/Reset, Google OAuth, Organization, JWKS.
   if (path === "/api/auth" || path.startsWith("/api/auth/")) {
     if (
       method === "POST" &&
+      (path === "/api/auth/email-otp/send-verification-otp" ||
+        path === "/api/auth/email-otp/request-password-reset" ||
+        path === "/api/auth/forget-password/email-otp")
+    ) {
+      checkSameOriginMutation(request, url);
+      await core.assertRateLimit({
+        kv: env.AUTH_KV,
+        namespace: "auth-otp-send",
+        key: core.extractClientIp(request),
+        limit: 10,
+        windowSeconds: 60,
+      });
+    } else if (
+      method === "POST" &&
       (path.startsWith("/api/auth/sign-in") ||
-        path.startsWith("/api/auth/sign-up"))
+        path.startsWith("/api/auth/sign-up") ||
+        path.startsWith("/api/auth/email-otp/"))
     ) {
       checkSameOriginMutation(request, url);
       await core.assertRateLimit({

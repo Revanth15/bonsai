@@ -164,6 +164,8 @@ export interface WorkspaceMembershipSummary extends WorkspaceSummary {
 export interface AuthProvidersInfo {
   emailPassword: boolean;
   google: boolean;
+  emailVerification?: boolean;
+  passwordReset?: boolean;
 }
 
 export interface SessionResponse {

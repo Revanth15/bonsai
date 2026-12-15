@@ -202,4 +202,204 @@ test.describe("Hybrid Dia-style Auth + Persistent Onboarding Flow", () => {
 
     expect(pageErrors).toEqual([]);
   });
+
+  test("email verification OTP step on signup and forgot/reset password OTP flow work smoothly in AuthScreen", async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    const email = `otp-flow-${Date.now()}@example.com`;
+    let verified = false;
+    let resetPayload: { email?: string; otp?: string; password?: string } | null =
+      null;
+
+    // Simulate an environment with RevMail emailVerification + passwordReset enabled
+    await page.route("**/v1/session", async (route) => {
+      if (!verified) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            authenticated: false,
+            user: null,
+            activeWorkspace: null,
+            workspaces: [],
+            providers: {
+              emailPassword: true,
+              google: false,
+              emailVerification: true,
+              passwordReset: true,
+            },
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.route("**/api/auth/sign-up/email", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          token: null,
+          user: { id: "u_otp", email, name: "OTP User", emailVerified: false },
+        }),
+      });
+    });
+
+    await page.route("**/api/auth/email-otp/verify-email", async (route) => {
+      const body = route.request().postDataJSON() as { otp?: string };
+      if (body.otp !== "482916") {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "INVALID_OTP",
+            message: "Invalid OTP",
+          }),
+        });
+        return;
+      }
+      verified = true;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: true,
+          token: "tok_verified",
+          user: { id: "u_otp", email, name: "OTP User", emailVerified: true },
+        }),
+      });
+    });
+
+    await page.route(
+      "**/api/auth/email-otp/request-password-reset",
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true }),
+        });
+      },
+    );
+
+    await page.route(
+      "**/api/auth/email-otp/check-verification-otp",
+      async (route) => {
+        const body = route.request().postDataJSON() as { otp?: string };
+        if (body.otp !== "739204") {
+          await route.fulfill({
+            status: 400,
+            contentType: "application/json",
+            body: JSON.stringify({
+              code: "INVALID_OTP",
+              message: "Invalid OTP",
+            }),
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true }),
+        });
+      },
+    );
+
+    await page.route("**/api/auth/email-otp/reset-password", async (route) => {
+      resetPayload = route.request().postDataJSON() as {
+        email?: string;
+        otp?: string;
+        password?: string;
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true }),
+      });
+    });
+
+    // 1. Signup -> Email -> Password -> Check your email (Step 3 of 8)
+    await page.goto("/signup");
+    await page.locator("#auth-email").fill(email);
+    await page.locator('[data-testid="auth-email-next"]').click();
+    await page.locator("#auth-password").fill("secret-password-123");
+    await page.locator("#auth-submit").click();
+
+    await expect(
+      page.getByRole("heading", { name: "Check your email" }),
+    ).toBeVisible();
+    await expect(page.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuemax",
+      "8",
+    );
+    await expect(page.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "3",
+    );
+
+    // Wrong 6-digit OTP auto-submits and displays friendly inline error
+    await page.locator("#auth-otp-0").fill("111111");
+    await expect(page.locator("#auth-error")).toContainText(
+      "That code doesn't match.",
+    );
+
+    // Correct 6-digit OTP auto-submits and verifies
+    await page.locator("#auth-otp-0").fill("482916");
+    await expect(page.locator("#auth-error")).toHaveCount(0);
+
+    // 2. Forgot password flow from /login
+    verified = false;
+    await page.goto("/login");
+    await expect(page.locator("#auth-forgot-password")).toBeVisible();
+    await page.locator("#auth-email").fill(email);
+    await page.locator("#auth-forgot-password").click();
+
+    await expect(
+      page.getByRole("heading", { name: "Reset your password" }),
+    ).toBeVisible();
+    await expect(page.locator("#auth-reset-email")).toHaveValue(email);
+    await page.locator("#auth-forgot-submit").click();
+
+    await expect(
+      page.getByRole("heading", { name: "Enter reset code" }),
+    ).toBeVisible();
+    // New password input must stay hidden until reset code is verified
+    await expect(page.locator("#auth-new-password")).toHaveCount(0);
+
+    // Wrong reset code recoils with error and keeps New password hidden
+    await page.locator("#auth-reset-otp-0").fill("111111");
+    await expect(page.locator("#auth-error")).toContainText(
+      "That code doesn't match.",
+    );
+    await expect(page.locator("#auth-new-password")).toHaveCount(0);
+
+    // Valid reset code verifies, shows Verified badge, and reveals New password input
+    await page.locator("#auth-reset-otp-0").fill("739204");
+    await expect(
+      page.locator('[data-testid="reset-code-verified-badge"]'),
+    ).toBeVisible();
+    await expect(page.locator("#auth-new-password")).toBeVisible();
+    await page.locator("#auth-new-password").fill("brand-new-password-456");
+
+    // Mock sign-in after password reset
+    await page.route("**/api/auth/sign-in/email", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ user: { id: "u_otp", email }, token: "tok" }),
+      });
+    });
+
+    await page.locator("#auth-reset-submit").click();
+    await expect.poll(() => resetPayload).toEqual({
+      email,
+      otp: "739204",
+      password: "brand-new-password-456",
+    });
+
+    expect(pageErrors).toEqual([]);
+  });
 });

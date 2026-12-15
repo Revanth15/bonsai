@@ -13,6 +13,8 @@ interface __BaseEnv_ManagementEnv {
 	VIEWER_JWT_PUBLIC_KEY?: string;
 	GOOGLE_CLIENT_ID?: string;
 	GOOGLE_CLIENT_SECRET?: string;
+	REVMAIL_URL?: string;
+	REVMAIL_API_KEY?: string;
 	STRIPE_SECRET_KEY?: string;
 	STRIPE_SECRET?: string;
 	STRIPE_PUB?: string;
@@ -40,6 +42,8 @@ declare namespace Cloudflare {
 		VIEWER_JWT_PUBLIC_KEY?: string;
 		GOOGLE_CLIENT_ID?: string;
 		GOOGLE_CLIENT_SECRET?: string;
+		REVMAIL_URL?: string;
+		REVMAIL_API_KEY?: string;
 		STRIPE_SECRET_KEY?: string;
 		STRIPE_WEBHOOK_SECRET?: string;
 		STRIPE_PRICE_BLOOM_MONTHLY?: string;
@@ -60,6 +64,8 @@ declare namespace Cloudflare {
 		VIEWER_JWT_PUBLIC_KEY?: string;
 		GOOGLE_CLIENT_ID?: string;
 		GOOGLE_CLIENT_SECRET?: string;
+		REVMAIL_URL?: string;
+		REVMAIL_API_KEY?: string;
 		STRIPE_SECRET_KEY?: string;
 		STRIPE_WEBHOOK_SECRET?: string;
 		STRIPE_PRICE_BLOOM_MONTHLY?: string;

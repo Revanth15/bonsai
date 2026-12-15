@@ -9,6 +9,10 @@ export default defineConfig({
     url: "http://localhost:8787/health",
     reuseExistingServer: false,
     timeout: 60000,
+    env: {
+      REVMAIL_URL: "",
+      REVMAIL_API_KEY: "",
+    },
   },
   timeout: 30000,
 });

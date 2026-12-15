@@ -1,4 +1,11 @@
-import { useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import {
   ArrowLeft,
   Eye,
@@ -9,6 +16,7 @@ import {
 } from "kubai-icons-react/line";
 import {
   BarChart3,
+  Check,
   ChevronDown,
   ChevronRight,
   CornerDownLeft,
@@ -20,7 +28,7 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { Toaster } from "sonner";
+import { toast, Toaster } from "sonner";
 import type {
   AuthIdentifyResponse,
   AuthProvidersInfo,
@@ -34,10 +42,16 @@ import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/hooks/use-theme";
 import {
+  ApiClientError,
+  checkPasswordResetOtp,
   identifyAuthEmail,
+  requestPasswordResetOtp,
+  resetPasswordWithOtp,
+  sendEmailVerificationOtp,
   signInWithEmail,
   signUpWithEmail,
   startGoogleSignIn,
+  verifyEmailOtp,
 } from "@/lib/api";
 
 export interface AuthScreenProps {
@@ -56,8 +70,11 @@ type AuthStep =
   | "login"
   | "signup-email"
   | "signup-password"
+  | "verify-email"
   | "signin-password"
-  | "signin-google";
+  | "signin-google"
+  | "forgot-password"
+  | "reset-password";
 
 const MARKETING_URL = "https://mybonsai.space";
 const LAST_AUTH_METHOD_KEY = "html-daemon:last-auth-method";
@@ -88,6 +105,179 @@ function deriveNameFromEmail(email: string): string {
 
 function isLikelyEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function formatOtpError(err: unknown, fallback: string): string {
+  if (err instanceof ApiClientError) {
+    if (err.code === "INVALID_OTP") {
+      return "That code doesn't match. Check your email and try again.";
+    }
+    if (err.code === "OTP_EXPIRED") {
+      return "That code expired. Request a new code below.";
+    }
+    if (err.code === "TOO_MANY_ATTEMPTS") {
+      return "Too many incorrect attempts. Request a new code below.";
+    }
+    return err.message;
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
+function OtpCodeInput({
+  value,
+  onChange,
+  onComplete,
+  disabled,
+  readOnly = false,
+  verified = false,
+  invalid,
+  wiggling,
+  onAnimationEnd,
+  autoFocus = true,
+  idPrefix = "auth-otp",
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  onComplete?: (code: string) => void;
+  disabled?: boolean;
+  readOnly?: boolean;
+  verified?: boolean;
+  invalid?: boolean;
+  wiggling?: boolean;
+  onAnimationEnd?: () => void;
+  autoFocus?: boolean;
+  idPrefix?: string;
+}) {
+  const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const digits = Array.from({ length: 6 }, (_, i) => value[i] ?? "");
+
+  const focusIndex = (index: number) => {
+    const clamped = Math.max(0, Math.min(5, index));
+    inputRefs.current[clamped]?.focus();
+    inputRefs.current[clamped]?.select();
+  };
+
+  const applyValue = (rawDigits: string, focusNextFrom?: number) => {
+    const cleaned = rawDigits.replace(/\D/g, "").slice(0, 6);
+    onChange(cleaned);
+    if (cleaned.length === 6) {
+      focusIndex(5);
+      onComplete?.(cleaned);
+    } else if (typeof focusNextFrom === "number") {
+      focusIndex(Math.min(5, focusNextFrom));
+    }
+  };
+
+  const handleDigitChange = (index: number, raw: string) => {
+    const onlyDigits = raw.replace(/\D/g, "");
+    if (!onlyDigits) {
+      const next = digits.slice();
+      next[index] = "";
+      onChange(next.join("").slice(0, 6));
+      return;
+    }
+    if (onlyDigits.length > 1) {
+      // Multi-digit input (paste or iOS/macOS AutoFill one-time-code)
+      const next = digits.slice();
+      for (let i = 0; i < onlyDigits.length && index + i < 6; i += 1) {
+        next[index + i] = onlyDigits[i];
+      }
+      applyValue(next.join(""), index + onlyDigits.length);
+      return;
+    }
+    const next = digits.slice();
+    next[index] = onlyDigits;
+    const joined = next.join("");
+    onChange(joined);
+    if (joined.length === 6 && next.every(Boolean)) {
+      onComplete?.(joined);
+    } else if (index < 5) {
+      focusIndex(index + 1);
+    }
+  };
+
+  const handleKeyDown = (index: number, event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Backspace") {
+      if (digits[index]) {
+        event.preventDefault();
+        const next = digits.slice();
+        next[index] = "";
+        onChange(next.join(""));
+      } else if (index > 0) {
+        event.preventDefault();
+        const next = digits.slice();
+        next[index - 1] = "";
+        onChange(next.join(""));
+        focusIndex(index - 1);
+      }
+    } else if (event.key === "ArrowLeft" && index > 0) {
+      event.preventDefault();
+      focusIndex(index - 1);
+    } else if (event.key === "ArrowRight" && index < 5) {
+      event.preventDefault();
+      focusIndex(index + 1);
+    }
+  };
+
+  const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = event.clipboardData.getData("text").replace(/\D/g, "");
+    if (!pasted) return;
+    event.preventDefault();
+    applyValue(pasted, pasted.length);
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label="6-digit verification code"
+      onAnimationEnd={onAnimationEnd}
+      className={`grid grid-cols-6 gap-2 ${invalid && wiggling ? "dia-field-wiggle" : ""}`}
+    >
+      {digits.map((digit, index) => (
+        <div
+          key={index}
+          data-invalid={invalid || undefined}
+          data-verified={verified || undefined}
+          className="dia-input-shell flex h-12 items-center justify-center rounded-xl"
+        >
+          <input
+            ref={(el) => {
+              inputRefs.current[index] = el;
+            }}
+            id={`${idPrefix}-${index}`}
+            data-testid={`${idPrefix}-${index}`}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoFocus={autoFocus && index === 0}
+            autoComplete={index === 0 ? "one-time-code" : "off"}
+            aria-label={`Digit ${index + 1} of 6`}
+            aria-invalid={invalid}
+            maxLength={6}
+            value={digit}
+            readOnly={readOnly}
+            disabled={disabled}
+            onChange={(e) => {
+              if (readOnly) return;
+              handleDigitChange(index, e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (readOnly) return;
+              handleKeyDown(index, e);
+            }}
+            onPaste={(e) => {
+              if (readOnly) return;
+              handlePaste(e);
+            }}
+            onFocus={(e) => {
+              if (!readOnly) e.currentTarget.select();
+            }}
+            className={`h-full w-full border-0 bg-transparent text-center font-mono text-[20px] font-semibold outline-none ${verified ? "text-primary-text" : "text-foreground"}`}
+          />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function GoogleIcon() {
@@ -426,9 +616,16 @@ export function AuthScreen({
   );
   const [stepDir, setStepDir] = useState<"forward" | "back">("forward");
   const [cameFromEmailSignup, setCameFromEmailSignup] = useState(false);
+  const [verifyOrigin, setVerifyOrigin] = useState<"signup" | "signin">("signup");
+  const [forgotOrigin, setForgotOrigin] = useState<"login" | "signin-password">("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [resetCodeVerified, setResetCodeVerified] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [identified, setIdentified] = useState<AuthIdentifyResponse | null>(
     null,
@@ -437,14 +634,26 @@ export function AuthScreen({
   const [googlePending, setGooglePending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorField, setErrorField] = useState<
-    "email" | "password" | "both" | null
+    "email" | "password" | "otp" | "both" | null
   >(null);
   const [wiggling, setWiggling] = useState(false);
   const [lastMethod] = useState<"google" | "email" | null>(readLastAuthMethod);
+  const resetPasswordInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
 
   const isOnboarding = Boolean(authenticatedSession?.authenticated);
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+  const emailVerificationActive = Boolean(providers.emailVerification);
+  const passwordResetActive = Boolean(providers.passwordReset);
+  const totalSignupSteps = emailVerificationActive ? 8 : 7;
 
   const clearError = () => {
     setError(null);
@@ -454,13 +663,15 @@ export function AuthScreen({
 
   const triggerError = (
     message: string,
-    field: "email" | "password" | "both" | null,
+    field: "email" | "password" | "otp" | "both" | null,
   ) => {
     setError(message);
     setErrorField(field);
     if (field) {
       setWiggling(false);
-      requestAnimationFrame(() => setWiggling(true));
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => setWiggling(true));
+      });
     }
   };
 
@@ -468,6 +679,7 @@ export function AuthScreen({
     Boolean(error) && (errorField === "email" || errorField === "both");
   const passwordInvalid =
     Boolean(error) && (errorField === "password" || errorField === "both");
+  const otpInvalid = Boolean(error) && errorField === "otp";
 
   const goToStep = (next: AuthStep, dir: "forward" | "back") => {
     setStepDir(dir);
@@ -582,12 +794,19 @@ export function AuthScreen({
     setSubmitting(true);
     try {
       if (isCreatingAccount) {
-        await signUpWithEmail({
+        const signupRes = await signUpWithEmail({
           name: resolvedName,
           email: trimmedEmail,
           password,
         });
         setCameFromEmailSignup(true);
+        if (!signupRes.token && signupRes.user?.emailVerified === false) {
+          setVerifyOrigin("signup");
+          setOtp("");
+          setResendCooldown(30);
+          goToStep("verify-email", "forward");
+          return;
+        }
       } else {
         await signInWithEmail({
           email: trimmedEmail,
@@ -597,6 +816,18 @@ export function AuthScreen({
       saveLastAuthMethod("email");
       await onAuthenticated({ createdAccount: isCreatingAccount });
     } catch (err) {
+      if (
+        !isCreatingAccount &&
+        err instanceof ApiClientError &&
+        err.code === "EMAIL_NOT_VERIFIED"
+      ) {
+        setVerifyOrigin("signin");
+        setOtp("");
+        setResendCooldown(30);
+        goToStep("verify-email", "forward");
+        toast.success(`Verification code sent to ${trimmedEmail}`);
+        return;
+      }
       triggerError(
         err instanceof Error ? err.message : "Authentication failed. Try again.",
         step === "login" ? "both" : "password",
@@ -606,12 +837,198 @@ export function AuthScreen({
     }
   };
 
+  const submitEmailVerification = async (codeToVerify: string) => {
+    const trimmedEmail = email.trim();
+    const cleaned = codeToVerify.replace(/\D/g, "");
+    if (cleaned.length !== 6) {
+      triggerError("Enter the 6-digit code from your email.", "otp");
+      return;
+    }
+    if (submitting) return;
+    clearError();
+    setSubmitting(true);
+    try {
+      await verifyEmailOtp({ email: trimmedEmail, otp: cleaned });
+      saveLastAuthMethod("email");
+      await onAuthenticated({ createdAccount: verifyOrigin === "signup" });
+    } catch (err) {
+      triggerError(
+        formatOtpError(err, "Unable to verify that code. Try again."),
+        "otp",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyEmailSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    await submitEmailVerification(otp);
+  };
+
+  const handleResendVerificationCode = async () => {
+    if (resending || resendCooldown > 0) return;
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) return;
+    clearError();
+    setResending(true);
+    try {
+      await sendEmailVerificationOtp(trimmedEmail);
+      setOtp("");
+      setResendCooldown(30);
+      toast.success("New verification code sent.");
+    } catch (err) {
+      triggerError(
+        err instanceof Error ? err.message : "Could not resend code. Try again.",
+        null,
+      );
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const openForgotPassword = (origin: "login" | "signin-password") => {
+    setForgotOrigin(origin);
+    setOtp("");
+    setNewPassword("");
+    setResetCodeVerified(false);
+    goToStep("forgot-password", "forward");
+  };
+
+  const handleForgotPasswordSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !isLikelyEmail(trimmedEmail)) {
+      triggerError("Enter a valid email address.", "email");
+      return;
+    }
+    clearError();
+    setSubmitting(true);
+    try {
+      await requestPasswordResetOtp(trimmedEmail);
+      setOtp("");
+      setNewPassword("");
+      setResetCodeVerified(false);
+      setResendCooldown(30);
+      goToStep("reset-password", "forward");
+    } catch (err) {
+      triggerError(
+        err instanceof Error
+          ? err.message
+          : "Could not send reset code. Try again.",
+        "email",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendResetCode = async () => {
+    if (resending || resendCooldown > 0) return;
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) return;
+    clearError();
+    setResending(true);
+    try {
+      await requestPasswordResetOtp(trimmedEmail);
+      setOtp("");
+      setNewPassword("");
+      setResetCodeVerified(false);
+      setResendCooldown(30);
+      toast.success("New reset code sent.");
+    } catch (err) {
+      triggerError(
+        err instanceof Error ? err.message : "Could not resend code. Try again.",
+        null,
+      );
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const verifyResetCode = async (codeToCheck: string) => {
+    const trimmedEmail = email.trim();
+    const cleanedOtp = codeToCheck.replace(/\D/g, "");
+    if (cleanedOtp.length !== 6) {
+      triggerError("Enter the 6-digit code from your email.", "otp");
+      return;
+    }
+    if (submitting || resetCodeVerified) return;
+    clearError();
+    setSubmitting(true);
+    try {
+      await checkPasswordResetOtp({ email: trimmedEmail, otp: cleanedOtp });
+      setResetCodeVerified(true);
+      requestAnimationFrame(() => {
+        resetPasswordInputRef.current?.focus();
+      });
+    } catch (err) {
+      setResetCodeVerified(false);
+      triggerError(
+        formatOtpError(err, "That code doesn't match. Check your email and try again."),
+        "otp",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResetPasswordSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!resetCodeVerified) {
+      await verifyResetCode(otp);
+      return;
+    }
+    const trimmedEmail = email.trim();
+    const cleanedOtp = otp.replace(/\D/g, "");
+    if (cleanedOtp.length !== 6) {
+      setResetCodeVerified(false);
+      triggerError("Enter the 6-digit code from your email.", "otp");
+      return;
+    }
+    if (newPassword.length < 8) {
+      triggerError("Password must be at least 8 characters.", "password");
+      return;
+    }
+    clearError();
+    setSubmitting(true);
+    try {
+      await resetPasswordWithOtp({
+        email: trimmedEmail,
+        otp: cleanedOtp,
+        password: newPassword,
+      });
+      setPassword(newPassword);
+      await signInWithEmail({ email: trimmedEmail, password: newPassword });
+      saveLastAuthMethod("email");
+      toast.success("Password updated.");
+      await onAuthenticated({ createdAccount: false });
+    } catch (err) {
+      const isOtpErr =
+        err instanceof ApiClientError &&
+        (err.code === "INVALID_OTP" ||
+          err.code === "OTP_EXPIRED" ||
+          err.code === "TOO_MANY_ATTEMPTS");
+      if (isOtpErr) {
+        setResetCodeVerified(false);
+      }
+      triggerError(
+        formatOtpError(err, "Could not reset password. Try again."),
+        isOtpErr ? "otp" : "password",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const progressPercent =
     step === "signup-email"
-      ? (1 / 7) * 100
+      ? (1 / totalSignupSteps) * 100
       : step === "signup-password"
-        ? (2 / 7) * 100
-        : 0;
+        ? (2 / totalSignupSteps) * 100
+        : step === "verify-email" && verifyOrigin === "signup"
+          ? (3 / totalSignupSteps) * 100
+          : 0;
 
   return (
     <div className="dia-viewport relative flex min-h-dvh w-full flex-col items-center justify-center overflow-x-hidden px-3 py-14 text-foreground sm:px-6 sm:py-12">
@@ -667,8 +1084,10 @@ export function AuthScreen({
             embedded
             userId={authenticatedSession.user?.id}
             userName={authenticatedSession.user?.name}
-            progressOffset={cameFromEmailSignup ? 2 : 0}
-            totalProgressSteps={cameFromEmailSignup ? 7 : 5}
+            progressOffset={
+              cameFromEmailSignup ? (emailVerificationActive ? 3 : 2) : 0
+            }
+            totalProgressSteps={cameFromEmailSignup ? totalSignupSteps : 5}
             onClose={() => {
               void onOnboardingComplete?.({ skipped: true });
             }}
@@ -692,7 +1111,7 @@ export function AuthScreen({
                       role="progressbar"
                       aria-label="Sign up progress"
                       aria-valuemin={1}
-                      aria-valuemax={7}
+                      aria-valuemax={totalSignupSteps}
                       aria-valuenow={1}
                       className="dia-progress-track max-w-[180px] flex-1"
                     >
@@ -873,7 +1292,7 @@ export function AuthScreen({
                       role="progressbar"
                       aria-label="Sign up progress"
                       aria-valuemin={1}
-                      aria-valuemax={7}
+                      aria-valuemax={totalSignupSteps}
                       aria-valuenow={2}
                       className="dia-progress-track max-w-[180px] flex-1"
                     >
@@ -1037,6 +1456,155 @@ export function AuthScreen({
                 </form>
               ) : null}
 
+              {/* STEP: Verify Email via 6-digit OTP (Signup Step 3 or Unverified Sign-in) */}
+              {step === "verify-email" ? (
+                <form
+                  key="step-verify-email"
+                  data-dir={stepDir}
+                  onSubmit={(event) => void handleVerifyEmailSubmit(event)}
+                  noValidate
+                  className="dia-step-stage flex min-h-0 flex-1 flex-col"
+                >
+                  <div className="mb-7 flex items-center justify-between gap-3">
+                    {verifyOrigin === "signup" ? (
+                      <div
+                        role="progressbar"
+                        aria-label="Sign up progress"
+                        aria-valuemin={1}
+                        aria-valuemax={totalSignupSteps}
+                        aria-valuenow={3}
+                        className="dia-progress-track max-w-[180px] flex-1"
+                      >
+                        <div
+                          className="dia-progress-fill"
+                          style={{ width: `${progressPercent}%` }}
+                        />
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
+                          <BonsaiMark className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="text-[15px] font-semibold tracking-[-0.02em]">
+                          Bonsai
+                        </span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        goToStep(
+                          verifyOrigin === "signup" ? "signup-email" : "login",
+                          "back",
+                        );
+                        setOtp("");
+                      }}
+                      disabled={submitting}
+                      className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent px-1 py-1 text-[12.5px] font-medium text-secondary transition-colors hover:text-foreground"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Back</span>
+                    </button>
+                  </div>
+
+                  <div className="flex-1 space-y-5">
+                    <div className="dia-stagger-1">
+                      <span className="mb-3 inline-flex max-w-full items-center rounded-full border border-border-strong bg-surface-elevated/80 px-3 py-1 text-[12px] text-secondary">
+                        <span className="truncate">{email.trim()}</span>
+                      </span>
+                      <h1 className="font-editorial m-0 text-[32px] leading-[1.12] font-semibold text-foreground sm:text-[35px]">
+                        Check your email
+                      </h1>
+                      <p className="mt-2 mb-0 text-[13.5px] leading-[1.55] text-secondary">
+                        We sent a 6-digit verification code to{" "}
+                        <span className="font-medium text-foreground">
+                          {email.trim()}
+                        </span>
+                        . Enter it below to continue.
+                      </p>
+                    </div>
+
+                    <div className="dia-stagger-2 space-y-2">
+                      <label
+                        htmlFor="auth-otp-0"
+                        className="block text-[13px] font-medium text-secondary"
+                      >
+                        Verification code
+                      </label>
+                      <OtpCodeInput
+                        value={otp}
+                        onChange={(next) => {
+                          setOtp(next);
+                          if (otpInvalid) clearError();
+                        }}
+                        onComplete={(code) => {
+                          void submitEmailVerification(code);
+                        }}
+                        disabled={submitting}
+                        invalid={otpInvalid}
+                        wiggling={wiggling}
+                        onAnimationEnd={() => setWiggling(false)}
+                        idPrefix="auth-otp"
+                      />
+
+                      {error ? (
+                        <p
+                          id="auth-error"
+                          role="alert"
+                          className="m-0 pt-0.5 pl-0.5 text-[12.5px] leading-[1.45] font-medium text-destructive"
+                        >
+                          {error}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="dia-stagger-3 mt-6 space-y-3">
+                    <button
+                      id="auth-verify-submit"
+                      type="submit"
+                      disabled={submitting || otp.length < 6}
+                      className="dia-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[14px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {submitting ? (
+                        <>
+                          <LoaderCircle
+                            className="h-4 w-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                          <span>Verifying…</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Verify &amp; continue</span>
+                          <CornerDownLeft
+                            className="h-3.5 w-3.5 opacity-70"
+                            aria-hidden="true"
+                          />
+                        </>
+                      )}
+                    </button>
+
+                    <div className="pt-1 text-center text-[12.5px] text-secondary">
+                      Didn&apos;t get a code?{" "}
+                      <button
+                        id="auth-resend-otp"
+                        type="button"
+                        disabled={resending || resendCooldown > 0}
+                        onClick={() => void handleResendVerificationCode()}
+                        className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-foreground underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {resending
+                          ? "Sending…"
+                          : resendCooldown > 0
+                            ? `Resend in ${resendCooldown}s`
+                            : "Resend code"}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              ) : null}
+
               {/* STEP: Smart-routed existing password account */}
               {step === "signin-password" ? (
                 <form
@@ -1095,12 +1663,25 @@ export function AuthScreen({
                     </div>
 
                     <div className="dia-stagger-2 space-y-1.5">
-                      <label
-                        htmlFor="auth-password"
-                        className="block text-[13px] font-medium text-secondary"
-                      >
-                        Password
-                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="auth-password"
+                          className="block text-[13px] font-medium text-secondary"
+                        >
+                          Password
+                        </label>
+                        {passwordResetActive ? (
+                          <button
+                            id="auth-forgot-password"
+                            type="button"
+                            onClick={() => openForgotPassword("signin-password")}
+                            disabled={submitting}
+                            className="cursor-pointer border-0 bg-transparent p-0 text-[12px] font-medium text-secondary transition-colors hover:text-foreground"
+                          >
+                            Forgot password?
+                          </button>
+                        ) : null}
+                      </div>
                       <div
                         data-invalid={passwordInvalid || undefined}
                         onAnimationEnd={() => setWiggling(false)}
@@ -1343,12 +1924,25 @@ export function AuthScreen({
                       </div>
 
                       <div className="space-y-1.5">
-                        <label
-                          htmlFor="auth-password"
-                          className="block text-[13px] font-medium text-secondary"
-                        >
-                          Password
-                        </label>
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="auth-password"
+                            className="block text-[13px] font-medium text-secondary"
+                          >
+                            Password
+                          </label>
+                          {passwordResetActive ? (
+                            <button
+                              id="auth-forgot-password"
+                              type="button"
+                              onClick={() => openForgotPassword("login")}
+                              disabled={submitting || googlePending}
+                              className="cursor-pointer border-0 bg-transparent p-0 text-[12px] font-medium text-secondary transition-colors hover:text-foreground"
+                            >
+                              Forgot password?
+                            </button>
+                          ) : null}
+                        </div>
                         <div
                           data-invalid={passwordInvalid || undefined}
                           onAnimationEnd={() => setWiggling(false)}
@@ -1477,6 +2071,341 @@ export function AuthScreen({
                         Create an account
                       </button>
                     </div>
+                  </div>
+                </form>
+              ) : null}
+
+              {/* STEP: Forgot Password — Request 6-digit reset OTP */}
+              {step === "forgot-password" ? (
+                <form
+                  key="step-forgot-password"
+                  data-dir={stepDir}
+                  onSubmit={(event) => void handleForgotPasswordSubmit(event)}
+                  noValidate
+                  className="dia-step-stage flex min-h-0 flex-1 flex-col"
+                >
+                  <div className="mb-7 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
+                        <BonsaiMark className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="text-[15px] font-semibold tracking-[-0.02em]">
+                        Bonsai
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => goToStep(forgotOrigin, "back")}
+                      disabled={submitting}
+                      className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent px-1 py-1 text-[12.5px] font-medium text-secondary transition-colors hover:text-foreground"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Back</span>
+                    </button>
+                  </div>
+
+                  <div className="flex-1 space-y-5">
+                    <div className="dia-stagger-1">
+                      <h1 className="font-editorial m-0 text-[32px] leading-[1.12] font-semibold text-foreground sm:text-[35px]">
+                        Reset your password
+                      </h1>
+                      <p className="mt-2 mb-0 text-[13.5px] leading-[1.55] text-secondary">
+                        Enter your account email and we&apos;ll send you a
+                        6-digit code to choose a new password.
+                      </p>
+                    </div>
+
+                    <div className="dia-stagger-2 space-y-1.5">
+                      <label
+                        htmlFor="auth-reset-email"
+                        className="block text-[13px] font-medium text-secondary"
+                      >
+                        Email
+                      </label>
+                      <div
+                        data-invalid={emailInvalid || undefined}
+                        onAnimationEnd={() => setWiggling(false)}
+                        className={`dia-input-shell flex h-12 items-center rounded-xl px-3.5 ${emailInvalid && wiggling ? "dia-field-wiggle" : ""}`}
+                      >
+                        <input
+                          id="auth-reset-email"
+                          name="email"
+                          type="email"
+                          autoFocus
+                          autoComplete="username"
+                          aria-invalid={emailInvalid}
+                          placeholder="you@email.com"
+                          value={email}
+                          onChange={(e) => {
+                            setEmail(e.target.value);
+                            if (emailInvalid) clearError();
+                          }}
+                          disabled={submitting}
+                          className="w-full min-w-0 border-0 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
+                          required
+                        />
+                      </div>
+
+                      {error ? (
+                        <p
+                          id="auth-error"
+                          role="alert"
+                          className="m-0 pt-0.5 pl-0.5 text-[12.5px] leading-[1.45] font-medium text-destructive"
+                        >
+                          {error}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="dia-stagger-3 mt-6 space-y-3">
+                    <button
+                      id="auth-forgot-submit"
+                      type="submit"
+                      disabled={submitting}
+                      className="dia-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[14px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {submitting ? (
+                        <>
+                          <LoaderCircle
+                            className="h-4 w-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                          <span>Sending code…</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Send reset code</span>
+                          <CornerDownLeft
+                            className="h-3.5 w-3.5 opacity-70"
+                            aria-hidden="true"
+                          />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+
+              {/* STEP: Reset Password — Verify 6-digit OTP first, then reveal New Password */}
+              {step === "reset-password" ? (
+                <form
+                  key="step-reset-password"
+                  data-dir={stepDir}
+                  onSubmit={(event) => void handleResetPasswordSubmit(event)}
+                  noValidate
+                  className="dia-step-stage flex min-h-0 flex-1 flex-col"
+                >
+                  <input
+                    type="email"
+                    name="email"
+                    value={email}
+                    readOnly
+                    autoComplete="username"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    className="sr-only"
+                  />
+
+                  <div className="mb-6 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
+                        <BonsaiMark className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="text-[15px] font-semibold tracking-[-0.02em]">
+                        Bonsai
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        goToStep("forgot-password", "back");
+                        setOtp("");
+                        setNewPassword("");
+                        setResetCodeVerified(false);
+                      }}
+                      disabled={submitting}
+                      className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent px-1 py-1 text-[12.5px] font-medium text-secondary transition-colors hover:text-foreground"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Back</span>
+                    </button>
+                  </div>
+
+                  <div className="flex-1 space-y-4">
+                    <div className="dia-stagger-1">
+                      <span className="mb-2.5 inline-flex max-w-full items-center rounded-full border border-border-strong bg-surface-elevated/80 px-3 py-1 text-[12px] text-secondary">
+                        <span className="truncate">{email.trim()}</span>
+                      </span>
+                      <h1 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-foreground sm:text-[33px]">
+                        {resetCodeVerified
+                          ? "Choose a new password"
+                          : "Enter reset code"}
+                      </h1>
+                      <p className="mt-1.5 mb-0 text-[13px] leading-[1.5] text-secondary">
+                        {resetCodeVerified
+                          ? "Code verified. Enter a new password for your account."
+                          : "We sent a 6-digit reset code to your inbox. Verify it to set a new password."}
+                      </p>
+                    </div>
+
+                    <div className="dia-stagger-2 space-y-3.5">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="auth-reset-otp-0"
+                            className="block text-[13px] font-medium text-secondary"
+                          >
+                            Reset code
+                          </label>
+                          {resetCodeVerified ? (
+                            <span
+                              data-testid="reset-code-verified-badge"
+                              className="inline-flex items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] leading-none font-medium text-primary-text"
+                            >
+                              <Check className="h-3 w-3" aria-hidden="true" />
+                              Verified
+                            </span>
+                          ) : null}
+                        </div>
+                        <OtpCodeInput
+                          value={otp}
+                          onChange={(next) => {
+                            setOtp(next);
+                            if (otpInvalid) clearError();
+                          }}
+                          onComplete={(code) => {
+                            void verifyResetCode(code);
+                          }}
+                          disabled={submitting}
+                          readOnly={resetCodeVerified}
+                          verified={resetCodeVerified}
+                          invalid={otpInvalid}
+                          wiggling={wiggling}
+                          onAnimationEnd={() => setWiggling(false)}
+                          idPrefix="auth-reset-otp"
+                        />
+                      </div>
+
+                      {resetCodeVerified ? (
+                        <div className="dia-reveal-down space-y-1.5">
+                          <label
+                            htmlFor="auth-new-password"
+                            className="block text-[13px] font-medium text-secondary"
+                          >
+                            New password
+                          </label>
+                          <div
+                            data-invalid={passwordInvalid || undefined}
+                            onAnimationEnd={() => setWiggling(false)}
+                            className={`dia-input-shell flex h-11 items-center gap-2 rounded-xl pr-2 pl-3.5 ${passwordInvalid && wiggling ? "dia-field-wiggle" : ""}`}
+                          >
+                            <input
+                              ref={resetPasswordInputRef}
+                              id="auth-new-password"
+                              name="new-password"
+                              type={showPassword ? "text" : "password"}
+                              autoFocus
+                              autoComplete="new-password"
+                              aria-invalid={passwordInvalid}
+                              placeholder="At least 8 characters"
+                              value={newPassword}
+                              onChange={(e) => {
+                                setNewPassword(e.target.value);
+                                if (passwordInvalid) clearError();
+                              }}
+                              disabled={submitting}
+                              className="w-full min-w-0 border-0 bg-transparent text-[14.5px] text-foreground outline-none placeholder:text-muted-foreground"
+                              required
+                            />
+                            <button
+                              type="button"
+                              aria-label={
+                                showPassword ? "Hide password" : "Show password"
+                              }
+                              onClick={() => setShowPassword((prev) => !prev)}
+                              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted-foreground transition-colors hover:text-foreground"
+                            >
+                              {showPassword ? (
+                                <EyeOff
+                                  className="h-4 w-4"
+                                  trigger="parent"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Eye
+                                  className="h-4 w-4"
+                                  trigger="parent"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {error ? (
+                        <p
+                          id="auth-error"
+                          role="alert"
+                          className="m-0 pt-0.5 pl-0.5 text-[12.5px] leading-[1.45] font-medium text-destructive"
+                        >
+                          {error}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="dia-stagger-3 mt-5 space-y-2.5">
+                    <button
+                      id="auth-reset-submit"
+                      type="submit"
+                      disabled={submitting || otp.length < 6}
+                      className="dia-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[14px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {submitting ? (
+                        <>
+                          <LoaderCircle
+                            className="h-4 w-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {resetCodeVerified
+                              ? "Updating password…"
+                              : "Verifying code…"}
+                          </span>
+                        </>
+                      ) : resetCodeVerified ? (
+                        <span>Reset password</span>
+                      ) : (
+                        <>
+                          <span>Verify code</span>
+                          <CornerDownLeft
+                            className="h-3.5 w-3.5 opacity-70"
+                            aria-hidden="true"
+                          />
+                        </>
+                      )}
+                    </button>
+
+                    {!resetCodeVerified ? (
+                      <div className="pt-0.5 text-center text-[12.5px] text-secondary">
+                        Didn&apos;t get a code?{" "}
+                        <button
+                          id="auth-resend-reset-otp"
+                          type="button"
+                          disabled={resending || resendCooldown > 0}
+                          onClick={() => void handleResendResetCode()}
+                          className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-foreground underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {resending
+                            ? "Sending…"
+                            : resendCooldown > 0
+                              ? `Resend in ${resendCooldown}s`
+                              : "Resend code"}
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 </form>
               ) : null}

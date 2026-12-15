@@ -1,4 +1,5 @@
 export * from "./authz";
+export * from "./email";
 export * from "./entitlements";
 export * from "./context";
 export * from "./validation";
