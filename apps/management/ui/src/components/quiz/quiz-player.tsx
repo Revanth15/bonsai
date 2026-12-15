@@ -14,6 +14,7 @@ import {
   ArrowUp,
   BookOpen as BookOpenLine,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -86,6 +87,12 @@ function hasSolution(q: AnyQuestion): q is Tier1Question {
   return "solution" in q && q.solution !== undefined;
 }
 
+function formatPointsValue(value: number): string {
+  return Number.isInteger(value)
+    ? String(value)
+    : String(Number(value.toFixed(2)));
+}
+
 function formatDuration(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   const hrs = Math.floor(s / 3600);
@@ -95,6 +102,26 @@ function formatDuration(sec: number): string {
     return `${hrs}:${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
   }
   return `${mins}:${String(rem).padStart(2, "0")}`;
+}
+
+function AnimatedDuration({ seconds }: { seconds: number }) {
+  const formatted = formatDuration(seconds);
+  return (
+    <span className="inline-flex items-baseline tabular-nums">
+      {formatted.split("").map((char, idx) =>
+        char === ":" ? (
+          <span key={`sep-${idx}`}>{char}</span>
+        ) : (
+          <span
+            key={`${idx}-${char}`}
+            className="quiz-flagged-tick inline-block"
+          >
+            {char}
+          </span>
+        ),
+      )}
+    </span>
+  );
 }
 
 function formatAttemptDuration(sec: number): string {
@@ -678,82 +705,94 @@ function QuestionCard({
       ) : null}
 
       {q.type === "fill_blank" ? (
-        <div className="rounded-lg border border-border bg-background p-3.5 text-[14px] leading-[2.1] text-foreground">
-          {q.template.split(/(\{\{[A-Za-z0-9_-]+\}\})/g).map((part, idx) => {
-            const match = /^\{\{([A-Za-z0-9_-]+)\}\}$/.exec(part);
-            if (!match) {
-              return (
-                <Fragment key={idx}>
-                  <RichMarkdown text={part} inline />
-                </Fragment>
-              );
-            }
-            const blankId = match[1];
-            const blank = q.blanks.find((b) => b.id === blankId);
-            const map =
-              answer && typeof answer === "object" && !Array.isArray(answer)
-                ? (answer as Record<string, string>)
-                : {};
-            const val = map[blankId] ?? "";
-            const choices = blank?.options ?? blank?.wordBank;
+        <div className="space-y-2 rounded-lg border border-border bg-background p-3.5 text-[14px] text-foreground">
+          {q.template
+            .split(/\r?\n+/)
+            .filter((line) => line.length > 0)
+            .map((line, lineIdx) => (
+              <div key={lineIdx} className="leading-[2.1]">
+                {line.split(/(\{\{[A-Za-z0-9_-]+\}\})/g).map((part, idx) => {
+                  const match = /^\{\{([A-Za-z0-9_-]+)\}\}$/.exec(part);
+                  if (!match) {
+                    return (
+                      <Fragment key={idx}>
+                        <RichMarkdown text={part} inline />
+                      </Fragment>
+                    );
+                  }
+                  const blankId = match[1];
+                  const blank = q.blanks.find((b) => b.id === blankId);
+                  const map =
+                    answer &&
+                    typeof answer === "object" &&
+                    !Array.isArray(answer)
+                      ? (answer as Record<string, string>)
+                      : {};
+                  const val = map[blankId] ?? "";
+                  const choices = blank?.options ?? blank?.wordBank;
 
-            if (blank?.mode === "select" && choices?.length) {
-              return (
-                <Fragment key={idx}>
-                  <select
-                    data-testid={`q-${q.id}-blank-${blankId}`}
-                    aria-label={`Blank ${blankId}`}
-                    disabled={submitted}
-                    value={val}
-                    onChange={(e) =>
-                      onChangeAnswer(q.id, {
-                        ...map,
-                        [blankId]: e.target.value,
-                      })
-                    }
-                    className="mx-1 inline-block rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[13px] text-foreground focus:border-primary focus:outline-none print:hidden"
-                  >
-                    <option value="">Select…</option>
-                    {choices.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="mx-1 hidden print:inline">
-                    {val ? (
-                      <span className="rounded border border-border-strong px-2 py-0.5 font-medium">
-                        {val}
-                      </span>
-                    ) : (
-                      <>
-                        <span className="inline-block w-24 border-b border-border-strong align-baseline" />{" "}
-                        <span className="text-[11.5px] text-muted-foreground">
-                          ({choices.join(" / ")})
+                  if (blank?.mode === "select" && choices?.length) {
+                    return (
+                      <Fragment key={idx}>
+                        <select
+                          data-testid={`q-${q.id}-blank-${blankId}`}
+                          aria-label={`Blank ${blankId}`}
+                          disabled={submitted}
+                          value={val}
+                          onChange={(e) =>
+                            onChangeAnswer(q.id, {
+                              ...map,
+                              [blankId]: e.target.value,
+                            })
+                          }
+                          className="mx-1 inline-block rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[13px] text-foreground focus:border-primary focus:outline-none print:hidden"
+                        >
+                          <option value="">Select…</option>
+                          {choices.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="mx-1 hidden print:inline">
+                          {val ? (
+                            <span className="rounded border border-border-strong px-2 py-0.5 font-medium">
+                              {val}
+                            </span>
+                          ) : (
+                            <>
+                              <span className="inline-block w-24 border-b border-border-strong align-baseline" />{" "}
+                              <span className="text-[11.5px] text-muted-foreground">
+                                ({choices.join(" / ")})
+                              </span>
+                            </>
+                          )}
                         </span>
-                      </>
-                    )}
-                  </span>
-                </Fragment>
-              );
-            }
+                      </Fragment>
+                    );
+                  }
 
-            return (
-              <input
-                key={idx}
-                type="text"
-                data-testid={`q-${q.id}-blank-${blankId}`}
-                aria-label={`Blank ${blankId}`}
-                disabled={submitted}
-                placeholder={blank?.placeholder ?? blankId}
-                value={val}
-                onChange={(e) =>
-                  onChangeAnswer(q.id, { ...map, [blankId]: e.target.value })
-                }
-                className="mx-1 inline-block w-36 rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[13px] text-foreground focus:border-primary focus:outline-none"
-              />
-            );
-          })}
+                  return (
+                    <input
+                      key={idx}
+                      type="text"
+                      data-testid={`q-${q.id}-blank-${blankId}`}
+                      aria-label={`Blank ${blankId}`}
+                      disabled={submitted}
+                      placeholder={blank?.placeholder ?? blankId}
+                      value={val}
+                      onChange={(e) =>
+                        onChangeAnswer(q.id, {
+                          ...map,
+                          [blankId]: e.target.value,
+                        })
+                      }
+                      className="mx-1 inline-block w-44 rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[13px] text-foreground focus:border-primary focus:outline-none"
+                    />
+                  );
+                })}
+              </div>
+            ))}
         </div>
       ) : null}
 
@@ -1393,6 +1432,7 @@ interface QuizPlayerProps {
   onSaveGuestAttempt?: (attempt: QuizAttemptDetail) => void;
   onAttemptCompleted?: () => void;
   onOpenUpgrade?: () => void;
+  viewMode?: QuizViewMode;
 }
 
 function readStoredPublicAttempt(documentId: string): QuizAttemptDetail | null {
@@ -1431,7 +1471,7 @@ function writeStoredPublicAttempt(
   }
 }
 
-type QuizViewMode = "single" | "all";
+export type QuizViewMode = "single" | "all";
 
 const QUIZ_VIEW_MODE_STORAGE_KEY = "hd-quiz-view-mode";
 
@@ -1443,14 +1483,6 @@ function readStoredViewMode(): QuizViewMode {
     // ignore storage errors
   }
   return "single";
-}
-
-function writeStoredViewMode(mode: QuizViewMode) {
-  try {
-    window.localStorage.setItem(QUIZ_VIEW_MODE_STORAGE_KEY, mode);
-  } catch {
-    // ignore storage errors
-  }
 }
 
 function readStoredFlags(attemptId: string | null): Set<string> {
@@ -1480,6 +1512,7 @@ export function QuizPlayer({
   onSaveGuestAttempt,
   onAttemptCompleted,
   onOpenUpgrade,
+  viewMode: controlledViewMode,
 }: QuizPlayerProps) {
   const isPublic = Boolean(publicQuiz);
   const canUseExamMode = isPublic || (entitlements?.canUseExamMode ?? true);
@@ -1558,14 +1591,22 @@ export function QuizPlayer({
   const [flaggedIds, setFlaggedIds] = useState<Set<string>>(() =>
     readStoredFlags(activeAttemptId),
   );
-  const [viewMode, setViewMode] = useState<QuizViewMode>(() =>
+  const lastFlaggedCountRef = useRef(0);
+  if (flaggedIds.size > 0) {
+    lastFlaggedCountRef.current = flaggedIds.size;
+  }
+  const displayFlaggedCount =
+    flaggedIds.size > 0 ? flaggedIds.size : lastFlaggedCountRef.current;
+  const [internalViewMode] = useState<QuizViewMode>(() =>
     readStoredViewMode(),
   );
+  const viewMode = controlledViewMode ?? internalViewMode;
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
   const [mobileMapOpen, setMobileMapOpen] = useState(false);
   const [confirmBlankOpen, setConfirmBlankOpen] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [showTopicReview, setShowTopicReview] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const scrollSpyLockedRef = useRef(false);
   const scrollSpyUnlockTimerRef = useRef<
@@ -1606,6 +1647,7 @@ export function QuizPlayer({
     setMobileMapOpen(false);
     setElapsedSec(0);
     setCopiedPrompt(false);
+    setShowTopicReview(false);
   }, [doc.id, activeAttemptId, isPublic]);
 
   const quizQuery = useQuery({
@@ -2173,6 +2215,87 @@ export function QuizPlayer({
   const submitted = Boolean(
     activeAttempt && activeAttempt.status !== "in_progress",
   );
+  const topicReviewRows = useMemo(() => {
+    if (!submitted || !activeAttempt || flatQuestions.length === 0) return [];
+    const hasAnyTopic = flatQuestions.some((entry) => {
+      const item = itemsByQuestionId.get(entry.question.id);
+      return Boolean((item?.topic ?? entry.question.topic ?? "").trim());
+    });
+    if (!hasAnyTopic) return [];
+
+    const buckets = new Map<
+      string,
+      {
+        topic: string;
+        pointsAwarded: number;
+        maxPoints: number;
+        reviewCount: number;
+        firstQuestionId: string | null;
+        firstReviewQuestionId: string | null;
+      }
+    >();
+
+    for (const entry of flatQuestions) {
+      const item = itemsByQuestionId.get(entry.question.id);
+      const rawTopic = (item?.topic ?? entry.question.topic ?? "").trim();
+      const label = rawTopic || "General";
+      const key = label.toLowerCase();
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          topic: label,
+          pointsAwarded: 0,
+          maxPoints: 0,
+          reviewCount: 0,
+          firstQuestionId: null,
+          firstReviewQuestionId: null,
+        };
+        buckets.set(key, bucket);
+      }
+
+      const maxPts = item ? item.maxPoints : (entry.question.points ?? 1);
+      const awarded = item ? item.pointsAwarded : 0;
+      const needsReview =
+        !item || item.isCorrect !== true || item.pointsAwarded < item.maxPoints;
+
+      bucket.pointsAwarded += awarded;
+      bucket.maxPoints += maxPts;
+      if (!bucket.firstQuestionId) {
+        bucket.firstQuestionId = entry.question.id;
+      }
+      if (needsReview) {
+        bucket.reviewCount += 1;
+        if (!bucket.firstReviewQuestionId) {
+          bucket.firstReviewQuestionId = entry.question.id;
+        }
+      }
+    }
+
+    return [...buckets.values()]
+      .map((bucket) => ({
+        ...bucket,
+        percent:
+          bucket.maxPoints > 0
+            ? Math.min(
+                100,
+                Math.max(0, (bucket.pointsAwarded / bucket.maxPoints) * 100),
+              )
+            : 0,
+      }))
+      .sort((a, b) => {
+        if (a.percent !== b.percent) return a.percent - b.percent;
+        if (a.reviewCount !== b.reviewCount) {
+          return b.reviewCount - a.reviewCount;
+        }
+        return a.topic.localeCompare(b.topic);
+      });
+  }, [submitted, activeAttempt, flatQuestions, itemsByQuestionId]);
+
+  const totalTopicReviewCount = useMemo(
+    () => topicReviewRows.reduce((sum, row) => sum + row.reviewCount, 0),
+    [topicReviewRows],
+  );
+  const effectiveViewMode: QuizViewMode = submitted ? "all" : viewMode;
   const currentQuestionIndex = useMemo(() => {
     if (flatQuestions.length === 0) return 0;
     if (!activeQuestionId) return 0;
@@ -2188,15 +2311,8 @@ export function QuizPlayer({
     (questionId: string) => {
       setActiveQuestionId(questionId);
       setMobileMapOpen(false);
-      if (viewMode === "single") {
-        if (!submitted) {
-          scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-        } else {
-          window.requestAnimationFrame(() => {
-            const el = document.getElementById(`quiz-q-${questionId}`);
-            el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          });
-        }
+      if (effectiveViewMode === "single") {
+        scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
       scrollSpyLockedRef.current = true;
@@ -2225,45 +2341,14 @@ export function QuizPlayer({
         unlock();
       }, 800);
     },
-    [viewMode, submitted],
-  );
-
-  const handleChangeViewMode = useCallback(
-    (nextMode: QuizViewMode) => {
-      setViewMode(nextMode);
-      writeStoredViewMode(nextMode);
-      const targetId = currentQuestionId;
-      if (!targetId) return;
-      setActiveQuestionId(targetId);
-      if (nextMode === "single") {
-        if (!submitted) {
-          scrollContainerRef.current?.scrollTo({ top: 0, behavior: "auto" });
-        }
-        return;
-      }
-      if (currentQuestionIndex > 0) {
-        scrollSpyLockedRef.current = true;
-        if (scrollSpyUnlockTimerRef.current) {
-          clearTimeout(scrollSpyUnlockTimerRef.current);
-        }
-        window.requestAnimationFrame(() => {
-          const el = document.getElementById(`quiz-q-${targetId}`);
-          el?.scrollIntoView({ behavior: "auto", block: "start" });
-          scrollSpyUnlockTimerRef.current = setTimeout(() => {
-            scrollSpyLockedRef.current = false;
-            scrollSpyUnlockTimerRef.current = undefined;
-          }, 250);
-        });
-      }
-    },
-    [currentQuestionId, currentQuestionIndex, submitted],
+    [effectiveViewMode],
   );
 
   // Keyboard Left/Right navigation between questions in One-by-one mode.
   useEffect(() => {
     if (
       !activeAttempt ||
-      viewMode !== "single" ||
+      effectiveViewMode !== "single" ||
       flatQuestions.length <= 1 ||
       confirmBlankOpen ||
       Boolean(previewAttachment)
@@ -2300,7 +2385,7 @@ export function QuizPlayer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     activeAttempt,
-    viewMode,
+    effectiveViewMode,
     flatQuestions,
     currentQuestionIndex,
     confirmBlankOpen,
@@ -2311,7 +2396,11 @@ export function QuizPlayer({
   // Track which question card is currently in view for the mini-map highlight
   // without fighting programmatic smooth-scroll jumps from clicking tiles.
   useEffect(() => {
-    if (viewMode !== "all" || !activeAttempt || flatQuestions.length === 0) {
+    if (
+      effectiveViewMode !== "all" ||
+      !activeAttempt ||
+      flatQuestions.length === 0
+    ) {
       return;
     }
     setActiveQuestionId((prev) => prev ?? flatQuestions[0].question.id);
@@ -2387,7 +2476,7 @@ export function QuizPlayer({
         scrollSpyUnlockTimerRef.current = undefined;
       }
     };
-  }, [viewMode, activeAttempt?.id, flatQuestions]);
+  }, [effectiveViewMode, activeAttempt?.id, flatQuestions]);
 
   const handleCopyPrompt = async (promptText: string) => {
     try {
@@ -2462,7 +2551,7 @@ export function QuizPlayer({
       ? Math.max(...completedAttempts.map((a) => a.scorePercent))
       : null;
 
-  const isSingleView = Boolean(activeAttempt) && viewMode === "single";
+  const isSingleView = Boolean(activeAttempt) && effectiveViewMode === "single";
 
   const renderItems = (items: PublicQuizItem[]) => {
     let top = 0;
@@ -3040,9 +3129,13 @@ export function QuizPlayer({
                 </span>
                 <span className="inline-flex items-center gap-1 font-mono text-[12px] text-secondary tabular-nums">
                   <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                  {remainingSec !== null
-                    ? `${formatDuration(remainingSec)} left`
-                    : formatDuration(elapsedSec)}
+                  {remainingSec !== null ? (
+                    <>
+                      <AnimatedDuration seconds={remainingSec} /> left
+                    </>
+                  ) : (
+                    <AnimatedDuration seconds={elapsedSec} />
+                  )}
                 </span>
                 {autosaveMutation.isPending ? (
                   <span className="text-[11px] text-muted-foreground">
@@ -3294,59 +3387,110 @@ export function QuizPlayer({
                   </div>
                 </div>
               ) : null}
+
+              {topicReviewRows.length > 0 ? (
+                <div
+                  data-testid="attempt-topic-review"
+                  className="border-t border-border pt-2.5"
+                >
+                  <button
+                    type="button"
+                    data-testid="attempt-topic-review-toggle"
+                    aria-expanded={showTopicReview}
+                    aria-controls="attempt-topic-review-panel"
+                    onClick={() => setShowTopicReview((open) => !open)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md py-1 text-left transition-colors hover:text-foreground"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="text-[13px] font-semibold text-foreground">
+                        Topic review priorities
+                      </span>
+                      <span className="text-[11.5px] text-muted-foreground tabular-nums">
+                        {totalTopicReviewCount > 0
+                          ? `${totalTopicReviewCount} to review · ${topicReviewRows.length} ${topicReviewRows.length === 1 ? "topic" : "topics"}`
+                          : `${topicReviewRows.length} ${topicReviewRows.length === 1 ? "topic" : "topics"} · All clear`}
+                      </span>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-secondary">
+                      <span>{showTopicReview ? "Hide" : "Show"}</span>
+                      <ChevronDown
+                        className={cn(
+                          "h-3.5 w-3.5 transition-transform duration-150",
+                          showTopicReview && "rotate-180",
+                        )}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </button>
+
+                  {showTopicReview ? (
+                    <div
+                      id="attempt-topic-review-panel"
+                      data-testid="attempt-topic-review-panel"
+                      className="mt-2 divide-y divide-border"
+                    >
+                      {topicReviewRows.map((row) => {
+                        const targetQuestionId =
+                          row.firstReviewQuestionId ?? row.firstQuestionId;
+                        return (
+                          <button
+                            key={row.topic}
+                            type="button"
+                            data-testid={`attempt-topic-review-row-${row.topic}`}
+                            onClick={() => {
+                              if (targetQuestionId) {
+                                handleJumpToQuestion(targetQuestionId);
+                              }
+                            }}
+                            title={
+                              row.reviewCount > 0
+                                ? `Jump to first question to review in ${row.topic}`
+                                : `Jump to ${row.topic}`
+                            }
+                            className="grid w-full cursor-pointer grid-cols-1 items-center gap-1.5 px-1.5 py-2.5 text-left transition-colors hover:bg-surface-hover/50 sm:grid-cols-[minmax(0,1.05fr)_minmax(0,1.65fr)_auto] sm:gap-4"
+                          >
+                            <span className="truncate text-[13px] font-medium text-secondary">
+                              {row.topic}
+                            </span>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
+                              <div
+                                className="h-full rounded-full bg-primary transition-all"
+                                style={{ width: `${row.percent}%` }}
+                              />
+                            </div>
+                            <span className="text-[12.5px] whitespace-nowrap text-secondary tabular-nums sm:min-w-[132px] sm:text-right">
+                              {formatPointsValue(row.pointsAwarded)}/
+                              {formatPointsValue(row.maxPoints)} ·{" "}
+                              {row.reviewCount} to review
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : null}
 
-          {/* Question View Mode Bar (One by one vs All) */}
-          {activeAttempt && flatQuestions.length > 0 ? (
+          {/* Question Counter (One by one mode) */}
+          {activeAttempt &&
+          !submitted &&
+          effectiveViewMode === "single" &&
+          flatQuestions.length > 0 ? (
             <div
               data-testid="quiz-view-bar"
               className="flex flex-wrap items-center justify-between gap-2.5 print:hidden"
             >
-              {viewMode === "single" ? (
-                <div
-                  data-testid="quiz-question-counter"
-                  className="text-[12.5px] font-medium text-secondary tabular-nums"
-                >
-                  Question{" "}
-                  <span className="font-semibold text-foreground">
-                    {currentQuestionIndex + 1}
-                  </span>{" "}
-                  of {flatQuestions.length}
-                </div>
-              ) : null}
-
               <div
-                role="group"
-                aria-label="Question view mode"
-                data-testid="quiz-view-mode-toggle"
-                className="ml-auto inline-flex items-center rounded-[10px] border border-border bg-surface p-0.5"
+                data-testid="quiz-question-counter"
+                className="text-[12.5px] font-medium text-secondary tabular-nums"
               >
-                {(
-                  [
-                    { value: "single", label: "One by one" },
-                    { value: "all", label: "All" },
-                  ] as const
-                ).map((opt) => {
-                  const active = viewMode === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      data-testid={`view-mode-${opt.value}`}
-                      aria-pressed={active}
-                      onClick={() => handleChangeViewMode(opt.value)}
-                      className={cn(
-                        "cursor-pointer rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors",
-                        active
-                          ? "border-primary-border bg-primary-soft text-primary-text"
-                          : "border-transparent text-secondary hover:text-foreground",
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
+                Question{" "}
+                <span className="font-semibold text-foreground">
+                  {currentQuestionIndex + 1}
+                </span>{" "}
+                of {flatQuestions.length}
               </div>
             </div>
           ) : null}
@@ -3360,7 +3504,7 @@ export function QuizPlayer({
           >
             {renderItems(quizData.items)}
             {activeAttempt &&
-            viewMode === "single" &&
+            effectiveViewMode === "single" &&
             flatQuestions.length > 0 ? (
               <div
                 data-testid="quiz-single-nav"
@@ -3464,25 +3608,46 @@ export function QuizPlayer({
             data-testid="question-minimap-rail"
             className="sticky top-4 hidden rounded-xl border border-border bg-surface p-3.5 lg:block print:hidden"
           >
-            {!submitted ? (
-              <div className="mb-3 flex items-center justify-between gap-2 border-b border-border pb-2.5">
+            {!submitted && activeAttempt.mode !== "practice" ? (
+              <div className="mb-2.5 flex items-center justify-between gap-2">
                 <span className="rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold text-primary-text capitalize">
                   {activeAttempt.mode} mode
-                </span>
-                <span className="inline-flex items-center gap-1 font-mono text-[11.5px] text-secondary tabular-nums">
-                  <Clock className="h-3 w-3" aria-hidden="true" />
-                  {remainingSec !== null
-                    ? `${formatDuration(remainingSec)} left`
-                    : formatDuration(elapsedSec)}
                 </span>
               </div>
             ) : null}
 
-            <div className="mb-2.5 flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-semibold tracking-wide text-foreground uppercase">
-                {submitted ? "Score" : "Questions"}
-              </span>
-              <div className="flex items-center gap-2">
+            {/* Compact timer + progress bar + count (completion while taking; score after submit) */}
+            <div className="mb-3 flex items-center gap-2.5">
+              {!submitted ? (
+                <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11.5px] text-secondary tabular-nums">
+                  <Clock className="h-3 w-3" aria-hidden="true" />
+                  <AnimatedDuration
+                    seconds={remainingSec !== null ? remainingSec : elapsedSec}
+                  />
+                </span>
+              ) : null}
+              <div
+                className={cn(
+                  "h-1.5 flex-1 overflow-hidden rounded-full",
+                  submitted ? "bg-destructive/30" : "bg-surface-elevated",
+                )}
+              >
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-200"
+                  style={{
+                    width: `${
+                      submitted
+                        ? Math.max(0, Math.min(100, activeAttempt.scorePercent))
+                        : flatQuestions.length > 0
+                          ? Math.round(
+                              (answeredCount / flatQuestions.length) * 100,
+                            )
+                          : 0
+                    }%`,
+                  }}
+                />
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
                 {!submitted && autosaveMutation.isPending ? (
                   <span className="text-[10.5px] text-muted-foreground">
                     Saving…
@@ -3494,29 +3659,6 @@ export function QuizPlayer({
                     : `${answeredCount}/${flatQuestions.length}`}
                 </span>
               </div>
-            </div>
-
-            {/* Compact progress bar (completion while taking; grading score after submit) */}
-            <div
-              className={cn(
-                "mb-3 h-1.5 w-full overflow-hidden rounded-full",
-                submitted ? "bg-destructive/30" : "bg-surface-elevated",
-              )}
-            >
-              <div
-                className="h-full rounded-full bg-primary transition-[width] duration-200"
-                style={{
-                  width: `${
-                    submitted
-                      ? Math.max(0, Math.min(100, activeAttempt.scorePercent))
-                      : flatQuestions.length > 0
-                        ? Math.round(
-                            (answeredCount / flatQuestions.length) * 100,
-                          )
-                        : 0
-                  }%`,
-                }}
-              />
             </div>
 
             <div className="library-scroll max-h-[calc(100dvh-330px)] overflow-y-auto pr-0.5">
@@ -3532,24 +3674,31 @@ export function QuizPlayer({
             </div>
 
             {!submitted ? (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-[11px] text-muted-foreground">
-                <span className="inline-flex items-center gap-1">
-                  <Check
-                    className="h-3 w-3 text-primary-text"
-                    aria-hidden="true"
-                  />
-                  Answered
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="font-mono">--</span>
-                  Left
-                </span>
-                {flaggedIds.size > 0 ? (
-                  <span className="inline-flex items-center gap-1 text-amber-500">
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                    {flaggedIds.size} flagged
-                  </span>
-                ) : null}
+              <div
+                aria-hidden={flaggedIds.size === 0}
+                className={cn(
+                  "grid transition-[grid-template-rows,opacity,margin] duration-200 ease-out",
+                  flaggedIds.size > 0
+                    ? "mt-3 grid-rows-[1fr] opacity-100"
+                    : "pointer-events-none mt-0 grid-rows-[0fr] opacity-0",
+                )}
+              >
+                <div className="overflow-hidden">
+                  <div className="flex items-center gap-2 text-[10.5px] font-semibold tracking-wider text-amber-500 uppercase">
+                    <div className="h-px flex-1 bg-border" />
+                    <span className="inline-flex shrink-0 items-center gap-1.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                      <span
+                        key={displayFlaggedCount}
+                        className="quiz-flagged-tick inline-block tabular-nums"
+                      >
+                        {displayFlaggedCount}
+                      </span>{" "}
+                      flagged
+                    </span>
+                    <div className="h-px flex-1 bg-border" />
+                  </div>
+                </div>
               </div>
             ) : null}
 

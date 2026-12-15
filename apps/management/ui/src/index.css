@@ -2770,3 +2770,33 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   font-size: inherit;
   line-height: inherit;
 }
+
+@keyframes revealed-key-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes quiz-flagged-tick {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.quiz-flagged-tick {
+  animation: quiz-flagged-tick 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quiz-flagged-tick {
+    animation: none;
+  }
+}

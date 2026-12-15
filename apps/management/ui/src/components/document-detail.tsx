@@ -220,6 +220,23 @@ export function DocumentDetail({
   const [metaTagsDraft, setMetaTagsDraft] = useState<string[]>(doc.tags);
   const [zoomDraft, setZoomDraft] = useState(String(previewZoom));
   const [textSizeDraft, setTextSizeDraft] = useState(String(textSize));
+  const [quizViewMode, setQuizViewMode] = useState<"single" | "all">(() => {
+    try {
+      const raw = window.localStorage.getItem("hd-quiz-view-mode");
+      if (raw === "all" || raw === "single") return raw;
+    } catch {
+      // ignore storage errors
+    }
+    return "single";
+  });
+  const handleChangeQuizViewMode = (nextMode: "single" | "all") => {
+    setQuizViewMode(nextMode);
+    try {
+      window.localStorage.setItem("hd-quiz-view-mode", nextMode);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [dropSide, setDropSide] = useState<"left" | "right" | null>(null);
   const [splitRatio, setSplitRatio] = useState<number>(() => {
     try {
@@ -1301,6 +1318,47 @@ export function DocumentDetail({
                       </button>
                     </div>
                   </div>
+                  {isQuiz ? (
+                    <div
+                      role="group"
+                      aria-label="Question view mode"
+                      data-testid="quiz-view-mode-toggle"
+                      className="flex flex-col gap-1.5 px-2 pt-0.5 pb-1.5"
+                    >
+                      <span className="px-0.5 text-[11px] font-medium text-muted-foreground">
+                        Question view
+                      </span>
+                      <div className="grid grid-cols-2 items-center rounded-lg border border-border bg-surface p-0.5">
+                        {(
+                          [
+                            { value: "single", label: "One by one" },
+                            { value: "all", label: "All" },
+                          ] as const
+                        ).map((opt) => {
+                          const active = quizViewMode === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              data-testid={`view-mode-${opt.value}`}
+                              aria-pressed={active}
+                              onClick={() =>
+                                handleChangeQuizViewMode(opt.value)
+                              }
+                              className={cn(
+                                "cursor-pointer rounded-md border px-2 py-1 text-[11.5px] font-medium transition-colors",
+                                active
+                                  ? "border-primary-border bg-primary-soft text-primary-text"
+                                  : "border-transparent text-secondary hover:text-foreground",
+                              )}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
                   <DropdownMenuSeparator />
                 </>
               ) : null
@@ -1634,6 +1692,7 @@ export function DocumentDetail({
                     attemptId={attemptId ?? null}
                     onChangeAttemptId={onChangeAttemptId}
                     onOpenUpgrade={onOpenUpgrade}
+                    viewMode={quizViewMode}
                   />
                 </Suspense>
               ) : isDeck ? (
