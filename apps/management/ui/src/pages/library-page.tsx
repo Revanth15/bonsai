@@ -787,9 +787,24 @@ export function LibraryPage({
     queryClient,
   ]);
 
-  const documents = useMemo(
+  const allFetchedDocuments = useMemo(
     () => listQuery.data?.pages.flatMap((page) => page.documents) ?? [],
     [listQuery.data],
+  );
+
+  // Keep auto-generated root-level retry drills out of the sidebar & command menu
+  // so repeated drilling never clutters the student's Spaces/library.
+  const documents = useMemo(
+    () =>
+      allFetchedDocuments.filter(
+        (doc) =>
+          !(
+            doc.kind === "quiz" &&
+            !doc.folderId &&
+            doc.tags?.some((t) => t.toLowerCase() === "retry-drill")
+          ),
+      ),
+    [allFetchedDocuments],
   );
 
   useEffect(() => {
@@ -800,15 +815,15 @@ export function LibraryPage({
     queryKey: documentKeys.detail(selectedId ?? ""),
     queryFn: ({ signal }) => getDocument(selectedId!, signal),
     enabled: canFetch && Boolean(selectedId),
-    initialData: () => documents.find((doc) => doc.id === selectedId),
+    initialData: () => allFetchedDocuments.find((doc) => doc.id === selectedId),
     initialDataUpdatedAt: () => listQuery.dataUpdatedAt,
   });
 
   const selectedKind = useMemo(
     () =>
-      documents.find((doc) => doc.id === selectedId)?.kind ??
+      allFetchedDocuments.find((doc) => doc.id === selectedId)?.kind ??
       detailQuery.data?.kind,
-    [documents, selectedId, detailQuery.data?.kind],
+    [allFetchedDocuments, selectedId, detailQuery.data?.kind],
   );
   const isHtmlSelected = Boolean(selectedId) && selectedKind === "html";
 
@@ -3253,6 +3268,7 @@ export function LibraryPage({
               onOpenUpgrade={handleOpenUpgrade}
               onToggleSidebar={toggleSidebar}
               onGoHome={handleGoHome}
+              onOpenStudyInsights={() => onNavigate({ kind: "study", days: 30 })}
               onUpload={handleTriggerUpload}
               onToggleTheme={toggleTheme}
               onZoomIn={zoomIn}

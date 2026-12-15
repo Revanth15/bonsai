@@ -111,6 +111,7 @@ interface DocumentDetailProps {
   onOpenUpgrade: () => void;
   onToggleSidebar: () => void;
   onGoHome: () => void;
+  onOpenStudyInsights?: () => void;
   onUpload: () => void;
   onToggleTheme: () => void;
   onZoomIn: () => void;
@@ -182,6 +183,7 @@ export function DocumentDetail({
   onOpenUpgrade,
   onToggleSidebar,
   onGoHome,
+  onOpenStudyInsights,
   onUpload,
   onToggleTheme,
   onZoomIn,
@@ -378,9 +380,18 @@ export function DocumentDetail({
     return [folderPath[0], "ellipsis", ...folderPath.slice(-2)];
   }, [folderPath]);
 
+  const isRetryDrill =
+    isQuiz &&
+    !doc.folderId &&
+    Boolean(doc.tags?.some((t) => t.toLowerCase() === "retry-drill"));
+
   const handleGoBack = () => {
     if (isQuiz && attemptId) {
       onChangeAttemptId(null);
+      return;
+    }
+    if (isRetryDrill && onOpenStudyInsights) {
+      onOpenStudyInsights();
       return;
     }
     if (rootSpace && parentFolder && onNavigateFolder) {
@@ -539,6 +550,23 @@ export function DocumentDetail({
                     )}
                   </Fragment>
                 ))}
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 px-0.5 text-[14px] text-muted-foreground/45 select-none"
+                >
+                  /
+                </span>
+              </div>
+            ) : isRetryDrill && onOpenStudyInsights ? (
+              <div className="hidden shrink-0 items-center gap-0.5 sm:flex">
+                <button
+                  type="button"
+                  title="Back to Greenhouse"
+                  onClick={onOpenStudyInsights}
+                  className="inline-flex cursor-pointer items-center rounded-md border-0 bg-transparent px-1.5 py-1 text-[13.5px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                >
+                  Greenhouse
+                </button>
                 <span
                   aria-hidden="true"
                   className="shrink-0 px-0.5 text-[14px] text-muted-foreground/45 select-none"

@@ -9,7 +9,6 @@ import {
   ChartBar,
   CircleCheck,
   Layers,
-  Lightbulb,
   Lock,
   Sparkles,
   Target,
@@ -21,9 +20,6 @@ import {
   CircleAlert,
   Clock,
   Eye,
-  EyeOff,
-  Lightbulb as LightbulbLine,
-  Lock as LockLine,
   Play,
   Search,
   Sparkles as SparklesLine,
@@ -47,7 +43,6 @@ import { HashtagChip } from "@/components/hashtag";
 import { Button } from "@/components/ui/button";
 import { CornerNotice } from "@/components/ui/corner-notice";
 import { HashtagFilterDropdown } from "@/components/ui/hashtag-filter-dropdown";
-import { DifficultyGauge } from "@/components/quiz/difficulty-gauge";
 import { RichMarkdown } from "@/components/quiz/rich-content";
 import {
   ApiClientError,
@@ -118,22 +113,6 @@ function isReadyForSpacedReview(answeredAt: string): boolean {
   return Date.now() - ts >= 24 * 60 * 60 * 1000;
 }
 
-function getImprovementGuidance(
-  topic: TopicMasterySummary,
-  missedCount: number,
-): string {
-  if (missedCount === 0 && topic.accuracyPercent >= 85) {
-    return "You've mastered this segment. Revisit it occasionally with spaced practice to keep recall sharp.";
-  }
-  if (topic.deltaPercent !== null && topic.deltaPercent > 0) {
-    return `You're trending up (+${topic.deltaPercent}%). Compare your missed answers below, then run a focused retry drill to close the remaining gap.`;
-  }
-  if (topic.accuracyPercent < 60) {
-    return "Start by reviewing why each answer below was off, try Self-test mode to recall the fix, then run a short focused retry drill.";
-  }
-  return "You're close to mastery. Review the contrasting answers below and test yourself on the missed items to lock them in.";
-}
-
 export function StudyInsights({
   days,
   selectedSubject,
@@ -155,17 +134,22 @@ export function StudyInsights({
   const reviewSectionRef = useRef<HTMLElement>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [selfTestMode, setSelfTestMode] = useState(false);
+  const [expandedMistakeKey, setExpandedMistakeKey] = useState<string | null>(
+    null,
+  );
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   const [mistakeLimit, setMistakeLimit] = useState(10);
   const [recentScoresOpen, setRecentScoresOpen] = useState(false);
   const [recentScoresLimit, setRecentScoresLimit] = useState(5);
+  const [upgradeNoticeOpen, setUpgradeNoticeOpen] = useState(false);
 
   const hasFocusSelection = Boolean(selectedSubject || selectedTopic);
   const selectedTagsKey = selectedTags.join(",");
 
   useEffect(() => {
     setMistakeLimit(10);
+    setExpandedMistakeKey(null);
+    setRevealedIds(new Set());
   }, [selectedSubject, selectedTopic, selectedTagsKey]);
 
   useEffect(() => {
@@ -174,7 +158,6 @@ export function StudyInsights({
 
   const canViewGrowth = entitlements?.canUseGrowthAnalytics ?? true;
   const canViewMistakes = entitlements?.canUseMistakeBank ?? true;
-  const canUseMcpGrowth = entitlements?.canUseMcpGrowthTools ?? true;
   const maxRetryDrills = entitlements?.maxRetryDrills ?? null;
   const retryDrillsUsed = featureUsage?.retryDrillsUsed ?? 0;
   const retryDrillsRemaining =
@@ -183,7 +166,6 @@ export function StudyInsights({
       : Math.max(0, maxRetryDrills - retryDrillsUsed);
   const retryDrillLocked =
     retryDrillsRemaining !== null && retryDrillsRemaining <= 0;
-  const showFreeSampleBanner = maxRetryDrills !== null || !canUseMcpGrowth;
 
   const growthQuery = useQuery({
     queryKey: documentKeys.growth(days),
@@ -230,15 +212,16 @@ export function StudyInsights({
       onOpenQuiz(created.document);
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Could not create practice drill.",
-      );
       if (
         err instanceof ApiClientError &&
         err.code === "PLAN_UPGRADE_REQUIRED"
       ) {
-        onOpenUpgrade?.();
+        setUpgradeNoticeOpen(true);
+        return;
       }
+      toast.error(
+        err instanceof Error ? err.message : "Could not create practice drill.",
+      );
     },
   });
 
@@ -368,18 +351,6 @@ export function StudyInsights({
       return true;
     });
   }, [growth?.trajectory, selectedSubject, matchesSelectedTags]);
-
-  const activeTopicSummary = useMemo(() => {
-    if (!selectedTopic) return null;
-    return (
-      allTopics.find(
-        (t) =>
-          t.topic.toLowerCase() === selectedTopic.toLowerCase() &&
-          (!selectedSubject ||
-            t.subject.toLowerCase() === selectedSubject.toLowerCase()),
-      ) ?? null
-    );
-  }, [allTopics, selectedTopic, selectedSubject]);
 
   const hasScopeFilter = Boolean(
     selectedSubject || selectedTags.length > 0 || selectedTopic,
@@ -1085,189 +1056,47 @@ export function StudyInsights({
           data-testid="mistake-bank-section"
           className="space-y-4"
         >
-          {/* Focused Segment Improvement Callout when a topic segment is selected */}
-          {activeTopicSummary ? (
-            <div
-              data-testid="segment-improvement-banner"
-              className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-primary-border/60 bg-primary-soft/50 p-4 sm:p-5"
-            >
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary-border bg-background/80 text-primary-text">
-                  <Lightbulb className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-[14px] font-semibold text-foreground">
-                    <span>How to improve: {activeTopicSummary.topic}</span>
-                    <span className="rounded-full border border-border bg-background/80 px-2 py-0.5 text-[11px] font-medium text-secondary tabular-nums">
-                      {activeTopicSummary.accuracyPercent}% mastery (
-                      {activeTopicSummary.correct}/{activeTopicSummary.answered}
-                      )
-                    </span>
-                  </div>
-                  <p className="mt-1 mb-0 text-[13px] leading-[1.55] text-secondary">
-                    {getImprovementGuidance(
-                      activeTopicSummary,
-                      visibleMistakes.length,
-                    )}
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : null}
-
           {/* Toolbar */}
-          <div className="flex flex-wrap items-end justify-between gap-3 px-0.5">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <CircleAlert
-                  className="h-4 w-4 text-destructive"
-                  aria-hidden="true"
-                />
-                <h2 className="m-0 text-[16px] font-semibold text-foreground">
-                  Review &amp; improve
-                </h2>
-                {selectedSubject ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeFilters({
-                        days,
-                        subject: undefined,
-                        tags:
-                          selectedTags.length > 0 ? selectedTags : undefined,
-                        topic: undefined,
-                      })
-                    }
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11.5px] font-medium text-foreground hover:bg-surface-hover"
-                  >
-                    <span>{selectedSubject}</span>
-                    <X className="h-3 w-3 text-muted-foreground" />
-                  </button>
-                ) : null}
-                {selectedTags.map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => toggleTag(tag)}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11.5px] font-medium text-foreground hover:bg-surface-hover"
-                  >
-                    <span>#{tag}</span>
-                    <X className="h-3 w-3 text-muted-foreground" />
-                  </button>
-                ))}
-                {selectedTopic ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeFilters({
-                        days,
-                        subject: selectedSubject,
-                        tags:
-                          selectedTags.length > 0 ? selectedTags : undefined,
-                        topic: undefined,
-                      })
-                    }
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11.5px] font-medium text-primary-text hover:bg-primary-soft/80"
-                  >
-                    <span>{selectedTopic}</span>
-                    <X className="h-3 w-3" />
-                  </button>
-                ) : null}
-              </div>
-              <p className="mt-1 mb-0 text-[12.5px] text-secondary">
-                Compare what you picked with the right answer and explanation.
-                Turn on Self-test to recall answers before revealing them.
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CircleAlert
+                className="h-4 w-4 text-destructive"
+                aria-hidden="true"
+              />
+              <h2 className="m-0 text-[13px] font-semibold text-foreground">
+                Review &amp; improve
+              </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {visibleMistakes.length > 0 ? (
-                <Button
-                  type="button"
-                  variant="default"
-                  size="sm"
-                  aria-pressed={selfTestMode}
-                  className={cn(
-                    "h-9 rounded-xl px-3 text-[12px]",
-                    selfTestMode
-                      ? "border-primary-border bg-primary-soft text-primary-text hover:bg-primary-soft"
-                      : "border-border bg-surface",
-                  )}
-                  onClick={() => {
-                    setSelfTestMode((prev) => !prev);
-                    setRevealedIds(new Set());
-                  }}
-                >
-                  {selfTestMode ? (
-                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>
-                    {selfTestMode ? "Self-test on" : "Self-test mode"}
-                  </span>
-                </Button>
-              ) : null}
-
-              <Button
-                id="retry-missed-btn"
-                type="button"
-                variant={retryDrillLocked ? "default" : "primary"}
-                data-locked={retryDrillLocked ? "true" : "false"}
-                className="h-9 rounded-xl px-4 text-[12.5px]"
-                disabled={
-                  !retryDrillLocked &&
-                  (visibleMistakes.length === 0 || retryDrillMutation.isPending)
+            <Button
+              id="retry-missed-btn"
+              type="button"
+              variant="primary"
+              data-locked={retryDrillLocked ? "true" : "false"}
+              className="h-8 rounded-lg px-3 text-[12px]"
+              disabled={
+                !retryDrillLocked &&
+                (visibleMistakes.length === 0 || retryDrillMutation.isPending)
+              }
+              onClick={() => {
+                if (retryDrillLocked) {
+                  setUpgradeNoticeOpen(true);
+                  return;
                 }
-                onClick={() => {
-                  if (retryDrillLocked) {
-                    if (onOpenUpgrade) {
-                      onOpenUpgrade();
-                    } else {
-                      toast.error(
-                        "You've used your free retry drill. Upgrade to Bloom or grab a $9.99 Semester Pass.",
-                      );
-                    }
-                    return;
-                  }
-                  retryDrillMutation.mutate();
-                }}
-              >
-                {retryDrillLocked ? (
-                  <>
-                    <LockLine className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-                    <span>Unlock Unlimited Drills</span>
-                    <span
-                      data-testid="retry-drill-bloom-badge"
-                      className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
-                    >
-                      Bloom
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Play
-                      className="h-3.5 w-3.5"
-                      variant="fill"
-                      trigger="parent"
-                      aria-hidden="true"
-                    />
-                    <span>{retryButtonLabel}</span>
-                    {retryDrillsRemaining !== null ? (
-                      <span
-                        data-testid="retry-drill-free-badge"
-                        className="ml-0.5 inline-flex items-center rounded-full bg-white/18 px-1.5 py-0.5 text-[10px] leading-none font-semibold tabular-nums"
-                      >
-                        {retryDrillsRemaining} free
-                      </span>
-                    ) : null}
-                  </>
-                )}
-              </Button>
-            </div>
+                retryDrillMutation.mutate();
+              }}
+            >
+              <Play
+                className="h-3 w-3"
+                variant="fill"
+                trigger="parent"
+                aria-hidden="true"
+              />
+              <span>{retryButtonLabel}</span>
+            </Button>
           </div>
 
-          {/* Elaborated Mistake Cards */}
+          {/* Clean Accordion Mistake List with Active Recall */}
           {mistakesQuery.isLoading ? (
             <div className="rounded-2xl border border-border bg-surface py-10 text-center text-[13px] text-muted-foreground">
               Loading missed questions…
@@ -1292,23 +1121,36 @@ export function StudyInsights({
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {visibleMistakes.map((m) => (
-                <MissedReviewCard
-                  key={`${m.attemptId}-${m.questionId}`}
-                  item={m}
-                  selfTestMode={selfTestMode}
-                  revealed={
-                    !selfTestMode ||
-                    revealedIds.has(`${m.attemptId}-${m.questionId}`)
-                  }
-                  onToggleReveal={() =>
-                    toggleRevealCard(`${m.attemptId}-${m.questionId}`)
-                  }
-                  onOpenAttempt={onOpenAttempt}
-                  onSelectTag={(tg) => toggleTag(tg)}
-                />
-              ))}
+            <div className="space-y-2.5">
+              <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+                {visibleMistakes.map((m, idx) => {
+                  const rowKey = `${m.attemptId}-${m.questionId}`;
+                  const nextItem = visibleMistakes[idx + 1];
+                  const nextKey = nextItem
+                    ? `${nextItem.attemptId}-${nextItem.questionId}`
+                    : null;
+                  return (
+                    <MissedReviewRow
+                      key={rowKey}
+                      item={m}
+                      expanded={expandedMistakeKey === rowKey}
+                      revealed={revealedIds.has(rowKey)}
+                      onToggleExpand={() =>
+                        setExpandedMistakeKey((prev) =>
+                          prev === rowKey ? null : rowKey,
+                        )
+                      }
+                      onToggleReveal={() => toggleRevealCard(rowKey)}
+                      onNext={
+                        nextKey
+                          ? () => setExpandedMistakeKey(nextKey)
+                          : undefined
+                      }
+                      onOpenAttempt={onOpenAttempt}
+                    />
+                  );
+                })}
+              </div>
               {(mistakesQuery.data?.totalCount ?? 0) >
               (mistakesQuery.data?.mistakes.length ?? 0) ? (
                 <div className="flex justify-center pt-1">
@@ -1318,7 +1160,7 @@ export function StudyInsights({
                     size="sm"
                     disabled={mistakesQuery.isFetching}
                     onClick={() => setMistakeLimit((prev) => prev + 10)}
-                    className="h-9 rounded-xl border-border bg-surface px-4 text-[12.5px] hover:bg-surface-hover"
+                    className="h-8 rounded-lg border-border bg-surface px-3.5 text-[12px] hover:bg-surface-hover"
                   >
                     {mistakesQuery.isFetching
                       ? "Loading more…"
@@ -1597,43 +1439,25 @@ export function StudyInsights({
         </section>
       </div>
 
-      {showFreeSampleBanner ? (
+      {upgradeNoticeOpen ? (
         <CornerNotice
-          id={
-            retryDrillLocked
-              ? "study-insights-free-locked"
-              : "study-insights-free-plan"
-          }
+          id="study-insights-retry-upgrade"
+          open={upgradeNoticeOpen}
+          persistDismiss={false}
+          onDismiss={() => setUpgradeNoticeOpen(false)}
           data-testid="study-insights-free-banner"
-          badge={
-            retryDrillsRemaining !== null
-              ? retryDrillsRemaining > 0
-                ? `${retryDrillsRemaining} free drill left`
-                : "Notice"
-              : "Notice"
-          }
-          badgeTone={
-            retryDrillsRemaining !== null && retryDrillsRemaining > 0
-              ? "accent"
-              : "neutral"
-          }
-          title={
-            retryDrillLocked
-              ? "Free retry drill used"
-              : "Unlock unlimited retry drills"
-          }
-          description={
-            retryDrillLocked
-              ? "Upgrade to Bloom or grab a $9.99 Semester Pass for unlimited retry drills and AI study summaries."
-              : "Includes 1 free retry drill on missed questions. Upgrade to Bloom for unlimited drills and AI study summaries."
-          }
+          badge="Bloom"
+          badgeTone="accent"
+          title="Upgrade to unlock unlimited drills"
+          description="You've used your free retry drill. Upgrade to Bloom or grab a $9.99 Semester Pass for unlimited retry drills and AI study summaries."
           action={
             onOpenUpgrade
               ? {
                   id: "study-insights-upgrade-btn",
                   label: "Upgrade to Bloom",
                   onClick: onOpenUpgrade,
-                  variant: retryDrillLocked ? "primary" : "default",
+                  variant: "primary",
+                  dismissOnClick: true,
                   icon: (
                     <SparklesLine
                       className="h-3.5 w-3.5"
@@ -1650,167 +1474,234 @@ export function StudyInsights({
   );
 }
 
-function MissedReviewCard({
+function stripInlineMarkdown(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function MissedReviewRow({
   item: m,
-  selfTestMode,
+  expanded,
   revealed,
+  onToggleExpand,
   onToggleReveal,
+  onNext,
   onOpenAttempt,
 }: {
   item: MissedQuestionItem;
-  selfTestMode: boolean;
+  expanded: boolean;
   revealed: boolean;
+  onToggleExpand: () => void;
   onToggleReveal: () => void;
+  onNext?: () => void;
   onOpenAttempt: (documentId: string, attemptId: string) => void;
-  onSelectTag?: (tag: string) => void;
 }) {
   const spacedReady = isReadyForSpacedReview(m.answeredAt);
   const hasGuidance = Boolean(
     m.explanation || m.feedback || m.hint || m.rubric.length > 0,
   );
+  const previewText = m.prompt ? stripInlineMarkdown(m.prompt) : m.documentTitle;
 
   return (
     <article
       data-testid={`mistake-${m.questionId}`}
-      className="rounded-xl border border-border bg-surface px-4 py-3.5"
+      data-expanded={expanded ? "true" : "false"}
+      className="transition-colors"
     >
-      {/* Compact Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onOpenAttempt(m.documentId, m.attemptId)}
-            className="inline-flex cursor-pointer items-center gap-1 font-medium text-secondary transition-colors hover:text-foreground"
-          >
-            <span className="truncate">{m.documentTitle}</span>
-            <ArrowUpRight className="h-3 w-3 opacity-70" aria-hidden="true" />
-          </button>
-          {m.topic ? (
-            <>
-              <span className="text-muted-foreground/50">·</span>
-              <span className="font-medium text-foreground/85">{m.topic}</span>
-            </>
-          ) : null}
-          {m.difficulty ? (
-            <>
-              <span className="text-muted-foreground/50">·</span>
-              <DifficultyGauge difficulty={m.difficulty} size="sm" />
-            </>
-          ) : null}
-        </div>
+      {/* 1-line compact accordion trigger */}
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={onToggleExpand}
+        className={cn(
+          "group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover/50",
+          expanded && "bg-surface-hover/35",
+        )}
+      >
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+          {previewText}
+        </span>
 
-        <div className="flex shrink-0 items-center gap-2 text-[11px] tabular-nums">
-          {spacedReady ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-medium text-primary-text">
-              <Clock className="h-2.5 w-2.5" aria-hidden="true" />
-              Spaced review
+        <span className="flex shrink-0 items-center gap-2.5 text-[11.5px] tabular-nums">
+          {m.topic ? (
+            <span className="hidden max-w-[160px] truncate text-muted-foreground sm:inline">
+              {m.topic}
             </span>
           ) : null}
           <span className="font-medium text-destructive">
-            {m.pointsAwarded}/{m.maxPoints} pts
+            {m.pointsAwarded}/{m.maxPoints}
           </span>
-          <span className="text-muted-foreground">
-            {formatDate(m.answeredAt)}
-          </span>
-        </div>
-      </div>
-
-      {/* Question Prompt */}
-      {m.prompt ? (
-        <div className="mt-1.5 text-[13.5px] leading-[1.45] font-medium text-foreground">
-          <RichMarkdown text={m.prompt} />
-        </div>
-      ) : null}
-
-      {/* Contrastive Comparison: What you picked vs. Correct answer */}
-      <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {/* What You Picked */}
-        <div
-          data-testid={`mistake-picked-${m.questionId}`}
-          className="rounded-xl border border-destructive-border/70 bg-destructive-bg/60 px-3 py-2.5"
-        >
-          <div className="mb-1 text-[10.5px] font-semibold tracking-wider text-destructive uppercase">
-            What you picked
-          </div>
-          {m.userAnswerText ? (
-            <div className="text-[13px] leading-[1.45] text-foreground">
-              <RichMarkdown text={m.userAnswerText} />
-            </div>
-          ) : (
-            <div className="text-[13px] text-secondary italic">Left blank</div>
-          )}
-          {revealed && m.selectedOptionExplanation ? (
-            <div className="mt-1.5 border-t border-destructive-border/40 pt-1.5 text-[12px] leading-[1.45] text-secondary">
-              {m.selectedOptionExplanation}
-            </div>
-          ) : null}
-        </div>
-
-        {/* Correct Answer (with optional Self-Test blur) */}
-        <div
-          data-testid={`mistake-correct-${m.questionId}`}
-          className="rounded-xl border border-primary-border/70 bg-primary-soft/50 px-3 py-2.5"
-        >
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-semibold tracking-wider text-primary-text uppercase">
-              Correct answer
-            </span>
-            {selfTestMode ? (
-              <button
-                type="button"
-                onClick={onToggleReveal}
-                className="cursor-pointer text-[11px] font-medium text-primary-text hover:underline"
-              >
-                {revealed ? "Hide" : "Reveal"}
-              </button>
-            ) : null}
-          </div>
-          {revealed ? (
-            m.correctAnswerText ? (
-              <div className="text-[13px] leading-[1.45] text-foreground">
-                <RichMarkdown text={m.correctAnswerText} />
-              </div>
-            ) : (
-              <div className="text-[13px] text-secondary">
-                Open the attempt to review the full solution.
-              </div>
-            )
-          ) : (
-            <button
-              type="button"
-              onClick={onToggleReveal}
-              className="mt-0.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-primary-border/60 bg-background/70 px-3 py-1.5 text-[12px] font-medium text-primary-text transition-colors hover:bg-background"
-            >
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Recall the answer, then click to reveal</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Inline Explanation Footer (no nested box) */}
-      {revealed && hasGuidance ? (
-        <div className="mt-2.5 flex items-start gap-2 text-[12.5px] leading-[1.5] text-secondary">
-          <LightbulbLine
-            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-text/85"
+          <ChevronRight
+            className={cn(
+              "h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 group-hover:text-foreground",
+              expanded && "rotate-90 text-foreground",
+            )}
             aria-hidden="true"
           />
-          <div className="min-w-0 flex-1 space-y-1.5">
-            {m.explanation ? <RichMarkdown text={m.explanation} /> : null}
-            {!m.explanation && m.hint ? <span>{m.hint}</span> : null}
-            {m.feedback ? (
-              <div className="text-foreground">
-                <span className="font-medium text-primary-text">Note: </span>
-                {m.feedback}
+        </span>
+      </button>
+
+      {/* Expanded active-recall breakdown */}
+      {expanded ? (
+        <div className="space-y-4 border-t border-border/60 bg-background/30 px-4 pt-3.5 pb-4">
+          {/* Quiet metadata row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => onOpenAttempt(m.documentId, m.attemptId)}
+              className="inline-flex cursor-pointer items-center gap-1 font-medium text-secondary transition-colors hover:text-foreground"
+            >
+              <span className="truncate">{m.documentTitle}</span>
+              <ArrowUpRight className="h-3 w-3 opacity-70" aria-hidden="true" />
+            </button>
+            <div className="flex items-center gap-2 tabular-nums">
+              {spacedReady ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-medium text-primary-text">
+                  <Clock className="h-2.5 w-2.5" aria-hidden="true" />
+                  Spaced review
+                </span>
+              ) : null}
+              <span>{formatDate(m.answeredAt)}</span>
+            </div>
+          </div>
+
+          {/* Full question prompt */}
+          {m.prompt ? (
+            <div className="text-[13.5px] leading-[1.55] font-medium text-foreground">
+              <RichMarkdown text={m.prompt} />
+            </div>
+          ) : null}
+
+          {/* Quiet inline previous attempt (no heavy red box) */}
+          <div
+            data-testid={`mistake-picked-${m.questionId}`}
+            className="border-l-2 border-destructive/50 pl-3 text-[12.5px]"
+          >
+            <div className="text-[11px] font-medium text-muted-foreground">
+              Your previous answer
+            </div>
+            {m.userAnswerText ? (
+              <div className="mt-0.5 leading-[1.5] text-secondary">
+                <RichMarkdown text={m.userAnswerText} />
+              </div>
+            ) : (
+              <div className="mt-0.5 text-destructive/90">Left blank</div>
+            )}
+            {revealed && m.selectedOptionExplanation ? (
+              <div className="mt-1.5 text-[12px] leading-[1.5] text-muted-foreground">
+                {m.selectedOptionExplanation}
               </div>
             ) : null}
-            {m.rubric.length > 0 ? (
-              <ul className="m-0 list-disc space-y-0.5 pl-4 text-[12px]">
-                {m.rubric.map((point, idx) => (
-                  <li key={idx}>{point}</li>
-                ))}
-              </ul>
-            ) : null}
+          </div>
+
+          {/* Active Recall: Reveal button or clean Answer + Why */}
+          <div data-testid={`mistake-correct-${m.questionId}`}>
+            {!revealed ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  onClick={onToggleReveal}
+                  className="h-8 rounded-lg border-border-strong bg-surface-elevated px-3 text-[12px] text-foreground hover:bg-surface-hover"
+                >
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Reveal answer &amp; explanation</span>
+                </Button>
+                {onNext ? (
+                  <button
+                    type="button"
+                    onClick={onNext}
+                    className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <span>Skip</span>
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                <div className="border-l-2 border-primary pl-3">
+                  <div className="text-[11px] font-semibold tracking-wider text-primary-text uppercase">
+                    Answer
+                  </div>
+                  {m.correctAnswerText ? (
+                    <div className="mt-1 text-[13px] leading-[1.55] text-foreground">
+                      <RichMarkdown text={m.correctAnswerText} />
+                    </div>
+                  ) : (
+                    <div className="mt-1 text-[12.5px] text-secondary">
+                      Open the attempt to review the full solution.
+                    </div>
+                  )}
+                </div>
+
+                {hasGuidance ? (
+                  <div className="space-y-1.5 pl-3.5 text-[12.5px] leading-[1.6] text-secondary">
+                    {m.explanation ? (
+                      <div>
+                        <span className="font-semibold text-foreground">
+                          Why:{" "}
+                        </span>
+                        <RichMarkdown text={m.explanation} />
+                      </div>
+                    ) : null}
+                    {!m.explanation && m.hint ? (
+                      <div>
+                        <span className="font-semibold text-foreground">
+                          Hint:{" "}
+                        </span>
+                        <span>{m.hint}</span>
+                      </div>
+                    ) : null}
+                    {m.feedback ? (
+                      <div className="text-foreground">
+                        <span className="font-semibold text-primary-text">
+                          Note:{" "}
+                        </span>
+                        {m.feedback}
+                      </div>
+                    ) : null}
+                    {m.rubric.length > 0 ? (
+                      <ul className="m-0 list-disc space-y-0.5 pl-4 text-[12px]">
+                        {m.rubric.map((point, idx) => (
+                          <li key={idx}>{point}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="flex items-center justify-between gap-2 pt-1 text-[12px]">
+                  <button
+                    type="button"
+                    onClick={onToggleReveal}
+                    className="cursor-pointer text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    Hide answer
+                  </button>
+                  {onNext ? (
+                    <button
+                      type="button"
+                      onClick={onNext}
+                      className="inline-flex cursor-pointer items-center gap-1 font-medium text-primary-text hover:underline"
+                    >
+                      <span>Next mistake</span>
+                      <ChevronRight
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : null}
