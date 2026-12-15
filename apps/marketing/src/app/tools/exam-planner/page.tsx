@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 
 export default function ExamPlannerToolPage() {
   return (
-    <ToolsShell>
+    <ToolsShell toolName="Exam Planner">
       <ExamPlannerTool />
     </ToolsShell>
   );
