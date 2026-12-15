@@ -199,6 +199,7 @@
     height: -webkit-fill-available;
     height: 100dvh;
     overflow: hidden;
+    scrollbar-gutter: stable;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }
@@ -243,6 +244,7 @@
 }
 
 .library-scroll {
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }

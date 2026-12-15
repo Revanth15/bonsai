@@ -368,7 +368,7 @@ export function SharedDocumentPage({
             />
           </div>
         ) : data.document.kind === "deck" && data.deck ? (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-border bg-background p-5 sm:p-7">
+          <div className="library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-border bg-background p-5 sm:p-7">
             <div className="mx-auto w-full max-w-[780px]">
               <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
                 <div className="min-w-0">
@@ -511,7 +511,7 @@ export function SharedDocumentPage({
                 />
               </div>
             ) : data.textPreview ? (
-              <div className="flex-1 overflow-y-auto p-5 sm:p-7">
+              <div className="library-scroll flex-1 overflow-y-auto p-5 sm:p-7">
                 <pre className="mx-auto max-w-[780px] whitespace-pre-wrap break-words font-mono text-[12.5px] leading-[1.6] text-foreground">
                   {data.textPreview}
                 </pre>
