@@ -27,7 +27,6 @@ export interface RevmailSendResponse {
 
 export type BonsaiOtpEmailKind = "email-verification" | "forget-password";
 
-const BONSAI_ICON_URL = "https://app.mybonsai.space/icon-192.png";
 const BONSAI_SITE_LABEL = "mybonsai.space";
 
 export function isRevmailConfigured(env: RevmailEnvConfig): boolean {
@@ -58,11 +57,12 @@ export interface RenderedBonsaiEmail {
 }
 
 /**
- * Renders Bonsai's custom Editorial Paper OTP email with top-right emerald glow.
+ * Renders Bonsai's clean, image-free OTP email.
  *
- * Keeps the 6-digit code in the subject line and as a single contiguous text node
- * (spaced visually via CSS letter-spacing) so Gmail "Copy code" summary cards and
- * iOS/macOS AutoFill pick it up reliably and one-tap copy works without spaces.
+ * Uses zero external images (avoiding Gmail's "images not displayed" banner) and
+ * no hidden preheader text (so the inbox preview snippet matches the visible body).
+ * Keeps the 6-digit code contiguous in HTML (spaced visually via CSS letter-spacing)
+ * so one-tap copy and OS AutoFill pick it up cleanly without spaces.
  */
 export function renderBonsaiOtpEmail(options: {
   kind: BonsaiOtpEmailKind;
@@ -75,18 +75,13 @@ export function renderBonsaiOtpEmail(options: {
 
   const isReset = options.kind === "forget-password";
   const subject = isReset
-    ? `${code} is your Bonsai password reset code`
-    : `${code} is your Bonsai verification code`;
-  const title = isReset ? "Reset your password" : "Verify your email";
+    ? `Bonsai password reset code: ${code}`
+    : `Bonsai verification code: ${code}`;
+  const title = isReset ? "Reset your password" : "Confirm your email address";
   const body = isReset
-    ? "Enter this reset code in Bonsai to choose a new password."
-    : "Enter this verification code in Bonsai to finish creating your account.";
-  const footer = isReset
-    ? "Didn't request a password reset? You can safely ignore this email."
-    : "Didn't sign up for Bonsai? You can safely ignore this email.";
-  const preheader = isReset
-    ? `Your Bonsai password reset code is ${code}. Expires in ${expiresInMinutes} minutes.`
-    : `Your Bonsai verification code is ${code}. Expires in ${expiresInMinutes} minutes.`;
+    ? "Enter the code below to reset your password and continue in Bonsai."
+    : "Enter the code below to verify your email and continue in Bonsai.";
+  const footer = `Expires in ${expiresInMinutes} minutes. Do not share this code with anyone else.`;
 
   const html = `<!doctype html>
 <html lang="en">
@@ -96,62 +91,55 @@ export function renderBonsaiOtpEmail(options: {
     <meta name="color-scheme" content="light" />
     <meta name="supported-color-schemes" content="light" />
     <title>${escapeHtml(subject)}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&display=swap" rel="stylesheet" />
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&display=swap');
+    </style>
   </head>
-  <body style="margin:0;padding:0;background-color:#f5f5f5;color:#171717;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
-    <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(preheader)}</div>
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background-color:#f5f5f5;">
+  <body style="margin:0;padding:0;background-color:#ffffff;color:#262626;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background-color:#ffffff;">
       <tr>
-        <td align="center" style="padding:40px 16px 36px 16px;">
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:460px;width:100%;background-color:#ffffff;background-image:radial-gradient(340px 180px at 94% 0%,rgba(46,160,106,0.16) 0%,rgba(46,160,106,0.05) 48%,rgba(255,255,255,0) 76%);border:1px solid #e4e4e4;border-radius:24px;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
+        <td align="center" style="padding:48px 24px 44px 24px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:460px;width:100%;">
             <tr>
-              <td style="padding:32px;">
-                <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:24px;">
-                  <tr>
-                    <td style="vertical-align:middle;padding-right:9px;">
-                      <img src="${BONSAI_ICON_URL}" width="26" height="26" alt="Bonsai" style="display:block;width:26px;height:26px;border-radius:7px;border:0;outline:none;text-decoration:none;" />
-                    </td>
-                    <td style="vertical-align:middle;font-size:15px;font-weight:600;letter-spacing:-0.02em;color:#171717;">
-                      Bonsai
-                    </td>
-                  </tr>
-                </table>
-
-                <h1 style="margin:0 0 8px 0;font-family:ui-serif,'New York','Iowan Old Style',Georgia,'Times New Roman',serif;font-size:26px;line-height:1.18;font-weight:600;letter-spacing:-0.025em;color:#171717;">
+              <td align="center" style="padding-bottom:24px;">
+                <span style="font-family:'Bricolage Grotesque',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:24px;font-weight:700;letter-spacing:-0.035em;line-height:1;color:#a3a3a3;">
+                  Bonsai
+                </span>
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="padding-bottom:10px;">
+                <h1 style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:28px;font-weight:500;line-height:1.25;letter-spacing:-0.02em;color:#262626;">
                   ${escapeHtml(title)}
                 </h1>
-
-                <p style="margin:0 0 24px 0;font-size:14.5px;line-height:1.55;color:#525252;">
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="padding-bottom:32px;">
+                <p style="margin:0;font-size:15px;line-height:1.5;color:#737373;">
                   ${escapeHtml(body)}
-                </p>
-
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background-color:#fafafa;border:1px solid #e4e4e4;border-radius:12px;margin-bottom:20px;">
-                  <tr>
-                    <td align="center" style="padding:20px 16px;">
-                      <div style="font-family:ui-monospace,'SF Mono',SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;font-weight:600;line-height:1.1;letter-spacing:0.28em;padding-left:0.28em;color:#171717;">${safeCode}</div>
-                      <div style="margin-top:8px;font-size:12px;line-height:1.4;color:#737373;">
-                        Expires in ${expiresInMinutes} minutes
-                      </div>
-                    </td>
-                  </tr>
-                </table>
-
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin:22px 0 16px 0;">
-                  <tr>
-                    <td style="border-top:1px solid #efefef;font-size:1px;line-height:1px;">&nbsp;</td>
-                  </tr>
-                </table>
-
-                <p style="margin:0;font-size:12px;line-height:1.55;color:#737373;">
-                  ${escapeHtml(footer)}
                 </p>
               </td>
             </tr>
-          </table>
-
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:460px;width:100%;margin-top:14px;">
             <tr>
-              <td align="center" style="font-size:11.5px;line-height:1.4;color:#8a8a8a;">
-                Bonsai &middot; ${BONSAI_SITE_LABEL}
+              <td align="center" style="padding-bottom:28px;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:360px;width:100%;background-color:#efefef;border-radius:16px;">
+                  <tr>
+                    <td align="center" style="padding:22px 24px;">
+                      <div style="font-family:ui-monospace,'SF Mono',SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;font-weight:500;line-height:1.1;letter-spacing:0.28em;padding-left:0.28em;color:#111111;">${safeCode}</div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td align="center">
+                <p style="margin:0;font-size:12.5px;line-height:1.5;color:#737373;">
+                  ${escapeHtml(footer)}
+                </p>
               </td>
             </tr>
           </table>
@@ -163,21 +151,21 @@ export function renderBonsaiOtpEmail(options: {
 
   const text = isReset
     ? [
-        "Reset your Bonsai password",
+        "Reset your password",
         "",
-        `Your Bonsai password reset code is: ${code}`,
+        body,
         "",
-        `This code expires in ${expiresInMinutes} minutes.`,
+        code,
         "",
         footer,
         `Bonsai · ${BONSAI_SITE_LABEL}`,
       ].join("\n")
     : [
-        "Verify your Bonsai email",
+        "Confirm your email address",
         "",
-        `Your Bonsai verification code is: ${code}`,
+        body,
         "",
-        `This code expires in ${expiresInMinutes} minutes.`,
+        code,
         "",
         footer,
         `Bonsai · ${BONSAI_SITE_LABEL}`,

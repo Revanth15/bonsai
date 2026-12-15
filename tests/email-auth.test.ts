@@ -153,28 +153,32 @@ afterEach(() => {
 });
 
 describe("Bonsai custom OTP email templates & RevMail client", () => {
-  it("renders Editorial Paper HTML with top-right emerald glow and auto-pickup friendly OTP format", () => {
+  it("renders clean image-free HTML with Bricolage Grotesque wordmark and no hidden preheader", () => {
     const verify = renderBonsaiOtpEmail({
       kind: "email-verification",
       otp: "482916",
       expiresInMinutes: 10,
     });
-    expect(verify.subject).toBe("482916 is your Bonsai verification code");
-    expect(verify.html).toContain("Verify your email");
+    expect(verify.subject).toBe("Bonsai verification code: 482916");
+    expect(verify.html).toContain("Confirm your email address");
+    expect(verify.html).toContain("Bricolage Grotesque");
     expect(verify.html).toContain(">482916<");
-    expect(verify.html).toContain("radial-gradient");
-    expect(verify.html).toContain("https://app.mybonsai.space/icon-192.png");
-    expect(verify.text).toContain("Your Bonsai verification code is: 482916");
+    expect(verify.html).not.toContain("<img");
+    expect(verify.html).not.toContain("display:none");
+    expect(verify.text).toContain("Confirm your email address");
+    expect(verify.text).toContain("482916");
 
     const reset = renderBonsaiOtpEmail({
       kind: "forget-password",
       otp: "739204",
       expiresInMinutes: 10,
     });
-    expect(reset.subject).toBe("739204 is your Bonsai password reset code");
+    expect(reset.subject).toBe("Bonsai password reset code: 739204");
     expect(reset.html).toContain("Reset your password");
     expect(reset.html).toContain(">739204<");
-    expect(reset.text).toContain("Your Bonsai password reset code is: 739204");
+    expect(reset.html).not.toContain("<img");
+    expect(reset.text).toContain("Reset your password");
+    expect(reset.text).toContain("739204");
   });
 
   it("posts to RevMail /v1/send with Bearer auth, Idempotency-Key, high priority, and omits default from/replyTo", async () => {
@@ -201,7 +205,7 @@ describe("Bonsai custom OTP email templates & RevMail client", () => {
     expect(captured[0].body.from).toBeUndefined();
     expect(captured[0].body.replyTo).toBeUndefined();
     expect(captured[0].body.subject).toBe(
-      "123456 is your Bonsai verification code",
+      "Bonsai verification code: 123456",
     );
   });
 });
