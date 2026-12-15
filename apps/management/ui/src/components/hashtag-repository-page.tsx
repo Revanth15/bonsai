@@ -303,7 +303,7 @@ export const HashtagRepositoryPage = memo(function HashtagRepositoryPage({
       data-testid="hashtag-repository-page"
       className="library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-6 sm:px-8 sm:py-8 lg:px-10"
     >
-      <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-6">
+      <div className="bonsai-text-scale mx-auto flex w-full max-w-[1160px] flex-col gap-6">
         {/* Top Breadcrumb + Title Header */}
         <header className="flex flex-col gap-4 border-b border-border/70 pb-5">
           <nav

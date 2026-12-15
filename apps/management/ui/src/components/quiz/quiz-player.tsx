@@ -2606,7 +2606,7 @@ export function QuizPlayer({
     >
       <div
         className={cn(
-          "mx-auto w-full print:block print:max-w-none print:p-0",
+          "bonsai-text-scale mx-auto w-full print:block print:max-w-none print:p-0",
           activeAttempt
             ? "max-w-[1080px] p-4 sm:p-6 lg:grid lg:grid-cols-[minmax(0,1fr)_224px] lg:items-start lg:gap-5"
             : "max-w-[780px] px-4 py-6 sm:px-8 sm:py-10",

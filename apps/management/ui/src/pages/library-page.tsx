@@ -138,6 +138,7 @@ function preloadDueReviewChunk() {
 import type { BillingSyncState } from "@/components/billing-tab";
 import { usePreviewZoom } from "@/hooks/use-preview-zoom";
 import { useSidebar } from "@/hooks/use-sidebar";
+import { useTextSize } from "@/hooks/use-text-size";
 import { useTheme } from "@/hooks/use-theme";
 import {
   ApiClientError,
@@ -978,6 +979,9 @@ export function LibraryPage({
     return documents.find((doc) => doc.id === selectedId);
   }, [selectedId, detailQuery.data, documents]);
 
+  const isQuizOrDeckSelected =
+    selected?.kind === "quiz" || selected?.kind === "deck";
+
   const {
     zoom: previewZoom,
     canZoomIn,
@@ -987,7 +991,21 @@ export function LibraryPage({
     setZoom,
     resetZoom,
     clearDocumentZoom,
-  } = usePreviewZoom(selected?.id);
+  } = usePreviewZoom(isQuizOrDeckSelected ? undefined : selected?.id);
+
+  const {
+    textSize,
+    canIncreaseTextSize,
+    canDecreaseTextSize,
+    setTextSize,
+    increaseTextSize,
+    decreaseTextSize,
+    resetTextSize,
+  } = useTextSize({
+    authenticated: Boolean(session?.authenticated),
+    serverTextSize: session?.settings?.textSize,
+    enableShortcuts: isQuizOrDeckSelected || route.kind === "review",
+  });
 
   const selectedState = useMemo(
     () =>
@@ -3186,6 +3204,15 @@ export function LibraryPage({
                   billingSyncRunRef.current += 1;
                   setBillingSyncState(null);
                 }}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                textSize={textSize}
+                canIncreaseTextSize={canIncreaseTextSize}
+                canDecreaseTextSize={canDecreaseTextSize}
+                onSetTextSize={setTextSize}
+                onIncreaseTextSize={increaseTextSize}
+                onDecreaseTextSize={decreaseTextSize}
+                onResetTextSize={resetTextSize}
               />
             </Suspense>
           ) : selected ? (
@@ -3206,6 +3233,9 @@ export function LibraryPage({
               previewZoom={previewZoom}
               canZoomIn={canZoomIn}
               canZoomOut={canZoomOut}
+              textSize={textSize}
+              canIncreaseTextSize={canIncreaseTextSize}
+              canDecreaseTextSize={canDecreaseTextSize}
               isReplacing={replaceMutation.isPending}
               isUploading={uploadBatchMutation.isPending}
               isUpdatingVisibility={visibilityMutation.isPending}
@@ -3229,6 +3259,10 @@ export function LibraryPage({
               onZoomOut={zoomOut}
               onSetZoom={setZoom}
               onResetZoom={resetZoom}
+              onIncreaseTextSize={increaseTextSize}
+              onDecreaseTextSize={decreaseTextSize}
+              onSetTextSize={setTextSize}
+              onResetTextSize={resetTextSize}
               onOpenRename={() => setRenameOpen(true)}
               onOpenMoveToSpace={() => setMoveDocTarget(selected)}
               onTriggerReplace={() => replaceInputRef.current?.click()}

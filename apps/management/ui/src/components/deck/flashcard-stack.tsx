@@ -687,8 +687,8 @@ export function FlashcardStack({
                     </div>
                   ) : null}
 
-                  <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-                    <div className="w-full py-4 text-[17.5px] leading-relaxed font-medium text-foreground select-text sm:text-[20px]">
+                  <div className="bonsai-text-scale flex flex-1 flex-col items-center justify-center gap-3 text-center">
+                    <div className="flashcard-rich-body w-full py-4 text-[17.5px] leading-relaxed font-medium text-foreground select-text sm:text-[20px]">
                       <RichMarkdown text={card.front} />
                     </div>
 
@@ -774,8 +774,8 @@ export function FlashcardStack({
                     !flipped && "pointer-events-none",
                   )}
                 >
-                  <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-                    <div className="w-full py-4 text-[16px] leading-relaxed text-foreground select-text sm:text-[18px]">
+                  <div className="bonsai-text-scale flex flex-1 flex-col items-center justify-center gap-3 text-center">
+                    <div className="flashcard-rich-body w-full py-4 text-[16px] leading-relaxed text-foreground select-text sm:text-[18px]">
                       <RichMarkdown text={card.back} />
                     </div>
                   </div>

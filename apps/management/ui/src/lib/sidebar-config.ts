@@ -3,6 +3,7 @@ import {
   CircleDollarSign,
   Keyboard,
   Plug,
+  Type,
   User,
   type LucideIcon,
 } from "lucide-react";
@@ -14,6 +15,7 @@ export type SettingsSectionId =
   | "billing"
   | "workspace"
   | "integrations"
+  | "appearance"
   | "shortcuts";
 
 export interface SettingsNavItem {
@@ -112,6 +114,31 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     id: "preferences",
     label: "Preferences",
     items: [
+      {
+        id: "appearance",
+        label: "Appearance",
+        title: "Appearance",
+        description:
+          "Adjust text size across your workspace, quizzes, and flashcards, and switch themes.",
+        icon: Type,
+        keywords: [
+          "font",
+          "size",
+          "text",
+          "scale",
+          "zoom",
+          "readability",
+          "accessibility",
+          "larger",
+          "smaller",
+          "quiz",
+          "flashcards",
+          "theme",
+          "dark",
+          "light",
+          "display",
+        ],
+      },
       {
         id: "shortcuts",
         label: "Keyboard shortcuts",

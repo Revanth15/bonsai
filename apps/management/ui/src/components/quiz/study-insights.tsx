@@ -584,7 +584,7 @@ export function StudyInsights({
       id="study-insights"
       className="library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-border bg-background"
     >
-      <div className="mx-auto flex w-full max-w-[960px] flex-col gap-7 px-4 py-6 sm:px-8 sm:py-10">
+      <div className="bonsai-text-scale mx-auto flex w-full max-w-[960px] flex-col gap-7 px-4 py-6 sm:px-8 sm:py-10">
         {/* Hero Header */}
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-2">

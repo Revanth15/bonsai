@@ -545,7 +545,7 @@ export const SpaceDriveView = memo(function SpaceDriveView({
         </div>
       ) : null}
 
-      <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-6 pb-8">
+      <div className="bonsai-text-scale mx-auto flex w-full max-w-[1160px] flex-col gap-6 pb-8">
         {/* Breadcrumb + Toolbar Header */}
         <header className="flex flex-col gap-2.5 border-b border-border/70 pb-3.5">
           {/* Top Row: Breadcrumbs (left) + Refresh & View Switcher (right) */}

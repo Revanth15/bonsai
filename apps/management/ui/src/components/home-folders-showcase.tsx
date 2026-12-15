@@ -193,7 +193,7 @@ export function HomeFoldersShowcase({
       data-testid="home-folders-showcase"
       className="library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-7 sm:px-8 sm:py-9 lg:px-10"
     >
-      <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-9">
+      <div className="bonsai-text-scale mx-auto flex w-full max-w-[1160px] flex-col gap-9">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border/70 pb-5">
           <div className="flex min-w-0 items-center gap-3.5">
             <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary-border bg-primary-soft text-primary-text">

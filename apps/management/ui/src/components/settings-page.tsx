@@ -18,10 +18,12 @@ import {
   type SessionResponse,
   type WorkspaceMembershipSummary,
 } from "../../../../../packages/contracts/src/index";
+import { AppearancePanel } from "@/components/appearance-panel";
 import {
   BillingTabPanel,
   type BillingSyncState,
 } from "@/components/billing-tab";
+import type { Theme } from "@/hooks/use-theme";
 import { KeyboardShortcutsPanel } from "@/components/keyboard-shortcuts-panel";
 import { McpIntegrationsPanel } from "@/components/mcp-integrations-panel";
 import { SettingsCardSection } from "@/components/settings-card";
@@ -71,6 +73,15 @@ interface SettingsPageProps {
   billingSyncState?: BillingSyncState | null;
   onRetryBillingSync?: () => void;
   onDismissBillingSync?: () => void;
+  theme: Theme;
+  onToggleTheme: () => void;
+  textSize: number;
+  canIncreaseTextSize: boolean;
+  canDecreaseTextSize: boolean;
+  onSetTextSize: (size: number) => void;
+  onIncreaseTextSize: () => void;
+  onDecreaseTextSize: () => void;
+  onResetTextSize: () => void;
 }
 
 export function SettingsPage({
@@ -85,6 +96,15 @@ export function SettingsPage({
   billingSyncState,
   onRetryBillingSync,
   onDismissBillingSync,
+  theme,
+  onToggleTheme,
+  textSize,
+  canIncreaseTextSize,
+  canDecreaseTextSize,
+  onSetTextSize,
+  onIncreaseTextSize,
+  onDecreaseTextSize,
+  onResetTextSize,
 }: SettingsPageProps) {
   const queryClient = useQueryClient();
   const [newKeyName, setNewKeyName] = useState("");
@@ -926,6 +946,20 @@ export function SettingsPage({
                 copiedKey={copiedKey}
                 onCopyRevealedKey={() => void handleCopyRevealedKey()}
                 activeWorkspaceName={activeWs?.name ?? "your workspace"}
+              />
+            ) : null}
+
+            {section === "appearance" ? (
+              <AppearancePanel
+                textSize={textSize}
+                canIncreaseTextSize={canIncreaseTextSize}
+                canDecreaseTextSize={canDecreaseTextSize}
+                onSetTextSize={onSetTextSize}
+                onIncreaseTextSize={onIncreaseTextSize}
+                onDecreaseTextSize={onDecreaseTextSize}
+                onResetTextSize={onResetTextSize}
+                theme={theme}
+                onToggleTheme={onToggleTheme}
               />
             ) : null}
 

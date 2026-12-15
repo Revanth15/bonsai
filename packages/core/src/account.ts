@@ -1,7 +1,10 @@
 import {
   ApiError,
+  DEFAULT_TEXT_SIZE,
   DEFAULT_USER_SETTINGS,
   isAiProviderId,
+  MAX_TEXT_SIZE,
+  MIN_TEXT_SIZE,
   type AuthIdentifyResponse,
   type ChangePasswordResponse,
   type DeleteAccountResponse,
@@ -375,6 +378,16 @@ function isValidIsoTimestamp(value: unknown): value is string {
   return Number.isFinite(Date.parse(value));
 }
 
+function isValidTextSize(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    Number.isInteger(value) &&
+    value >= MIN_TEXT_SIZE &&
+    value <= MAX_TEXT_SIZE
+  );
+}
+
 function normalizeUserSettings(raw: unknown): UserSettings {
   const obj =
     raw && typeof raw === "object" && !Array.isArray(raw)
@@ -385,6 +398,7 @@ function normalizeUserSettings(raw: unknown): UserSettings {
     ...(isAiProviderId(obj.preferredAiProvider)
       ? { preferredAiProvider: obj.preferredAiProvider }
       : {}),
+    textSize: isValidTextSize(obj.textSize) ? obj.textSize : DEFAULT_TEXT_SIZE,
   };
 
   if (obj.onboardingCompletedAt === null) {
@@ -468,6 +482,17 @@ export async function updateAccountSettings(
       );
     }
     next.preferredAiProvider = input.preferredAiProvider;
+  }
+
+  if ("textSize" in input && input.textSize !== undefined) {
+    if (!isValidTextSize(input.textSize)) {
+      throw new ApiError(
+        400,
+        "INVALID_FIELD",
+        `textSize must be an integer between ${MIN_TEXT_SIZE} and ${MAX_TEXT_SIZE}.`,
+      );
+    }
+    next.textSize = input.textSize;
   }
 
   if ("onboardingCompletedAt" in input && input.onboardingCompletedAt !== undefined) {

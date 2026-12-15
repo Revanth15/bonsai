@@ -107,6 +107,7 @@
   --tree-active-border: rgba(255, 255, 255, 0.08);
   --tree-active-shadow:
     0 2px 6px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --text-scale: 1;
 }
 
 :root[data-theme="light"] {
@@ -2755,4 +2756,17 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
 .pdf-text-layer ::selection {
   background: rgba(59, 130, 246, 0.28);
   color: transparent;
+}
+
+/* User-adjustable text scale for quizzes, flashcards, and screen content */
+.bonsai-text-scale {
+  zoom: var(--text-scale, 1);
+}
+
+/* Let RichMarkdown inside flashcard faces inherit the card's larger typography */
+.flashcard-rich-body p,
+.flashcard-rich-body ul,
+.flashcard-rich-body ol {
+  font-size: inherit;
+  line-height: inherit;
 }

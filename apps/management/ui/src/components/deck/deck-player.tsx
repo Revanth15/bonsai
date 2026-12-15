@@ -1254,7 +1254,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
       ) : (
         /* Edit Cards View */
         <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-4 py-5 sm:px-6">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+          <div className="bonsai-text-scale mx-auto flex w-full max-w-3xl flex-col gap-4">
             <div
               ref={browseToolbarRef}
               className="flex flex-wrap items-center gap-2"

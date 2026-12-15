@@ -540,6 +540,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
     // Newly signed-up accounts start with onboardingCompletedAt: null in /v1/session
     expect(alice.session.settings).toEqual({
       preferredAiProvider: "claude",
+      textSize: 100,
       onboardingCompletedAt: null,
     });
 
@@ -551,6 +552,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
     const initialBody = (await initialRes.json()) as UserSettingsResponse;
     expect(initialBody.settings).toEqual({
       preferredAiProvider: "claude",
+      textSize: 100,
       onboardingCompletedAt: null,
     });
     expect(initialBody.updatedAt).toBeTruthy();
@@ -565,6 +567,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
       },
       body: JSON.stringify({
         preferredAiProvider: "gemini",
+        textSize: 125,
         onboardingCompletedAt: completedAt,
         referralSource: "reddit",
       }),
@@ -573,6 +576,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
     const patched = (await patchRes.json()) as UserSettingsResponse;
     expect(patched.settings).toEqual({
       preferredAiProvider: "gemini",
+      textSize: 125,
       onboardingCompletedAt: completedAt,
       referralSource: "reddit",
     });
@@ -585,9 +589,21 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
     const session = (await sessionRes.json()) as SessionResponse;
     expect(session.settings).toEqual({
       preferredAiProvider: "gemini",
+      textSize: 125,
       onboardingCompletedAt: completedAt,
       referralSource: "reddit",
     });
+
+    // Rejects invalid textSize values
+    const badTextSizeRes = await mgmtFetch("/v1/account/settings", {
+      method: "PATCH",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ textSize: 500 }),
+    });
+    expect(badTextSizeRes.status).toBe(400);
 
     // Rejects invalid onboardingCompletedAt & referralSource values
     const badOnboardingRes = await mgmtFetch("/v1/account/settings", {
