@@ -1597,9 +1597,7 @@ export function QuizPlayer({
   }
   const displayFlaggedCount =
     flaggedIds.size > 0 ? flaggedIds.size : lastFlaggedCountRef.current;
-  const [internalViewMode] = useState<QuizViewMode>(() =>
-    readStoredViewMode(),
-  );
+  const [internalViewMode] = useState<QuizViewMode>(() => readStoredViewMode());
   const viewMode = controlledViewMode ?? internalViewMode;
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
   const [mobileMapOpen, setMobileMapOpen] = useState(false);
@@ -2291,10 +2289,6 @@ export function QuizPlayer({
       });
   }, [submitted, activeAttempt, flatQuestions, itemsByQuestionId]);
 
-  const totalTopicReviewCount = useMemo(
-    () => topicReviewRows.reduce((sum, row) => sum + row.reviewCount, 0),
-    [topicReviewRows],
-  );
   const effectiveViewMode: QuizViewMode = submitted ? "all" : viewMode;
   const currentQuestionIndex = useMemo(() => {
     if (flatQuestions.length === 0) return 0;
@@ -3406,9 +3400,8 @@ export function QuizPlayer({
                         Topic review priorities
                       </span>
                       <span className="text-[11.5px] text-muted-foreground tabular-nums">
-                        {totalTopicReviewCount > 0
-                          ? `${totalTopicReviewCount} to review · ${topicReviewRows.length} ${topicReviewRows.length === 1 ? "topic" : "topics"}`
-                          : `${topicReviewRows.length} ${topicReviewRows.length === 1 ? "topic" : "topics"} · All clear`}
+                        {topicReviewRows.length}{" "}
+                        {topicReviewRows.length === 1 ? "topic" : "topics"}
                       </span>
                     </div>
                     <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-secondary">
@@ -3458,10 +3451,9 @@ export function QuizPlayer({
                                 style={{ width: `${row.percent}%` }}
                               />
                             </div>
-                            <span className="text-[12.5px] whitespace-nowrap text-secondary tabular-nums sm:min-w-[132px] sm:text-right">
+                            <span className="text-[12.5px] whitespace-nowrap text-secondary tabular-nums sm:min-w-[56px] sm:text-right">
                               {formatPointsValue(row.pointsAwarded)}/
-                              {formatPointsValue(row.maxPoints)} ·{" "}
-                              {row.reviewCount} to review
+                              {formatPointsValue(row.maxPoints)}
                             </span>
                           </button>
                         );
