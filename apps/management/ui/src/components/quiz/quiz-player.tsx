@@ -3608,50 +3608,60 @@ export function QuizPlayer({
               </div>
             ) : null}
 
-            {/* Compact timer + progress bar + count (completion while taking; score after submit) */}
-            <div className="mb-3 flex items-center gap-2.5">
-              {!submitted ? (
+            {submitted ? (
+              <>
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <span className="text-[11.5px] font-semibold tracking-wide text-foreground uppercase">
+                    Score
+                  </span>
+                  <span className="font-mono text-[11.5px] text-secondary tabular-nums">
+                    {activeAttempt.finalScore}/{activeAttempt.maxScore}
+                  </span>
+                </div>
+                <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-destructive/30">
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-200"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, activeAttempt.scorePercent))}%`,
+                    }}
+                  />
+                </div>
+              </>
+            ) : (
+              /* Compact timer + progress bar + count while taking */
+              <div className="mb-3 flex items-center gap-2.5">
                 <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11.5px] text-secondary tabular-nums">
                   <Clock className="h-3 w-3" aria-hidden="true" />
                   <AnimatedDuration
                     seconds={remainingSec !== null ? remainingSec : elapsedSec}
                   />
                 </span>
-              ) : null}
-              <div
-                className={cn(
-                  "h-1.5 flex-1 overflow-hidden rounded-full",
-                  submitted ? "bg-destructive/30" : "bg-surface-elevated",
-                )}
-              >
-                <div
-                  className="h-full rounded-full bg-primary transition-[width] duration-200"
-                  style={{
-                    width: `${
-                      submitted
-                        ? Math.max(0, Math.min(100, activeAttempt.scorePercent))
-                        : flatQuestions.length > 0
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-elevated">
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-200"
+                    style={{
+                      width: `${
+                        flatQuestions.length > 0
                           ? Math.round(
                               (answeredCount / flatQuestions.length) * 100,
                             )
                           : 0
-                    }%`,
-                  }}
-                />
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {!submitted && autosaveMutation.isPending ? (
-                  <span className="text-[10.5px] text-muted-foreground">
-                    Saving…
+                      }%`,
+                    }}
+                  />
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {autosaveMutation.isPending ? (
+                    <span className="text-[10.5px] text-muted-foreground">
+                      Saving…
+                    </span>
+                  ) : null}
+                  <span className="font-mono text-[11.5px] text-secondary tabular-nums">
+                    {answeredCount}/{flatQuestions.length}
                   </span>
-                ) : null}
-                <span className="font-mono text-[11.5px] text-secondary tabular-nums">
-                  {submitted
-                    ? `${activeAttempt.finalScore}/${activeAttempt.maxScore}`
-                    : `${answeredCount}/${flatQuestions.length}`}
-                </span>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="library-scroll max-h-[calc(100dvh-330px)] overflow-y-auto pr-0.5">
               <QuestionMiniMap
