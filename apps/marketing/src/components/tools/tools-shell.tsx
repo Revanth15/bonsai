@@ -83,8 +83,14 @@ export function ToolsShell({ children, toolName }: ToolsShellProps) {
           </span>
           <div className="flex flex-wrap items-center gap-4">
             <Link
-              href="/tools/grade-calculator"
+              href="/tools/exam-planner"
               className="text-secondary no-underline hover:text-foreground hover:underline"
+            >
+              Exam Planner
+            </Link>
+            <Link
+              href="/tools/grade-calculator"
+              className="text-muted no-underline hover:text-foreground hover:underline"
             >
               Grade Calculator
             </Link>
