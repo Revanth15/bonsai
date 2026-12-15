@@ -53,7 +53,7 @@ const STRUCTURED_DATA = {
 
 export default function AnkiViewerPage() {
   return (
-    <ToolsShell>
+    <ToolsShell toolName="Anki Viewer">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}

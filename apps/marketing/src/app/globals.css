@@ -17,6 +17,7 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-border: var(--accent-border);
   --color-accent-text: var(--accent-text);
   --color-hanko: var(--hanko);
 }
@@ -291,6 +292,92 @@ body {
 .anki-card-content ol {
   margin: 4px 0 4px 18px;
   padding: 0;
+  text-align: left;
+}
+
+.anki-card-content-centered .anki-media-img {
+  margin: 10px auto;
+}
+
+/* Flashcard 3D Flip & Stack Animations (matching app.mybonsai) */
+.flashcard-scene {
+  perspective: 1400px;
+}
+
+.flashcard-stack-enter {
+  animation: flashcard-stack-promote 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.flashcard-exit-left {
+  animation: flashcard-fly-left 320ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.flashcard-exit-right {
+  animation: flashcard-fly-right 320ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.flashcard-inner {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.flashcard-inner[data-flipped="true"] {
+  transform: rotateY(180deg);
+}
+
+.flashcard-face {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flashcard-back {
+  transform: rotateY(180deg);
+}
+
+@keyframes flashcard-stack-promote {
+  from {
+    opacity: 0.85;
+    transform: translate3d(0, -10px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes flashcard-fly-left {
+  from {
+    opacity: 1;
+    transform: translate3d(
+        var(--exit-start-x, 0px),
+        var(--exit-start-y, 0px),
+        0
+      )
+      rotate(var(--exit-start-rot, 0deg));
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-440px, 34px, 0) rotate(-20deg);
+  }
+}
+
+@keyframes flashcard-fly-right {
+  from {
+    opacity: 1;
+    transform: translate3d(
+        var(--exit-start-x, 0px),
+        var(--exit-start-y, 0px),
+        0
+      )
+      rotate(var(--exit-start-rot, 0deg));
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(440px, 34px, 0) rotate(20deg);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -298,7 +385,13 @@ body {
     scroll-behavior: auto;
   }
   .animate-leaf-sway,
-  .animate-forest-breathe {
+  .animate-forest-breathe,
+  .flashcard-stack-enter,
+  .flashcard-exit-left,
+  .flashcard-exit-right {
     animation: none;
+  }
+  .flashcard-inner {
+    transition-duration: 120ms;
   }
 }
