@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   keepPreviousData,
   useMutation,
@@ -76,6 +83,16 @@ interface StudyInsightsProps {
   canFetch?: boolean;
 }
 
+const ALL_SUBJECTS_PREVIEW_LIMIT = 6;
+
+type GridSlideDirection = "forward" | "backward";
+
+interface ExitingGridSnapshot {
+  topics: TopicMasterySummary[];
+  showSubjectSubtitle: boolean;
+  overviewBar: { title: string; countLabel: string } | null;
+}
+
 const MISS_REASON_LABELS: Record<FlashcardMissReason, string> = {
   forgot: "Forgot",
   mixed_up: "Mixed up concepts",
@@ -142,6 +159,12 @@ export function StudyInsights({
   const [recentScoresOpen, setRecentScoresOpen] = useState(false);
   const [recentScoresLimit, setRecentScoresLimit] = useState(5);
   const [upgradeNoticeOpen, setUpgradeNoticeOpen] = useState(false);
+  const [showAllTopics, setShowAllTopics] = useState(false);
+  const [gridTransition, setGridTransition] = useState<{
+    id: number;
+    direction: GridSlideDirection | null;
+    exiting: ExitingGridSnapshot | null;
+  }>({ id: 0, direction: null, exiting: null });
 
   const hasFocusSelection = Boolean(selectedSubject || selectedTopic);
   const selectedTagsKey = selectedTags.join(",");
@@ -154,6 +177,10 @@ export function StudyInsights({
 
   useEffect(() => {
     setRecentScoresLimit(5);
+  }, [selectedSubject, selectedTagsKey]);
+
+  useEffect(() => {
+    setShowAllTopics(false);
   }, [selectedSubject, selectedTagsKey]);
 
   const canViewGrowth = entitlements?.canUseGrowthAnalytics ?? true;
@@ -319,6 +346,104 @@ export function StudyInsights({
     normalizedSearch,
     normalizedSearchTag,
   ]);
+
+  // Curate "All subjects" overview to top 6 priority segments unless expanded or filtered
+  const isAllSubjectsOverview =
+    !selectedSubject && !normalizedSearch && selectedTags.length === 0;
+  const hasOverflowTopics =
+    isAllSubjectsOverview && visibleTopics.length > ALL_SUBJECTS_PREVIEW_LIMIT;
+  const displayedTopics = useMemo(
+    () =>
+      hasOverflowTopics && !showAllTopics
+        ? visibleTopics.slice(0, ALL_SUBJECTS_PREVIEW_LIMIT)
+        : visibleTopics,
+    [hasOverflowTopics, showAllTopics, visibleTopics],
+  );
+  const overviewBar = useMemo(() => {
+    if (!hasOverflowTopics) return null;
+    const hasNeedsAttention = displayedTopics.some(
+      (t) => t.status !== "strong" || t.missedCount > 0,
+    );
+    return {
+      title: hasNeedsAttention ? "Needs attention" : "Overview",
+      countLabel: showAllTopics
+        ? `All ${visibleTopics.length} segments`
+        : `Top ${displayedTopics.length} of ${visibleTopics.length}`,
+    };
+  }, [hasOverflowTopics, displayedTopics, showAllTopics, visibleTopics.length]);
+
+  const subjectKey = selectedSubject ? selectedSubject.toLowerCase() : "__all__";
+  const activeSubjectIndex = useMemo(() => {
+    if (!selectedSubject) return 0;
+    const idx = visibleSubjects.findIndex(
+      (s) => s.subject.toLowerCase() === selectedSubject.toLowerCase(),
+    );
+    return idx >= 0 ? idx + 1 : 0;
+  }, [selectedSubject, visibleSubjects]);
+
+  const prevSubjectViewRef = useRef<{
+    subjectKey: string;
+    index: number;
+    topics: TopicMasterySummary[];
+    showSubjectSubtitle: boolean;
+    overviewBar: { title: string; countLabel: string } | null;
+  }>({
+    subjectKey,
+    index: activeSubjectIndex,
+    topics: displayedTopics,
+    showSubjectSubtitle: !selectedSubject,
+    overviewBar,
+  });
+
+  useLayoutEffect(() => {
+    const prev = prevSubjectViewRef.current;
+    if (prev.subjectKey !== subjectKey) {
+      const direction: GridSlideDirection =
+        activeSubjectIndex >= prev.index ? "forward" : "backward";
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      setGridTransition((current) => ({
+        id: current.id + 1,
+        direction: prefersReducedMotion ? null : direction,
+        exiting:
+          prefersReducedMotion || prev.topics.length === 0
+            ? null
+            : {
+                topics: prev.topics,
+                showSubjectSubtitle: prev.showSubjectSubtitle,
+                overviewBar: prev.overviewBar,
+              },
+      }));
+    }
+
+    prevSubjectViewRef.current = {
+      subjectKey,
+      index: activeSubjectIndex,
+      topics: displayedTopics,
+      showSubjectSubtitle: !selectedSubject,
+      overviewBar,
+    };
+  }, [
+    subjectKey,
+    activeSubjectIndex,
+    displayedTopics,
+    selectedSubject,
+    overviewBar,
+  ]);
+
+  useEffect(() => {
+    if (!gridTransition.exiting) return;
+    const activeId = gridTransition.id;
+    const timer = window.setTimeout(() => {
+      setGridTransition((prev) =>
+        prev.id === activeId ? { ...prev, exiting: null } : prev,
+      );
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [gridTransition.id, gridTransition.exiting]);
 
   // Also filter mistakes by instant text search if user typed a search query
   const visibleMistakes = useMemo(() => {
@@ -935,108 +1060,122 @@ export function StudyInsights({
               switching subjects.
             </div>
           ) : (
-            <div
-              data-testid="topic-segments-grid"
-              className="grid grid-cols-1 gap-3 sm:grid-cols-2"
-            >
-              {visibleTopics.map((topic) => {
-                const isSelected =
-                  selectedTopic?.toLowerCase() ===
-                    topic.topic.toLowerCase() &&
-                  (!selectedSubject ||
-                    selectedSubject.toLowerCase() ===
-                      topic.subject.toLowerCase());
-                const meta = TOPIC_STATUS_META[topic.status];
-                return (
-                  <button
-                    key={`${topic.subject}::${topic.topic}`}
-                    type="button"
-                    data-testid={`topic-segment-${topic.topic}`}
-                    aria-pressed={isSelected}
-                    onClick={() => handleSelectTopic(topic)}
-                    className={cn(
-                      "group flex cursor-pointer flex-col rounded-2xl border p-4 text-left transition-all",
-                      isSelected
-                        ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
-                        : "border-border bg-surface hover:border-border-hover hover:bg-surface-hover/50",
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={cn(
-                              "h-2 w-2 shrink-0 rounded-full",
-                              meta.dotClass,
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate text-[13.5px] font-semibold text-foreground">
-                            {topic.topic}
-                          </span>
-                        </div>
-                        {!selectedSubject ? (
-                          <div className="mt-0.5 truncate pl-4 text-[11.5px] text-muted-foreground">
-                            {topic.subject}
-                          </div>
-                        ) : null}
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1.5 tabular-nums">
-                        {topic.deltaPercent !== null ? (
-                          <span
-                            className={cn(
-                              "text-[11px] font-medium",
-                              topic.deltaPercent >= 0
-                                ? "text-primary-text"
-                                : "text-destructive",
-                            )}
-                          >
-                            {topic.deltaPercent >= 0 ? "+" : ""}
-                            {topic.deltaPercent}%
-                          </span>
-                        ) : null}
-                        <span className="text-[13px] font-semibold text-foreground">
-                          {topic.accuracyPercent}%
-                        </span>
-                      </div>
+            <div className="relative -m-1 overflow-hidden p-1">
+              {gridTransition.exiting ? (
+                <div
+                  key={`exit-${gridTransition.id}`}
+                  aria-hidden="true"
+                  onAnimationEnd={() =>
+                    setGridTransition((prev) =>
+                      prev.id === gridTransition.id
+                        ? { ...prev, exiting: null }
+                        : prev,
+                    )
+                  }
+                  className={cn(
+                    "pointer-events-none absolute inset-x-1 top-1 z-0 space-y-2.5",
+                    gridTransition.direction === "forward"
+                      ? "greenhouse-grid-exit-forward"
+                      : "greenhouse-grid-exit-backward",
+                  )}
+                >
+                  {gridTransition.exiting.overviewBar ? (
+                    <div className="flex items-center justify-between gap-2 px-0.5 text-[11.5px] text-muted-foreground">
+                      <span className="font-medium text-secondary">
+                        {gridTransition.exiting.overviewBar.title}
+                      </span>
+                      <span className="tabular-nums">
+                        {gridTransition.exiting.overviewBar.countLabel}
+                      </span>
                     </div>
-
-                    <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
-                      <div
-                        className={cn(
-                          "h-full rounded-full transition-all",
-                          meta.barClass,
-                        )}
-                        style={{
-                          width: `${Math.min(100, topic.accuracyPercent)}%`,
-                        }}
+                  ) : null}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {gridTransition.exiting.topics.map((topic) => (
+                      <TopicSegmentCard
+                        key={`${topic.subject}::${topic.topic}`}
+                        topic={topic}
+                        showSubject={
+                          gridTransition.exiting?.showSubjectSubtitle ?? false
+                        }
+                        isSelected={false}
+                        interactive={false}
                       />
-                    </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
-                    <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px] text-muted-foreground tabular-nums">
+              <div
+                key={`enter-${gridTransition.id}`}
+                className={cn(
+                  "relative z-10 space-y-2.5",
+                  gridTransition.direction === "forward" &&
+                    "greenhouse-grid-enter-forward",
+                  gridTransition.direction === "backward" &&
+                    "greenhouse-grid-enter-backward",
+                )}
+              >
+                {overviewBar ? (
+                  <div
+                    data-testid="all-subjects-overview-bar"
+                    className="flex items-center justify-between gap-2 px-0.5 text-[11.5px] text-muted-foreground"
+                  >
+                    <span className="font-medium text-secondary">
+                      {overviewBar.title}
+                    </span>
+                    <span className="tabular-nums">
+                      {overviewBar.countLabel}
+                    </span>
+                  </div>
+                ) : null}
+
+                <div
+                  data-testid="topic-segments-grid"
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+                >
+                  {displayedTopics.map((topic) => {
+                    const isSelected =
+                      selectedTopic?.toLowerCase() ===
+                        topic.topic.toLowerCase() &&
+                      (!selectedSubject ||
+                        selectedSubject.toLowerCase() ===
+                          topic.subject.toLowerCase());
+                    return (
+                      <TopicSegmentCard
+                        key={`${topic.subject}::${topic.topic}`}
+                        topic={topic}
+                        showSubject={!selectedSubject}
+                        isSelected={isSelected}
+                        onSelect={() => handleSelectTopic(topic)}
+                      />
+                    );
+                  })}
+                </div>
+
+                {hasOverflowTopics ? (
+                  <div className="flex justify-center pt-1">
+                    <button
+                      type="button"
+                      data-testid="toggle-all-topics-btn"
+                      onClick={() => setShowAllTopics((prev) => !prev)}
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 text-[12px] font-medium text-secondary transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground"
+                    >
                       <span>
-                        {topic.correct}/{topic.answered} correct
+                        {showAllTopics
+                          ? "Show fewer"
+                          : `Show all ${visibleTopics.length} segments`}
                       </span>
-                      <span className="inline-flex items-center gap-1">
-                        {topic.missedCount > 0 ? (
-                          <span className="font-medium text-destructive">
-                            {topic.missedCount} to improve
-                          </span>
-                        ) : (
-                          <span className="text-primary-text">
-                            No mistakes
-                          </span>
+                      <ChevronDown
+                        className={cn(
+                          "h-3.5 w-3.5 transition-transform duration-150",
+                          showAllTopics && "rotate-180",
                         )}
-                        <ChevronRight
-                          className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
-                          aria-hidden="true"
-                        />
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </div>
           )}
         </section>
@@ -1465,6 +1604,115 @@ export function StudyInsights({
         />
       ) : null}
     </div>
+  );
+}
+
+function TopicSegmentCard({
+  topic,
+  showSubject,
+  isSelected,
+  interactive = true,
+  onSelect,
+}: {
+  topic: TopicMasterySummary;
+  showSubject: boolean;
+  isSelected: boolean;
+  interactive?: boolean;
+  onSelect?: () => void;
+}) {
+  const meta = TOPIC_STATUS_META[topic.status];
+  const cardClass = cn(
+    "group flex flex-col rounded-2xl border p-4 text-left transition-all",
+    interactive && "cursor-pointer",
+    isSelected
+      ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
+      : "border-border bg-surface hover:border-border-hover hover:bg-surface-hover/50",
+  );
+
+  const content = (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span
+              className={cn("h-2 w-2 shrink-0 rounded-full", meta.dotClass)}
+              aria-hidden="true"
+            />
+            <span className="truncate text-[13.5px] font-semibold text-foreground">
+              {topic.topic}
+            </span>
+          </div>
+          {showSubject ? (
+            <div className="mt-0.5 truncate pl-4 text-[11.5px] text-muted-foreground">
+              {topic.subject}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 tabular-nums">
+          {topic.deltaPercent !== null ? (
+            <span
+              className={cn(
+                "text-[11px] font-medium",
+                topic.deltaPercent >= 0
+                  ? "text-primary-text"
+                  : "text-destructive",
+              )}
+            >
+              {topic.deltaPercent >= 0 ? "+" : ""}
+              {topic.deltaPercent}%
+            </span>
+          ) : null}
+          <span className="text-[13px] font-semibold text-foreground">
+            {topic.accuracyPercent}%
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
+        <div
+          className={cn("h-full rounded-full transition-all", meta.barClass)}
+          style={{
+            width: `${Math.min(100, topic.accuracyPercent)}%`,
+          }}
+        />
+      </div>
+
+      <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px] text-muted-foreground tabular-nums">
+        <span>
+          {topic.correct}/{topic.answered} correct
+        </span>
+        <span className="inline-flex items-center gap-1">
+          {topic.missedCount > 0 ? (
+            <span className="font-medium text-destructive">
+              {topic.missedCount} to improve
+            </span>
+          ) : (
+            <span className="text-primary-text">No mistakes</span>
+          )}
+          <ChevronRight
+            className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+            aria-hidden="true"
+          />
+        </span>
+      </div>
+    </>
+  );
+
+  if (!interactive) {
+    return <div className={cardClass}>{content}</div>;
+  }
+
+  return (
+    <button
+      type="button"
+      data-testid={`topic-segment-${topic.topic}`}
+      aria-pressed={isSelected}
+      onClick={onSelect}
+      className={cardClass}
+    >
+      {content}
+    </button>
   );
 }
 
