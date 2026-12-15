@@ -1,5 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   ChartBar,
   CircleCheck,
@@ -26,6 +31,7 @@ import {
   TrendingUp,
   X,
 } from "kubai-icons-react/line";
+import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import {
   buildFlashcardCoachDeepLinks,
@@ -151,6 +157,20 @@ export function StudyInsights({
   const [searchQuery, setSearchQuery] = useState("");
   const [selfTestMode, setSelfTestMode] = useState(false);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
+  const [mistakeLimit, setMistakeLimit] = useState(10);
+  const [recentScoresOpen, setRecentScoresOpen] = useState(false);
+  const [recentScoresLimit, setRecentScoresLimit] = useState(5);
+
+  const hasFocusSelection = Boolean(selectedSubject || selectedTopic);
+  const selectedTagsKey = selectedTags.join(",");
+
+  useEffect(() => {
+    setMistakeLimit(10);
+  }, [selectedSubject, selectedTopic, selectedTagsKey]);
+
+  useEffect(() => {
+    setRecentScoresLimit(5);
+  }, [selectedSubject, selectedTagsKey]);
 
   const canViewGrowth = entitlements?.canUseGrowthAnalytics ?? true;
   const canViewMistakes = entitlements?.canUseMistakeBank ?? true;
@@ -176,14 +196,16 @@ export function StudyInsights({
       subject: selectedSubject,
       tags: selectedTags.length > 0 ? selectedTags : undefined,
       topic: selectedTopic,
+      limit: mistakeLimit,
     }),
-    [selectedSubject, selectedTags, selectedTopic],
+    [selectedSubject, selectedTags, selectedTopic, mistakeLimit],
   );
 
   const mistakesQuery = useQuery({
     queryKey: documentKeys.mistakes(mistakeFilters),
     queryFn: ({ signal }) => getMistakeBank(mistakeFilters, signal),
-    enabled: canFetch && canViewMistakes,
+    enabled: canFetch && canViewMistakes && hasFocusSelection,
+    placeholderData: keepPreviousData,
   });
 
   const retryDrillMutation = useMutation({
@@ -490,7 +512,9 @@ export function StudyInsights({
               className="h-[34px] w-[34px] rounded-xl border-border bg-surface hover:bg-surface-hover"
               onClick={() => {
                 void growthQuery.refetch();
-                void mistakesQuery.refetch();
+                if (hasFocusSelection) {
+                  void mistakesQuery.refetch();
+                }
               }}
             >
               <Sync
@@ -739,205 +763,21 @@ export function StudyInsights({
         {/* TOPIC MASTERY: Horizontal Subject Scroll + Topic Segments */}
         <section
           data-testid="topic-mastery-section"
-          className="space-y-4 rounded-2xl border border-border bg-surface p-4 sm:p-6"
+          className="space-y-3"
         >
-          {/* Top Bar: Heading */}
-          <div>
+          {/* Top Bar: Heading (matches Upcoming Exams header) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ChartBar
-                className="h-4.5 w-4.5 text-primary-text"
+                className="h-4 w-4 text-primary-text"
                 aria-hidden="true"
               />
-              <h2 className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-foreground">
+              <h2 className="m-0 text-[13px] font-semibold text-foreground">
                 Topic Mastery
               </h2>
-              {allTopics.length > 0 ? (
-                <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-secondary tabular-nums">
-                  {allSubjects.length}{" "}
-                  {allSubjects.length === 1 ? "subject" : "subjects"} ·{" "}
-                  {allTopics.length}{" "}
-                  {allTopics.length === 1 ? "segment" : "segments"}
-                </span>
-              ) : null}
             </div>
-            <p className="mt-1 mb-0 text-[12.5px] text-secondary">
-              Pick a subject below to explore its segments and see how to
-              improve.
-            </p>
-          </div>
 
-          {/* Horizontal Scroll View of Subjects (right below Topic Mastery header!) */}
-          {allSubjects.length > 0 ? (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11.5px] font-medium text-muted-foreground">
-                  Recent subjects
-                </span>
-                {visibleSubjects.length > 2 ? (
-                  <div className="hidden items-center gap-1 sm:flex">
-                    <button
-                      type="button"
-                      aria-label="Scroll subjects left"
-                      onClick={() => scrollSubjects("left")}
-                      className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Scroll subjects right"
-                      onClick={() => scrollSubjects("right")}
-                      className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
-                    >
-                      <ChevronRight
-                        className="h-3.5 w-3.5"
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-
-              <div
-                ref={subjectStripRef}
-                data-testid="subject-horizontal-strip"
-                className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              >
-                {/* All Subjects Pill Card */}
-                <button
-                  type="button"
-                  data-testid="subject-card-all"
-                  aria-pressed={!selectedSubject}
-                  onClick={() =>
-                    onChangeFilters({
-                      days,
-                      subject: undefined,
-                      tags: selectedTags.length > 0 ? selectedTags : undefined,
-                      topic: undefined,
-                    })
-                  }
-                  className={cn(
-                    "flex w-[184px] shrink-0 snap-start cursor-pointer flex-col justify-between rounded-xl border p-3.5 text-left transition-all",
-                    !selectedSubject
-                      ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
-                      : "border-border bg-background hover:border-border-hover hover:bg-surface-hover/50",
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
-                      <Layers
-                        className="h-3.5 w-3.5 text-primary-text"
-                        aria-hidden="true"
-                      />
-                      All subjects
-                    </span>
-                    <span className="text-[12px] font-semibold text-foreground tabular-nums">
-                      {growth?.totals.accuracyPercent ?? 0}%
-                    </span>
-                  </div>
-                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
-                    <div
-                      className="h-full rounded-full bg-primary"
-                      style={{
-                        width: `${Math.min(100, growth?.totals.accuracyPercent ?? 0)}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="mt-2 text-[11px] text-muted-foreground tabular-nums">
-                    {allSubjects.length}{" "}
-                    {allSubjects.length === 1 ? "subject" : "subjects"} ·{" "}
-                    {allTopics.length}{" "}
-                    {allTopics.length === 1 ? "segment" : "segments"}
-                  </div>
-                </button>
-
-                {visibleSubjects.map((subj) => {
-                  const isSelected =
-                    selectedSubject?.toLowerCase() ===
-                    subj.subject.toLowerCase();
-                  const meta = TOPIC_STATUS_META[subj.status];
-                  return (
-                    <button
-                      key={subj.subject}
-                      type="button"
-                      data-testid={`subject-card-${subj.subject}`}
-                      aria-pressed={isSelected}
-                      onClick={() =>
-                        onChangeFilters({
-                          days,
-                          subject: isSelected ? undefined : subj.subject,
-                          tags:
-                            selectedTags.length > 0 ? selectedTags : undefined,
-                          topic: undefined,
-                        })
-                      }
-                      className={cn(
-                        "flex w-[204px] shrink-0 snap-start cursor-pointer flex-col justify-between rounded-xl border p-3.5 text-left transition-all",
-                        isSelected
-                          ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
-                          : "border-border bg-background hover:border-border-hover hover:bg-surface-hover/50",
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <span
-                            className={cn(
-                              "h-2 w-2 shrink-0 rounded-full",
-                              meta.dotClass,
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate text-[13px] font-semibold text-foreground">
-                            {subj.subject}
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-[12px] font-semibold text-foreground tabular-nums">
-                          {subj.accuracyPercent}%
-                        </span>
-                      </div>
-
-                      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
-                        <div
-                          className={cn("h-full rounded-full", meta.barClass)}
-                          style={{
-                            width: `${Math.min(100, subj.accuracyPercent)}%`,
-                          }}
-                        />
-                      </div>
-
-                      <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
-                        <span>
-                          {subj.topicCount}{" "}
-                          {subj.topicCount === 1 ? "segment" : "segments"}
-                        </span>
-                        {subj.missedCount > 0 ? (
-                          <span className="font-medium text-destructive">
-                            {subj.missedCount} to review
-                          </span>
-                        ) : (
-                          <span className="text-primary-text">Clear</span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          {/* Individual Topic Segments for the Selected Subject / Filters */}
-          <div className="border-t border-border pt-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[12.5px] font-semibold text-foreground">
-                <span>
-                  {selectedSubject
-                    ? `${selectedSubject} segments`
-                    : "Topic segments"}
-                </span>
-                <span className="font-normal text-muted-foreground tabular-nums">
-                  ({visibleTopics.length})
-                </span>
-              </div>
+            <div className="flex items-center gap-2">
               {hasAnyFilter ? (
                 <button
                   type="button"
@@ -954,141 +794,291 @@ export function StudyInsights({
                 >
                   Reset filters
                 </button>
-              ) : (
-                <span className="text-[11.5px] text-muted-foreground">
-                  Click any segment to inspect mistakes &amp; improve
-                </span>
-              )}
+              ) : null}
+              {visibleSubjects.length > 2 ? (
+                <div className="hidden items-center gap-1 sm:flex">
+                  <button
+                    type="button"
+                    aria-label="Scroll subjects left"
+                    onClick={() => scrollSubjects("left")}
+                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-surface text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Scroll subjects right"
+                    onClick={() => scrollSubjects("right")}
+                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-surface text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                  >
+                    <ChevronRight
+                      className="h-3.5 w-3.5"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+              ) : null}
             </div>
+          </div>
 
-            {!growth || allTopics.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-background/60 px-6 py-10 text-center">
-                <Target
-                  className="mb-2 h-5 w-5 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <p className="m-0 text-[13.5px] font-medium text-foreground">
-                  No quiz topics studied yet
-                </p>
-                <p className="mt-1 mb-0 text-[12.5px] text-secondary">
-                  Complete any quiz to map your subjects, hashtags, and topic
-                  mastery here.
-                </p>
-              </div>
-            ) : visibleTopics.length === 0 ? (
-              <div className="rounded-xl border border-border bg-background px-6 py-8 text-center text-[13px] text-secondary">
-                No topic segments matched your filter. Try clearing the search
-                or switching subjects.
-              </div>
-            ) : (
-              <div
-                data-testid="topic-segments-grid"
-                className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+          {/* Horizontal Scroll View of Subjects */}
+          {allSubjects.length > 0 ? (
+            <div
+              ref={subjectStripRef}
+              data-testid="subject-horizontal-strip"
+              className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {/* All Subjects Pill Card */}
+              <button
+                type="button"
+                data-testid="subject-card-all"
+                aria-pressed={!selectedSubject}
+                onClick={() =>
+                  onChangeFilters({
+                    days,
+                    subject: undefined,
+                    tags: selectedTags.length > 0 ? selectedTags : undefined,
+                    topic: undefined,
+                  })
+                }
+                className={cn(
+                  "flex w-[184px] shrink-0 snap-start cursor-pointer flex-col justify-between rounded-2xl border p-3.5 text-left transition-all",
+                  !selectedSubject
+                    ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
+                    : "border-border bg-surface hover:border-border-hover hover:bg-surface-hover/50",
+                )}
               >
-                {visibleTopics.map((topic) => {
-                  const isSelected =
-                    selectedTopic?.toLowerCase() ===
-                      topic.topic.toLowerCase() &&
-                    (!selectedSubject ||
-                      selectedSubject.toLowerCase() ===
-                        topic.subject.toLowerCase());
-                  const meta = TOPIC_STATUS_META[topic.status];
-                  return (
-                    <button
-                      key={`${topic.subject}::${topic.topic}`}
-                      type="button"
-                      data-testid={`topic-segment-${topic.topic}`}
-                      aria-pressed={isSelected}
-                      onClick={() => handleSelectTopic(topic)}
-                      className={cn(
-                        "group flex cursor-pointer flex-col rounded-xl border p-3.5 text-left transition-all",
-                        isSelected
-                          ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
-                          : "border-border bg-background hover:border-border-hover hover:bg-surface-hover/50",
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="truncate text-[13.5px] font-semibold text-foreground">
-                              {topic.topic}
-                            </span>
-                            <span
-                              className={cn(
-                                "shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium",
-                                meta.pillClass,
-                              )}
-                            >
-                              {meta.label}
-                            </span>
-                          </div>
-                          {!selectedSubject ? (
-                            <div className="mt-0.5 text-[11.5px] text-muted-foreground">
-                              {topic.subject}
-                            </div>
-                          ) : null}
-                        </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+                    <Layers
+                      className="h-3.5 w-3.5 text-primary-text"
+                      aria-hidden="true"
+                    />
+                    All subjects
+                  </span>
+                  <span className="text-[12px] font-semibold text-foreground tabular-nums">
+                    {growth?.totals.accuracyPercent ?? 0}%
+                  </span>
+                </div>
+                <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
+                  <div
+                    className="h-full rounded-full bg-primary"
+                    style={{
+                      width: `${Math.min(100, growth?.totals.accuracyPercent ?? 0)}%`,
+                    }}
+                  />
+                </div>
+                <div className="mt-2 text-[11px] text-muted-foreground tabular-nums">
+                  {allSubjects.length}{" "}
+                  {allSubjects.length === 1 ? "subject" : "subjects"} ·{" "}
+                  {allTopics.length}{" "}
+                  {allTopics.length === 1 ? "segment" : "segments"}
+                </div>
+              </button>
 
-                        <div className="flex shrink-0 items-center gap-1.5 tabular-nums">
-                          {topic.deltaPercent !== null ? (
-                            <span
-                              className={cn(
-                                "text-[11px] font-medium",
-                                topic.deltaPercent >= 0
-                                  ? "text-primary-text"
-                                  : "text-destructive",
-                              )}
-                            >
-                              {topic.deltaPercent >= 0 ? "+" : ""}
-                              {topic.deltaPercent}%
-                            </span>
-                          ) : null}
-                          <span className="text-[13px] font-semibold text-foreground">
-                            {topic.accuracyPercent}%
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
-                        <div
+              {visibleSubjects.map((subj) => {
+                const isSelected =
+                  selectedSubject?.toLowerCase() ===
+                  subj.subject.toLowerCase();
+                const meta = TOPIC_STATUS_META[subj.status];
+                return (
+                  <button
+                    key={subj.subject}
+                    type="button"
+                    data-testid={`subject-card-${subj.subject}`}
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      onChangeFilters({
+                        days,
+                        subject: isSelected ? undefined : subj.subject,
+                        tags:
+                          selectedTags.length > 0 ? selectedTags : undefined,
+                        topic: undefined,
+                      })
+                    }
+                    className={cn(
+                      "flex w-[204px] shrink-0 snap-start cursor-pointer flex-col justify-between rounded-2xl border p-3.5 text-left transition-all",
+                      isSelected
+                        ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
+                        : "border-border bg-surface hover:border-border-hover hover:bg-surface-hover/50",
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span
                           className={cn(
-                            "h-full rounded-full transition-all",
-                            meta.barClass,
+                            "h-2 w-2 shrink-0 rounded-full",
+                            meta.dotClass,
                           )}
-                          style={{
-                            width: `${Math.min(100, topic.accuracyPercent)}%`,
-                          }}
+                          aria-hidden="true"
                         />
-                      </div>
-
-                      <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px] text-muted-foreground tabular-nums">
-                        <span>
-                          {topic.correct}/{topic.answered} correct
+                        <span className="truncate text-[13px] font-semibold text-foreground">
+                          {subj.subject}
                         </span>
-                        <span className="inline-flex items-center gap-1">
-                          {topic.missedCount > 0 ? (
-                            <span className="font-medium text-destructive">
-                              {topic.missedCount} to improve
-                            </span>
-                          ) : (
-                            <span className="text-primary-text">
-                              No mistakes
-                            </span>
-                          )}
-                          <ChevronRight
-                            className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+                      </span>
+                      <span className="shrink-0 text-[12px] font-semibold text-foreground tabular-nums">
+                        {subj.accuracyPercent}%
+                      </span>
+                    </div>
+
+                    <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
+                      <div
+                        className={cn("h-full rounded-full", meta.barClass)}
+                        style={{
+                          width: `${Math.min(100, subj.accuracyPercent)}%`,
+                        }}
+                      />
+                    </div>
+
+                    <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
+                      <span>
+                        {subj.topicCount}{" "}
+                        {subj.topicCount === 1 ? "segment" : "segments"}
+                      </span>
+                      {subj.missedCount > 0 ? (
+                        <span className="font-medium text-destructive">
+                          {subj.missedCount} to review
+                        </span>
+                      ) : (
+                        <span className="text-primary-text">Clear</span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {/* Individual Topic Segments for the Selected Subject / Filters */}
+          {!growth || allTopics.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-surface/60 px-6 py-10 text-center">
+              <Target
+                className="mb-2 h-5 w-5 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <p className="m-0 text-[13.5px] font-medium text-foreground">
+                No quiz topics studied yet
+              </p>
+              <p className="mt-1 mb-0 text-[12.5px] text-secondary">
+                Complete any quiz to map your subjects, hashtags, and topic
+                mastery here.
+              </p>
+            </div>
+          ) : visibleTopics.length === 0 ? (
+            <div className="rounded-2xl border border-border bg-surface px-6 py-8 text-center text-[13px] text-secondary">
+              No topic segments matched your filter. Try clearing the search or
+              switching subjects.
+            </div>
+          ) : (
+            <div
+              data-testid="topic-segments-grid"
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            >
+              {visibleTopics.map((topic) => {
+                const isSelected =
+                  selectedTopic?.toLowerCase() ===
+                    topic.topic.toLowerCase() &&
+                  (!selectedSubject ||
+                    selectedSubject.toLowerCase() ===
+                      topic.subject.toLowerCase());
+                const meta = TOPIC_STATUS_META[topic.status];
+                return (
+                  <button
+                    key={`${topic.subject}::${topic.topic}`}
+                    type="button"
+                    data-testid={`topic-segment-${topic.topic}`}
+                    aria-pressed={isSelected}
+                    onClick={() => handleSelectTopic(topic)}
+                    className={cn(
+                      "group flex cursor-pointer flex-col rounded-2xl border p-4 text-left transition-all",
+                      isSelected
+                        ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
+                        : "border-border bg-surface hover:border-border-hover hover:bg-surface-hover/50",
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={cn(
+                              "h-2 w-2 shrink-0 rounded-full",
+                              meta.dotClass,
+                            )}
                             aria-hidden="true"
                           />
+                          <span className="truncate text-[13.5px] font-semibold text-foreground">
+                            {topic.topic}
+                          </span>
+                        </div>
+                        {!selectedSubject ? (
+                          <div className="mt-0.5 truncate pl-4 text-[11.5px] text-muted-foreground">
+                            {topic.subject}
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5 tabular-nums">
+                        {topic.deltaPercent !== null ? (
+                          <span
+                            className={cn(
+                              "text-[11px] font-medium",
+                              topic.deltaPercent >= 0
+                                ? "text-primary-text"
+                                : "text-destructive",
+                            )}
+                          >
+                            {topic.deltaPercent >= 0 ? "+" : ""}
+                            {topic.deltaPercent}%
+                          </span>
+                        ) : null}
+                        <span className="text-[13px] font-semibold text-foreground">
+                          {topic.accuracyPercent}%
                         </span>
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                    </div>
+
+                    <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
+                      <div
+                        className={cn(
+                          "h-full rounded-full transition-all",
+                          meta.barClass,
+                        )}
+                        style={{
+                          width: `${Math.min(100, topic.accuracyPercent)}%`,
+                        }}
+                      />
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px] text-muted-foreground tabular-nums">
+                      <span>
+                        {topic.correct}/{topic.answered} correct
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        {topic.missedCount > 0 ? (
+                          <span className="font-medium text-destructive">
+                            {topic.missedCount} to improve
+                          </span>
+                        ) : (
+                          <span className="text-primary-text">
+                            No mistakes
+                          </span>
+                        )}
+                        <ChevronRight
+                          className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
+        {/* REVIEW & IMPROVE + STRUGGLING FLASHCARDS (lazy-loaded only when a subject or topic segment is selected) */}
+        {hasFocusSelection ? (
+          <>
         {/* REVIEW & IMPROVE (Elaborated Error-Correction Cards) */}
         <section
           ref={reviewSectionRef}
@@ -1319,6 +1309,23 @@ export function StudyInsights({
                   onSelectTag={(tg) => toggleTag(tg)}
                 />
               ))}
+              {(mistakesQuery.data?.totalCount ?? 0) >
+              (mistakesQuery.data?.mistakes.length ?? 0) ? (
+                <div className="flex justify-center pt-1">
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    disabled={mistakesQuery.isFetching}
+                    onClick={() => setMistakeLimit((prev) => prev + 10)}
+                    className="h-9 rounded-xl border-border bg-surface px-4 text-[12.5px] hover:bg-surface-hover"
+                  >
+                    {mistakesQuery.isFetching
+                      ? "Loading more…"
+                      : `Load more (${Math.max(0, (mistakesQuery.data?.totalCount ?? 0) - (mistakesQuery.data?.mistakes.length ?? 0))} remaining)`}
+                  </Button>
+                </div>
+              ) : null}
             </div>
           )}
         </section>
@@ -1473,10 +1480,17 @@ export function StudyInsights({
             </section>
           );
         })()}
+          </>
+        ) : null}
 
-        {/* Recent Quiz Scores (compact timeline at bottom) */}
+        {/* Recent Quiz Scores (collapsed by default, lazy-expanded & paginated on click) */}
         <section className="space-y-2.5">
-          <div className="flex items-center justify-between px-0.5">
+          <button
+            type="button"
+            aria-expanded={recentScoresOpen}
+            onClick={() => setRecentScoresOpen((prev) => !prev)}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-left transition-colors hover:border-border-hover hover:bg-surface-hover/50"
+          >
             <div className="flex items-center gap-2 text-[13.5px] font-semibold text-foreground">
               <TrendingUp
                 className="h-4 w-4 text-primary-text"
@@ -1487,67 +1501,99 @@ export function StudyInsights({
                 {selectedSubject ? ` · ${selectedSubject}` : ""}
               </span>
             </div>
-            {visibleTrajectory.length > 0 ? (
-              <span className="text-[11.5px] text-muted-foreground tabular-nums">
+            <div className="flex items-center gap-2 text-[12px] text-muted-foreground tabular-nums">
+              <span>
                 {visibleTrajectory.length}{" "}
                 {visibleTrajectory.length === 1 ? "attempt" : "attempts"}
               </span>
-            ) : null}
-          </div>
+              <ChevronDown
+                className={cn(
+                  "h-4 w-4 transition-transform duration-150",
+                  recentScoresOpen && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </div>
+          </button>
 
-          <div className="overflow-hidden rounded-2xl border border-border bg-surface">
-            {visibleTrajectory.length === 0 ? (
-              <div className="px-6 py-8 text-center text-[13px] text-secondary">
-                No completed quizzes in the last {days} days
-                {selectedSubject ? ` for ${selectedSubject}` : ""}.
-              </div>
-            ) : (
-              <div className="divide-y divide-border">
-                {visibleTrajectory.slice(-12).map((pt) => (
-                  <button
-                    key={pt.attemptId}
-                    type="button"
-                    onClick={() => onOpenAttempt(pt.documentId, pt.attemptId)}
-                    className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover/60"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-[13px] font-medium text-foreground">
-                          {pt.documentTitle}
-                        </span>
-                        {pt.subject && !selectedSubject ? (
-                          <span className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[10.5px] text-secondary">
-                            {pt.subject}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="mt-0.5 text-[11.5px] text-muted-foreground tabular-nums">
-                        {formatDate(pt.submittedAt)} · {pt.finalScore}/
-                        {pt.maxScore} pts
-                      </div>
+          {recentScoresOpen ? (
+            <div className="overflow-hidden rounded-2xl border border-border bg-surface">
+              {visibleTrajectory.length === 0 ? (
+                <div className="px-6 py-8 text-center text-[13px] text-secondary">
+                  No completed quizzes yet
+                  {selectedSubject ? ` for ${selectedSubject}` : ""}.
+                </div>
+              ) : (
+                <>
+                  <div className="divide-y divide-border">
+                    {[...visibleTrajectory]
+                      .reverse()
+                      .slice(0, recentScoresLimit)
+                      .map((pt) => (
+                        <button
+                          key={pt.attemptId}
+                          type="button"
+                          onClick={() =>
+                            onOpenAttempt(pt.documentId, pt.attemptId)
+                          }
+                          className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover/60"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="truncate text-[13px] font-medium text-foreground">
+                                {pt.documentTitle}
+                              </span>
+                              {pt.subject && !selectedSubject ? (
+                                <span className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[10.5px] text-secondary">
+                                  {pt.subject}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="mt-0.5 text-[11.5px] text-muted-foreground tabular-nums">
+                              {formatDate(pt.submittedAt)} · {pt.finalScore}/
+                              {pt.maxScore} pts
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2.5">
+                            <div className="hidden w-20 overflow-hidden rounded-full bg-surface-hover sm:block">
+                              <div
+                                className="h-1.5 rounded-full bg-primary"
+                                style={{
+                                  width: `${Math.min(100, pt.scorePercent)}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="w-11 text-right text-[12.5px] font-semibold text-foreground tabular-nums">
+                              {pt.scorePercent}%
+                            </span>
+                            <ChevronRight
+                              className="h-4 w-4 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+                              aria-hidden="true"
+                            />
+                          </div>
+                        </button>
+                      ))}
+                  </div>
+                  {visibleTrajectory.length > recentScoresLimit ? (
+                    <div className="flex justify-center border-t border-border p-2.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          setRecentScoresLimit((prev) => prev + 10)
+                        }
+                        className="h-8 rounded-lg px-3 text-[12px] text-secondary hover:text-foreground"
+                      >
+                        Show more ({visibleTrajectory.length - recentScoresLimit}{" "}
+                        remaining)
+                      </Button>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2.5">
-                      <div className="hidden w-20 overflow-hidden rounded-full bg-surface-hover sm:block">
-                        <div
-                          className="h-1.5 rounded-full bg-primary"
-                          style={{
-                            width: `${Math.min(100, pt.scorePercent)}%`,
-                          }}
-                        />
-                      </div>
-                      <span className="w-11 text-right text-[12.5px] font-semibold text-foreground tabular-nums">
-                        {pt.scorePercent}%
-                      </span>
-                      <ChevronRight
-                        className="h-4 w-4 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
-                        aria-hidden="true"
-                      />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
         </section>
       </div>
 
