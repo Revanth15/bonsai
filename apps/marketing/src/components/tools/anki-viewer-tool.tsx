@@ -38,7 +38,13 @@ import {
 import { createSampleAnkiDeck } from "@/lib/anki-sample";
 import { APP_URLS } from "@/lib/constants";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AnkiFilterSelect } from "./anki-filter-select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { AnkiFlashcardStack } from "./anki-flashcard-stack";
 
 type ViewMode = "cards" | "table";
@@ -776,23 +782,47 @@ export function AnkiViewerTool() {
               </div>
 
               {deck.decks.length > 1 ? (
-                <AnkiFilterSelect
-                  ariaLabel="Filter by deck"
-                  value={selectedDeck}
-                  onChange={setSelectedDeck}
-                  options={deckOptions}
-                  className="w-[185px] sm:w-[210px]"
-                />
+                <Select value={selectedDeck} onValueChange={setSelectedDeck}>
+                  <SelectTrigger
+                    aria-label="Filter by deck"
+                    className={`w-[185px] sm:w-[210px] ${
+                      selectedDeck !== "all"
+                        ? "border-accent-border bg-accent-soft/50 text-accent-text hover:bg-accent-soft/75"
+                        : ""
+                    }`}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="max-w-[280px]">
+                    {deckOptions.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               ) : null}
 
               {deck.tags.length > 0 ? (
-                <AnkiFilterSelect
-                  ariaLabel="Filter by tag"
-                  value={selectedTag}
-                  onChange={setSelectedTag}
-                  options={tagOptions}
-                  className="w-[155px] sm:w-[175px]"
-                />
+                <Select value={selectedTag} onValueChange={setSelectedTag}>
+                  <SelectTrigger
+                    aria-label="Filter by tag"
+                    className={`w-[155px] sm:w-[175px] ${
+                      selectedTag !== "all"
+                        ? "border-accent-border bg-accent-soft/50 text-accent-text hover:bg-accent-soft/75"
+                        : ""
+                    }`}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="max-w-[260px]">
+                    {tagOptions.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               ) : null}
 
               {hasActiveFilters ? (
