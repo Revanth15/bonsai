@@ -793,7 +793,7 @@ export function DueReviewSession({
                 Back to Spaces
               </Button>
               <Button type="button" onClick={onOpenStudyInsights}>
-                Study &amp; Growth
+                Greenhouse
               </Button>
             </div>
           </div>

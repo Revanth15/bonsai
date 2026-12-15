@@ -1704,7 +1704,7 @@ function SidebarContent({
             )}
           >
             <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Study &amp; Growth</span>
+            <span>Greenhouse</span>
           </button>
 
           {/* Arc-style Grouped Split View Tab Pill */}

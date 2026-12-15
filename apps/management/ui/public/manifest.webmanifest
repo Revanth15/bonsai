@@ -65,8 +65,8 @@
       ]
     },
     {
-      "name": "Study & Growth",
-      "short_name": "Insights",
+      "name": "Greenhouse",
+      "short_name": "Greenhouse",
       "description": "Track quiz mastery and missed questions",
       "url": "/study",
       "icons": [

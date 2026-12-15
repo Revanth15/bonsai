@@ -28,7 +28,6 @@ import {
   TrendingUp,
   X,
 } from "kubai-icons-react/line";
-import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 import {
   buildFlashcardCoachDeepLinks,
@@ -42,6 +41,7 @@ import {
 } from "../../../../../../packages/contracts/src/index";
 import { HashtagChip } from "@/components/hashtag";
 import { Button } from "@/components/ui/button";
+import { CornerNotice } from "@/components/ui/corner-notice";
 import { DifficultyGauge } from "@/components/quiz/difficulty-gauge";
 import { RichMarkdown } from "@/components/quiz/rich-content";
 import {
@@ -51,7 +51,6 @@ import {
   getGrowthSummary,
   getMistakeBank,
 } from "@/lib/api";
-import { buildStudyPackBundle } from "@/lib/study-pack";
 import type { StudyDaysWindow } from "@/lib/router";
 import { cn, formatDate } from "@/lib/utils";
 
@@ -187,49 +186,6 @@ export function StudyInsights({
     queryFn: ({ signal }) => getMistakeBank(mistakeFilters, signal),
     enabled: canFetch && canViewMistakes,
   });
-
-  const [copyingStudyPack, setCopyingStudyPack] = useState(false);
-  const [copiedStudyPack, setCopiedStudyPack] = useState(false);
-
-  const handleCopyStudyPack = useCallback(async () => {
-    if (copyingStudyPack) return;
-    setCopyingStudyPack(true);
-    try {
-      const { markdown, missedCount, highlightCount } =
-        await buildStudyPackBundle({
-          subject: selectedSubject,
-          missedQuestions: mistakesQuery.data?.mistakes ?? [],
-          strugglingFlashcards: mistakesQuery.data?.strugglingFlashcards ?? [],
-        });
-
-      if (missedCount === 0 && highlightCount === 0) {
-        toast.info(
-          "No missed questions or PDF highlights yet — take a quiz or highlight a PDF first.",
-        );
-        return;
-      }
-
-      await navigator.clipboard.writeText(markdown);
-      setCopiedStudyPack(true);
-      toast.success(
-        `Copied Study Pack (${missedCount} missed ${missedCount === 1 ? "question" : "questions"}, ${highlightCount} PDF ${highlightCount === 1 ? "highlight" : "highlights"}) — paste into any AI chat.`,
-      );
-      window.setTimeout(() => setCopiedStudyPack(false), 2200);
-    } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Could not copy Study Pack to clipboard.",
-      );
-    } finally {
-      setCopyingStudyPack(false);
-    }
-  }, [
-    copyingStudyPack,
-    selectedSubject,
-    mistakesQuery.data?.mistakes,
-    mistakesQuery.data?.strugglingFlashcards,
-  ]);
 
   const retryDrillMutation = useMutation({
     mutationFn: () =>
@@ -556,7 +512,7 @@ export function StudyInsights({
             Bloom
           </span>
           <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-            Unlock Study &amp; Growth
+            Unlock Greenhouse
           </h1>
           <p className="mt-2 mb-5 text-[13.5px] leading-[1.6] text-secondary">
             Track your progress across subjects and topics, compare your answers
@@ -586,40 +542,12 @@ export function StudyInsights({
     >
       <div className="bonsai-text-scale mx-auto flex w-full max-w-[960px] flex-col gap-7 px-4 py-6 sm:px-8 sm:py-10">
         {/* Hero Header */}
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-2">
-            <h1 className="m-0 text-[26px] leading-[1.18] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px]">
-              Study &amp; Growth
-            </h1>
-            <p className="m-0 max-w-[58ch] text-[14px] leading-[1.55] text-secondary">
-              Explore mastery by subject and topic, see what you picked versus
-              the right answer, and focus your next review session.
-            </p>
-          </div>
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="m-0 text-[26px] leading-[1.18] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px]">
+            Greenhouse
+          </h1>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="default"
-              data-testid="copy-study-pack-btn"
-              disabled={copyingStudyPack}
-              onClick={() => void handleCopyStudyPack()}
-              className="h-[34px] rounded-xl border-border bg-surface px-3 text-[12.5px] hover:bg-surface-hover"
-              title="Copy a Markdown bundle of your PDF highlights and missed questions to paste into any AI chat"
-            >
-              {copiedStudyPack ? (
-                <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-              ) : (
-                <Copy className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
-              )}
-              <span>
-                {copyingStudyPack
-                  ? "Packing..."
-                  : copiedStudyPack
-                    ? "Copied Pack"
-                    : "Copy Study Pack"}
-              </span>
-            </Button>
             {dueFlashcardsCount > 0 && onOpenReviewDue ? (
               <Button
                 type="button"
@@ -694,19 +622,14 @@ export function StudyInsights({
             data-testid="study-insights-upcoming-exams"
             className="space-y-2.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Target
-                  className="h-4 w-4 text-primary-text"
-                  aria-hidden="true"
-                />
-                <h2 className="m-0 text-[13px] font-semibold text-foreground">
-                  Upcoming Exams &amp; Highest Mark Gains
-                </h2>
-              </div>
-              <span className="text-[11.5px] text-secondary">
-                Prioritized by marks you can recover fastest
-              </span>
+            <div className="flex items-center gap-2">
+              <Target
+                className="h-4 w-4 text-primary-text"
+                aria-hidden="true"
+              />
+              <h2 className="m-0 text-[13px] font-semibold text-foreground">
+                Upcoming Exams &amp; Highest Mark Gains
+              </h2>
             </div>
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -834,54 +757,6 @@ export function StudyInsights({
               })}
             </div>
           </section>
-        ) : null}
-
-        {/* Subtle Plan Banner on Free */}
-        {showFreeSampleBanner ? (
-          <div
-            data-testid="study-insights-free-banner"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3.5"
-          >
-            <div className="flex min-w-0 flex-1 items-start gap-3">
-              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary-border bg-primary-soft text-primary-text">
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-foreground">
-                  <span>
-                    {retryDrillLocked
-                      ? "Free retry drill used"
-                      : "Your study insights are ready"}
-                  </span>
-                  {retryDrillsRemaining !== null ? (
-                    <span className="rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-medium text-primary-text tabular-nums">
-                      {retryDrillsRemaining > 0
-                        ? `${retryDrillsRemaining} free drill left`
-                        : "0 free drills left"}
-                    </span>
-                  ) : null}
-                </div>
-                <p className="mt-0.5 mb-0 text-[12.5px] leading-[1.5] text-secondary">
-                  {retryDrillLocked
-                    ? "Upgrade to Bloom or grab a $9.99 Semester Pass for unlimited retry drills and AI study summaries."
-                    : "Includes 1 free retry drill on missed questions. Upgrade to Bloom for unlimited drills and AI study summaries."}
-                </p>
-              </div>
-            </div>
-            {onOpenUpgrade ? (
-              <Button
-                id="study-insights-upgrade-btn"
-                type="button"
-                variant={retryDrillLocked ? "primary" : "default"}
-                size="sm"
-                onClick={onOpenUpgrade}
-                className="shrink-0 rounded-lg"
-              >
-                <SparklesLine className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-                <span>Upgrade to Bloom</span>
-              </Button>
-            ) : null}
-          </div>
         ) : null}
 
         {/* Intrapersonal KPI Strip (reflects selected subject / #tag / topic) */}
@@ -1845,6 +1720,56 @@ export function StudyInsights({
           </div>
         </section>
       </div>
+
+      {showFreeSampleBanner ? (
+        <CornerNotice
+          id={
+            retryDrillLocked
+              ? "study-insights-free-locked"
+              : "study-insights-free-plan"
+          }
+          data-testid="study-insights-free-banner"
+          badge={
+            retryDrillsRemaining !== null
+              ? retryDrillsRemaining > 0
+                ? `${retryDrillsRemaining} free drill left`
+                : "Notice"
+              : "Notice"
+          }
+          badgeTone={
+            retryDrillsRemaining !== null && retryDrillsRemaining > 0
+              ? "accent"
+              : "neutral"
+          }
+          title={
+            retryDrillLocked
+              ? "Free retry drill used"
+              : "Unlock unlimited retry drills"
+          }
+          description={
+            retryDrillLocked
+              ? "Upgrade to Bloom or grab a $9.99 Semester Pass for unlimited retry drills and AI study summaries."
+              : "Includes 1 free retry drill on missed questions. Upgrade to Bloom for unlimited drills and AI study summaries."
+          }
+          action={
+            onOpenUpgrade
+              ? {
+                  id: "study-insights-upgrade-btn",
+                  label: "Upgrade to Bloom",
+                  onClick: onOpenUpgrade,
+                  variant: retryDrillLocked ? "primary" : "default",
+                  icon: (
+                    <SparklesLine
+                      className="h-3.5 w-3.5"
+                      trigger="parent"
+                      aria-hidden="true"
+                    />
+                  ),
+                }
+              : undefined
+          }
+        />
+      ) : null}
     </div>
   );
 }

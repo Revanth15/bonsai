@@ -2694,7 +2694,7 @@ export function LibraryPage({
           ? `${tagsRoute.tags.map((t) => `#${t}`).join(" ")} · Search · Bonsai`
           : "Search · Bonsai";
     } else if (insightsOpen) {
-      document.title = "Study & Growth · Bonsai";
+      document.title = "Greenhouse · Bonsai";
     } else if (activeDriveSpace) {
       const folderName =
         (activeDriveFolderId && folderTree.byId.get(activeDriveFolderId)?.name) ||
