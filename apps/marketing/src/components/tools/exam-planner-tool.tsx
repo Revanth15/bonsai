@@ -3,22 +3,26 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
-  Calendar,
+  Calendar as CalendarIcon,
   CalendarPlus,
   Check,
   ChevronDown,
   ChevronUp,
   Clock,
   Copy,
-  Layers,
   ListChecks,
   RotateCcw,
-  Sparkles,
+  SlidersHorizontal,
   Table2,
 } from "lucide-react";
+import { Calendar } from "@/components/ui/calendar";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { APP_URLS } from "@/lib/constants";
 import {
-  INTENSITY_PRESETS,
   MAX_TOPIC_COUNT,
   MIN_TOPIC_COUNT,
   addDaysIso,
@@ -47,11 +51,27 @@ const COUNTDOWN_PRESETS = [
 
 const TOPIC_COUNT_PRESETS = [6, 12, 20, 30] as const;
 
-const INTENSITY_ORDER: ReadonlyArray<PlannerIntensity> = [
-  "relaxed",
-  "balanced",
-  "intensive",
+const PACE_OPTIONS: ReadonlyArray<{
+  id: PlannerIntensity;
+  label: string;
+  passes: string;
+}> = [
+  { id: "relaxed", label: "Light", passes: "4×" },
+  { id: "balanced", label: "Balanced", passes: "5×" },
+  { id: "intensive", label: "Intensive", passes: "6×" },
 ];
+
+function isoToLocalDate(iso: string): Date {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function localDateToIso(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 function formatDuration(minutes: number): string {
   if (minutes < 60) return `${minutes}m`;
@@ -61,37 +81,31 @@ function formatDuration(minutes: number): string {
 }
 
 function phaseBadgeStyle(phase: SessionPhase): {
-  label: string;
   chipClass: string;
   dotClass: string;
 } {
   switch (phase) {
     case "learn":
       return {
-        label: "First study",
-        chipClass:
-          "border-accent/25 bg-accent-soft text-accent-text",
+        chipClass: "border-accent/25 bg-accent-soft text-accent-text",
         dotClass: "bg-accent",
       };
     case "final":
       return {
-        label: "Final recall",
         chipClass:
           "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300",
         dotClass: "bg-amber-500",
       };
     default:
       return {
-        label: "Recall",
-        chipClass:
-          "border-border-strong bg-surface-sub text-foreground",
+        chipClass: "border-border-strong bg-surface-sub text-foreground",
         dotClass: "bg-secondary",
       };
   }
 }
 
 export function ExamPlannerTool() {
-  // Use a deterministic SSR-safe default, then sync to client's local "today" on mount
+  // Deterministic SSR-safe defaults; synced to local "today" on mount
   const [todayIso, setTodayIso] = useState<string>("2026-12-12");
   const [startDate, setStartDate] = useState<string>("2026-12-12");
   const [examDate, setExamDate] = useState<string>("2027-01-02");
@@ -101,6 +115,9 @@ export function ExamPlannerTool() {
   const [finalBufferDays, setFinalBufferDays] = useState<0 | 1 | 2>(1);
   const [customTopicsOpen, setCustomTopicsOpen] = useState<boolean>(false);
   const [customTopicsText, setCustomTopicsText] = useState<string>("");
+  const [examDateOpen, setExamDateOpen] = useState<boolean>(false);
+  const [startDateOpen, setStartDateOpen] = useState<boolean>(false);
+  const [optionsOpen, setOptionsOpen] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<ScheduleViewMode>("timeline");
   const [showAllDays, setShowAllDays] = useState<boolean>(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState<boolean>(false);
@@ -175,7 +192,6 @@ export function ExamPlannerTool() {
       setCopiedMarkdown(true);
       window.setTimeout(() => setCopiedMarkdown(false), 2000);
     } catch {
-      // Fallback for restricted clipboard environments
       const textarea = document.createElement("textarea");
       textarea.value = md;
       textarea.style.position = "fixed";
@@ -199,7 +215,7 @@ export function ExamPlannerTool() {
       .replace(/^-+|-+$/g, "");
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `${slug || "exam-plan"}-spaced-repetition.ics`;
+    anchor.download = `${slug || "exam-plan"}-schedule.ics`;
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
@@ -215,77 +231,82 @@ export function ExamPlannerTool() {
     setFinalBufferDays(1);
     setCustomTopicsText("");
     setCustomTopicsOpen(false);
+    setOptionsOpen(false);
     setShowAllDays(false);
   };
 
+  const startLabel =
+    startDate === todayIso ? "Today" : formatCompactDate(startDate);
+  const bufferLabel = finalBufferDays === 0 ? "No buffer" : `${finalBufferDays}d buffer`;
+
   return (
-    <div className="space-y-8">
-      {/* Hero Header */}
-      <section className="flex flex-col justify-between gap-4 border-b border-border pb-6 lg:flex-row lg:items-end">
-        <div className="max-w-2xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-[11.5px] font-medium text-secondary">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-            Zero-signup study utility · SM-2 expanding intervals
-          </div>
-          <h1 className="editorial-sans mt-3 text-[28px] leading-[1.1] tracking-tight text-foreground sm:text-[36px]">
-            Spaced-Repetition Exam Countdown Planner
+    <div className="space-y-6">
+      {/* Compact Header */}
+      <section className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="m-0 leading-[1.1] tracking-tight">
+            <span className="editorial-sans text-[clamp(26px,3.6vw,38px)] text-foreground">
+              Exam{" "}
+            </span>
+            <span className="editorial-serif text-[clamp(28px,4vw,42px)] text-accent-text">
+              Planner
+            </span>
           </h1>
-          <p className="mt-2.5 text-[14.5px] leading-relaxed text-secondary">
-            Enter your exam date and how many topics you need to cover. We build
-            an expanding-interval review calendar so every topic is recalled
-            multiple times before test day—then load it straight into a Bonsai
-            Space in one click.
-          </p>
+          <span className="inline-flex items-center rounded-full border border-accent/25 bg-accent-soft px-2.5 py-0.5 font-mono text-[12px] font-semibold text-accent-text">
+            {schedule.summary.totalDaysUntilExam}{" "}
+            {schedule.summary.totalDaysUntilExam === 1 ? "day left" : "days left"}
+          </span>
         </div>
 
-        {/* Live Countdown Pill */}
-        <div className="flex shrink-0 items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft text-accent-text">
-            <Calendar className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="font-mono text-[18px] leading-none font-bold text-foreground">
-              {schedule.summary.totalDaysUntilExam}{" "}
-              <span className="font-sans text-[12.5px] font-medium text-secondary">
-                {schedule.summary.totalDaysUntilExam === 1
-                  ? "day left"
-                  : "days left"}
-              </span>
-            </div>
-            <div className="mt-1 text-[11.5px] text-muted">
-              {formatDisplayDate(schedule.input.examDate)} ·{" "}
-              {schedule.summary.topicCount} topics
-            </div>
-          </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleCopyMarkdown}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-sub"
+          >
+            {copiedMarkdown ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-accent-text" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5 text-secondary" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadIcs}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-sub"
+          >
+            <CalendarPlus className="h-3.5 w-3.5 text-secondary" />
+            <span>.ics</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-[12.5px] font-medium text-secondary transition-colors hover:bg-surface-sub hover:text-foreground"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reset</span>
+          </button>
         </div>
       </section>
 
       {/* Main 2-Column Workspace */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
-        {/* LEFT COLUMN: Controls Card (outer rounded-3xl = 24px, p-4 = 16px -> inner rounded-lg = 8px) */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start">
+        {/* LEFT COLUMN: Inputs (outer rounded-3xl = 24px, p-4 = 16px -> inner rounded-lg = 8px) */}
         <aside className="rounded-3xl border border-border bg-surface p-4 lg:sticky lg:top-[76px]">
-          <div className="flex items-center justify-between px-1 pb-3">
-            <h2 className="text-[14px] font-semibold text-foreground">
-              Exam details
-            </h2>
-            <button
-              type="button"
-              onClick={handleReset}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] font-medium text-muted transition-colors hover:bg-surface-sub hover:text-foreground"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset
-            </button>
-          </div>
-
           <div className="space-y-3">
-            {/* Exam / Course Name */}
+            {/* Exam Name */}
             <div className="rounded-lg border border-border bg-background/60 p-3">
               <label
                 htmlFor="exam-title"
                 className="block text-[11.5px] font-medium text-secondary"
               >
-                Exam or course name
+                Exam
               </label>
               <input
                 id="exam-title"
@@ -293,12 +314,12 @@ export function ExamPlannerTool() {
                 value={examTitle}
                 onChange={(e) => setExamTitle(e.target.value)}
                 maxLength={120}
-                placeholder="e.g. Organic Chemistry Midterm"
+                placeholder="e.g. Organic Chemistry"
                 className="mt-1.5 h-9 w-full rounded-lg border border-border-strong bg-surface px-3 text-[13.5px] text-foreground placeholder:text-muted focus:border-accent focus:outline-none"
               />
             </div>
 
-            {/* Exam Date & Quick Countdown Presets */}
+            {/* Exam Date */}
             <div className="rounded-lg border border-border bg-background/60 p-3">
               <div className="flex items-center justify-between">
                 <label
@@ -307,21 +328,38 @@ export function ExamPlannerTool() {
                 >
                   Exam date
                 </label>
-                <span className="font-mono text-[11px] text-accent-text">
+                <span className="font-mono text-[11px] font-medium text-accent-text">
                   D-{schedule.summary.totalDaysUntilExam}
                 </span>
               </div>
-              <input
-                id="exam-date"
-                type="date"
-                value={examDate}
-                min={addDaysIso(startDate, 1)}
-                max={addDaysIso(startDate, 180)}
-                onChange={(e) => {
-                  if (e.target.value) setExamDate(e.target.value);
-                }}
-                className="mt-1.5 h-9 w-full rounded-lg border border-border-strong bg-surface px-3 font-mono text-[13px] text-foreground focus:border-accent focus:outline-none"
-              />
+              <Popover open={examDateOpen} onOpenChange={setExamDateOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    id="exam-date"
+                    type="button"
+                    className="mt-1.5 flex h-9 w-full cursor-pointer items-center justify-between rounded-lg border border-border-strong bg-surface px-3 font-mono text-[13px] text-foreground transition-colors hover:border-accent/60 focus:border-accent focus:outline-none"
+                  >
+                    <span>{formatDisplayDate(examDate)}</span>
+                    <CalendarIcon className="h-3.5 w-3.5 text-muted" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar
+                    mode="single"
+                    selected={isoToLocalDate(examDate)}
+                    defaultMonth={isoToLocalDate(examDate)}
+                    disabled={{
+                      before: isoToLocalDate(addDaysIso(startDate, 1)),
+                      after: isoToLocalDate(addDaysIso(startDate, 180)),
+                    }}
+                    onSelect={(date) => {
+                      if (!date) return;
+                      setExamDate(localDateToIso(date));
+                      setExamDateOpen(false);
+                    }}
+                  />
+                </PopoverContent>
+              </Popover>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {COUNTDOWN_PRESETS.map((preset) => {
                   const active = activeCountdownDays === preset.days;
@@ -341,30 +379,6 @@ export function ExamPlannerTool() {
                   );
                 })}
               </div>
-
-              {/* Start Date */}
-              <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2.5">
-                <label
-                  htmlFor="start-date"
-                  className="text-[11.5px] text-muted"
-                >
-                  Start studying on
-                </label>
-                <input
-                  id="start-date"
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => {
-                    const nextStart = e.target.value;
-                    if (!nextStart) return;
-                    setStartDate(nextStart);
-                    if (diffDaysIso(nextStart, examDate) < 1) {
-                      setExamDate(addDaysIso(nextStart, 14));
-                    }
-                  }}
-                  className="h-7 rounded-md border border-border bg-surface px-2 font-mono text-[11.5px] text-foreground focus:border-accent focus:outline-none"
-                />
-              </div>
             </div>
 
             {/* Topic Count */}
@@ -374,14 +388,14 @@ export function ExamPlannerTool() {
                   htmlFor="topic-count"
                   className="text-[11.5px] font-medium text-secondary"
                 >
-                  Number of topics / chapters
+                  Topics
                 </label>
                 <span className="font-mono text-[13px] font-semibold text-foreground">
                   {topicCount}
                 </span>
               </div>
 
-              <div className="mt-2 flex items-center gap-2.5">
+              <div className="mt-2 flex items-center gap-2">
                 <button
                   type="button"
                   aria-label="Decrease topics"
@@ -449,15 +463,9 @@ export function ExamPlannerTool() {
 
               {customTopicsOpen ? (
                 <div className="mt-2.5 border-t border-border pt-2.5">
-                  <label
-                    htmlFor="custom-topic-names"
-                    className="block text-[11px] text-muted"
-                  >
-                    Optional: paste one topic per line (blanks default to Topic
-                    1, Topic 2…)
-                  </label>
                   <textarea
                     id="custom-topic-names"
+                    aria-label="Custom topic names"
                     rows={5}
                     value={customTopicsText}
                     onChange={(e) => {
@@ -474,27 +482,26 @@ export function ExamPlannerTool() {
                         setTopicCount(nonEmptyLines.length);
                       }
                     }}
-                    placeholder={`Alkene reactions\nStereochemistry\nNucleophilic substitution\nIR & NMR spectroscopy`}
-                    className="mt-1.5 w-full resize-y rounded-lg border border-border-strong bg-surface p-2.5 text-[12.5px] leading-relaxed text-foreground placeholder:text-muted/70 focus:border-accent focus:outline-none"
+                    placeholder={`One topic per line\nAlkene reactions\nStereochemistry\nIR & NMR spectroscopy`}
+                    className="w-full resize-y rounded-lg border border-border-strong bg-surface p-2.5 text-[12.5px] leading-relaxed text-foreground placeholder:text-muted/70 focus:border-accent focus:outline-none"
                   />
                 </div>
               ) : null}
             </div>
 
-            {/* Review Cadence */}
+            {/* Study Pace */}
             <div className="rounded-lg border border-border bg-background/60 p-3">
               <span className="block text-[11.5px] font-medium text-secondary">
-                Spaced-repetition cadence
+                Pace
               </span>
               <div className="mt-2 grid grid-cols-3 gap-1.5">
-                {INTENSITY_ORDER.map((id) => {
-                  const preset = INTENSITY_PRESETS[id];
-                  const active = intensity === id;
+                {PACE_OPTIONS.map((option) => {
+                  const active = intensity === option.id;
                   return (
                     <button
-                      key={id}
+                      key={option.id}
                       type="button"
-                      onClick={() => setIntensity(id)}
+                      onClick={() => setIntensity(option.id)}
                       className={`cursor-pointer rounded-lg border px-2 py-2 text-left transition-colors ${
                         active
                           ? "border-accent bg-accent-soft text-accent-text"
@@ -502,124 +509,111 @@ export function ExamPlannerTool() {
                       }`}
                     >
                       <div className="text-[12px] font-semibold">
-                        {preset.label}
+                        {option.label}
                       </div>
-                      <div className="mt-0.5 font-mono text-[10.5px] opacity-80">
-                        {preset.shortLabel}
+                      <div className="mt-0.5 font-mono text-[10.5px] opacity-75">
+                        {option.passes} reviews
                       </div>
                     </button>
                   );
                 })}
               </div>
-              <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
-                {INTENSITY_PRESETS[intensity].description}
-              </p>
+            </div>
 
-              {/* Final recall buffer */}
-              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border pt-2.5">
-                <span className="text-[11.5px] text-secondary">
-                  Final recall buffer
+            {/* Collapsible Start Date & Buffer */}
+            <div className="rounded-lg border border-border bg-background/60">
+              <button
+                type="button"
+                onClick={() => setOptionsOpen((v) => !v)}
+                className="flex w-full cursor-pointer items-center justify-between px-3 py-2.5 text-left text-[11.5px] text-secondary transition-colors hover:text-foreground"
+              >
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-muted" />
+                  Start &amp; buffer
                 </span>
-                <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
-                  {([0, 1, 2] as const).map((days) => (
-                    <button
-                      key={days}
-                      type="button"
-                      onClick={() => setFinalBufferDays(days)}
-                      className={`cursor-pointer rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors ${
-                        finalBufferDays === days
-                          ? "bg-accent text-white"
-                          : "text-secondary hover:text-foreground"
-                      }`}
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted">
+                  <span>
+                    {startLabel} · {bufferLabel}
+                  </span>
+                  {optionsOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </span>
+              </button>
+
+              {optionsOpen ? (
+                <div className="space-y-2.5 border-t border-border px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="start-date"
+                      className="text-[11.5px] text-secondary"
                     >
-                      {days === 0 ? "Off" : `${days}d`}
-                    </button>
-                  ))}
+                      Start date
+                    </label>
+                    <Popover open={startDateOpen} onOpenChange={setStartDateOpen}>
+                      <PopoverTrigger asChild>
+                        <button
+                          id="start-date"
+                          type="button"
+                          className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface px-2 font-mono text-[11.5px] text-foreground transition-colors hover:border-border-strong focus:border-accent focus:outline-none"
+                        >
+                          <span>{formatCompactDate(startDate)}</span>
+                          <CalendarIcon className="h-3 w-3 text-muted" />
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-auto p-0" align="end">
+                        <Calendar
+                          mode="single"
+                          selected={isoToLocalDate(startDate)}
+                          defaultMonth={isoToLocalDate(startDate)}
+                          onSelect={(date) => {
+                            if (!date) return;
+                            const nextStart = localDateToIso(date);
+                            setStartDate(nextStart);
+                            if (diffDaysIso(nextStart, examDate) < 1) {
+                              setExamDate(addDaysIso(nextStart, 14));
+                            }
+                            setStartDateOpen(false);
+                          }}
+                        />
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11.5px] text-secondary">
+                      Final review buffer
+                    </span>
+                    <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+                      {([0, 1, 2] as const).map((days) => (
+                        <button
+                          key={days}
+                          type="button"
+                          onClick={() => setFinalBufferDays(days)}
+                          className={`cursor-pointer rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors ${
+                            finalBufferDays === days
+                              ? "bg-accent text-white"
+                              : "text-secondary hover:text-foreground"
+                          }`}
+                        >
+                          {days === 0 ? "Off" : `${days}d`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              ) : null}
             </div>
           </div>
         </aside>
 
-        {/* RIGHT COLUMN: CTA Banner + Stats + Schedule */}
+        {/* RIGHT COLUMN: Stats + Workload + Schedule */}
         <div className="space-y-5">
-          {/* One-Click Bonsai Space CTA Card (outer rounded-3xl = 24px, p-4 = 16px -> inner rounded-lg = 8px) */}
-          <section className="forest-band overflow-hidden rounded-3xl border border-white/10 p-4 sm:p-5">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-              <div className="min-w-0">
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-[#8fd4b0]">
-                  <Sparkles className="h-3 w-3" />
-                  One-click Bonsai Space import
-                </div>
-                <h2 className="editorial-sans mt-2 text-[19px] leading-snug text-white sm:text-[21px]">
-                  Load this schedule into a Bonsai Space
-                </h2>
-                <p className="mt-1 max-w-xl text-[13px] leading-relaxed text-white/70">
-                  Creates your{" "}
-                  <span className="font-medium text-white">
-                    {schedule.input.examTitle}
-                  </span>{" "}
-                  exam countdown, tracks all {schedule.summary.topicCount}{" "}
-                  syllabus topics, and saves an interactive day-by-day checklist
-                  in your Space.
-                </p>
-              </div>
-
-              <div className="flex shrink-0 flex-col gap-2 sm:items-end">
-                <a
-                  href={bonsaiImportUrl}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#2ea06a] px-4 text-[13.5px] font-semibold text-white no-underline shadow-sm transition-colors hover:bg-[#38b57a]"
-                >
-                  <span>Load into Bonsai Space</span>
-                  <ArrowRight className="h-4 w-4" />
-                </a>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyMarkdown}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 text-[11.5px] font-medium text-white/85 transition-colors hover:bg-white/12 hover:text-white"
-                  >
-                    {copiedMarkdown ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-[#8fd4b0]" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy Markdown
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadIcs}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 text-[11.5px] font-medium text-white/85 transition-colors hover:bg-white/12 hover:text-white"
-                  >
-                    <CalendarPlus className="h-3.5 w-3.5" />
-                    Export .ics
-                  </button>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Summary KPI Strip + Workload Distribution */}
+          {/* Summary KPIs + Daily Workload Chart */}
           <section className="rounded-3xl border border-border bg-surface p-4">
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="rounded-lg border border-border bg-background/60 p-3">
-                <div className="text-[11px] font-medium text-muted">
-                  Total sessions
-                </div>
-                <div className="mt-1 font-mono text-[20px] font-bold text-foreground">
-                  {schedule.summary.totalSessions}
-                </div>
-                <div className="mt-0.5 text-[11px] text-secondary">
-                  {schedule.summary.newSessions} new ·{" "}
-                  {schedule.summary.reviewSessions} reviews
-                </div>
-              </div>
-
               <div className="rounded-lg border border-border bg-background/60 p-3">
                 <div className="text-[11px] font-medium text-muted">
                   Daily pace
@@ -628,62 +622,72 @@ export function ExamPlannerTool() {
                   ~{formatDuration(schedule.summary.avgMinutesPerDay)}
                 </div>
                 <div className="mt-0.5 text-[11px] text-secondary">
-                  {schedule.summary.avgSessionsPerDay} sessions/day avg
+                  {schedule.summary.avgSessionsPerDay}/day avg
                 </div>
               </div>
 
               <div className="rounded-lg border border-border bg-background/60 p-3">
                 <div className="text-[11px] font-medium text-muted">
-                  Retention passes
+                  Sessions
+                </div>
+                <div className="mt-1 font-mono text-[20px] font-bold text-foreground">
+                  {schedule.summary.totalSessions}
+                </div>
+                <div className="mt-0.5 text-[11px] text-secondary">
+                  {schedule.summary.newSessions} new ·{" "}
+                  {schedule.summary.reviewSessions} review
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-background/60 p-3">
+                <div className="text-[11px] font-medium text-muted">
+                  Reviews
                 </div>
                 <div className="mt-1 font-mono text-[20px] font-bold text-foreground">
                   {schedule.summary.avgPassesPerTopic}×
                 </div>
                 <div className="mt-0.5 text-[11px] text-secondary">
-                  per topic before exam
+                  per topic
                 </div>
               </div>
 
               <div className="rounded-lg border border-border bg-background/60 p-3">
                 <div className="text-[11px] font-medium text-muted">
-                  All topics learned by
+                  Done learning
                 </div>
                 <div className="mt-1 font-mono text-[17px] leading-[1.35] font-bold text-foreground">
                   {formatCompactDate(schedule.summary.introEndsOn)}
                 </div>
                 <div className="mt-0.5 text-[11px] text-secondary">
-                  Peak: {schedule.summary.peakDaySessions} sessions/day
+                  Peak {schedule.summary.peakDaySessions}/day
                 </div>
               </div>
             </div>
 
             {schedule.summary.isTightWindow ? (
               <div className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-900 dark:text-amber-200">
-                Tight countdown window—intervals have been compressed so every
-                topic still gets at least one active recall pass before exam
-                day.
+                Short window — reviews compressed to fit before exam day.
               </div>
             ) : null}
 
             {/* Daily Workload Bar Chart */}
-            <div className="mt-4 rounded-lg border border-border bg-background/60 p-3">
+            <div className="mt-3 rounded-lg border border-border bg-background/60 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11.5px] font-medium text-secondary">
-                  Daily workload distribution ({studyDaysOnly.length} study{" "}
-                  {studyDaysOnly.length === 1 ? "day" : "days"})
+                  Daily workload
                 </span>
                 <div className="flex items-center gap-3 text-[11px] text-muted">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-xs bg-accent" />
-                    First study
+                    Learn
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-xs bg-secondary/45" />
-                    Spaced recall
+                    Review
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-xs bg-amber-500/80" />
-                    Final sweep
+                    Final
                   </span>
                 </div>
               </div>
@@ -691,7 +695,7 @@ export function ExamPlannerTool() {
               <div
                 className="mt-3 flex h-20 items-end gap-[3px] overflow-x-auto pb-1"
                 role="img"
-                aria-label="Daily spaced-repetition session distribution chart"
+                aria-label="Daily study workload chart"
               >
                 {studyDaysOnly.map((day) => {
                   const total = day.sessions.length;
@@ -708,7 +712,7 @@ export function ExamPlannerTool() {
                   return (
                     <div
                       key={day.date}
-                      title={`${formatDisplayDate(day.date)} (D-${day.daysUntilExam}): ${total} sessions (${day.newCount} new, ${day.reviewCount + day.finalCount} recall)`}
+                      title={`${formatDisplayDate(day.date)} (D-${day.daysUntilExam}): ${total} sessions (${day.newCount} learn, ${day.reviewCount + day.finalCount} review)`}
                       className="flex h-full min-w-[6px] flex-1 flex-col justify-end"
                     >
                       <div
@@ -746,12 +750,12 @@ export function ExamPlannerTool() {
               </div>
               <div className="mt-1 flex items-center justify-between font-mono text-[10.5px] text-muted">
                 <span>{formatCompactDate(schedule.input.startDate)}</span>
-                <span>Exam: {formatCompactDate(schedule.input.examDate)}</span>
+                <span>Exam · {formatCompactDate(schedule.input.examDate)}</span>
               </div>
             </div>
           </section>
 
-          {/* Schedule Detail Section (Tabs: Day-by-Day Timeline | By Topic Matrix) */}
+          {/* Schedule Detail Section */}
           <section className="rounded-3xl border border-border bg-surface p-4">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
               <div className="inline-flex rounded-lg border border-border bg-background/70 p-0.5">
@@ -765,7 +769,7 @@ export function ExamPlannerTool() {
                   }`}
                 >
                   <ListChecks className="h-3.5 w-3.5" />
-                  Day-by-day schedule
+                  By day
                 </button>
                 <button
                   type="button"
@@ -782,38 +786,31 @@ export function ExamPlannerTool() {
               </div>
 
               <span className="text-[11.5px] text-muted">
-                {schedule.summary.activeStudyDays} active study{" "}
+                {schedule.summary.activeStudyDays} study{" "}
                 {schedule.summary.activeStudyDays === 1 ? "day" : "days"}
               </span>
             </div>
 
             {viewMode === "timeline" ? (
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {visibleTimelineDays.map((day) => {
                   if (day.isExamDay) {
                     return (
                       <div
                         key={day.date}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/30 bg-accent-soft px-3.5 py-3"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/30 bg-accent-soft px-3.5 py-2.5"
                       >
                         <div className="flex items-center gap-2.5">
                           <span className="inline-flex rounded-md bg-accent px-2 py-0.5 font-mono text-[11px] font-bold text-white">
                             EXAM DAY
                           </span>
-                          <div>
-                            <div className="text-[13.5px] font-semibold text-foreground">
-                              {formatDisplayDate(day.date, {
-                                weekday: "long",
-                                month: "short",
-                                day: "numeric",
-                              })}
-                            </div>
-                            <div className="text-[12px] text-secondary">
-                              {schedule.input.examTitle} — light warm-up only,
-                              trust your spaced reviews.
-                            </div>
-                          </div>
+                          <span className="text-[13px] font-semibold text-foreground">
+                            {formatDisplayDate(day.date)}
+                          </span>
                         </div>
+                        <span className="text-[12px] font-medium text-accent-text">
+                          {schedule.input.examTitle}
+                        </span>
                       </div>
                     );
                   }
@@ -833,25 +830,19 @@ export function ExamPlannerTool() {
                           </span>
                           {day.isBufferDay ? (
                             <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10.5px] font-medium text-amber-800 dark:text-amber-300">
-                              Final recall sweep
+                              Final review
                             </span>
                           ) : null}
                         </div>
-                        <div className="flex items-center gap-2 text-[11.5px] text-muted">
+                        <div className="flex items-center gap-2 font-mono text-[11px] text-muted">
                           <span className="inline-flex items-center gap-1">
-                            <Layers className="h-3 w-3" />
-                            {day.sessions.length}{" "}
-                            {day.sessions.length === 1 ? "session" : "sessions"}
-                          </span>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1 font-mono">
                             <Clock className="h-3 w-3" />~
                             {formatDuration(day.estimatedMinutes)}
                           </span>
                         </div>
                       </div>
 
-                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      <div className="mt-2 flex flex-wrap gap-1.5">
                         {day.sessions.map((session) => {
                           const style = phaseBadgeStyle(session.phase);
                           const passLabel =
@@ -859,7 +850,7 @@ export function ExamPlannerTool() {
                               ? "Learn"
                               : session.phase === "final"
                                 ? "Final"
-                                : `R${session.passNumber - 1} (+${session.intervalDays}d)`;
+                                : `R${session.passNumber - 1}`;
 
                           return (
                             <span
@@ -883,14 +874,14 @@ export function ExamPlannerTool() {
                   );
                 })}
 
-                {!showAllDays && totalVisibleCandidates > visibleTimelineDays.length ? (
+                {!showAllDays &&
+                totalVisibleCandidates > visibleTimelineDays.length ? (
                   <button
                     type="button"
                     onClick={() => setShowAllDays(true)}
-                    className="w-full cursor-pointer rounded-lg border border-border bg-background/60 py-2.5 text-[12.5px] font-medium text-secondary transition-colors hover:bg-surface-sub hover:text-foreground"
+                    className="w-full cursor-pointer rounded-lg border border-border bg-background/60 py-2 text-[12.5px] font-medium text-secondary transition-colors hover:bg-surface-sub hover:text-foreground"
                   >
-                    Show all {totalVisibleCandidates} scheduled days (
-                    {totalVisibleCandidates - visibleTimelineDays.length} more)
+                    Show all {totalVisibleCandidates} days
                   </button>
                 ) : null}
               </div>
@@ -900,9 +891,9 @@ export function ExamPlannerTool() {
                   <thead>
                     <tr className="border-b border-border text-[11px] font-medium text-muted">
                       <th className="px-3 py-2.5">Topic</th>
-                      <th className="px-3 py-2.5">First study</th>
-                      <th className="px-3 py-2.5">Spaced review dates</th>
-                      <th className="px-3 py-2.5 text-right">Passes</th>
+                      <th className="px-3 py-2.5">Learn</th>
+                      <th className="px-3 py-2.5">Reviews</th>
+                      <th className="px-3 py-2.5 text-right">Total</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -925,18 +916,16 @@ export function ExamPlannerTool() {
                         <td className="px-3 py-2.5">
                           <div className="flex flex-wrap gap-1">
                             {topic.reviewDates.length > 0 ? (
-                              topic.reviewDates.map((date, idx) => (
+                              topic.reviewDates.map((date) => (
                                 <span
                                   key={`${topic.topicIndex}-${date}`}
                                   className="inline-flex rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-secondary"
                                 >
-                                  R{idx + 1} · {formatCompactDate(date)}
+                                  {formatCompactDate(date)}
                                 </span>
                               ))
                             ) : (
-                              <span className="text-[11.5px] text-muted">
-                                Same-day sprint
-                              </span>
+                              <span className="text-[11.5px] text-muted">—</span>
                             )}
                           </div>
                         </td>
@@ -952,6 +941,25 @@ export function ExamPlannerTool() {
           </section>
         </div>
       </div>
+
+      {/* Compact Bonsai CTA */}
+      <section className="forest-band flex flex-col items-start justify-between gap-4 overflow-hidden rounded-3xl border border-white/10 px-6 py-5 sm:flex-row sm:items-center">
+        <div>
+          <p className="m-0 text-[15px] font-semibold text-[#f3f1eb]">
+            Track {schedule.input.examTitle} in Bonsai
+          </p>
+          <p className="mt-0.5 mb-0 text-[13px] text-[#f3f1eb]/70">
+            Save your countdown and daily topic checklist to a Space in one click.
+          </p>
+        </div>
+        <a
+          href={bonsaiImportUrl}
+          className="group inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#2ea06a] px-4 text-[13px] font-semibold text-white no-underline transition-colors hover:bg-[#38b57a]"
+        >
+          <span>Open in Bonsai</span>
+          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+        </a>
+      </section>
     </div>
   );
 }
