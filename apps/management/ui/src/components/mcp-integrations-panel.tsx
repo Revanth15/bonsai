@@ -15,6 +15,7 @@ import {
   Plus,
   Terminal,
   Trash,
+  X,
 } from "kubai-icons-react/line";
 import { toast } from "sonner";
 import type { CreatedApiKey } from "../../../../../packages/contracts/src/index";
@@ -60,7 +61,84 @@ interface McpIntegrationsPanelProps {
   revealedKey: CreatedApiKey | null;
   copiedKey: boolean;
   onCopyRevealedKey: () => void;
+  onDismissRevealedKey: () => void;
   activeWorkspaceName: string;
+}
+
+const REVEALED_KEY_TTL_MS = 60_000;
+
+function RevealedApiKeyBanner({
+  revealedKey,
+  copied,
+  onCopy,
+  onDismiss,
+}: {
+  revealedKey: CreatedApiKey;
+  copied: boolean;
+  onCopy: () => void;
+  onDismiss: () => void;
+}) {
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      onDismissRef.current();
+    }, REVEALED_KEY_TTL_MS);
+    return () => window.clearTimeout(timer);
+  }, [revealedKey.id]);
+
+  return (
+    <div
+      id="revealed-api-key"
+      className="mb-3 overflow-hidden rounded-lg border border-primary-border bg-primary-soft"
+    >
+      <div aria-hidden="true" className="h-[3px] w-full bg-primary-border/35">
+        <div
+          className="h-full w-full origin-left bg-primary"
+          style={{
+            animation: `revealed-key-countdown ${REVEALED_KEY_TTL_MS}ms linear forwards`,
+          }}
+        />
+      </div>
+      <div className="p-3.5">
+        <div className="mb-2 flex min-h-6 items-center justify-between gap-2">
+          <div className="text-[12px] font-semibold text-primary-text">
+            Copy your new API token now — it won&apos;t be shown again.
+          </div>
+          {copied ? (
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label="Close new API token"
+              title="Close"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-primary-text/80 transition-colors hover:bg-primary-border/30 hover:text-primary-text"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          <code className="min-w-0 flex-1 overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-[12px] text-foreground">
+            {revealedKey.key}
+          </code>
+          <Button
+            type="button"
+            variant="default"
+            onClick={onCopy}
+            className="shrink-0"
+          >
+            {copied ? (
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{copied ? "Copied" : "Copy"}</span>
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 type AgentTabId =
@@ -418,6 +496,7 @@ export function McpIntegrationsPanel({
   revealedKey,
   copiedKey: copiedRevealedKey,
   onCopyRevealedKey,
+  onDismissRevealedKey,
   activeWorkspaceName,
 }: McpIntegrationsPanelProps) {
   const [preferredProvider, setPreferredProvider] = usePreferredAiProvider();
@@ -1281,32 +1360,13 @@ export function McpIntegrationsPanel({
         ) : null}
 
         {revealedKey ? (
-          <div
-            id="revealed-api-key"
-            className="mb-3 rounded-lg border border-primary-border bg-primary-soft p-3.5"
-          >
-            <div className="mb-2 text-[12px] font-semibold text-primary-text">
-              Copy your new API token now — it won&apos;t be shown again.
-            </div>
-            <div className="flex items-center gap-2">
-              <code className="min-w-0 flex-1 overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-[12px] text-foreground">
-                {revealedKey.key}
-              </code>
-              <Button
-                type="button"
-                variant="default"
-                onClick={onCopyRevealedKey}
-                className="shrink-0"
-              >
-                {copiedRevealedKey ? (
-                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>{copiedRevealedKey ? "Copied" : "Copy"}</span>
-              </Button>
-            </div>
-          </div>
+          <RevealedApiKeyBanner
+            key={revealedKey.id}
+            revealedKey={revealedKey}
+            copied={copiedRevealedKey}
+            onCopy={onCopyRevealedKey}
+            onDismiss={onDismissRevealedKey}
+          />
         ) : null}
 
         {isLoadingApiKeys ? (

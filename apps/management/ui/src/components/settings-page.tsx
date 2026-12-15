@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { User } from "kubai-icons-react";
 import {
@@ -328,6 +328,11 @@ export function SettingsPage({
       toast.error("Unable to copy API key.");
     }
   };
+
+  const handleDismissRevealedKey = useCallback(() => {
+    setRevealedKey(null);
+    setCopiedKey(false);
+  }, []);
 
   const handleCopyUserId = async () => {
     if (!session?.user?.id) return;
@@ -945,6 +950,7 @@ export function SettingsPage({
                 revealedKey={revealedKey}
                 copiedKey={copiedKey}
                 onCopyRevealedKey={() => void handleCopyRevealedKey()}
+                onDismissRevealedKey={handleDismissRevealedKey}
                 activeWorkspaceName={activeWs?.name ?? "your workspace"}
               />
             ) : null}
