@@ -401,13 +401,7 @@ export function StudyInsights({
 
   const retryButtonLabel = retryDrillMutation.isPending
     ? "Building drill…"
-    : selectedTopic
-      ? `Retry ${selectedTopic}`
-      : tagsSummaryLabel
-        ? `Retry ${tagsSummaryLabel}`
-        : selectedSubject
-          ? `Retry ${selectedSubject}`
-          : "Retry Missed Questions";
+    : "Retry missed questions";
 
   if (!canViewGrowth && !canViewMistakes) {
     return (
@@ -1564,7 +1558,7 @@ function MissedReviewRow({
               {spacedReady ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-medium text-primary-text">
                   <Clock className="h-2.5 w-2.5" aria-hidden="true" />
-                  Spaced review
+                  Ready to retest
                 </span>
               ) : null}
               <span>{formatDate(m.answeredAt)}</span>
