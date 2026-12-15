@@ -36,6 +36,8 @@ import {
   documentKeys,
   listApiKeys,
   listConnectedOAuthTokens,
+  requestPasswordResetOtp,
+  resetPasswordWithOtp,
   revokeApiKey,
   revokeConnectedOAuthToken,
   updateAccountProfile,
@@ -57,6 +59,63 @@ function getInitials(
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   }
   return source.slice(0, 2).toUpperCase();
+}
+
+function PasswordInput({
+  id,
+  name,
+  autoComplete,
+  placeholder,
+  value,
+  onChange,
+  disabled,
+  visible,
+  onToggleVisible,
+  toggleLabel,
+  autoFocus,
+}: {
+  id: string;
+  name: string;
+  autoComplete: string;
+  placeholder: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  visible: boolean;
+  onToggleVisible: () => void;
+  toggleLabel: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div className="relative">
+      <Input
+        id={id}
+        name={name}
+        type={visible ? "text" : "password"}
+        autoComplete={autoComplete}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+        data-autofocus={autoFocus ? "" : undefined}
+        className="pr-9"
+      />
+      <button
+        type="button"
+        aria-label={visible ? `Hide ${toggleLabel}` : `Show ${toggleLabel}`}
+        aria-pressed={visible}
+        onClick={onToggleVisible}
+        disabled={disabled}
+        className="absolute top-1/2 right-1.5 inline-flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {visible ? (
+          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
+      </button>
+    </div>
+  );
 }
 
 interface SettingsPageProps {
@@ -97,8 +156,20 @@ export function SettingsPage({
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
-  const [showPasswords, setShowPasswords] = useState(false);
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [forgotFlowOpen, setForgotFlowOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState<"request" | "reset">("request");
+  const [forgotOtp, setForgotOtp] = useState("");
+  const [forgotNewPassword, setForgotNewPassword] = useState("");
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState("");
+  const [showForgotNewPassword, setShowForgotNewPassword] = useState(false);
+  const [showForgotConfirmPassword, setShowForgotConfirmPassword] =
+    useState(false);
+  const [forgotError, setForgotError] = useState<string | null>(null);
+  const [forgotCooldown, setForgotCooldown] = useState(0);
   const [deleteFlowOpen, setDeleteFlowOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
@@ -109,12 +180,31 @@ export function SettingsPage({
   }, [session?.user?.name]);
 
   useEffect(() => {
+    if (forgotCooldown <= 0) return;
+    const timer = window.setTimeout(() => {
+      setForgotCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [forgotCooldown]);
+
+  useEffect(() => {
     if (section !== "profile") {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmNewPassword("");
-      setShowPasswords(false);
+      setShowCurrentPassword(false);
+      setShowNewPassword(false);
+      setShowConfirmNewPassword(false);
       setPasswordError(null);
+      setForgotFlowOpen(false);
+      setForgotStep("request");
+      setForgotOtp("");
+      setForgotNewPassword("");
+      setForgotConfirmPassword("");
+      setShowForgotNewPassword(false);
+      setShowForgotConfirmPassword(false);
+      setForgotError(null);
+      setForgotCooldown(0);
       setDeleteFlowOpen(false);
       setDeleteConfirmText("");
       setDeletePassword("");
@@ -206,6 +296,9 @@ export function SettingsPage({
       setCurrentPassword("");
       setNewPassword("");
       setConfirmNewPassword("");
+      setShowCurrentPassword(false);
+      setShowNewPassword(false);
+      setShowConfirmNewPassword(false);
       setPasswordError(null);
       await queryClient.invalidateQueries({ queryKey: documentKeys.session() });
       toast.success("Password updated.");
@@ -214,6 +307,50 @@ export function SettingsPage({
       const msg =
         err instanceof Error ? err.message : "Unable to update password.";
       setPasswordError(msg);
+      toast.error(msg);
+    },
+  });
+
+  const requestResetCodeMutation = useMutation({
+    mutationFn: (email: string) => requestPasswordResetOtp(email),
+    onSuccess: () => {
+      setForgotStep("reset");
+      setForgotError(null);
+      setForgotCooldown(30);
+      toast.success("Reset code sent to your email.");
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof Error ? err.message : "Unable to send reset code.";
+      setForgotError(msg);
+      toast.error(msg);
+    },
+  });
+
+  const resetPasswordWithOtpMutation = useMutation({
+    mutationFn: (input: { email: string; otp: string; password: string }) =>
+      resetPasswordWithOtp(input),
+    onSuccess: async () => {
+      setForgotFlowOpen(false);
+      setForgotStep("request");
+      setForgotOtp("");
+      setForgotNewPassword("");
+      setForgotConfirmPassword("");
+      setShowForgotNewPassword(false);
+      setShowForgotConfirmPassword(false);
+      setForgotError(null);
+      setForgotCooldown(0);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setPasswordError(null);
+      await queryClient.invalidateQueries({ queryKey: documentKeys.session() });
+      toast.success("Password reset.");
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof Error ? err.message : "Unable to reset password.";
+      setForgotError(msg);
       toast.error(msg);
     },
   });
@@ -260,6 +397,60 @@ export function SettingsPage({
     changePasswordMutation.mutate({
       ...(hasExistingPassword ? { currentPassword } : {}),
       newPassword,
+    });
+  };
+
+  const handleForgotDialogOpenChange = (open: boolean) => {
+    if (
+      !open &&
+      (requestResetCodeMutation.isPending ||
+        resetPasswordWithOtpMutation.isPending)
+    ) {
+      return;
+    }
+    setForgotFlowOpen(open);
+    if (!open) {
+      setForgotStep("request");
+      setForgotOtp("");
+      setForgotNewPassword("");
+      setForgotConfirmPassword("");
+      setShowForgotNewPassword(false);
+      setShowForgotConfirmPassword(false);
+      setForgotError(null);
+      setForgotCooldown(0);
+    }
+  };
+
+  const handleRequestForgotCode = (event: FormEvent) => {
+    event.preventDefault();
+    const email = session?.user?.email?.trim();
+    if (!email) return;
+    setForgotError(null);
+    requestResetCodeMutation.mutate(email);
+  };
+
+  const handleResetPasswordWithOtp = (event: FormEvent) => {
+    event.preventDefault();
+    const email = session?.user?.email?.trim();
+    if (!email) return;
+    setForgotError(null);
+    const cleanedOtp = forgotOtp.replace(/\D/g, "");
+    if (cleanedOtp.length !== 6) {
+      setForgotError("Enter the 6-digit code sent to your email.");
+      return;
+    }
+    if (forgotNewPassword.length < 8) {
+      setForgotError("New password must be at least 8 characters.");
+      return;
+    }
+    if (forgotNewPassword !== forgotConfirmPassword) {
+      setForgotError("New passwords do not match.");
+      return;
+    }
+    resetPasswordWithOtpMutation.mutate({
+      email,
+      otp: cleanedOtp,
+      password: forgotNewPassword,
     });
   };
 
@@ -419,7 +610,9 @@ export function SettingsPage({
                   <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0">
                       <div className="truncate text-[13.5px] font-medium text-foreground">
-                        {session?.user?.name || session?.user?.email || "Account"}
+                        {session?.user?.name ||
+                          session?.user?.email ||
+                          "Account"}
                       </div>
                       <div className="mt-0.5 truncate text-[12px] text-muted-foreground">
                         Signed in as{" "}
@@ -568,25 +761,6 @@ export function SettingsPage({
                         <span>Change password</span>
                       </>
                     }
-                    action={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setShowPasswords((prev) => !prev)}
-                        className="h-7 gap-1.5 text-[11.5px] text-muted-foreground hover:text-foreground"
-                      >
-                        {showPasswords ? (
-                          <EyeOff
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        <span>{showPasswords ? "Hide" : "Show"}</span>
-                      </Button>
-                    }
                     caption="Use at least 8 characters. Updating your password signs out all other active sessions."
                   >
                     <form
@@ -594,24 +768,54 @@ export function SettingsPage({
                       noValidate
                       className="flex flex-col gap-3"
                     >
+                      <input
+                        type="email"
+                        name="username"
+                        value={session?.user?.email ?? ""}
+                        readOnly
+                        autoComplete="username"
+                        tabIndex={-1}
+                        aria-hidden="true"
+                        className="sr-only"
+                      />
+
                       <div>
-                        <label
-                          htmlFor="current-password-input"
-                          className="mb-1.5 block text-[12px] font-medium text-secondary"
-                        >
-                          Current password
-                        </label>
-                        <Input
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="current-password-input"
+                            className="block text-[12px] font-medium text-secondary"
+                          >
+                            Current password
+                          </label>
+                          {session?.providers?.passwordReset &&
+                          session?.user?.email ? (
+                            <button
+                              id="settings-forgot-password"
+                              type="button"
+                              onClick={() => handleForgotDialogOpenChange(true)}
+                              disabled={changePasswordMutation.isPending}
+                              className="cursor-pointer border-0 bg-transparent p-0 text-[12px] font-medium text-secondary transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              Forgot current password?
+                            </button>
+                          ) : null}
+                        </div>
+                        <PasswordInput
                           id="current-password-input"
-                          type={showPasswords ? "text" : "password"}
+                          name="current-password"
                           autoComplete="current-password"
                           placeholder="Enter current password"
                           value={currentPassword}
-                          onChange={(e) => {
-                            setCurrentPassword(e.target.value);
+                          onChange={(value) => {
+                            setCurrentPassword(value);
                             setPasswordError(null);
                           }}
                           disabled={changePasswordMutation.isPending}
+                          visible={showCurrentPassword}
+                          onToggleVisible={() =>
+                            setShowCurrentPassword((prev) => !prev)
+                          }
+                          toggleLabel="current password"
                         />
                       </div>
 
@@ -622,17 +826,22 @@ export function SettingsPage({
                         >
                           New password
                         </label>
-                        <Input
+                        <PasswordInput
                           id="new-password-input"
-                          type={showPasswords ? "text" : "password"}
+                          name="new-password"
                           autoComplete="new-password"
                           placeholder="At least 8 characters"
                           value={newPassword}
-                          onChange={(e) => {
-                            setNewPassword(e.target.value);
+                          onChange={(value) => {
+                            setNewPassword(value);
                             setPasswordError(null);
                           }}
                           disabled={changePasswordMutation.isPending}
+                          visible={showNewPassword}
+                          onToggleVisible={() =>
+                            setShowNewPassword((prev) => !prev)
+                          }
+                          toggleLabel="new password"
                         />
                       </div>
 
@@ -643,17 +852,22 @@ export function SettingsPage({
                         >
                           Confirm new password
                         </label>
-                        <Input
+                        <PasswordInput
                           id="confirm-password-input"
-                          type={showPasswords ? "text" : "password"}
+                          name="confirm-new-password"
                           autoComplete="new-password"
                           placeholder="Re-enter new password"
                           value={confirmNewPassword}
-                          onChange={(e) => {
-                            setConfirmNewPassword(e.target.value);
+                          onChange={(value) => {
+                            setConfirmNewPassword(value);
                             setPasswordError(null);
                           }}
                           disabled={changePasswordMutation.isPending}
+                          visible={showConfirmNewPassword}
+                          onToggleVisible={() =>
+                            setShowConfirmNewPassword((prev) => !prev)
+                          }
+                          toggleLabel="confirm new password"
                         />
                       </div>
 
@@ -689,6 +903,253 @@ export function SettingsPage({
                     </form>
                   </SettingsCardSection>
                 ) : null}
+
+                <Dialog
+                  id="forgot-password-dialog"
+                  open={forgotFlowOpen}
+                  onOpenChange={handleForgotDialogOpenChange}
+                >
+                  {forgotFlowOpen && session?.user?.email ? (
+                    forgotStep === "request" ? (
+                      <form
+                        id="forgot-password-request-panel"
+                        onSubmit={handleRequestForgotCode}
+                        noValidate
+                      >
+                        <p className="mt-0 mb-2 text-[10px] font-semibold tracking-[1.6px] text-muted-foreground">
+                          RESET PASSWORD
+                        </p>
+                        <h2 className="mt-0 mb-3 text-[19px] font-semibold tracking-[-0.3px] text-foreground">
+                          Forgot your current password?
+                        </h2>
+                        <p className="mt-0 mb-4 text-[13px] leading-relaxed text-secondary">
+                          We&apos;ll send a 6-digit verification code to{" "}
+                          <span className="font-medium text-foreground">
+                            {session.user.email}
+                          </span>{" "}
+                          so you can set a new password.
+                        </p>
+
+                        {forgotError ? (
+                          <div
+                            id="forgot-password-error"
+                            role="alert"
+                            className="mb-4 rounded-lg border border-destructive-border bg-destructive-bg px-3 py-2 text-[12px] text-destructive"
+                          >
+                            {forgotError}
+                          </div>
+                        ) : null}
+
+                        <div className="mt-[22px] flex justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="default"
+                            disabled={requestResetCodeMutation.isPending}
+                            onClick={() => handleForgotDialogOpenChange(false)}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            id="forgot-password-send-code"
+                            type="submit"
+                            variant="primary"
+                            data-autofocus=""
+                            disabled={requestResetCodeMutation.isPending}
+                          >
+                            <span>
+                              {requestResetCodeMutation.isPending
+                                ? "Sending…"
+                                : "Send reset code"}
+                            </span>
+                          </Button>
+                        </div>
+                      </form>
+                    ) : (
+                      <form
+                        id="forgot-password-reset-panel"
+                        onSubmit={handleResetPasswordWithOtp}
+                        noValidate
+                      >
+                        <input
+                          type="email"
+                          name="username"
+                          value={session.user.email}
+                          readOnly
+                          autoComplete="username"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          className="sr-only"
+                        />
+
+                        <p className="mt-0 mb-2 text-[10px] font-semibold tracking-[1.6px] text-muted-foreground">
+                          RESET PASSWORD
+                        </p>
+                        <h2 className="mt-0 mb-2 text-[19px] font-semibold tracking-[-0.3px] text-foreground">
+                          Enter reset code
+                        </h2>
+                        <p className="mt-0 mb-4 text-[12.5px] leading-relaxed text-secondary">
+                          Enter the 6-digit code sent to{" "}
+                          <span className="font-medium text-foreground">
+                            {session.user.email}
+                          </span>{" "}
+                          and choose a new password.
+                        </p>
+
+                        <div className="flex flex-col gap-3">
+                          <div>
+                            <div className="mb-1.5 flex items-center justify-between gap-2">
+                              <label
+                                htmlFor="forgot-password-otp"
+                                className="block text-[12px] font-medium text-secondary"
+                              >
+                                Verification code
+                              </label>
+                              <button
+                                id="forgot-password-resend"
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    forgotCooldown > 0 ||
+                                    requestResetCodeMutation.isPending ||
+                                    !session.user?.email
+                                  ) {
+                                    return;
+                                  }
+                                  setForgotError(null);
+                                  requestResetCodeMutation.mutate(
+                                    session.user.email,
+                                  );
+                                }}
+                                disabled={
+                                  forgotCooldown > 0 ||
+                                  requestResetCodeMutation.isPending ||
+                                  resetPasswordWithOtpMutation.isPending
+                                }
+                                className="cursor-pointer border-0 bg-transparent p-0 text-[12px] font-medium text-secondary transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {requestResetCodeMutation.isPending
+                                  ? "Sending…"
+                                  : forgotCooldown > 0
+                                    ? `Resend in ${forgotCooldown}s`
+                                    : "Resend code"}
+                              </button>
+                            </div>
+                            <Input
+                              id="forgot-password-otp"
+                              name="one-time-code"
+                              type="text"
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
+                              maxLength={6}
+                              placeholder="123456"
+                              autoFocus
+                              data-autofocus=""
+                              value={forgotOtp}
+                              onChange={(e) => {
+                                setForgotOtp(
+                                  e.target.value.replace(/\D/g, "").slice(0, 6),
+                                );
+                                setForgotError(null);
+                              }}
+                              disabled={resetPasswordWithOtpMutation.isPending}
+                              className="font-mono tracking-[0.25em]"
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="forgot-new-password-input"
+                              className="mb-1.5 block text-[12px] font-medium text-secondary"
+                            >
+                              New password
+                            </label>
+                            <PasswordInput
+                              id="forgot-new-password-input"
+                              name="new-password"
+                              autoComplete="new-password"
+                              placeholder="At least 8 characters"
+                              value={forgotNewPassword}
+                              onChange={(value) => {
+                                setForgotNewPassword(value);
+                                setForgotError(null);
+                              }}
+                              disabled={resetPasswordWithOtpMutation.isPending}
+                              visible={showForgotNewPassword}
+                              onToggleVisible={() =>
+                                setShowForgotNewPassword((prev) => !prev)
+                              }
+                              toggleLabel="new password"
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="forgot-confirm-password-input"
+                              className="mb-1.5 block text-[12px] font-medium text-secondary"
+                            >
+                              Confirm new password
+                            </label>
+                            <PasswordInput
+                              id="forgot-confirm-password-input"
+                              name="confirm-new-password"
+                              autoComplete="new-password"
+                              placeholder="Re-enter new password"
+                              value={forgotConfirmPassword}
+                              onChange={(value) => {
+                                setForgotConfirmPassword(value);
+                                setForgotError(null);
+                              }}
+                              disabled={resetPasswordWithOtpMutation.isPending}
+                              visible={showForgotConfirmPassword}
+                              onToggleVisible={() =>
+                                setShowForgotConfirmPassword((prev) => !prev)
+                              }
+                              toggleLabel="confirm new password"
+                            />
+                          </div>
+
+                          {forgotError ? (
+                            <div
+                              id="forgot-password-error"
+                              role="alert"
+                              className="rounded-lg border border-destructive-border bg-destructive-bg px-3 py-2 text-[12px] text-destructive"
+                            >
+                              {forgotError}
+                            </div>
+                          ) : null}
+                        </div>
+
+                        <div className="mt-[22px] flex justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="default"
+                            disabled={resetPasswordWithOtpMutation.isPending}
+                            onClick={() => handleForgotDialogOpenChange(false)}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            id="forgot-password-submit"
+                            type="submit"
+                            variant="primary"
+                            disabled={
+                              resetPasswordWithOtpMutation.isPending ||
+                              forgotOtp.length !== 6 ||
+                              !forgotNewPassword ||
+                              !forgotConfirmPassword
+                            }
+                          >
+                            <span>
+                              {resetPasswordWithOtpMutation.isPending
+                                ? "Resetting…"
+                                : "Reset password"}
+                            </span>
+                          </Button>
+                        </div>
+                      </form>
+                    )
+                  ) : null}
+                </Dialog>
 
                 <SettingsCardSection
                   id="delete-account-section"
