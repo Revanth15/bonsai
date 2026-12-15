@@ -17,14 +17,12 @@ import {
   Clock,
   Eye,
   EyeOff,
-  Hash,
   Lightbulb as LightbulbLine,
   Lock as LockLine,
   Play,
   Search,
   Sparkles as SparklesLine,
   Sync,
-  TrendingDown,
   TrendingUp,
   X,
 } from "kubai-icons-react/line";
@@ -42,6 +40,7 @@ import {
 import { HashtagChip } from "@/components/hashtag";
 import { Button } from "@/components/ui/button";
 import { CornerNotice } from "@/components/ui/corner-notice";
+import { HashtagFilterDropdown } from "@/components/ui/hashtag-filter-dropdown";
 import { DifficultyGauge } from "@/components/quiz/difficulty-gauge";
 import { RichMarkdown } from "@/components/quiz/rich-content";
 import {
@@ -360,13 +359,6 @@ export function StudyInsights({
     );
   }, [allTopics, selectedTopic, selectedSubject]);
 
-  const spacedDueCount = useMemo(
-    () =>
-      visibleMistakes.filter((m) => isReadyForSpacedReview(m.answeredAt))
-        .length,
-    [visibleMistakes],
-  );
-
   const hasScopeFilter = Boolean(
     selectedSubject || selectedTags.length > 0 || selectedTopic,
   );
@@ -378,78 +370,6 @@ export function StudyInsights({
       : selectedTags.length <= 2
         ? selectedTags.map((t) => `#${t}`).join(", ")
         : `${selectedTags.length} tags`;
-
-  const scopeLabel = selectedTopic
-    ? selectedTopic
-    : selectedSubject && tagsSummaryLabel
-      ? `${selectedSubject} · ${tagsSummaryLabel}`
-      : selectedSubject
-        ? selectedSubject
-        : tagsSummaryLabel;
-
-  const totalMistakes = mistakesQuery.data?.totalCount ?? 0;
-
-  // Compute KPI metrics scoped to the selected subject / #tag / topic (or global when unfiltered)
-  const kpiMetrics = useMemo(() => {
-    if (!hasScopeFilter) {
-      return {
-        attemptCount: growth?.totals.attemptCount ?? 0,
-        avgScorePercent: growth ? growth.totals.avgScorePercent : null,
-        scoreDeltaPercent: growth?.totals.scoreDeltaPercent ?? null,
-        accuracyPercent: growth ? growth.totals.accuracyPercent : null,
-        answeredCount: growth?.totals.totalQuestionsAnswered ?? 0,
-        toReviewCount: totalMistakes,
-      };
-    }
-
-    // Attempts & average score from matching trajectory (newest-first for delta split)
-    const matchingAttempts = [...visibleTrajectory].reverse();
-    const attemptCount = matchingAttempts.length;
-    let avgScorePercent: number | null = null;
-    let scoreDeltaPercent: number | null = null;
-    if (attemptCount > 0) {
-      const pcts = matchingAttempts.map((a) => a.scorePercent);
-      avgScorePercent =
-        Math.round((pcts.reduce((acc, v) => acc + v, 0) / pcts.length) * 10) /
-        10;
-      if (pcts.length >= 2) {
-        const split = Math.max(1, Math.floor(pcts.length / 2));
-        const recent = pcts.slice(0, split);
-        const prior = pcts.slice(split);
-        const recentAvg = recent.reduce((acc, v) => acc + v, 0) / recent.length;
-        const priorAvg = prior.reduce((acc, v) => acc + v, 0) / prior.length;
-        scoreDeltaPercent = Math.round((recentAvg - priorAvg) * 10) / 10;
-      }
-    }
-
-    // Accuracy & answered count from active topic or filtered subject/tag topics
-    const topicSource = activeTopicSummary
-      ? [activeTopicSummary]
-      : visibleTopics;
-    const answeredCount = topicSource.reduce((sum, t) => sum + t.answered, 0);
-    const correctCount = topicSource.reduce((sum, t) => sum + t.correct, 0);
-    const accuracyPercent =
-      answeredCount > 0
-        ? Math.round((correctCount / answeredCount) * 1000) / 10
-        : null;
-
-    return {
-      attemptCount,
-      avgScorePercent,
-      scoreDeltaPercent,
-      accuracyPercent,
-      answeredCount,
-      toReviewCount: visibleMistakes.length,
-    };
-  }, [
-    hasScopeFilter,
-    growth,
-    totalMistakes,
-    visibleTrajectory,
-    activeTopicSummary,
-    visibleTopics,
-    visibleMistakes.length,
-  ]);
 
   const scrollSubjects = (direction: "left" | "right") => {
     const el = subjectStripRef.current;
@@ -562,35 +482,6 @@ export function StudyInsights({
                 <span>Review Due ({dueFlashcardsCount})</span>
               </Button>
             ) : null}
-            <div
-              role="group"
-              aria-label="Time window"
-              className="inline-flex items-center rounded-xl border border-border bg-surface p-0.5"
-            >
-              {([7, 30, 90] as const).map((windowVal) => (
-                <button
-                  key={windowVal}
-                  type="button"
-                  aria-pressed={days === windowVal}
-                  onClick={() =>
-                    onChangeFilters({
-                      days: windowVal,
-                      subject: selectedSubject,
-                      tags: selectedTags.length > 0 ? selectedTags : undefined,
-                      topic: selectedTopic,
-                    })
-                  }
-                  className={cn(
-                    "cursor-pointer rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors tabular-nums",
-                    days === windowVal
-                      ? "bg-surface-elevated text-foreground shadow-xs"
-                      : "text-secondary hover:text-foreground",
-                  )}
-                >
-                  {windowVal}d
-                </button>
-              ))}
-            </div>
             <Button
               type="button"
               variant="default"
@@ -614,6 +505,92 @@ export function StudyInsights({
             </Button>
           </div>
         </header>
+
+        {/* Top Search & Hashtag Filter Bar */}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px] flex-1">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search subjects, topics, #tags…"
+                aria-label="Search subjects, topics, or hashtags"
+                className="h-9 w-full rounded-xl border border-border bg-surface pr-8 pl-8.5 text-[12.5px] text-foreground placeholder:text-muted-foreground focus:border-primary-border focus:outline-none"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+
+            <HashtagFilterDropdown
+              options={availableTags}
+              selectedTags={selectedTags}
+              onToggleTag={toggleTag}
+              onSelectAllTags={(tags) =>
+                onChangeFilters({
+                  days,
+                  subject: selectedSubject,
+                  tags: tags.length > 0 ? tags : undefined,
+                  topic: undefined,
+                })
+              }
+              onClearTags={() =>
+                onChangeFilters({
+                  days,
+                  subject: selectedSubject,
+                  tags: undefined,
+                  topic: undefined,
+                })
+              }
+            />
+          </div>
+
+          {selectedTags.length > 0 ? (
+            <div
+              data-testid="active-hashtag-filters"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {selectedTags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => toggleTag(tag)}
+                  aria-label={`Remove #${tag} filter`}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-primary-border bg-primary-soft/60 px-2.5 py-0.5 text-[11.5px] font-medium text-primary-text transition-colors hover:bg-primary-soft"
+                >
+                  <span>#{tag}</span>
+                  <X className="h-3 w-3 opacity-80" aria-hidden="true" />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeFilters({
+                    days,
+                    subject: selectedSubject,
+                    tags: undefined,
+                    topic: undefined,
+                  })
+                }
+                className="cursor-pointer px-1.5 text-[11.5px] font-medium text-muted-foreground hover:text-foreground"
+              >
+                Clear tags
+              </button>
+            </div>
+          ) : null}
+        </div>
 
         {/* Upcoming Exams & Highest-ROI Mark Gains */}
         {upcomingExams.length > 0 ? (
@@ -759,156 +736,34 @@ export function StudyInsights({
           </section>
         ) : null}
 
-        {/* Intrapersonal KPI Strip (reflects selected subject / #tag / topic) */}
-        <section
-          aria-label="Summary metrics"
-          className="grid grid-cols-2 gap-3 sm:grid-cols-4"
-        >
-          <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <div className="text-[12px] font-medium text-muted-foreground">
-              Attempts
-            </div>
-            <div
-              data-testid="growth-attempt-count"
-              className="mt-1.5 text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums"
-            >
-              {kpiMetrics.attemptCount}
-            </div>
-            <div className="mt-2 truncate text-[11.5px] text-muted-foreground">
-              {scopeLabel ? `${scopeLabel} · ${days}d` : `Last ${days} days`}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <div className="text-[12px] font-medium text-muted-foreground">
-              Average score
-            </div>
-            <div className="mt-1.5 flex items-baseline gap-2">
-              <span
-                data-testid="growth-avg-score"
-                className="text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums"
-              >
-                {kpiMetrics.avgScorePercent !== null
-                  ? `${kpiMetrics.avgScorePercent}%`
-                  : "—"}
-              </span>
-              {kpiMetrics.scoreDeltaPercent !== null ? (
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums",
-                    kpiMetrics.scoreDeltaPercent >= 0
-                      ? "bg-primary-soft text-primary-text"
-                      : "bg-destructive-bg text-destructive",
-                  )}
-                >
-                  {kpiMetrics.scoreDeltaPercent >= 0 ? (
-                    <TrendingUp className="h-3 w-3" aria-hidden="true" />
-                  ) : (
-                    <TrendingDown className="h-3 w-3" aria-hidden="true" />
-                  )}
-                  {kpiMetrics.scoreDeltaPercent >= 0 ? "+" : ""}
-                  {kpiMetrics.scoreDeltaPercent}%
-                </span>
-              ) : null}
-            </div>
-            <div className="mt-2 truncate text-[11.5px] text-muted-foreground">
-              {scopeLabel ? `${scopeLabel} trend` : "Personal trend"}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <div className="text-[12px] font-medium text-muted-foreground">
-              Accuracy
-            </div>
-            <div className="mt-1.5 text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums">
-              {kpiMetrics.accuracyPercent !== null
-                ? `${kpiMetrics.accuracyPercent}%`
-                : "—"}
-            </div>
-            <div className="mt-2 text-[11.5px] text-muted-foreground tabular-nums">
-              {kpiMetrics.answeredCount}{" "}
-              {kpiMetrics.answeredCount === 1 ? "question" : "questions"}{" "}
-              answered
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <div className="text-[12px] font-medium text-muted-foreground">
-              To review
-            </div>
-            <div
-              data-testid="mistake-bank-count"
-              className="mt-1.5 text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums"
-            >
-              {kpiMetrics.toReviewCount}
-            </div>
-            <div className="mt-2 text-[11.5px] text-muted-foreground">
-              {spacedDueCount > 0
-                ? `${spacedDueCount} ready for spaced review`
-                : !hasScopeFilter && growth?.pendingReviewCount
-                  ? `${growth.pendingReviewCount} awaiting review`
-                  : kpiMetrics.toReviewCount > 0
-                    ? "Missed questions"
-                    : "All caught up"}
-            </div>
-          </div>
-        </section>
-
-        {/* TOPIC MASTERY: Search + #Hashtags + Horizontal Subject Scroll + Topic Segments */}
+        {/* TOPIC MASTERY: Horizontal Subject Scroll + Topic Segments */}
         <section
           data-testid="topic-mastery-section"
           className="space-y-4 rounded-2xl border border-border bg-surface p-4 sm:p-6"
         >
-          {/* Top Bar: Heading + Search Input */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <ChartBar
-                  className="h-4.5 w-4.5 text-primary-text"
-                  aria-hidden="true"
-                />
-                <h2 className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-foreground">
-                  Topic Mastery
-                </h2>
-                {allTopics.length > 0 ? (
-                  <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-secondary tabular-nums">
-                    {allSubjects.length}{" "}
-                    {allSubjects.length === 1 ? "subject" : "subjects"} ·{" "}
-                    {allTopics.length}{" "}
-                    {allTopics.length === 1 ? "segment" : "segments"}
-                  </span>
-                ) : null}
-              </div>
-              <p className="mt-1 mb-0 text-[12.5px] text-secondary">
-                Pick a subject or hashtag below to explore its segments and see
-                how to improve.
-              </p>
-            </div>
-
-            <div className="relative w-full sm:w-[260px]">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+          {/* Top Bar: Heading */}
+          <div>
+            <div className="flex items-center gap-2">
+              <ChartBar
+                className="h-4.5 w-4.5 text-primary-text"
                 aria-hidden="true"
               />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search subjects, topics, #tags…"
-                aria-label="Search subjects, topics, or hashtags"
-                className="h-9 w-full rounded-xl border border-border bg-background pr-8 pl-8.5 text-[12.5px] text-foreground placeholder:text-muted-foreground focus:border-primary-border focus:outline-none"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => setSearchQuery("")}
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
+              <h2 className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-foreground">
+                Topic Mastery
+              </h2>
+              {allTopics.length > 0 ? (
+                <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-secondary tabular-nums">
+                  {allSubjects.length}{" "}
+                  {allSubjects.length === 1 ? "subject" : "subjects"} ·{" "}
+                  {allTopics.length}{" "}
+                  {allTopics.length === 1 ? "segment" : "segments"}
+                </span>
               ) : null}
             </div>
+            <p className="mt-1 mb-0 text-[12.5px] text-secondary">
+              Pick a subject below to explore its segments and see how to
+              improve.
+            </p>
           </div>
 
           {/* Horizontal Scroll View of Subjects (right below Topic Mastery header!) */}
@@ -1067,31 +922,6 @@ export function StudyInsights({
                   );
                 })}
               </div>
-            </div>
-          ) : null}
-
-          {/* Horizontal #Hashtag Filter Bar */}
-          {availableTags.length > 0 ? (
-            <div
-              data-testid="hashtag-filter-strip"
-              className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            >
-              <span className="inline-flex shrink-0 items-center gap-1 pr-1 text-[11.5px] font-medium text-muted-foreground">
-                <Hash className="h-3 w-3" aria-hidden="true" />
-                Tags
-              </span>
-              {availableTags.map(({ tag }) => {
-                const isSelected = selectedTagSet.has(tag.toLowerCase());
-                return (
-                  <HashtagChip
-                    key={tag}
-                    tag={tag}
-                    active={isSelected}
-                    size="sm"
-                    onClick={() => toggleTag(tag)}
-                  />
-                );
-              })}
             </div>
           ) : null}
 
