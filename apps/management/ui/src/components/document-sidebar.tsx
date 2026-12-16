@@ -8,6 +8,7 @@ import {
   useState,
   type DragEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   useInfiniteQuery,
   useQueryClient,
@@ -495,6 +496,82 @@ const SpacePane = memo(function SpacePane({
     side: "left" | "right";
   } | null>(null);
   const [paneFileDropOver, setPaneFileDropOver] = useState(false);
+  const [docTooltip, setDocTooltip] = useState<{
+    title: string;
+    x: number;
+    y: number;
+    placement: "right" | "top";
+  } | null>(null);
+  const docTooltipTimerRef = useRef<number | null>(null);
+  const docTooltipVisibleRef = useRef(false);
+
+  useEffect(() => {
+    docTooltipVisibleRef.current = docTooltip !== null;
+  }, [docTooltip]);
+
+  useEffect(() => {
+    return () => {
+      if (docTooltipTimerRef.current !== null) {
+        window.clearTimeout(docTooltipTimerRef.current);
+      }
+    };
+  }, []);
+
+  const hideDocTooltip = useCallback(() => {
+    if (docTooltipTimerRef.current !== null) {
+      window.clearTimeout(docTooltipTimerRef.current);
+      docTooltipTimerRef.current = null;
+    }
+    setDocTooltip(null);
+  }, []);
+
+  const showDocTooltip = useCallback(
+    (el: HTMLElement, title: string, immediate = false) => {
+      if (docTooltipTimerRef.current !== null) {
+        window.clearTimeout(docTooltipTimerRef.current);
+        docTooltipTimerRef.current = null;
+      }
+
+      const titleEl = el.querySelector<HTMLElement>("[data-doc-title]");
+      if (titleEl && titleEl.scrollWidth <= titleEl.clientWidth) {
+        setDocTooltip(null);
+        return;
+      }
+
+      const compute = () => {
+        const rect = el.getBoundingClientRect();
+        const canPlaceRight = rect.right + 288 <= window.innerWidth;
+        if (canPlaceRight) {
+          setDocTooltip({
+            title,
+            x: rect.right + 8,
+            y: rect.top + rect.height / 2,
+            placement: "right",
+          });
+        } else {
+          setDocTooltip({
+            title,
+            x: Math.max(
+              12,
+              Math.min(rect.left + rect.width / 2, window.innerWidth - 12),
+            ),
+            y: rect.top - 8,
+            placement: "top",
+          });
+        }
+      };
+
+      if (immediate || docTooltipVisibleRef.current) {
+        compute();
+      } else {
+        docTooltipTimerRef.current = window.setTimeout(() => {
+          docTooltipTimerRef.current = null;
+          compute();
+        }, 300);
+      }
+    },
+    [],
+  );
 
   const isTempSpace = Boolean(spaceId?.startsWith("__optimistic_space_:"));
   const listQuery = useInfiniteQuery({
@@ -712,6 +789,7 @@ const SpacePane = memo(function SpacePane({
         data-testid={`sidebar-doc-${item.id}`}
         draggable
         onDragStart={(event) => {
+          hideDocTooltip();
           event.dataTransfer.setData("application/x-bonsai-doc-id", item.id);
           event.dataTransfer.setData("text/plain", item.id);
           event.dataTransfer.effectAllowed = "move";
@@ -818,10 +896,18 @@ const SpacePane = memo(function SpacePane({
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(item)}
-            onMouseEnter={() => onPrefetch?.(item)}
-            onFocus={() => onPrefetch?.(item)}
+            onMouseEnter={(event) => {
+              onPrefetch?.(item);
+              showDocTooltip(event.currentTarget, item.title);
+            }}
+            onMouseLeave={hideDocTooltip}
+            onFocus={(event) => {
+              onPrefetch?.(item);
+              showDocTooltip(event.currentTarget, item.title, true);
+            }}
+            onBlur={hideDocTooltip}
             className={cn(
-              "flex w-full cursor-pointer items-start gap-2.5 border px-2.5 py-[8px] pr-8 text-left whitespace-normal transition-all duration-150",
+              "flex w-full cursor-pointer items-start gap-2.5 border px-2.5 py-1.5 pr-8 text-left transition-all duration-150",
               isTreeChild ? "rounded-[10px]" : "rounded-[7px]",
               active
                 ? isTreeChild
@@ -835,8 +921,9 @@ const SpacePane = memo(function SpacePane({
             </span>
             <div className="min-w-0 flex-1">
               <span
+                data-doc-title
                 className={cn(
-                  "block text-[12.5px] leading-[1.35] [overflow-wrap:anywhere] transition-colors",
+                  "block truncate text-[12.5px] leading-[1.35] transition-colors",
                   active
                     ? "font-semibold text-foreground"
                     : isTreeChild
@@ -846,22 +933,40 @@ const SpacePane = memo(function SpacePane({
               >
                 {item.title}
               </span>
-              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground">
-                <span>{formatCompactDate(item.updatedAt)}</span>
+              <div className="mt-0.5 flex items-center gap-1 text-[10.5px] leading-[1.3] text-muted-foreground">
+                <span className="shrink-0">
+                  {formatCompactDate(item.updatedAt)}
+                </span>
                 {itemSpace ? (
-                  <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
-                    <SpaceIcon
-                      icon={itemSpace.icon}
-                      className="h-2.5 w-2.5 shrink-0 opacity-75"
-                      emojiClassName="text-[10px] leading-none"
-                      showFallbackFolder
-                    />
-                    <span className="truncate">{itemSpace.name}</span>
-                  </span>
+                  <>
+                    <span aria-hidden="true" className="shrink-0 opacity-60">
+                      ·
+                    </span>
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <SpaceIcon
+                        icon={itemSpace.icon}
+                        className="h-2.5 w-2.5 shrink-0 opacity-75"
+                        emojiClassName="text-[10px] leading-none"
+                        showFallbackFolder
+                      />
+                      <span className="truncate">{itemSpace.name}</span>
+                    </span>
+                  </>
                 ) : subPathLabel ? (
-                  <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
-                    <span className="truncate">{subPathLabel}</span>
-                  </span>
+                  <>
+                    <span aria-hidden="true" className="shrink-0 opacity-60">
+                      ·
+                    </span>
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <SpaceIcon
+                        icon={itemFolder?.icon ?? null}
+                        className="h-2.5 w-2.5 shrink-0 opacity-75"
+                        emojiClassName="text-[10px] leading-none"
+                        showFallbackFolder
+                      />
+                      <span className="truncate">{subPathLabel}</span>
+                    </span>
+                  </>
                 ) : null}
               </div>
             </div>
@@ -877,7 +982,7 @@ const SpacePane = memo(function SpacePane({
               event.stopPropagation();
               onOpenMoveDocumentDialog(item);
             }}
-            className="absolute top-2 right-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity group-hover/doc:opacity-100 hover:bg-surface-hover hover:text-foreground focus:opacity-100"
+            className="absolute top-1/2 right-1.5 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity group-hover/doc:opacity-100 hover:bg-surface-hover hover:text-foreground focus:opacity-100"
           >
             <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -1112,6 +1217,7 @@ const SpacePane = memo(function SpacePane({
       data-space-id={spaceId ?? "__all__"}
       aria-hidden={!isActiveSpace}
       inert={!isActiveSpace}
+      onScroll={hideDocTooltip}
       onDragOver={handlePaneDragOver}
       onDragLeave={handlePaneDragLeave}
       onDrop={(event) => void handlePaneDrop(event)}
@@ -1271,6 +1377,31 @@ const SpacePane = memo(function SpacePane({
         ref={sentinelRef}
         className="h-px w-full"
       />
+
+      {docTooltip
+        ? createPortal(
+            <div
+              role="tooltip"
+              style={
+                docTooltip.placement === "right"
+                  ? {
+                      left: docTooltip.x,
+                      top: docTooltip.y,
+                      transform: "translateY(-50%)",
+                    }
+                  : {
+                      left: docTooltip.x,
+                      top: docTooltip.y,
+                      transform: "translate(-50%, -100%)",
+                    }
+              }
+              className="pointer-events-none fixed z-[100] max-w-[280px] rounded-md border border-border-strong bg-surface-elevated px-2.5 py-1.5 text-[11.5px] leading-snug font-medium break-words text-foreground shadow-md"
+            >
+              {docTooltip.title}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 });
