@@ -2705,25 +2705,34 @@ export function QuizPlayer({
             /* Pre-Start Quiz Overview */
             <>
               {/* Hero Section */}
-              <header className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2 text-[12px]">
+              <header className="@container space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-2 text-[12px]">
                     {doc.subject ? (
-                      <span className="font-medium text-secondary">
+                      <span
+                        title={doc.subject}
+                        className="max-w-[50%] truncate font-medium text-secondary @lg:max-w-none @lg:shrink-0"
+                      >
                         {doc.subject}
                       </span>
                     ) : null}
                     {doc.tags.length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         {doc.subject ? (
                           <span
-                            className="text-muted-foreground/60"
+                            className="shrink-0 text-muted-foreground/60"
                             aria-hidden="true"
                           >
                             /
                           </span>
                         ) : null}
-                        <HashtagList tags={doc.tags} size="sm" />
+                        <div className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                          <HashtagList
+                            tags={doc.tags}
+                            size="sm"
+                            className="w-max flex-nowrap"
+                          />
+                        </div>
                       </div>
                     ) : null}
                   </div>
@@ -2750,24 +2759,20 @@ export function QuizPlayer({
                       ) : (
                         <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
-                      <span>
-                        {pdfExportMutation.isPending
-                          ? "Preparing…"
-                          : "Print / PDF"}
-                      </span>
+                      {pdfExportMutation.isPending ? (
+                        <span>Preparing…</span>
+                      ) : (
+                        <>
+                          <span className="@lg:hidden">PDF</span>
+                          <span className="hidden @lg:inline">Print / PDF</span>
+                        </>
+                      )}
                       {pdfExportLocked ? (
                         <span
                           data-testid="pdf-export-bloom-badge"
                           className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
                         >
                           Bloom
-                        </span>
-                      ) : pdfExportsRemaining !== null ? (
-                        <span
-                          data-testid="pdf-export-free-badge"
-                          className="ml-0.5 inline-flex items-center rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] leading-none font-medium text-secondary tabular-nums"
-                        >
-                          {pdfExportsRemaining} free
                         </span>
                       ) : null}
                     </Button>
