@@ -13,7 +13,18 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { BarChart3, X } from "lucide-react";
+import {
+  BarChart3,
+  Code2,
+  File,
+  FileCode2,
+  FileText,
+  Image,
+  Layers,
+  ListChecks,
+  Table2,
+  X,
+} from "lucide-react";
 import {
   ArrowLeft,
   ChevronDown,
@@ -45,6 +56,7 @@ import {
   buildFolderTreeIndex,
   extractDroppedFiles,
   getFileBadge,
+  getFileCategory,
   type DroppedFileEntry,
   type FolderTreeIndex,
 } from "@/lib/folder-tree";
@@ -53,7 +65,108 @@ import {
   type SettingsSectionId,
   type SidebarContextMode,
 } from "@/lib/sidebar-config";
-import { cn, formatBytes, formatDate } from "@/lib/utils";
+import { cn, formatCompactDate } from "@/lib/utils";
+
+function DocumentCategoryIcon({
+  doc,
+  className = "h-4 w-4",
+}: {
+  doc: DocumentMetadata;
+  className?: string;
+}) {
+  const category = getFileCategory(doc);
+  switch (category) {
+    case "quiz":
+      return (
+        <ListChecks
+          className={cn(className, "shrink-0 text-primary-text")}
+          aria-hidden="true"
+        />
+      );
+    case "deck":
+      return (
+        <Layers
+          className={cn(
+            className,
+            "shrink-0 text-violet-600 dark:text-violet-400",
+          )}
+          aria-hidden="true"
+        />
+      );
+    case "html":
+      return (
+        <Code2
+          className={cn(className, "shrink-0 text-muted-foreground")}
+          aria-hidden="true"
+        />
+      );
+    case "pdf":
+      return (
+        <FileText
+          className={cn(className, "shrink-0 text-rose-500 dark:text-rose-400")}
+          aria-hidden="true"
+        />
+      );
+    case "image":
+      return (
+        <Image
+          className={cn(
+            className,
+            "shrink-0 text-violet-600 dark:text-violet-400",
+          )}
+          aria-hidden="true"
+        />
+      );
+    case "markdown":
+      return (
+        <FileText
+          className={cn(className, "shrink-0 text-sky-600 dark:text-sky-400")}
+          aria-hidden="true"
+        />
+      );
+    case "office":
+      return (
+        <FileText
+          className={cn(className, "shrink-0 text-blue-600 dark:text-blue-400")}
+          aria-hidden="true"
+        />
+      );
+    case "csv":
+      return (
+        <Table2
+          className={cn(
+            className,
+            "shrink-0 text-emerald-600 dark:text-emerald-400",
+          )}
+          aria-hidden="true"
+        />
+      );
+    case "code":
+      return (
+        <FileCode2
+          className={cn(
+            className,
+            "shrink-0 text-amber-600 dark:text-amber-400",
+          )}
+          aria-hidden="true"
+        />
+      );
+    case "text":
+      return (
+        <FileText
+          className={cn(className, "shrink-0 text-secondary")}
+          aria-hidden="true"
+        />
+      );
+    default:
+      return (
+        <File
+          className={cn(className, "shrink-0 text-muted-foreground")}
+          aria-hidden="true"
+        />
+      );
+  }
+}
 
 interface DocumentSidebarProps {
   mode: SidebarContextMode;
@@ -578,7 +691,6 @@ const SpacePane = memo(function SpacePane({
 
   const renderDocRow = (item: DocumentMetadata, isTreeChild = false) => {
     const active = item.id === selectedId && !insightsOpen;
-    const isQuiz = item.kind === "quiz";
     const badge = getFileBadge(item);
     const itemFolder = item.folderId ? folderTree.byId.get(item.folderId) : undefined;
     const itemSpace =
@@ -593,7 +705,6 @@ const SpacePane = memo(function SpacePane({
     const isSplitDropTarget = dropSplitTarget?.docId === item.id;
     const splitDropSide = isSplitDropTarget ? dropSplitTarget.side : null;
     const draggedDoc = isSplitDropTarget ? getDraggedDoc() : null;
-    const draggedBadge = draggedDoc ? getFileBadge(draggedDoc) : null;
 
     return (
       <div
@@ -673,16 +784,7 @@ const SpacePane = memo(function SpacePane({
                   key="target"
                   className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[6px] bg-surface-active/80 px-2 py-2 transition-all duration-150"
                 >
-                  <span
-                    className={cn(
-                      "shrink-0 rounded-[4px] border px-1 py-0.5 font-mono text-[9px] leading-none font-semibold",
-                      active
-                        ? "border-primary-border bg-primary-soft text-primary-text"
-                        : badge.className,
-                    )}
-                  >
-                    {badge.shortLabel}
-                  </span>
+                  <DocumentCategoryIcon doc={item} className="h-3.5 w-3.5" />
                   <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-foreground">
                     {item.title}
                   </span>
@@ -694,15 +796,11 @@ const SpacePane = memo(function SpacePane({
                   key="incoming"
                   className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[6px] border border-primary/70 bg-primary-soft/85 px-2 py-2 shadow-xs ring-1 ring-primary/30 transition-all duration-150"
                 >
-                  {draggedBadge ? (
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-[4px] border px-1 py-0.5 font-mono text-[9px] leading-none font-semibold",
-                        draggedBadge.className,
-                      )}
-                    >
-                      {draggedBadge.shortLabel}
-                    </span>
+                  {draggedDoc ? (
+                    <DocumentCategoryIcon
+                      doc={draggedDoc}
+                      className="h-3.5 w-3.5"
+                    />
                   ) : null}
                   <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary-text">
                     {draggedDoc?.title ?? "Split view"}
@@ -723,7 +821,7 @@ const SpacePane = memo(function SpacePane({
             onMouseEnter={() => onPrefetch?.(item)}
             onFocus={() => onPrefetch?.(item)}
             className={cn(
-              "block w-full cursor-pointer border px-2.5 py-[8px] pr-8 text-left whitespace-normal transition-all duration-150",
+              "flex w-full cursor-pointer items-start gap-2.5 border px-2.5 py-[8px] pr-8 text-left whitespace-normal transition-all duration-150",
               isTreeChild ? "rounded-[10px]" : "rounded-[7px]",
               active
                 ? isTreeChild
@@ -732,50 +830,40 @@ const SpacePane = memo(function SpacePane({
                 : "border-transparent bg-transparent hover:bg-surface-hover/65",
             )}
           >
-            <span
-              className={cn(
-                "flex items-center gap-[9px] text-[12.5px] leading-[1.35] [overflow-wrap:anywhere] transition-colors",
-                active
-                  ? "font-semibold text-foreground"
-                  : isTreeChild
-                    ? "font-medium text-secondary group-hover/doc:text-foreground"
-                    : "font-medium text-foreground",
-              )}
-            >
+            <span className="mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center">
+              <DocumentCategoryIcon doc={item} className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1">
               <span
                 className={cn(
-                  "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[9.5px] leading-none font-semibold",
+                  "block text-[12.5px] leading-[1.35] [overflow-wrap:anywhere] transition-colors",
                   active
-                    ? "border-primary-border bg-primary-soft text-primary-text"
-                    : badge.className,
+                    ? "font-semibold text-foreground"
+                    : isTreeChild
+                      ? "font-medium text-secondary group-hover/doc:text-foreground"
+                      : "font-medium text-foreground",
                 )}
               >
-                {badge.shortLabel}
+                {item.title}
               </span>
-              <span>{item.title}</span>
-            </span>
-            <div className="mt-1 ml-[34px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground">
-              <span>
-                {isQuiz && item.questionCount !== null
-                  ? `${item.questionCount} Qs`
-                  : formatBytes(item.sizeBytes)}{" "}
-                · {formatDate(item.updatedAt)}
-              </span>
-              {itemSpace ? (
-                <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
-                  <SpaceIcon
-                    icon={itemSpace.icon}
-                    className="h-2.5 w-2.5 shrink-0 opacity-75"
-                    emojiClassName="text-[10px] leading-none"
-                    showFallbackFolder
-                  />
-                  <span className="truncate">{itemSpace.name}</span>
-                </span>
-              ) : subPathLabel ? (
-                <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
-                  <span className="truncate">{subPathLabel}</span>
-                </span>
-              ) : null}
+              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground">
+                <span>{formatCompactDate(item.updatedAt)}</span>
+                {itemSpace ? (
+                  <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
+                    <SpaceIcon
+                      icon={itemSpace.icon}
+                      className="h-2.5 w-2.5 shrink-0 opacity-75"
+                      emojiClassName="text-[10px] leading-none"
+                      showFallbackFolder
+                    />
+                    <span className="truncate">{itemSpace.name}</span>
+                  </span>
+                ) : subPathLabel ? (
+                  <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
+                    <span className="truncate">{subPathLabel}</span>
+                  </span>
+                ) : null}
+              </div>
             </div>
           </button>
         )}
@@ -1715,7 +1803,6 @@ function SidebarContent({
             >
               {(["left", "right"] as const).map((side) => {
                 const paneDoc = splitPair[side];
-                const badge = getFileBadge(paneDoc);
                 const isOver = splitPillDragOver === side;
                 return (
                   <div
@@ -1763,14 +1850,10 @@ function SidebarContent({
                       title={`${paneDoc.title} (Split View)`}
                       className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left"
                     >
-                      <span
-                        className={cn(
-                          "inline-flex shrink-0 items-center justify-center rounded px-1 py-0.5 font-mono text-[8.5px] font-semibold leading-none",
-                          badge.className,
-                        )}
-                      >
-                        {badge.shortLabel}
-                      </span>
+                      <DocumentCategoryIcon
+                        doc={paneDoc}
+                        className="h-3.5 w-3.5"
+                      />
                       <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-foreground">
                         {paneDoc.title}
                       </span>
