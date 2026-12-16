@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 export type ArticleCategory = "Comparison" | "AI Workflow" | "Study Guide";
 
 export type ArticleSlug =
+  | "active-recall-for-exams"
+  | "spaced-repetition-for-exams"
   | "vs-anki"
   | "vs-quizlet"
   | "mcp-study-guide"
@@ -49,6 +51,76 @@ export const ARTICLE_CATEGORIES: ReadonlyArray<ArticleCategory> = [
 ];
 
 export const ARTICLES: ReadonlyArray<ArticleMeta> = [
+  {
+    slug: "active-recall-for-exams",
+    href: "/active-recall-for-exams",
+    category: "Study Guide",
+    eyebrow: "Study Guide · Active Recall",
+    seoTitle:
+      "Active Recall for Exams: Why Rereading Fails & How to Actually Remember",
+    cardTitle:
+      "Why rereading my notes kept wrecking my midterms (and what active recall actually looks like)",
+    description:
+      "I used to highlight 60 slides and blank out on Question 1. Here is the cognitive science behind active recall (Roediger & Karpicke, 2006) and how I use Bonsai to test myself before exam day.",
+    publishedAt: "2026-12-16",
+    updatedAt: "2026-12-16",
+    readTime: "6 min read",
+    author: { name: "Bonsai Team", role: "Built for students" },
+    coverImage: {
+      src: "/images/bonsai-forest-fg.jpg",
+      alt: "Sumi-e pine grove in the foreground on a quiet forest backdrop",
+      width: 1344,
+      height: 756,
+      tone: "dark",
+      objectPosition: "center 60%",
+    },
+    tags: [
+      "active recall",
+      "practice testing",
+      "testing effect",
+      "how to study for exams",
+    ],
+    relatedSlugs: [
+      "spaced-repetition-for-exams",
+      "mcp-study-guide",
+      "vs-quizlet",
+    ],
+  },
+  {
+    slug: "spaced-repetition-for-exams",
+    href: "/spaced-repetition-for-exams",
+    category: "Study Guide",
+    eyebrow: "Study Guide · Spaced Repetition",
+    seoTitle:
+      "Spaced Repetition for Exams: Stopping the 2 AM Cram With Science",
+    cardTitle:
+      "How I stopped cramming at 2 AM using spaced repetition (and the research behind it)",
+    description:
+      "Pulling an all-nighter gets you through a Tuesday quiz and wipes your brain by finals. Here is what Cepeda et al. (2008) proved about spacing—and how Bonsai makes it painless for normal classes.",
+    publishedAt: "2026-12-16",
+    updatedAt: "2026-12-16",
+    readTime: "6 min read",
+    author: { name: "Bonsai Team", role: "Built for students" },
+    coverImage: {
+      src: "/images/bonsai-forest-washi.jpg",
+      alt: "Soft watercolor pine groves painted on warm cream Japanese washi paper",
+      width: 1344,
+      height: 756,
+      tone: "light",
+      objectPosition: "center 60%",
+    },
+    tags: [
+      "spaced repetition",
+      "distributed practice",
+      "stop cramming",
+      "exam study schedule",
+    ],
+    relatedSlugs: [
+      "active-recall-for-exams",
+      "vs-anki",
+      "mcp-study-guide",
+    ],
+  },
   {
     slug: "vs-anki",
     href: "/vs-anki",
