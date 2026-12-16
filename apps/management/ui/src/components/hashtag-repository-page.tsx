@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
@@ -60,6 +61,8 @@ interface HashtagRepositoryPageProps {
   onRefresh?: () => void;
 }
 
+const SEARCH_PAGE_SIZE = 20;
+
 export const HashtagRepositoryPage = memo(function HashtagRepositoryPage({
   selectedTags,
   query,
@@ -79,6 +82,8 @@ export const HashtagRepositoryPage = memo(function HashtagRepositoryPage({
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [searchInput, setSearchInput] = useState(query);
   const [debouncedQuery, setDebouncedQuery] = useState(query);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setSearchInput(query);
@@ -137,7 +142,7 @@ export const HashtagRepositoryPage = memo(function HashtagRepositoryPage({
         includeSubfolders: Boolean(spaceId),
         kind: kindFilter,
         tags: selectedTags.length > 0 ? selectedTags : undefined,
-        limit: 40,
+        limit: SEARCH_PAGE_SIZE,
       }),
     enabled: canFetch,
     initialPageParam: null as string | null,
@@ -255,10 +260,33 @@ export const HashtagRepositoryPage = memo(function HashtagRepositoryPage({
     Boolean(kindFilter) ||
     Boolean(spaceId);
 
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = docsQuery;
+
+  useEffect(() => {
+    if (!hasNextPage || isFetchingNextPage) return;
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void fetchNextPage();
+        }
+      },
+      {
+        root: scrollContainerRef.current,
+        rootMargin: "320px 0px",
+      },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, documents.length]);
+
   const isLoading = docsQuery.isPending && documents.length === 0;
 
   return (
     <div
+      ref={scrollContainerRef}
       data-testid="hashtag-repository-page"
       className="library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-6 sm:px-8 sm:py-8 lg:px-10"
     >
@@ -500,19 +528,47 @@ export const HashtagRepositoryPage = memo(function HashtagRepositoryPage({
             />
           )}
 
-          {docsQuery.hasNextPage ? (
-            <div className="mt-4 flex justify-center">
-              <Button
-                type="button"
-                variant="default"
-                disabled={docsQuery.isFetchingNextPage}
-                onClick={() => void docsQuery.fetchNextPage()}
-                className="text-xs"
-              >
-                {docsQuery.isFetchingNextPage
-                  ? "Loading more…"
-                  : "Load more files"}
-              </Button>
+          {hasNextPage ? (
+            <div
+              ref={loadMoreSentinelRef}
+              data-testid="hashtag-repo-load-more-sentinel"
+              className="mt-4"
+            >
+              {isFetchingNextPage ? (
+                viewMode === "grid" ? (
+                  <div
+                    aria-label="Loading more files"
+                    className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"
+                  >
+                    {Array.from({ length: 4 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="flex flex-col rounded-[20px] border border-border bg-surface p-2"
+                      >
+                        <div className="skeleton-block h-[184px] w-full rounded-xl" />
+                        <div className="px-1 pt-2.5 pb-1">
+                          <div className="skeleton-block h-3.5 w-3/4 rounded" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="py-3 text-center text-[12px] text-muted-foreground">
+                    Loading more files…
+                  </div>
+                )
+              ) : (
+                <div className="flex justify-center">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => void fetchNextPage()}
+                    className="text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    Load more files
+                  </Button>
+                </div>
+              )}
             </div>
           ) : null}
         </section>
