@@ -44,6 +44,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { FilePreviewStage } from "@/components/file-preview-stage";
+import { NewActionMenu } from "@/components/new-action-menu";
 import { PreviewStage } from "@/components/preview-stage";
 import { SpaceIcon } from "@/components/space-icon";
 import { SplitReferencePane } from "@/components/split-reference-pane";
@@ -112,7 +113,13 @@ interface DocumentDetailProps {
   onToggleSidebar: () => void;
   onGoHome: () => void;
   onOpenStudyInsights?: () => void;
+  currentFolderName?: string | null;
+  onCreateSpace?: () => void;
+  onCreateFolder?: () => void;
   onUpload: () => void;
+  onUploadFolder?: () => void;
+  onImportFlashcards?: () => void;
+  onOpenCameraSnap?: () => void;
   onToggleTheme: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -184,7 +191,13 @@ export function DocumentDetail({
   onToggleSidebar,
   onGoHome,
   onOpenStudyInsights,
+  currentFolderName,
+  onCreateSpace,
+  onCreateFolder,
   onUpload,
+  onUploadFolder,
+  onImportFlashcards,
+  onOpenCameraSnap,
   onToggleTheme,
   onZoomIn,
   onZoomOut,
@@ -780,18 +793,21 @@ export function DocumentDetail({
             className="header-slot hidden md:grid"
           >
             <div className="header-slot-inner gap-1.5">
-              <Button
+              <NewActionMenu
+                variant="icon"
+                align="right"
                 id={showRightControls ? "upload" : undefined}
-                type="button"
-                variant="ghost"
-                size="icon"
-                disabled={isUploading}
-                aria-label="Upload HTML"
-                title="Upload HTML"
-                onClick={onUpload}
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-              </Button>
+                testId="document-header-new-btn"
+                menuTestIdPrefix="document-header-new-menu"
+                isUploading={isUploading}
+                currentFolderName={currentFolderName}
+                onCreateSpace={onCreateSpace}
+                onCreateFolder={onCreateFolder}
+                onUploadFiles={onUpload}
+                onUploadFolder={onUploadFolder}
+                onImportFlashcards={onImportFlashcards}
+                onOpenCameraSnap={onOpenCameraSnap}
+              />
               <Button
                 id={showRightControls ? "toggle-theme" : undefined}
                 type="button"

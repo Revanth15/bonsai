@@ -3269,7 +3269,36 @@ export function LibraryPage({
               onToggleSidebar={toggleSidebar}
               onGoHome={handleGoHome}
               onOpenStudyInsights={() => onNavigate({ kind: "study", days: 30 })}
+              currentFolderName={
+                (selected.folderId ?? activeDriveFolderId ?? activeSpaceId)
+                  ? (folderTree.byId.get(
+                      (selected.folderId ?? activeDriveFolderId ?? activeSpaceId)!,
+                    )?.name ?? null)
+                  : null
+              }
+              onCreateSpace={() => setCreateSpaceOpen(true)}
+              onCreateFolder={
+                (selected.folderId ?? activeDriveFolderId ?? activeSpaceId)
+                  ? () =>
+                      setCreateSubfolderParentId(
+                        (selected.folderId ??
+                          activeDriveFolderId ??
+                          activeSpaceId)!,
+                      )
+                  : undefined
+              }
               onUpload={handleTriggerUpload}
+              onUploadFolder={handleTriggerFolderUpload}
+              onImportFlashcards={() =>
+                handleOpenFlashcardImport(
+                  selected.folderId ?? activeDriveFolderId ?? activeSpaceId,
+                )
+              }
+              onOpenCameraSnap={() =>
+                handleOpenCameraSnap(
+                  selected.folderId ?? activeDriveFolderId ?? activeSpaceId,
+                )
+              }
               onToggleTheme={toggleTheme}
               onZoomIn={zoomIn}
               onZoomOut={zoomOut}

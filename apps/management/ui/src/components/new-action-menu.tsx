@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 export interface NewActionMenuProps {
   /** Visual style of the trigger button. */
-  variant?: "sidebar" | "header" | "inline";
+  variant?: "sidebar" | "header" | "icon" | "inline";
   /** Visual emphasis for sidebar/header triggers. */
   emphasis?: "primary" | "default";
   /** Preferred horizontal alignment of the dropdown relative to the trigger. */
@@ -208,6 +208,26 @@ export function NewActionMenu({
           )}
         >
           &ldquo;{label}&rdquo;
+        </button>
+      ) : variant === "icon" ? (
+        <button
+          ref={triggerRef}
+          id={id}
+          data-testid={testId}
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label="New space, folder, or upload"
+          title={label}
+          disabled={isUploading}
+          onClick={() => setMenuOpen(!open)}
+          className={cn(
+            "inline-flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent bg-transparent p-0 text-secondary transition-colors select-none hover:bg-surface-hover hover:text-foreground disabled:cursor-wait disabled:opacity-50",
+            open && "bg-surface-hover text-foreground",
+            className,
+          )}
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
         </button>
       ) : (
         <button
