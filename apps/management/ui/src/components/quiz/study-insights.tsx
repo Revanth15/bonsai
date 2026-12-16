@@ -621,89 +621,53 @@ export function StudyInsights({
         </header>
 
         {/* Top Search & Hashtag Filter Bar */}
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px] flex-1">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search subjects, topics, #tags…"
-                aria-label="Search subjects, topics, or hashtags"
-                className="h-9 w-full rounded-xl border border-border bg-surface pr-8 pl-8.5 text-[12.5px] text-foreground placeholder:text-muted-foreground focus:border-primary-border focus:outline-none"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => setSearchQuery("")}
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              ) : null}
-            </div>
-
-            <HashtagFilterDropdown
-              options={availableTags}
-              selectedTags={selectedTags}
-              onToggleTag={toggleTag}
-              onSelectAllTags={(tags) =>
-                onChangeFilters({
-                  days,
-                  subject: selectedSubject,
-                  tags: tags.length > 0 ? tags : undefined,
-                  topic: undefined,
-                })
-              }
-              onClearTags={() =>
-                onChangeFilters({
-                  days,
-                  subject: selectedSubject,
-                  tags: undefined,
-                  topic: undefined,
-                })
-              }
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
             />
-          </div>
-
-          {selectedTags.length > 0 ? (
-            <div
-              data-testid="active-hashtag-filters"
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              {selectedTags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => toggleTag(tag)}
-                  aria-label={`Remove #${tag} filter`}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-primary-border bg-primary-soft/60 px-2.5 py-0.5 text-[11.5px] font-medium text-primary-text transition-colors hover:bg-primary-soft"
-                >
-                  <span>#{tag}</span>
-                  <X className="h-3 w-3 opacity-80" aria-hidden="true" />
-                </button>
-              ))}
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search subjects, topics, #tags…"
+              aria-label="Search subjects, topics, or hashtags"
+              className="h-9 w-full rounded-xl border border-border bg-surface pr-8 pl-8.5 text-[12.5px] text-foreground placeholder:text-muted-foreground focus:border-primary-border focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+            />
+            {searchQuery ? (
               <button
                 type="button"
-                onClick={() =>
-                  onChangeFilters({
-                    days,
-                    subject: selectedSubject,
-                    tags: undefined,
-                    topic: undefined,
-                  })
-                }
-                className="cursor-pointer px-1.5 text-[11.5px] font-medium text-muted-foreground hover:text-foreground"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery("")}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
               >
-                Clear tags
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
+
+          <HashtagFilterDropdown
+            options={availableTags}
+            selectedTags={selectedTags}
+            onToggleTag={toggleTag}
+            onSelectAllTags={(tags) =>
+              onChangeFilters({
+                days,
+                subject: selectedSubject,
+                tags: tags.length > 0 ? tags : undefined,
+                topic: undefined,
+              })
+            }
+            onClearTags={() =>
+              onChangeFilters({
+                days,
+                subject: selectedSubject,
+                tags: undefined,
+                topic: undefined,
+              })
+            }
+          />
         </div>
 
         {/* Upcoming Exams & Highest-ROI Mark Gains */}

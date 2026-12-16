@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
   FolderPlus,
-  ImagePlus,
   Loader2,
   RotateCw,
   Sparkles,
@@ -75,13 +74,13 @@ export function QuickCameraSnapDialog({
   const [title, setTitle] = useState<string>("");
   const [note, setNote] = useState<string>("");
   const [tagHandwritten, setTagHandwritten] = useState<boolean>(true);
+  const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [uploadingState, setUploadingState] = useState<{
     completed: number;
     total: number;
   } | null>(null);
 
-  const cameraInputRef = useRef<HTMLInputElement>(null);
-  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const photosRef = useRef<CapturedPhoto[]>(photos);
   photosRef.current = photos;
   const wasOpenRef = useRef(false);
@@ -140,6 +139,7 @@ export function QuickCameraSnapDialog({
         clearPhotos();
         setTitle("");
         setNote("");
+        setIsDragOver(false);
       }
       onOpenChange(nextOpen);
     },
@@ -261,19 +261,14 @@ export function QuickCameraSnapDialog({
         className="flex flex-col gap-3.5"
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-primary-text">
-              <Camera className="h-4.5 w-4.5" aria-hidden="true" />
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-primary-text">
+              <Camera className="h-4 w-4" aria-hidden="true" />
             </span>
-            <div className="min-w-0">
-              <h2 className="m-0 text-[15px] font-semibold tracking-[-0.015em] text-foreground">
-                Quick Camera Snap
-              </h2>
-              <p className="m-0 mt-0.5 text-[12px] text-secondary">
-                Snap handwritten tutorials straight into a Space
-              </p>
-            </div>
+            <h2 className="m-0 truncate text-[15px] font-semibold tracking-[-0.015em] text-foreground">
+              Quick Camera Snap
+            </h2>
           </div>
           <Button
             type="button"
@@ -288,22 +283,10 @@ export function QuickCameraSnapDialog({
           </Button>
         </div>
 
-        {/* Hidden native camera & photo library inputs */}
+        {/* Single native file input (mobile OS offers Take Photo / Photo Library / Files natively) */}
         <input
-          ref={cameraInputRef}
+          ref={fileInputRef}
           data-testid="camera-capture-input"
-          type="file"
-          accept="image/*"
-          capture="environment"
-          hidden
-          onChange={(event) => {
-            appendFiles(event.target.files);
-            event.target.value = "";
-          }}
-        />
-        <input
-          ref={galleryInputRef}
-          data-testid="camera-gallery-input"
           type="file"
           accept="image/*"
           multiple
@@ -314,83 +297,80 @@ export function QuickCameraSnapDialog({
           }}
         />
 
-        {/* Capture / Preview Surface (concentric radius: 24px - 16px = 8px => rounded-lg) */}
-        {photos.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border-strong bg-surface p-5 text-center">
-            <div className="inline-flex h-12 w-12 items-center justify-center rounded-lg border border-primary-border/60 bg-primary-soft/80 text-primary-text">
-              <Camera className="h-6 w-6" aria-hidden="true" />
-            </div>
-            <div className="space-y-1">
-              <p className="m-0 text-[13.5px] font-medium text-foreground">
-                Capture handwritten pages or whiteboard notes
-              </p>
-              <p className="m-0 text-[12px] text-secondary">
-                Photos are optimized automatically and indexed as Vision Ready
-                for Claude &amp; ChatGPT MCP.
-              </p>
-            </div>
-            <div className="grid w-full grid-cols-2 gap-2 pt-1">
-              <Button
-                type="button"
-                variant="primary"
-                data-testid="camera-take-photo-btn"
-                data-autofocus
-                onClick={() => cameraInputRef.current?.click()}
-                className="min-h-[44px] w-full text-[13px]"
-              >
+        {/* Dropzone & Preview Surface (concentric radius: 24px - 16px = 8px => rounded-lg) */}
+        <div
+          onDragEnter={(event) => {
+            event.preventDefault();
+            if (!isUploading) setIsDragOver(true);
+          }}
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!isUploading) setIsDragOver(true);
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+              setIsDragOver(false);
+            }
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            setIsDragOver(false);
+            if (isUploading) return;
+            appendFiles(event.dataTransfer.files);
+          }}
+          className={cn(
+            "flex flex-col gap-2 rounded-lg border p-1 transition-colors",
+            isDragOver
+              ? "border-primary bg-primary-soft/60"
+              : photos.length > 0
+                ? "border-border-strong bg-surface-sub"
+                : "border-dashed border-border-strong bg-surface-sub hover:border-border-hover",
+          )}
+        >
+          <button
+            type="button"
+            data-testid="camera-dropzone-btn"
+            data-autofocus
+            disabled={isUploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 rounded border-0 bg-surface-elevated/65 px-3 py-2.5 text-left transition-colors hover:bg-surface-hover/80 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-primary-text">
                 <Camera className="h-4 w-4" aria-hidden="true" />
-                <span>Take Photo</span>
-              </Button>
-              <Button
-                type="button"
-                variant="default"
-                data-testid="camera-choose-photos-btn"
-                onClick={() => galleryInputRef.current?.click()}
-                className="min-h-[44px] w-full text-[13px]"
-              >
-                <ImagePlus className="h-4 w-4" aria-hidden="true" />
-                <span>Choose Photos</span>
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-surface p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-medium text-secondary tabular-nums">
-                {photos.length} {photos.length === 1 ? "page" : "pages"} ready
               </span>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="default"
-                  disabled={isUploading}
-                  onClick={() => cameraInputRef.current?.click()}
-                  className="h-7 px-2.5 text-[11.5px]"
-                >
-                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Add Page</span>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={isUploading}
-                  onClick={() => galleryInputRef.current?.click()}
-                  className="h-7 px-2 text-[11.5px] text-secondary"
-                >
-                  <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Library</span>
-                </Button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-[13px] font-medium text-foreground">
+                    {photos.length > 0 ? "Add more photos" : "Add photos"}
+                  </span>
+                  {photos.length > 0 ? (
+                    <span className="shrink-0 rounded-full bg-primary-soft px-1.5 py-[1px] text-[10px] font-medium text-primary-text tabular-nums">
+                      {photos.length}
+                    </span>
+                  ) : null}
+                </div>
+                <p className="m-0 truncate text-[11.5px] text-muted-foreground">
+                  {isDragOver
+                    ? "Release to drop photos"
+                    : "Drop photos here or click to take or choose"}
+                </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[11.5px] font-medium text-secondary">
+              <Upload className="h-3 w-3" aria-hidden="true" />
+              <span>Add</span>
+            </span>
+          </button>
+
+          {photos.length > 0 ? (
+            <div className="grid grid-cols-2 gap-2 px-0.5 pb-0.5 sm:grid-cols-3">
               {photos.map((snap, idx) => (
                 <div
                   key={snap.id}
                   data-testid={`camera-snap-preview-${idx}`}
-                  className="group relative overflow-hidden rounded-lg border border-border bg-surface-sub"
+                  className="group relative overflow-hidden rounded-md border border-border bg-surface"
                 >
                   <div className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden bg-background">
                     <img
@@ -430,8 +410,8 @@ export function QuickCameraSnapDialog({
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          ) : null}
+        </div>
 
         {/* Destination Space / Folder */}
         <div className="flex flex-col gap-1.5">
