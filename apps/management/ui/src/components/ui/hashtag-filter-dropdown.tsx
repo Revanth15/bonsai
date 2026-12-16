@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Hash, Search, X } from "lucide-react";
+import { useAnchoredPopover } from "@/hooks/use-anchored-popover";
 import { useDismissable } from "@/hooks/use-dismissable";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +17,7 @@ export interface HashtagFilterDropdownProps {
   onClearTags: () => void;
   placeholder?: string;
   className?: string;
+  triggerClassName?: string;
   "data-testid"?: string;
 }
 
@@ -27,6 +29,7 @@ export function HashtagFilterDropdown({
   onClearTags,
   placeholder = "Search tags…",
   className,
+  triggerClassName,
   "data-testid": dataTestId = "hashtag-filter-dropdown",
 }: HashtagFilterDropdownProps) {
   const [open, setOpen] = useState(false);
@@ -34,6 +37,13 @@ export function HashtagFilterDropdown({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const popoverStyle = useAnchoredPopover({
+    open,
+    triggerRef,
+    popoverRef,
+    align: "end",
+  });
 
   useDismissable({
     open,
@@ -95,19 +105,22 @@ export function HashtagFilterDropdown({
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
         className={cn(
-          "inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border px-3 text-[12.5px] font-medium transition-colors select-none",
+          "inline-flex h-9 cursor-pointer items-center justify-between gap-1.5 rounded-xl border px-3 text-[12.5px] font-medium transition-colors select-none",
           selectedCount > 0
             ? "border-primary-border bg-primary-soft/60 text-primary-text hover:bg-primary-soft"
             : "border-border bg-surface text-foreground hover:border-border-hover hover:bg-surface-hover",
+          triggerClassName,
         )}
       >
-        <Hash className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
-        <span>Tags</span>
-        {selectedCount > 0 ? (
-          <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1.5 text-[10.5px] font-semibold text-white tabular-nums">
-            {selectedCount}
-          </span>
-        ) : null}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Hash className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+          <span className="truncate">Tags</span>
+          {selectedCount > 0 ? (
+            <span className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10.5px] font-semibold text-white tabular-nums">
+              {selectedCount}
+            </span>
+          ) : null}
+        </span>
         <ChevronDown
           className={cn(
             "h-3.5 w-3.5 shrink-0 opacity-65 transition-transform duration-150",
@@ -122,7 +135,8 @@ export function HashtagFilterDropdown({
           ref={popoverRef}
           role="dialog"
           aria-label="Filter by hashtags"
-          className="absolute top-full right-0 z-40 mt-2 w-[260px] rounded-2xl border border-border-strong bg-surface-elevated p-2 text-foreground shadow-[var(--menu-shadow)]"
+          style={popoverStyle}
+          className="z-50 w-[260px] rounded-2xl border border-border-strong bg-surface-elevated p-2 text-foreground shadow-[var(--menu-shadow)]"
         >
           {/* Search input */}
           <div className="relative">
