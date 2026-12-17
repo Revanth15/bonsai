@@ -3154,7 +3154,6 @@ export function LibraryPage({
           onGoHome={handleGoHome}
           onOpenPlanBilling={handleOpenUpgrade}
           onOpenAccountSettings={handleOpenAccountSettings}
-          onOpenOnboarding={() => setOnboardingOpen(true)}
           onSelectSettingsSection={handleSelectSettingsSection}
           onExitSettings={handleExitSettings}
           onSelectSpace={handleSelectSpaceFromSidebar}
@@ -3798,7 +3797,6 @@ export function LibraryPage({
         }
         onUpload={handleTriggerUpload}
         onOpenCameraSnap={() => handleOpenCameraSnap()}
-        onOpenOnboarding={() => setOnboardingOpen(true)}
         onRefresh={handleRefresh}
         onToggleSidebar={toggleSidebar}
         onToggleTheme={toggleTheme}

@@ -204,7 +204,6 @@ interface DocumentSidebarProps {
   onGoHome: () => void;
   onOpenPlanBilling: () => void;
   onOpenAccountSettings: (section: SettingsSectionId) => void;
-  onOpenOnboarding?: () => void;
   onSelectSettingsSection: (section: SettingsSectionId) => void;
   onExitSettings: () => void;
   onSelectSpace: (spaceId: string | null) => void;
@@ -258,7 +257,6 @@ function SettingsSidebarContent({
   onToggleTheme,
   onOpenPlanBilling,
   onOpenAccountSettings,
-  onOpenOnboarding,
   onSelectSettingsSection,
   onExitSettings,
   onSignOut,
@@ -275,7 +273,6 @@ function SettingsSidebarContent({
   | "onToggleTheme"
   | "onOpenPlanBilling"
   | "onOpenAccountSettings"
-  | "onOpenOnboarding"
   | "onSelectSettingsSection"
   | "onExitSettings"
   | "onSignOut"
@@ -403,7 +400,6 @@ function SettingsSidebarContent({
           onToggleTheme={onToggleTheme}
           onOpenPlanBilling={onOpenPlanBilling}
           onOpenAccountSettings={onOpenAccountSettings}
-          onOpenOnboarding={onOpenOnboarding}
           onSignOut={onSignOut}
           onOpenChange={onAccountMenuOpenChange}
         />
@@ -1441,7 +1437,6 @@ function SidebarContent({
   onGoHome,
   onOpenPlanBilling,
   onOpenAccountSettings,
-  onOpenOnboarding,
   onSelectSettingsSection,
   onExitSettings,
   onSelectSpace,
@@ -1783,7 +1778,6 @@ function SidebarContent({
         onToggleTheme={onToggleTheme}
         onOpenPlanBilling={onOpenPlanBilling}
         onOpenAccountSettings={onOpenAccountSettings}
-        onOpenOnboarding={onOpenOnboarding}
         onSelectSettingsSection={onSelectSettingsSection}
         onExitSettings={onExitSettings}
         onSignOut={onSignOut}
@@ -2062,7 +2056,6 @@ function SidebarContent({
           onToggleTheme={onToggleTheme}
           onOpenPlanBilling={onOpenPlanBilling}
           onOpenAccountSettings={onOpenAccountSettings}
-          onOpenOnboarding={onOpenOnboarding}
           onSignOut={onSignOut}
           onOpenChange={onAccountMenuOpenChange}
           header={
@@ -2301,14 +2294,6 @@ export function DocumentSidebar({
                   setPeeking(false);
                   props.onOpenAccountSettings(section);
                 }}
-                onOpenOnboarding={
-                  props.onOpenOnboarding
-                    ? () => {
-                        setPeeking(false);
-                        props.onOpenOnboarding?.();
-                      }
-                    : undefined
-                }
                 onSelectSettingsSection={(section) => {
                   setPeeking(false);
                   props.onSelectSettingsSection(section);

@@ -1,11 +1,15 @@
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CreditCard, ShieldCheck, Sparkles, Zap } from "kubai-icons-react";
-import { Check, ExternalLink, Minus } from "kubai-icons-react/line";
+import {
+  Check,
+  ChevronDown,
+  ExternalLink,
+  Minus,
+} from "kubai-icons-react/line";
 import { Loader2, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import type { CheckoutPlanId } from "../../../../../packages/contracts/src/index";
-import { SettingsCardSection } from "@/components/settings-card";
 import { Button } from "@/components/ui/button";
 import {
   createBillingCheckout,
@@ -17,6 +21,7 @@ import { cn, formatBytes, formatDate } from "@/lib/utils";
 
 interface BloomCycleOption {
   planId: CheckoutPlanId;
+  cycleKey: "annual" | "monthly" | "semester_pass";
   label: string;
   pill?: string;
   heroPrice: string;
@@ -30,6 +35,7 @@ interface BloomCycleOption {
 const BLOOM_CYCLE_OPTIONS: ReadonlyArray<BloomCycleOption> = [
   {
     planId: "bloom_annual",
+    cycleKey: "annual",
     label: "Annual",
     pill: "Save 39%",
     heroPrice: "$2.42",
@@ -41,6 +47,7 @@ const BLOOM_CYCLE_OPTIONS: ReadonlyArray<BloomCycleOption> = [
   },
   {
     planId: "bloom_monthly",
+    cycleKey: "monthly",
     label: "Monthly",
     heroPrice: "$3.99",
     heroUnit: "/ month",
@@ -50,6 +57,7 @@ const BLOOM_CYCLE_OPTIONS: ReadonlyArray<BloomCycleOption> = [
   },
   {
     planId: "bloom_semester_pass",
+    cycleKey: "semester_pass",
     label: "Semester Pass",
     pill: "4 mo",
     heroPrice: "$9.99",
@@ -60,18 +68,6 @@ const BLOOM_CYCLE_OPTIONS: ReadonlyArray<BloomCycleOption> = [
   },
 ];
 
-const FREE_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
-  { title: "20 notes & quizzes", detail: "25 MB of storage" },
-  { title: "Practice & timed exams", detail: "Unlimited tries" },
-  {
-    title: "Connect your AI",
-    detail: "Claude & ChatGPT read notes and make quizzes",
-  },
-  { title: "Cloud sync", detail: "Up to 3 synced study docs" },
-  { title: "Try Bloom features", detail: "1 retry drill · 2 PDF exports" },
-  { title: "Version history", detail: "Last 5 saves kept" },
-];
-
 const BLOOM_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
   { title: "2,000 notes & quizzes", detail: "5 GB of storage" },
   { title: "Unlimited Retry Drills", detail: "Keep drilling what you missed" },
@@ -79,7 +75,7 @@ const BLOOM_HIGHLIGHTS: ReadonlyArray<{ title: string; detail: string }> = [
   { title: "Clean PDF worksheets", detail: "Unlimited, unbranded exports" },
   {
     title: "Smarter AI help",
-    detail: "Adds weak-topic & quiz-mistake context for your AI",
+    detail: "Weak-topic & quiz-mistake context for your AI",
   },
   { title: "Private share links", detail: "Passcodes & 30-version restore" },
 ];
@@ -247,69 +243,67 @@ function BillingCycleSwitcher({
   }, [selectedPlan, open]);
 
   return (
-    <div className="flex flex-col items-center gap-1.5">
-      <div
-        ref={containerRef}
-        role="radiogroup"
-        aria-label="Billing cycle"
-        className="relative inline-flex flex-wrap items-center justify-center gap-1 rounded-xl border border-border bg-surface-sub p-1"
-      >
-        {indicator ? (
-          <span
-            aria-hidden="true"
-            data-animate={indicator.animate}
-            className="billing-segment-indicator"
-            style={{
-              width: `${indicator.width}px`,
-              height: `${indicator.height}px`,
-              transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0)`,
+    <div
+      ref={containerRef}
+      role="radiogroup"
+      aria-label="Billing cycle"
+      className="relative flex w-full flex-wrap items-center gap-1 rounded-lg border border-border bg-surface-sub p-1"
+    >
+      {indicator ? (
+        <span
+          aria-hidden="true"
+          data-animate={indicator.animate}
+          className="billing-segment-indicator"
+          style={{
+            width: `${indicator.width}px`,
+            height: `${indicator.height}px`,
+            transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0)`,
+          }}
+        />
+      ) : null}
+      {BLOOM_CYCLE_OPTIONS.map((opt) => {
+        const active = selectedPlan === opt.planId;
+        return (
+          <button
+            key={opt.planId}
+            ref={(el) => {
+              buttonRefs.current[opt.planId] = el;
             }}
-          />
-        ) : null}
-        {BLOOM_CYCLE_OPTIONS.map((opt) => {
-          const active = selectedPlan === opt.planId;
-          return (
-            <button
-              key={opt.planId}
-              ref={(el) => {
-                buttonRefs.current[opt.planId] = el;
-              }}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              data-testid={`plan-option-${opt.planId}`}
-              onClick={() => onSelect(opt.planId)}
-              className={cn(
-                "relative z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-3 py-1.5 text-[12px] font-medium transition-colors duration-200",
-                active
-                  ? "text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <span>{opt.label}</span>
-              {opt.pill ? (
-                <span
-                  className={cn(
-                    "rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold transition-colors duration-200",
-                    opt.planId === "bloom_annual"
-                      ? "bg-primary-soft text-primary-text"
-                      : active
-                        ? "bg-surface-hover text-secondary"
-                        : "bg-surface text-muted-foreground",
-                  )}
-                >
-                  {opt.pill}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
+            type="button"
+            role="radio"
+            aria-checked={active}
+            data-testid={`plan-option-${opt.planId}`}
+            onClick={() => onSelect(opt.planId)}
+            className={cn(
+              "relative z-10 inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-transparent bg-transparent px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors duration-200",
+              active
+                ? "text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <span>{opt.label}</span>
+            {opt.pill ? (
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold transition-colors duration-200",
+                  opt.planId === "bloom_annual"
+                    ? "bg-primary-soft text-primary-text"
+                    : active
+                      ? "bg-surface-hover text-secondary"
+                      : "bg-surface text-muted-foreground",
+                )}
+              >
+                {opt.pill}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-function UsageMeter({
+function UsageRow({
   label,
   currentLabel,
   limitLabel,
@@ -323,60 +317,37 @@ function UsageMeter({
   const clamped = ratio === null ? 0 : Math.min(1, Math.max(0, ratio));
   const nearLimit = ratio !== null && ratio >= 0.85;
   const elevated = ratio !== null && ratio >= 0.65 && !nearLimit;
-  const radius = 6;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset =
-    ratio === null
-      ? circumference * 0.75
-      : circumference * (1 - (clamped > 0 ? Math.max(clamped, 0.06) : 0));
+  const fillPercent =
+    ratio === null ? 14 : clamped > 0 ? Math.max(clamped * 100, 6) : 0;
 
   return (
-    <div className="flex items-center justify-between gap-3 py-2">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 16 16"
-          className="shrink-0 -rotate-90"
+    <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+      <span className="truncate text-[13px] font-medium text-foreground">
+        {label}
+      </span>
+      <div className="flex shrink-0 items-center gap-3">
+        <span className="text-[12.5px] text-muted-foreground tabular-nums">
+          <span className="font-medium text-foreground">{currentLabel}</span>{" "}
+          of {limitLabel}
+        </span>
+        <div
+          className="h-3 w-24 overflow-hidden rounded-md bg-surface-sub sm:w-28"
           aria-hidden="true"
         >
-          <circle
-            cx="8"
-            cy="8"
-            r={radius}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            className="text-border-strong"
-          />
-          {ratio === null || clamped > 0 ? (
-            <circle
-              cx="8"
-              cy="8"
-              r={radius}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
+          {fillPercent > 0 ? (
+            <div
               className={cn(
+                "h-full rounded-md transition-all duration-300",
                 nearLimit
-                  ? "text-destructive"
+                  ? "bg-destructive"
                   : elevated
-                    ? "text-amber-500"
-                    : "text-primary",
+                    ? "bg-amber-500"
+                    : "bg-foreground/85",
               )}
+              style={{ width: `${fillPercent}%` }}
             />
           ) : null}
-        </svg>
-        <span className="truncate text-[12.5px] font-medium text-foreground">
-          {label}
-        </span>
-      </div>
-      <div className="shrink-0 font-mono text-[12px] tabular-nums">
-        <span className="font-medium text-foreground">{currentLabel}</span>
-        <span className="text-muted-foreground"> / {limitLabel}</span>
+        </div>
       </div>
     </div>
   );
@@ -444,6 +415,7 @@ export function BillingTabPanel({
 }) {
   const [selectedPlan, setSelectedPlan] =
     useState<CheckoutPlanId>("bloom_annual");
+  const [showComparison, setShowComparison] = useState(false);
 
   const billingQuery = useQuery({
     queryKey: documentKeys.billing(),
@@ -495,8 +467,20 @@ export function BillingTabPanel({
     BLOOM_CYCLE_OPTIONS.find((opt) => opt.planId === selectedPlan) ??
     BLOOM_CYCLE_OPTIONS[0];
 
+  const planSubtitle = !data
+    ? "Loading…"
+    : subscription
+      ? isSemesterPass
+        ? `Ends on ${formatDate(subscription.currentPeriodEnd)}`
+        : subscription.cancelAtPeriodEnd
+          ? `Cancels on ${formatDate(subscription.currentPeriodEnd)}`
+          : `Renews on ${formatDate(subscription.currentPeriodEnd)}`
+      : isPaid
+        ? "Active"
+        : "Upgrade anytime";
+
   return (
-    <div id="billing-panel" className="flex flex-col gap-5">
+    <div id="billing-panel" className="flex flex-col gap-6">
       {syncState ? (
         <div
           role="status"
@@ -582,100 +566,110 @@ export function BillingTabPanel({
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-6">
-        {/* Sticky Left Usage Card (Vercel-style) */}
-      <aside className="w-full shrink-0 lg:sticky lg:top-6 lg:w-[276px]">
-        <SettingsCardSection
-          title={
-            <span className="truncate">
-              {data ? data.workspaceName : "Workspace usage"}
-            </span>
-          }
-          action={
-            data ? (
-              <span
-                data-testid="billing-current-tier"
-                className={cn(
-                  "shrink-0 rounded-full border px-2 py-0.5 text-[10px] leading-none font-semibold uppercase tracking-wider",
-                  isPaid
-                    ? "border-primary-border bg-primary-soft text-primary-text"
-                    : "border-border-strong bg-surface text-secondary",
-                )}
-              >
-                {data.planTier}
-              </span>
-            ) : null
-          }
-          caption={
-            data ? (
-              subscription ? (
-                isSemesterPass ? (
-                  <>
-                    Semester Pass · Until{" "}
-                    <strong className="font-medium text-foreground">
-                      {formatDate(subscription.currentPeriodEnd)}
-                    </strong>
-                  </>
-                ) : subscription.cancelAtPeriodEnd ? (
-                  <>
-                    Cancels{" "}
-                    <strong className="font-medium text-foreground">
-                      {formatDate(subscription.currentPeriodEnd)}
-                    </strong>
-                  </>
-                ) : (
-                  <>
-                    {subscription.billingCycle === "annual"
-                      ? "Annual"
-                      : "Monthly"}{" "}
-                    · Renews{" "}
-                    <strong className="font-medium text-foreground">
-                      {formatDate(subscription.currentPeriodEnd)}
-                    </strong>
-                  </>
-                )
-              ) : isPaid ? (
-                "Active paid plan"
-              ) : (
-                "Workspace usage"
-              )
-            ) : undefined
-          }
-        >
-          {isLoading ? (
+      {/* Current Plan Banner */}
+      <div className="flex flex-col gap-3 rounded-3xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <div
+            className={cn(
+              "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border",
+              isPaid
+                ? "border-primary-border bg-primary-soft text-primary-text"
+                : "border-border bg-background text-secondary",
+            )}
+            aria-hidden="true"
+          >
+            <Sparkles className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
             <div
-              data-testid="billing-usage-meters"
-              className="flex flex-col gap-2.5"
+              data-testid="billing-current-tier"
+              className="truncate text-[14px] font-semibold tracking-tight text-foreground"
             >
-              {Array.from({ length: 4 }).map((_, index) => (
-                <div key={index} className="skeleton-block h-6 rounded-md" />
-              ))}
+              {data ? (isPaid ? "Bloom plan" : "Free plan") : "Your plan"}
             </div>
-          ) : billingQuery.error && !data ? (
-            <p className="m-0 text-center text-[12.5px] text-destructive">
-              {billingQuery.error instanceof Error
-                ? billingQuery.error.message
-                : "Unable to load billing status."}
+            <p className="mt-0.5 mb-0 truncate text-[12.5px] text-muted-foreground">
+              {planSubtitle}
             </p>
-          ) : data && entitlements && usage ? (
-            <div className="flex flex-col gap-3">
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {hasStripeCustomer && data?.canManageBilling && !isSemesterPass ? (
+            <Button
+              id="manage-billing-btn"
+              type="button"
+              variant="default"
+              size="sm"
+              disabled={portalMutation.isPending || !data.stripeConfigured}
+              onClick={() => portalMutation.mutate()}
+              className="rounded-lg"
+            >
+              <CreditCard
+                className="h-4 w-4"
+                trigger="parent"
+                aria-hidden="true"
+              />
+              <span>
+                {portalMutation.isPending ? "Opening…" : "Manage billing"}
+              </span>
+              <ExternalLink
+                className="h-3 w-3 opacity-70"
+                aria-hidden="true"
+              />
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {/* 50/50 Split: Usage (Left) + Bloom Plan with Segmented Picker (Right) */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+        {/* Left 50%: Usage */}
+        <section className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="m-0 text-[13px] font-semibold text-foreground">
+              Usage
+            </h2>
+            {data?.workspaceName ? (
+              <span className="truncate text-[11.5px] text-muted-foreground">
+                {data.workspaceName}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="overflow-hidden rounded-3xl border border-border bg-surface">
+            {isLoading ? (
               <div
                 data-testid="billing-usage-meters"
-                className="-my-1.5 divide-y divide-border/60"
+                className="flex flex-col gap-3 p-4"
               >
-                <UsageMeter
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <div key={index} className="skeleton-block h-6 rounded-lg" />
+                ))}
+              </div>
+            ) : billingQuery.error && !data ? (
+              <p className="m-0 p-4 text-center text-[12.5px] text-destructive">
+                {billingQuery.error instanceof Error
+                  ? billingQuery.error.message
+                  : "Unable to load billing status."}
+              </p>
+            ) : data && entitlements && usage ? (
+              <div
+                data-testid="billing-usage-meters"
+                className="divide-y divide-border/60"
+              >
+                <UsageRow
                   label="Documents"
                   currentLabel={String(usage.documentCount)}
                   limitLabel={entitlements.maxDocuments.toLocaleString()}
                   ratio={usage.documentCount / entitlements.maxDocuments}
                 />
-                <UsageMeter
+                <UsageRow
                   label="Storage"
                   currentLabel={formatBytes(usage.storageUsedBytes)}
                   limitLabel={formatBytes(entitlements.maxStorageBytes)}
                   ratio={usage.storageUsedBytes / entitlements.maxStorageBytes}
                 />
-                <UsageMeter
+                <UsageRow
                   label="Cloud sync"
                   currentLabel={String(usage.cloudSyncedDocCount)}
                   limitLabel={
@@ -690,134 +684,39 @@ export function BillingTabPanel({
                         entitlements.maxCloudSyncedDocs
                   }
                 />
-                <UsageMeter
+                <UsageRow
                   label="API keys"
                   currentLabel={String(usage.activeApiKeyCount)}
                   limitLabel={String(entitlements.maxApiKeys)}
                   ratio={usage.activeApiKeyCount / entitlements.maxApiKeys}
                 />
               </div>
+            ) : null}
+          </div>
+        </section>
 
-              {hasStripeCustomer && data.canManageBilling && !isSemesterPass ? (
-                <div className="border-t border-border pt-3">
-                  <Button
-                    id="manage-billing-btn"
-                    type="button"
-                    variant="default"
-                    size="sm"
-                    disabled={
-                      portalMutation.isPending || !data.stripeConfigured
-                    }
-                    onClick={() => portalMutation.mutate()}
-                    className="w-full justify-center"
-                  >
-                    <CreditCard
-                      className="h-4 w-4"
-                      trigger="parent"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      {portalMutation.isPending ? "Opening…" : "Manage billing"}
-                    </span>
-                    <ExternalLink
-                      className="h-3 w-3 opacity-70"
-                      aria-hidden="true"
-                    />
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </SettingsCardSection>
-      </aside>
-
-      {/* Right Column: Plans & Comparison */}
-      <div className="flex min-w-0 flex-1 flex-col gap-5">
-        {/* Billing Cycle Segmented Switcher */}
-        <BillingCycleSwitcher
-          selectedPlan={selectedPlan}
-          onSelect={setSelectedPlan}
-          open={open}
-        />
-
-        {/* Side-by-Side Plan Cards: Free vs Bloom */}
-        <div className="grid grid-cols-1 items-stretch gap-3.5 md:grid-cols-2">
-          {/* Free Plan Card */}
-          <div className="flex flex-col rounded-3xl border border-border bg-background/75 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="m-0 text-[16px] font-semibold tracking-tight text-foreground">
-                Free
-              </h3>
-              {data && !isPaid ? (
-                <span className="rounded-full border border-border-strong bg-surface px-2.5 py-0.5 text-[10.5px] font-medium text-secondary">
-                  Current plan
-                </span>
-              ) : null}
-            </div>
-            <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-muted-foreground">
-              Quizzes, timed exams, flashcards, and AI connection to get
-              started.
-            </p>
-
-            <div className="mt-4 mb-4">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-[32px] leading-none font-bold tracking-tight text-foreground tabular-nums">
-                  $0
-                </span>
-                <span className="text-[12.5px] font-medium text-muted-foreground">
-                  / forever
-                </span>
-              </div>
-              <p className="mt-1.5 mb-0 text-[11.5px] text-muted-foreground">
-                No credit card required
-              </p>
-            </div>
-
-            <div className="mb-5">
-              <div className="flex h-9 w-full items-center justify-center rounded-lg border border-border bg-surface text-[12px] font-medium text-muted-foreground select-none">
-                {!data
-                  ? "Free plan"
-                  : !isPaid
-                    ? "Current plan"
-                    : "Included in Bloom"}
-              </div>
-            </div>
-
-            <div className="border-t border-border/80 pt-4">
-              <div className="mb-2.5 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-                Includes
-              </div>
-              <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-                {FREE_HIGHLIGHTS.map((item) => (
-                  <li
-                    key={item.title}
-                    className="flex items-start gap-2.5 text-[12px] leading-snug"
-                  >
-                    <Check
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                      strokeWidth={2.25}
-                      aria-hidden="true"
-                    />
-                    <span className="text-secondary">
-                      <strong className="font-medium text-foreground">
-                        {item.title}
-                      </strong>{" "}
-                      <span className="text-muted-foreground">
-                        · {item.detail}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+        {/* Right 50%: Bloom Plan with Segmented Picker */}
+        <section id="bloom-plans" className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="m-0 text-[13px] font-semibold text-foreground">
+              Bloom
+            </h2>
+            <span className="text-[11.5px] text-muted-foreground">
+              All study features unlocked
+            </span>
           </div>
 
-          {/* Bloom Plan Card (Recommended Hero) */}
           <div
             data-testid="bloom-upgrade-card"
             className="billing-hero-card relative flex flex-col rounded-3xl border p-4"
           >
-            <div className="flex items-center justify-between gap-2">
+            <BillingCycleSwitcher
+              selectedPlan={selectedPlan}
+              onSelect={setSelectedPlan}
+              open={open}
+            />
+
+            <div className="mt-4 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Sparkles
                   className="h-4 w-4 text-primary-text"
@@ -833,12 +732,8 @@ export function BillingTabPanel({
                   : activeOption.cardBadge}
               </span>
             </div>
-            <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-secondary">
-              Built for busy semesters, unlimited mistake drills, and room for
-              every class.
-            </p>
 
-            <div className="mt-4 mb-4">
+            <div className="mt-3.5 mb-4">
               <div className="flex items-baseline gap-1.5">
                 <NumericText
                   value={activeOption.heroPrice}
@@ -867,7 +762,7 @@ export function BillingTabPanel({
               </p>
             </div>
 
-            <div className="mb-5">
+            <div className="mb-4">
               {!data ? (
                 <button
                   id="upgrade-bloom-btn"
@@ -875,7 +770,11 @@ export function BillingTabPanel({
                   disabled
                   className="billing-cta-btn inline-flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold opacity-65"
                 >
-                  <Zap className="h-4 w-4" trigger="parent" aria-hidden="true" />
+                  <Zap
+                    className="h-4 w-4"
+                    trigger="parent"
+                    aria-hidden="true"
+                  />
                   <span>{activeOption.ctaLabel}</span>
                 </button>
               ) : !isPaid || isSemesterPass ? (
@@ -889,7 +788,11 @@ export function BillingTabPanel({
                     onClick={() => checkoutMutation.mutate(selectedPlan)}
                     className="billing-cta-btn inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-65"
                   >
-                    <Zap className="h-4 w-4" trigger="parent" aria-hidden="true" />
+                    <Zap
+                      className="h-4 w-4"
+                      trigger="parent"
+                      aria-hidden="true"
+                    />
                     <span>
                       {checkoutMutation.isPending
                         ? "Redirecting to Stripe…"
@@ -909,7 +812,11 @@ export function BillingTabPanel({
                   onClick={() => portalMutation.mutate()}
                   className="h-9 w-full justify-center rounded-lg text-[12.5px]"
                 >
-                  <CreditCard className="h-4 w-4" trigger="parent" aria-hidden="true" />
+                  <CreditCard
+                    className="h-4 w-4"
+                    trigger="parent"
+                    aria-hidden="true"
+                  />
                   <span>
                     {portalMutation.isPending
                       ? "Opening Stripe…"
@@ -927,11 +834,11 @@ export function BillingTabPanel({
               )}
             </div>
 
-            <div className="border-t border-primary-border/40 pt-4">
+            <div className="border-t border-primary-border/40 pt-3.5">
               <div className="mb-2.5 text-[10.5px] font-semibold tracking-wider text-primary-text uppercase">
                 Everything in Free, plus
               </div>
-              <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {BLOOM_HIGHLIGHTS.map((item) => (
                   <li
                     key={item.title}
@@ -955,110 +862,128 @@ export function BillingTabPanel({
               </ul>
             </div>
           </div>
-        </div>
+        </section>
+      </div>
 
-        {/* Detailed Feature Comparison Matrix */}
-        <SettingsCardSection
-          title="Compare plans"
-          action={
-            <span className="text-[11.5px] text-muted-foreground">
-              Side-by-side limits &amp; study tools
-            </span>
-          }
-          cardClassName="p-0"
-        >
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-border text-[11px] font-semibold text-muted-foreground">
-                  <th className="py-2.5 pr-3 pl-4 font-medium">Feature</th>
-                  <th className="w-[96px] px-3 py-2.5 text-center font-semibold text-secondary sm:w-[120px]">
-                    Free
-                  </th>
-                  <th className="w-[104px] bg-primary-soft/45 px-3 py-2.5 text-center font-semibold text-primary-text sm:w-[130px]">
-                    Bloom
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60 text-[12px]">
-                {PLAN_COMPARISON.map((section) => (
-                  <Fragment key={section.category}>
-                    <tr className="bg-surface-sub/60">
-                      <td
-                        colSpan={3}
-                        className="px-4 py-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
-                      >
-                        {section.category}
-                      </td>
-                    </tr>
-                    {section.rows.map((row) => (
-                      <tr
-                        key={row.label}
-                        className="transition-colors hover:bg-surface-hover/40"
-                      >
-                        <td className="py-2 pr-3 pl-4 text-secondary">
-                          {row.label}
-                        </td>
-                        <td className="px-3 py-2 text-center">
-                          <ComparisonCell value={row.free} />
-                        </td>
-                        <td className="bg-primary-soft/20 px-3 py-2 text-center">
-                          <ComparisonCell value={row.bloom} highlight />
-                        </td>
-                      </tr>
-                    ))}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </SettingsCardSection>
-
-        {/* Trust & Legal Footer */}
-        <div className="flex flex-col items-center gap-2 text-center text-[11px] text-muted-foreground">
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            <ShieldCheck
-              className="h-3.5 w-3.5 text-primary-text"
+      {/* See all plans & features Accordion */}
+      <div className="flex flex-col gap-3">
+        <div className="px-1">
+          <button
+            type="button"
+            aria-expanded={showComparison}
+            aria-controls="plan-comparison-table"
+            data-testid="toggle-plan-comparison"
+            onClick={() => setShowComparison((prev) => !prev)}
+            className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[13px] font-medium text-secondary underline decoration-border-strong underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground"
+          >
+            <span>See all plans &amp; features</span>
+            <ChevronDown
+              className={cn(
+                "h-3.5 w-3.5 transition-transform duration-200",
+                showComparison && "rotate-180",
+              )}
               aria-hidden="true"
             />
-            <span>
-              Secured by Stripe · 14-day refund guarantee · Switch or cancel
-              anytime · Instant workspace activation
-            </span>
-          </div>
-          <nav
-            aria-label="Billing legal links"
-            className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px]"
-          >
-            <a
-              href="https://mybonsai.space/terms"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
-            >
-              Terms of Service
-            </a>
-            <span aria-hidden="true">·</span>
-            <a
-              href="https://mybonsai.space/privacy"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
-            >
-              Privacy Policy
-            </a>
-            <span aria-hidden="true">·</span>
-            <a
-              href="https://mybonsai.space/refunds"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
-            >
-              Refund Policy
-            </a>
-          </nav>
+          </button>
         </div>
+
+        {showComparison ? (
+          <div
+            id="plan-comparison-table"
+            className="overflow-hidden rounded-3xl border border-border bg-surface"
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-border text-[11px] font-semibold text-muted-foreground">
+                    <th className="py-2.5 pr-3 pl-4 font-medium">Feature</th>
+                    <th className="w-[96px] px-3 py-2.5 text-center font-semibold text-secondary sm:w-[130px]">
+                      Free
+                    </th>
+                    <th className="w-[104px] bg-primary-soft/45 px-3 py-2.5 text-center font-semibold text-primary-text sm:w-[140px]">
+                      Bloom
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60 text-[12px]">
+                  {PLAN_COMPARISON.map((section) => (
+                    <Fragment key={section.category}>
+                      <tr className="bg-surface-sub/60">
+                        <td
+                          colSpan={3}
+                          className="px-4 py-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                        >
+                          {section.category}
+                        </td>
+                      </tr>
+                      {section.rows.map((row) => (
+                        <tr
+                          key={row.label}
+                          className="transition-colors hover:bg-surface-hover/40"
+                        >
+                          <td className="py-2 pr-3 pl-4 text-secondary">
+                            {row.label}
+                          </td>
+                          <td className="px-3 py-2 text-center">
+                            <ComparisonCell value={row.free} />
+                          </td>
+                          <td className="bg-primary-soft/20 px-3 py-2 text-center">
+                            <ComparisonCell value={row.bloom} highlight />
+                          </td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
       </div>
+
+      {/* Trust & Legal Footer */}
+      <div className="flex flex-col items-center gap-2 pt-1 text-center text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          <ShieldCheck
+            className="h-3.5 w-3.5 text-primary-text"
+            aria-hidden="true"
+          />
+          <span>
+            Secured by Stripe · 14-day refund guarantee · Switch or cancel
+            anytime · Instant workspace activation
+          </span>
+        </div>
+        <nav
+          aria-label="Billing legal links"
+          className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px]"
+        >
+          <a
+            href="https://mybonsai.space/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          >
+            Terms of Service
+          </a>
+          <span aria-hidden="true">·</span>
+          <a
+            href="https://mybonsai.space/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          >
+            Privacy Policy
+          </a>
+          <span aria-hidden="true">·</span>
+          <a
+            href="https://mybonsai.space/refunds"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          >
+            Refund Policy
+          </a>
+        </nav>
       </div>
     </div>
   );

@@ -7,7 +7,6 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Sparkles } from "lucide-react";
 import {
   ChevronDown,
   CurrencyDollar,
@@ -38,7 +37,6 @@ interface AccountMenuProps {
   onToggleTheme: () => void;
   onOpenPlanBilling: () => void;
   onOpenAccountSettings: (section: SettingsSectionId) => void;
-  onOpenOnboarding?: () => void;
   onSignOut: () => void;
   onOpenChange?: (open: boolean) => void;
   header?: ReactNode;
@@ -75,7 +73,6 @@ export function AccountMenu({
   onToggleTheme,
   onOpenPlanBilling,
   onOpenAccountSettings,
-  onOpenOnboarding,
   onSignOut,
   onOpenChange,
   header,
@@ -487,25 +484,6 @@ export function AccountMenu({
                     aria-hidden="true"
                   />
                   <span className="flex-1">Install Bonsai app</span>
-                </button>
-              ) : null}
-
-              {onOpenOnboarding ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="account-onboarding-btn"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenOnboarding();
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
-                >
-                  <Sparkles
-                    className="h-4 w-4 shrink-0 text-secondary"
-                    aria-hidden="true"
-                  />
-                  <span className="flex-1">Onboarding preview</span>
                 </button>
               ) : null}
 

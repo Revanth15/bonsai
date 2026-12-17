@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, Hash, Sparkles } from "lucide-react";
+import { Camera, Hash } from "lucide-react";
 import { Layers } from "kubai-icons-react";
 import {
   Check,
@@ -64,7 +64,6 @@ interface CommandMenuProps {
   onOpenMoveToSpace?: () => void;
   onUpload: () => void;
   onOpenCameraSnap?: () => void;
-  onOpenOnboarding?: () => void;
   onRefresh: () => void;
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
@@ -117,7 +116,6 @@ export function CommandMenu({
   onOpenMoveToSpace,
   onUpload,
   onOpenCameraSnap,
-  onOpenOnboarding,
   onRefresh,
   onToggleSidebar,
   onToggleTheme,
@@ -460,26 +458,6 @@ export function CommandMenu({
             },
           ]
         : []),
-      ...(onOpenOnboarding
-        ? [
-            {
-              id: "action-onboarding-preview",
-              group: "Actions" as const,
-              searchText:
-                "onboarding setup guide preview wizard first space mcp agent",
-              onSelect: () => run(onOpenOnboarding),
-              render: () => (
-                <>
-                  <Sparkles
-                    className="h-3.5 w-3.5 text-secondary"
-                    aria-hidden="true"
-                  />
-                  <span>Open onboarding preview</span>
-                </>
-              ),
-            },
-          ]
-        : []),
       {
         id: "action-refresh",
         group: "Actions",
@@ -712,7 +690,6 @@ export function CommandMenu({
     onOpenDelete,
     onUpload,
     onOpenCameraSnap,
-    onOpenOnboarding,
     onRefresh,
     onToggleSidebar,
     onToggleTheme,
