@@ -1,6 +1,6 @@
 // Bonsai PWA service worker: enables clean installability & fast static asset loads
 // while always keeping authenticated API and navigation requests fresh from the network.
-const CACHE_NAME = "bonsai-static-v1";
+const CACHE_NAME = "bonsai-static-v2";
 const STATIC_PRECACHED_URLS = [
   "/manifest.webmanifest",
   "/icon-192.png",
