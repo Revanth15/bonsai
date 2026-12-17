@@ -10,6 +10,18 @@ try {
   if (meta) {
     meta.setAttribute("content", themeColor);
   }
+  const savedTextSize = Number(localStorage.getItem("html-daemon:text-size"));
+  if (
+    Number.isInteger(savedTextSize) &&
+    savedTextSize >= 80 &&
+    savedTextSize <= 150
+  ) {
+    document.documentElement.style.setProperty(
+      "--text-scale",
+      String(savedTextSize / 100),
+    );
+    document.documentElement.dataset.textSize = String(savedTextSize);
+  }
 } catch {
   // Ignore storage errors in restricted contexts.
 }

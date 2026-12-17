@@ -138,6 +138,7 @@ function preloadDueReviewChunk() {
 import type { BillingSyncState } from "@/components/billing-tab";
 import { usePreviewZoom } from "@/hooks/use-preview-zoom";
 import { useSidebar } from "@/hooks/use-sidebar";
+import { useTextSize } from "@/hooks/use-text-size";
 import { useTheme } from "@/hooks/use-theme";
 import {
   ApiClientError,
@@ -786,9 +787,24 @@ export function LibraryPage({
     queryClient,
   ]);
 
-  const documents = useMemo(
+  const allFetchedDocuments = useMemo(
     () => listQuery.data?.pages.flatMap((page) => page.documents) ?? [],
     [listQuery.data],
+  );
+
+  // Keep auto-generated root-level retry drills out of the sidebar & command menu
+  // so repeated drilling never clutters the student's Spaces/library.
+  const documents = useMemo(
+    () =>
+      allFetchedDocuments.filter(
+        (doc) =>
+          !(
+            doc.kind === "quiz" &&
+            !doc.folderId &&
+            doc.tags?.some((t) => t.toLowerCase() === "retry-drill")
+          ),
+      ),
+    [allFetchedDocuments],
   );
 
   useEffect(() => {
@@ -799,15 +815,15 @@ export function LibraryPage({
     queryKey: documentKeys.detail(selectedId ?? ""),
     queryFn: ({ signal }) => getDocument(selectedId!, signal),
     enabled: canFetch && Boolean(selectedId),
-    initialData: () => documents.find((doc) => doc.id === selectedId),
+    initialData: () => allFetchedDocuments.find((doc) => doc.id === selectedId),
     initialDataUpdatedAt: () => listQuery.dataUpdatedAt,
   });
 
   const selectedKind = useMemo(
     () =>
-      documents.find((doc) => doc.id === selectedId)?.kind ??
+      allFetchedDocuments.find((doc) => doc.id === selectedId)?.kind ??
       detailQuery.data?.kind,
-    [documents, selectedId, detailQuery.data?.kind],
+    [allFetchedDocuments, selectedId, detailQuery.data?.kind],
   );
   const isHtmlSelected = Boolean(selectedId) && selectedKind === "html";
 
@@ -978,6 +994,9 @@ export function LibraryPage({
     return documents.find((doc) => doc.id === selectedId);
   }, [selectedId, detailQuery.data, documents]);
 
+  const isQuizOrDeckSelected =
+    selected?.kind === "quiz" || selected?.kind === "deck";
+
   const {
     zoom: previewZoom,
     canZoomIn,
@@ -987,7 +1006,21 @@ export function LibraryPage({
     setZoom,
     resetZoom,
     clearDocumentZoom,
-  } = usePreviewZoom(selected?.id);
+  } = usePreviewZoom(isQuizOrDeckSelected ? undefined : selected?.id);
+
+  const {
+    textSize,
+    canIncreaseTextSize,
+    canDecreaseTextSize,
+    setTextSize,
+    increaseTextSize,
+    decreaseTextSize,
+    resetTextSize,
+  } = useTextSize({
+    authenticated: Boolean(session?.authenticated),
+    serverTextSize: session?.settings?.textSize,
+    enableShortcuts: isQuizOrDeckSelected || route.kind === "review",
+  });
 
   const selectedState = useMemo(
     () =>
@@ -2676,7 +2709,7 @@ export function LibraryPage({
           ? `${tagsRoute.tags.map((t) => `#${t}`).join(" ")} · Search · Bonsai`
           : "Search · Bonsai";
     } else if (insightsOpen) {
-      document.title = "Study & Growth · Bonsai";
+      document.title = "Greenhouse · Bonsai";
     } else if (activeDriveSpace) {
       const folderName =
         (activeDriveFolderId && folderTree.byId.get(activeDriveFolderId)?.name) ||
@@ -3186,6 +3219,15 @@ export function LibraryPage({
                   billingSyncRunRef.current += 1;
                   setBillingSyncState(null);
                 }}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                textSize={textSize}
+                canIncreaseTextSize={canIncreaseTextSize}
+                canDecreaseTextSize={canDecreaseTextSize}
+                onSetTextSize={setTextSize}
+                onIncreaseTextSize={increaseTextSize}
+                onDecreaseTextSize={decreaseTextSize}
+                onResetTextSize={resetTextSize}
               />
             </Suspense>
           ) : selected ? (
@@ -3206,6 +3248,9 @@ export function LibraryPage({
               previewZoom={previewZoom}
               canZoomIn={canZoomIn}
               canZoomOut={canZoomOut}
+              textSize={textSize}
+              canIncreaseTextSize={canIncreaseTextSize}
+              canDecreaseTextSize={canDecreaseTextSize}
               isReplacing={replaceMutation.isPending}
               isUploading={uploadBatchMutation.isPending}
               isUpdatingVisibility={visibilityMutation.isPending}
@@ -3223,12 +3268,46 @@ export function LibraryPage({
               onOpenUpgrade={handleOpenUpgrade}
               onToggleSidebar={toggleSidebar}
               onGoHome={handleGoHome}
+              onOpenStudyInsights={() => onNavigate({ kind: "study", days: 30 })}
+              currentFolderName={
+                (selected.folderId ?? activeDriveFolderId ?? activeSpaceId)
+                  ? (folderTree.byId.get(
+                      (selected.folderId ?? activeDriveFolderId ?? activeSpaceId)!,
+                    )?.name ?? null)
+                  : null
+              }
+              onCreateSpace={() => setCreateSpaceOpen(true)}
+              onCreateFolder={
+                (selected.folderId ?? activeDriveFolderId ?? activeSpaceId)
+                  ? () =>
+                      setCreateSubfolderParentId(
+                        (selected.folderId ??
+                          activeDriveFolderId ??
+                          activeSpaceId)!,
+                      )
+                  : undefined
+              }
               onUpload={handleTriggerUpload}
+              onUploadFolder={handleTriggerFolderUpload}
+              onImportFlashcards={() =>
+                handleOpenFlashcardImport(
+                  selected.folderId ?? activeDriveFolderId ?? activeSpaceId,
+                )
+              }
+              onOpenCameraSnap={() =>
+                handleOpenCameraSnap(
+                  selected.folderId ?? activeDriveFolderId ?? activeSpaceId,
+                )
+              }
               onToggleTheme={toggleTheme}
               onZoomIn={zoomIn}
               onZoomOut={zoomOut}
               onSetZoom={setZoom}
               onResetZoom={resetZoom}
+              onIncreaseTextSize={increaseTextSize}
+              onDecreaseTextSize={decreaseTextSize}
+              onSetTextSize={setTextSize}
+              onResetTextSize={resetTextSize}
               onOpenRename={() => setRenameOpen(true)}
               onOpenMoveToSpace={() => setMoveDocTarget(selected)}
               onTriggerReplace={() => replaceInputRef.current?.click()}

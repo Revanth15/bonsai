@@ -22,6 +22,11 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
 });
 
+const sameYearDateFormatter = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+
 const dateTimeFormatter = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",
@@ -32,6 +37,14 @@ const dateTimeFormatter = new Intl.DateTimeFormat(undefined, {
 
 export function formatDate(value: string): string {
   return dateFormatter.format(new Date(value));
+}
+
+export function formatCompactDate(value: string): string {
+  const date = new Date(value);
+  if (date.getFullYear() === new Date().getFullYear()) {
+    return sameYearDateFormatter.format(date);
+  }
+  return dateFormatter.format(date);
 }
 
 export function formatDateTime(value: string): string {

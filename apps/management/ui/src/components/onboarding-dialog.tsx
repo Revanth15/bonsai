@@ -770,7 +770,7 @@ function LiveWorkspacePreview({
             <div className="flex-1 space-y-2 px-2 py-2">
               <div className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[10px] font-medium text-secondary">
                 <BarChart3 className="h-3 w-3 shrink-0" />
-                <span>Study &amp; Growth</span>
+                <span>Greenhouse</span>
               </div>
 
               <div className="space-y-1">

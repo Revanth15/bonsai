@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Layers } from "lucide-react";
 import { Search } from "kubai-icons-react/line";
 import type {
@@ -12,12 +13,13 @@ import {
   FOLDER_POCKET_WIDTH,
   FolderShowcaseCard,
 } from "@/components/folder-showcase-card";
-import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button } from "@/components/ui/button";
+import { listExams } from "@/lib/api";
 import {
   buildFolderTreeIndex,
   type DroppedFileEntry,
 } from "@/lib/folder-tree";
+import { pickHomeGreeting } from "@/lib/home-greetings";
 
 interface HomeFoldersShowcaseProps {
   spaces: FolderRecord[];
@@ -106,6 +108,30 @@ export function HomeFoldersShowcase({
   onOpenCameraSnap,
 }: HomeFoldersShowcaseProps) {
   const firstName = userName?.trim().split(/\s+/)[0] || null;
+  const [greetingSeed] = useState(() => Math.random());
+  const upcomingExamsQuery = useQuery({
+    queryKey: ["exams", "upcoming"],
+    queryFn: ({ signal }) => listExams({ status: "upcoming" }, signal),
+    enabled: canFetch,
+    staleTime: 5 * 60_000,
+  });
+  const hasUpcomingExam = useMemo(() => {
+    const exams = upcomingExamsQuery.data?.exams ?? [];
+    return exams.some(
+      (exam) =>
+        exam.daysUntilExam === null ||
+        (exam.daysUntilExam >= 0 && exam.daysUntilExam <= 14),
+    );
+  }, [upcomingExamsQuery.data?.exams]);
+  const greeting = useMemo(
+    () =>
+      pickHomeGreeting({
+        firstName,
+        hasUpcomingExam,
+        seed: greetingSeed,
+      }),
+    [firstName, hasUpcomingExam, greetingSeed],
+  );
   const folderTree = useMemo(
     () => buildFolderTreeIndex(allFolders),
     [allFolders],
@@ -118,20 +144,10 @@ export function HomeFoldersShowcase({
         className="library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-7 sm:px-8 sm:py-9 lg:px-8"
       >
         <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-8">
-          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border/70 pb-5">
-            <div className="flex items-center gap-3.5">
-              <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary-border bg-primary-soft text-primary-text">
-                <BonsaiMark className="h-5 w-5" />
-              </div>
-              <div className="flex flex-col gap-1">
-                <h1 className="m-0 text-[18px] font-semibold tracking-[-0.02em] text-foreground">
-                  Your Spaces
-                </h1>
-                <p className="m-0 text-[12.5px] text-secondary">
-                  Loading your study folders…
-                </p>
-              </div>
-            </div>
+          <header className="flex flex-wrap items-center justify-between gap-4">
+            <h1 className="m-0 text-[26px] leading-[1.18] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px]">
+              {greeting}
+            </h1>
           </header>
           <FolderSkeletonGrid />
         </div>
@@ -186,59 +202,51 @@ export function HomeFoldersShowcase({
     );
   }
 
-  const spaceCountLabel = `${spaces.length} ${spaces.length === 1 ? "space" : "spaces"}`;
+  const showReviewDue = dueFlashcardsCount > 0 && Boolean(onOpenReviewDue);
+  const showSearch = Boolean(onOpenTagsRepository);
+  const hasHeaderActions = showReviewDue || showSearch;
 
   return (
     <div
       data-testid="home-folders-showcase"
       className="library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-7 sm:px-8 sm:py-9 lg:px-10"
     >
-      <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-9">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border/70 pb-5">
-          <div className="flex min-w-0 items-center gap-3.5">
-            <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary-border bg-primary-soft text-primary-text">
-              <BonsaiMark className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="m-0 truncate text-[18px] font-semibold tracking-[-0.02em] text-foreground">
-                Your Spaces
-              </h1>
-              <p className="m-0 mt-0.5 truncate text-[12.5px] text-secondary tabular-nums">
-                {firstName
-                  ? `Welcome back, ${firstName} · ${spaceCountLabel}`
-                  : spaceCountLabel}
-              </p>
-            </div>
-          </div>
+      <div className="bonsai-text-scale @container mx-auto flex w-full max-w-[1160px] flex-col gap-9">
+        <header className="flex flex-col gap-4 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+          <h1 className="m-0 min-w-0 text-[26px] leading-[1.18] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px] @2xl:truncate">
+            {greeting}
+          </h1>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {dueFlashcardsCount > 0 && onOpenReviewDue ? (
-              <Button
-                type="button"
-                variant="primary"
-                data-testid="home-review-due-btn"
-                onClick={onOpenReviewDue}
-                onMouseEnter={onPrefetchReviewDue}
-                onFocus={onPrefetchReviewDue}
-                className="shrink-0"
-              >
-                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Review Due ({dueFlashcardsCount})</span>
-              </Button>
-            ) : null}
-            {onOpenTagsRepository ? (
-              <Button
-                type="button"
-                variant="default"
-                data-testid="home-open-hashtags-btn"
-                onClick={() => onOpenTagsRepository()}
-                className="shrink-0"
-              >
-                <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Search</span>
-              </Button>
-            ) : null}
-          </div>
+          {hasHeaderActions ? (
+            <div className="flex w-full flex-wrap items-center gap-2 @2xl:w-auto @2xl:shrink-0 @2xl:flex-nowrap">
+              {showReviewDue && onOpenReviewDue ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  data-testid="home-review-due-btn"
+                  onClick={onOpenReviewDue}
+                  onMouseEnter={onPrefetchReviewDue}
+                  onFocus={onPrefetchReviewDue}
+                  className="flex-1 @2xl:flex-initial @2xl:shrink-0"
+                >
+                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Review Due ({dueFlashcardsCount})</span>
+                </Button>
+              ) : null}
+              {showSearch && onOpenTagsRepository ? (
+                <Button
+                  type="button"
+                  variant="default"
+                  data-testid="home-open-hashtags-btn"
+                  onClick={() => onOpenTagsRepository()}
+                  className="flex-1 @2xl:flex-initial @2xl:shrink-0"
+                >
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Search</span>
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </header>
 
         <div className="grid grid-cols-1 gap-x-6 gap-y-10 pb-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 xl:gap-y-12">

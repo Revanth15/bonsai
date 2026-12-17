@@ -120,8 +120,16 @@ export function isAiProviderId(value: unknown): value is AiProviderId {
   );
 }
 
+export const MIN_TEXT_SIZE = 80;
+export const MAX_TEXT_SIZE = 150;
+export const DEFAULT_TEXT_SIZE = 100;
+
 export interface UserSettings {
   preferredAiProvider: AiProviderId;
+  /**
+   * UI & study text size percentage (80–150, default 100).
+   */
+  textSize?: number;
   /**
    * Onboarding completion state:
    * - `undefined`: pre-existing account created before onboarding tracking (skip onboarding)
@@ -141,6 +149,7 @@ export interface UserSettingsResponse {
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   preferredAiProvider: "claude",
+  textSize: DEFAULT_TEXT_SIZE,
 };
 
 export interface AuthIdentifyResponse {

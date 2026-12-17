@@ -210,6 +210,7 @@ export const documentKeys = {
     topic?: string;
     subject?: string;
     tags?: string[];
+    limit?: number;
   }) =>
     filters
       ? ([
@@ -1046,10 +1047,10 @@ export function getGrowthSummary(
 }
 
 export function getMistakeBank(
-  filters?: { topic?: string; subject?: string; tags?: string[] },
+  filters?: { topic?: string; subject?: string; tags?: string[]; limit?: number },
   signal?: AbortSignal,
 ): Promise<MistakeBankResponse> {
-  const params = new URLSearchParams({ limit: "60" });
+  const params = new URLSearchParams({ limit: String(filters?.limit ?? 60) });
   if (filters?.topic) params.set("topic", filters.topic);
   if (filters?.subject) params.set("subject", filters.subject);
   if (filters?.tags && filters.tags.length > 0) {

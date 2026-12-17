@@ -1164,6 +1164,7 @@ async function route(
       const body = await readJson(request);
       checkFields(body, [
         "preferredAiProvider",
+        "textSize",
         "onboardingCompletedAt",
         "referralSource",
       ]);

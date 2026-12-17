@@ -8,12 +8,24 @@ import {
   useState,
   type DragEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   useInfiniteQuery,
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { BarChart3, X } from "lucide-react";
+import {
+  BarChart3,
+  Code2,
+  File,
+  FileCode2,
+  FileText,
+  Image,
+  Layers,
+  ListChecks,
+  Table2,
+  X,
+} from "lucide-react";
 import {
   ArrowLeft,
   ChevronDown,
@@ -45,6 +57,7 @@ import {
   buildFolderTreeIndex,
   extractDroppedFiles,
   getFileBadge,
+  getFileCategory,
   type DroppedFileEntry,
   type FolderTreeIndex,
 } from "@/lib/folder-tree";
@@ -53,7 +66,108 @@ import {
   type SettingsSectionId,
   type SidebarContextMode,
 } from "@/lib/sidebar-config";
-import { cn, formatBytes, formatDate } from "@/lib/utils";
+import { cn, formatCompactDate } from "@/lib/utils";
+
+function DocumentCategoryIcon({
+  doc,
+  className = "h-4 w-4",
+}: {
+  doc: DocumentMetadata;
+  className?: string;
+}) {
+  const category = getFileCategory(doc);
+  switch (category) {
+    case "quiz":
+      return (
+        <ListChecks
+          className={cn(className, "shrink-0 text-primary-text")}
+          aria-hidden="true"
+        />
+      );
+    case "deck":
+      return (
+        <Layers
+          className={cn(
+            className,
+            "shrink-0 text-violet-600 dark:text-violet-400",
+          )}
+          aria-hidden="true"
+        />
+      );
+    case "html":
+      return (
+        <Code2
+          className={cn(className, "shrink-0 text-muted-foreground")}
+          aria-hidden="true"
+        />
+      );
+    case "pdf":
+      return (
+        <FileText
+          className={cn(className, "shrink-0 text-rose-500 dark:text-rose-400")}
+          aria-hidden="true"
+        />
+      );
+    case "image":
+      return (
+        <Image
+          className={cn(
+            className,
+            "shrink-0 text-violet-600 dark:text-violet-400",
+          )}
+          aria-hidden="true"
+        />
+      );
+    case "markdown":
+      return (
+        <FileText
+          className={cn(className, "shrink-0 text-sky-600 dark:text-sky-400")}
+          aria-hidden="true"
+        />
+      );
+    case "office":
+      return (
+        <FileText
+          className={cn(className, "shrink-0 text-blue-600 dark:text-blue-400")}
+          aria-hidden="true"
+        />
+      );
+    case "csv":
+      return (
+        <Table2
+          className={cn(
+            className,
+            "shrink-0 text-emerald-600 dark:text-emerald-400",
+          )}
+          aria-hidden="true"
+        />
+      );
+    case "code":
+      return (
+        <FileCode2
+          className={cn(
+            className,
+            "shrink-0 text-amber-600 dark:text-amber-400",
+          )}
+          aria-hidden="true"
+        />
+      );
+    case "text":
+      return (
+        <FileText
+          className={cn(className, "shrink-0 text-secondary")}
+          aria-hidden="true"
+        />
+      );
+    default:
+      return (
+        <File
+          className={cn(className, "shrink-0 text-muted-foreground")}
+          aria-hidden="true"
+        />
+      );
+  }
+}
 
 interface DocumentSidebarProps {
   mode: SidebarContextMode;
@@ -382,6 +496,82 @@ const SpacePane = memo(function SpacePane({
     side: "left" | "right";
   } | null>(null);
   const [paneFileDropOver, setPaneFileDropOver] = useState(false);
+  const [docTooltip, setDocTooltip] = useState<{
+    title: string;
+    x: number;
+    y: number;
+    placement: "right" | "top";
+  } | null>(null);
+  const docTooltipTimerRef = useRef<number | null>(null);
+  const docTooltipVisibleRef = useRef(false);
+
+  useEffect(() => {
+    docTooltipVisibleRef.current = docTooltip !== null;
+  }, [docTooltip]);
+
+  useEffect(() => {
+    return () => {
+      if (docTooltipTimerRef.current !== null) {
+        window.clearTimeout(docTooltipTimerRef.current);
+      }
+    };
+  }, []);
+
+  const hideDocTooltip = useCallback(() => {
+    if (docTooltipTimerRef.current !== null) {
+      window.clearTimeout(docTooltipTimerRef.current);
+      docTooltipTimerRef.current = null;
+    }
+    setDocTooltip(null);
+  }, []);
+
+  const showDocTooltip = useCallback(
+    (el: HTMLElement, title: string, immediate = false) => {
+      if (docTooltipTimerRef.current !== null) {
+        window.clearTimeout(docTooltipTimerRef.current);
+        docTooltipTimerRef.current = null;
+      }
+
+      const titleEl = el.querySelector<HTMLElement>("[data-doc-title]");
+      if (titleEl && titleEl.scrollWidth <= titleEl.clientWidth) {
+        setDocTooltip(null);
+        return;
+      }
+
+      const compute = () => {
+        const rect = el.getBoundingClientRect();
+        const canPlaceRight = rect.right + 288 <= window.innerWidth;
+        if (canPlaceRight) {
+          setDocTooltip({
+            title,
+            x: rect.right + 8,
+            y: rect.top + rect.height / 2,
+            placement: "right",
+          });
+        } else {
+          setDocTooltip({
+            title,
+            x: Math.max(
+              12,
+              Math.min(rect.left + rect.width / 2, window.innerWidth - 12),
+            ),
+            y: rect.top - 8,
+            placement: "top",
+          });
+        }
+      };
+
+      if (immediate || docTooltipVisibleRef.current) {
+        compute();
+      } else {
+        docTooltipTimerRef.current = window.setTimeout(() => {
+          docTooltipTimerRef.current = null;
+          compute();
+        }, 300);
+      }
+    },
+    [],
+  );
 
   const isTempSpace = Boolean(spaceId?.startsWith("__optimistic_space_:"));
   const listQuery = useInfiniteQuery({
@@ -578,7 +768,6 @@ const SpacePane = memo(function SpacePane({
 
   const renderDocRow = (item: DocumentMetadata, isTreeChild = false) => {
     const active = item.id === selectedId && !insightsOpen;
-    const isQuiz = item.kind === "quiz";
     const badge = getFileBadge(item);
     const itemFolder = item.folderId ? folderTree.byId.get(item.folderId) : undefined;
     const itemSpace =
@@ -593,7 +782,6 @@ const SpacePane = memo(function SpacePane({
     const isSplitDropTarget = dropSplitTarget?.docId === item.id;
     const splitDropSide = isSplitDropTarget ? dropSplitTarget.side : null;
     const draggedDoc = isSplitDropTarget ? getDraggedDoc() : null;
-    const draggedBadge = draggedDoc ? getFileBadge(draggedDoc) : null;
 
     return (
       <div
@@ -601,6 +789,7 @@ const SpacePane = memo(function SpacePane({
         data-testid={`sidebar-doc-${item.id}`}
         draggable
         onDragStart={(event) => {
+          hideDocTooltip();
           event.dataTransfer.setData("application/x-bonsai-doc-id", item.id);
           event.dataTransfer.setData("text/plain", item.id);
           event.dataTransfer.effectAllowed = "move";
@@ -673,16 +862,7 @@ const SpacePane = memo(function SpacePane({
                   key="target"
                   className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[6px] bg-surface-active/80 px-2 py-2 transition-all duration-150"
                 >
-                  <span
-                    className={cn(
-                      "shrink-0 rounded-[4px] border px-1 py-0.5 font-mono text-[9px] leading-none font-semibold",
-                      active
-                        ? "border-primary-border bg-primary-soft text-primary-text"
-                        : badge.className,
-                    )}
-                  >
-                    {badge.shortLabel}
-                  </span>
+                  <DocumentCategoryIcon doc={item} className="h-3.5 w-3.5" />
                   <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-foreground">
                     {item.title}
                   </span>
@@ -694,15 +874,11 @@ const SpacePane = memo(function SpacePane({
                   key="incoming"
                   className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[6px] border border-primary/70 bg-primary-soft/85 px-2 py-2 shadow-xs ring-1 ring-primary/30 transition-all duration-150"
                 >
-                  {draggedBadge ? (
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-[4px] border px-1 py-0.5 font-mono text-[9px] leading-none font-semibold",
-                        draggedBadge.className,
-                      )}
-                    >
-                      {draggedBadge.shortLabel}
-                    </span>
+                  {draggedDoc ? (
+                    <DocumentCategoryIcon
+                      doc={draggedDoc}
+                      className="h-3.5 w-3.5"
+                    />
                   ) : null}
                   <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary-text">
                     {draggedDoc?.title ?? "Split view"}
@@ -720,10 +896,18 @@ const SpacePane = memo(function SpacePane({
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(item)}
-            onMouseEnter={() => onPrefetch?.(item)}
-            onFocus={() => onPrefetch?.(item)}
+            onMouseEnter={(event) => {
+              onPrefetch?.(item);
+              showDocTooltip(event.currentTarget, item.title);
+            }}
+            onMouseLeave={hideDocTooltip}
+            onFocus={(event) => {
+              onPrefetch?.(item);
+              showDocTooltip(event.currentTarget, item.title, true);
+            }}
+            onBlur={hideDocTooltip}
             className={cn(
-              "block w-full cursor-pointer border px-2.5 py-[8px] pr-8 text-left whitespace-normal transition-all duration-150",
+              "flex w-full cursor-pointer items-start gap-2.5 border px-2.5 py-1.5 pr-8 text-left transition-all duration-150",
               isTreeChild ? "rounded-[10px]" : "rounded-[7px]",
               active
                 ? isTreeChild
@@ -732,50 +916,59 @@ const SpacePane = memo(function SpacePane({
                 : "border-transparent bg-transparent hover:bg-surface-hover/65",
             )}
           >
-            <span
-              className={cn(
-                "flex items-center gap-[9px] text-[12.5px] leading-[1.35] [overflow-wrap:anywhere] transition-colors",
-                active
-                  ? "font-semibold text-foreground"
-                  : isTreeChild
-                    ? "font-medium text-secondary group-hover/doc:text-foreground"
-                    : "font-medium text-foreground",
-              )}
-            >
+            <span className="mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center">
+              <DocumentCategoryIcon doc={item} className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1">
               <span
+                data-doc-title
                 className={cn(
-                  "shrink-0 rounded-[4px] border px-1 py-1 font-mono text-[9.5px] leading-none font-semibold",
+                  "block truncate text-[12.5px] leading-[1.35] transition-colors",
                   active
-                    ? "border-primary-border bg-primary-soft text-primary-text"
-                    : badge.className,
+                    ? "font-semibold text-foreground"
+                    : isTreeChild
+                      ? "font-medium text-secondary group-hover/doc:text-foreground"
+                      : "font-medium text-foreground",
                 )}
               >
-                {badge.shortLabel}
+                {item.title}
               </span>
-              <span>{item.title}</span>
-            </span>
-            <div className="mt-1 ml-[34px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground">
-              <span>
-                {isQuiz && item.questionCount !== null
-                  ? `${item.questionCount} Qs`
-                  : formatBytes(item.sizeBytes)}{" "}
-                · {formatDate(item.updatedAt)}
-              </span>
-              {itemSpace ? (
-                <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
-                  <SpaceIcon
-                    icon={itemSpace.icon}
-                    className="h-2.5 w-2.5 shrink-0 opacity-75"
-                    emojiClassName="text-[10px] leading-none"
-                    showFallbackFolder
-                  />
-                  <span className="truncate">{itemSpace.name}</span>
+              <div className="mt-0.5 flex items-center gap-1 text-[10.5px] leading-[1.3] text-muted-foreground">
+                <span className="shrink-0">
+                  {formatCompactDate(item.updatedAt)}
                 </span>
-              ) : subPathLabel ? (
-                <span className="inline-flex max-w-[110px] items-center gap-0.5 truncate rounded bg-surface-hover/80 px-1.5 py-0.25 text-[10px] font-medium text-secondary">
-                  <span className="truncate">{subPathLabel}</span>
-                </span>
-              ) : null}
+                {itemSpace ? (
+                  <>
+                    <span aria-hidden="true" className="shrink-0 opacity-60">
+                      ·
+                    </span>
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <SpaceIcon
+                        icon={itemSpace.icon}
+                        className="h-2.5 w-2.5 shrink-0 opacity-75"
+                        emojiClassName="text-[10px] leading-none"
+                        showFallbackFolder
+                      />
+                      <span className="truncate">{itemSpace.name}</span>
+                    </span>
+                  </>
+                ) : subPathLabel ? (
+                  <>
+                    <span aria-hidden="true" className="shrink-0 opacity-60">
+                      ·
+                    </span>
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <SpaceIcon
+                        icon={itemFolder?.icon ?? null}
+                        className="h-2.5 w-2.5 shrink-0 opacity-75"
+                        emojiClassName="text-[10px] leading-none"
+                        showFallbackFolder
+                      />
+                      <span className="truncate">{subPathLabel}</span>
+                    </span>
+                  </>
+                ) : null}
+              </div>
             </div>
           </button>
         )}
@@ -789,7 +982,7 @@ const SpacePane = memo(function SpacePane({
               event.stopPropagation();
               onOpenMoveDocumentDialog(item);
             }}
-            className="absolute top-2 right-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity group-hover/doc:opacity-100 hover:bg-surface-hover hover:text-foreground focus:opacity-100"
+            className="absolute top-1/2 right-1.5 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground opacity-0 transition-opacity group-hover/doc:opacity-100 hover:bg-surface-hover hover:text-foreground focus:opacity-100"
           >
             <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -1024,6 +1217,7 @@ const SpacePane = memo(function SpacePane({
       data-space-id={spaceId ?? "__all__"}
       aria-hidden={!isActiveSpace}
       inert={!isActiveSpace}
+      onScroll={hideDocTooltip}
       onDragOver={handlePaneDragOver}
       onDragLeave={handlePaneDragLeave}
       onDrop={(event) => void handlePaneDrop(event)}
@@ -1183,6 +1377,31 @@ const SpacePane = memo(function SpacePane({
         ref={sentinelRef}
         className="h-px w-full"
       />
+
+      {docTooltip
+        ? createPortal(
+            <div
+              role="tooltip"
+              style={
+                docTooltip.placement === "right"
+                  ? {
+                      left: docTooltip.x,
+                      top: docTooltip.y,
+                      transform: "translateY(-50%)",
+                    }
+                  : {
+                      left: docTooltip.x,
+                      top: docTooltip.y,
+                      transform: "translate(-50%, -100%)",
+                    }
+              }
+              className="pointer-events-none fixed z-[100] max-w-[280px] rounded-md border border-border-strong bg-surface-elevated px-2.5 py-1.5 text-[11.5px] leading-snug font-medium break-words text-foreground shadow-md"
+            >
+              {docTooltip.title}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 });
@@ -1704,7 +1923,7 @@ function SidebarContent({
             )}
           >
             <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Study &amp; Growth</span>
+            <span>Greenhouse</span>
           </button>
 
           {/* Arc-style Grouped Split View Tab Pill */}
@@ -1715,7 +1934,6 @@ function SidebarContent({
             >
               {(["left", "right"] as const).map((side) => {
                 const paneDoc = splitPair[side];
-                const badge = getFileBadge(paneDoc);
                 const isOver = splitPillDragOver === side;
                 return (
                   <div
@@ -1763,14 +1981,10 @@ function SidebarContent({
                       title={`${paneDoc.title} (Split View)`}
                       className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left"
                     >
-                      <span
-                        className={cn(
-                          "inline-flex shrink-0 items-center justify-center rounded px-1 py-0.5 font-mono text-[8.5px] font-semibold leading-none",
-                          badge.className,
-                        )}
-                      >
-                        {badge.shortLabel}
-                      </span>
+                      <DocumentCategoryIcon
+                        doc={paneDoc}
+                        className="h-3.5 w-3.5"
+                      />
                       <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-foreground">
                         {paneDoc.title}
                       </span>

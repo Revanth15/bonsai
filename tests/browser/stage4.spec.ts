@@ -203,7 +203,11 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   ).toHaveCount(0);
   await expect(
     page.locator('[data-testid="pdf-export-free-badge"]'),
-  ).toHaveText("2 free");
+  ).toHaveCount(0);
+  await expect(page.locator("#print-pdf-btn")).toHaveAttribute(
+    "title",
+    /2 free left/,
+  );
 
   // Verify Free print view includes subtle "Made with Bonsai" footer
   await page.emulateMedia({ media: "print" });
@@ -225,9 +229,10 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
     };
   });
   await page.locator("#print-pdf-btn").click();
-  await expect(
-    page.locator('[data-testid="pdf-export-free-badge"]'),
-  ).toHaveText("1 free");
+  await expect(page.locator("#print-pdf-btn")).toHaveAttribute(
+    "title",
+    /1 free left/,
+  );
   await page.locator("#print-pdf-btn").click();
   await expect(
     page.locator('[data-testid="pdf-export-bloom-badge"]'),

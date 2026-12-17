@@ -901,17 +901,17 @@ export const FolderShowcaseCard = memo(function FolderShowcaseCard({
             >
               <SpaceIcon
                 icon={folder.icon}
-                className="h-3.5 w-3.5 shrink-0 text-white/80"
+                className="folder-label-icon h-3.5 w-3.5 shrink-0"
                 emojiClassName="shrink-0 text-[12px] leading-none"
                 showFallbackFolder={false}
               />
-              <span className="truncate text-[12px] leading-tight font-medium tracking-[-0.01em] text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">
+              <span className="folder-label-text truncate text-[12px] leading-tight font-medium tracking-[-0.01em]">
                 {folder.name}
               </span>
             </span>
 
             {isFileDropOver ? (
-              <span className="pointer-events-none absolute inset-x-0 bottom-3.5 text-center text-[11px] font-semibold text-emerald-300 drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]">
+              <span className="folder-drop-label pointer-events-none absolute inset-x-0 bottom-3.5 text-center text-[11px] font-semibold">
                 Drop to upload
               </span>
             ) : null}

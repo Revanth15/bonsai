@@ -44,6 +44,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { FilePreviewStage } from "@/components/file-preview-stage";
+import { NewActionMenu } from "@/components/new-action-menu";
 import { PreviewStage } from "@/components/preview-stage";
 import { SpaceIcon } from "@/components/space-icon";
 import { SplitReferencePane } from "@/components/split-reference-pane";
@@ -65,6 +66,12 @@ import {
   MAX_PREVIEW_ZOOM,
   MIN_PREVIEW_ZOOM,
 } from "@/hooks/use-preview-zoom";
+import {
+  clampTextSize,
+  DEFAULT_TEXT_SIZE,
+  MAX_TEXT_SIZE,
+  MIN_TEXT_SIZE,
+} from "@/hooks/use-text-size";
 import type { Theme } from "@/hooks/use-theme";
 import { cn, formatBytes, formatDate, formatDateTime } from "@/lib/utils";
 
@@ -85,6 +92,9 @@ interface DocumentDetailProps {
   previewZoom: number;
   canZoomIn: boolean;
   canZoomOut: boolean;
+  textSize?: number;
+  canIncreaseTextSize?: boolean;
+  canDecreaseTextSize?: boolean;
   isReplacing: boolean;
   isUploading: boolean;
   isUpdatingVisibility: boolean;
@@ -102,12 +112,23 @@ interface DocumentDetailProps {
   onOpenUpgrade: () => void;
   onToggleSidebar: () => void;
   onGoHome: () => void;
+  onOpenStudyInsights?: () => void;
+  currentFolderName?: string | null;
+  onCreateSpace?: () => void;
+  onCreateFolder?: () => void;
   onUpload: () => void;
+  onUploadFolder?: () => void;
+  onImportFlashcards?: () => void;
+  onOpenCameraSnap?: () => void;
   onToggleTheme: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onSetZoom: (zoom: number) => void;
   onResetZoom: () => void;
+  onIncreaseTextSize?: () => void;
+  onDecreaseTextSize?: () => void;
+  onSetTextSize?: (size: number) => void;
+  onResetTextSize?: () => void;
   onOpenRename: () => void;
   onOpenMoveToSpace?: () => void;
   onTriggerReplace: () => void;
@@ -149,6 +170,9 @@ export function DocumentDetail({
   previewZoom,
   canZoomIn,
   canZoomOut,
+  textSize = DEFAULT_TEXT_SIZE,
+  canIncreaseTextSize = true,
+  canDecreaseTextSize = true,
   isReplacing,
   isUploading,
   isUpdatingVisibility,
@@ -166,12 +190,23 @@ export function DocumentDetail({
   onOpenUpgrade,
   onToggleSidebar,
   onGoHome,
+  onOpenStudyInsights,
+  currentFolderName,
+  onCreateSpace,
+  onCreateFolder,
   onUpload,
+  onUploadFolder,
+  onImportFlashcards,
+  onOpenCameraSnap,
   onToggleTheme,
   onZoomIn,
   onZoomOut,
   onSetZoom,
   onResetZoom,
+  onIncreaseTextSize,
+  onDecreaseTextSize,
+  onSetTextSize,
+  onResetTextSize,
   onOpenRename,
   onOpenMoveToSpace,
   onTriggerReplace,
@@ -199,6 +234,24 @@ export function DocumentDetail({
   const [editingMetaTags, setEditingMetaTags] = useState(false);
   const [metaTagsDraft, setMetaTagsDraft] = useState<string[]>(doc.tags);
   const [zoomDraft, setZoomDraft] = useState(String(previewZoom));
+  const [textSizeDraft, setTextSizeDraft] = useState(String(textSize));
+  const [quizViewMode, setQuizViewMode] = useState<"single" | "all">(() => {
+    try {
+      const raw = window.localStorage.getItem("hd-quiz-view-mode");
+      if (raw === "all" || raw === "single") return raw;
+    } catch {
+      // ignore storage errors
+    }
+    return "single";
+  });
+  const handleChangeQuizViewMode = (nextMode: "single" | "all") => {
+    setQuizViewMode(nextMode);
+    try {
+      window.localStorage.setItem("hd-quiz-view-mode", nextMode);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [dropSide, setDropSide] = useState<"left" | "right" | null>(null);
   const [splitRatio, setSplitRatio] = useState<number>(() => {
     try {
@@ -251,6 +304,27 @@ export function DocumentDetail({
   useEffect(() => {
     setZoomDraft(String(previewZoom));
   }, [previewZoom, menuOpen]);
+
+  useEffect(() => {
+    setTextSizeDraft(String(textSize));
+  }, [textSize, menuOpen]);
+
+  const commitTextSizeDraft = () => {
+    if (!onSetTextSize) return;
+    const cleaned = textSizeDraft.replace(/%/g, "").trim();
+    if (!cleaned) {
+      setTextSizeDraft(String(textSize));
+      return;
+    }
+    const parsed = Number(cleaned);
+    if (!Number.isFinite(parsed)) {
+      setTextSizeDraft(String(textSize));
+      return;
+    }
+    const clamped = clampTextSize(parsed);
+    onSetTextSize(clamped);
+    setTextSizeDraft(String(clamped));
+  };
 
   const commitZoomDraft = () => {
     const cleaned = zoomDraft.replace(/%/g, "").trim();
@@ -319,9 +393,18 @@ export function DocumentDetail({
     return [folderPath[0], "ellipsis", ...folderPath.slice(-2)];
   }, [folderPath]);
 
+  const isRetryDrill =
+    isQuiz &&
+    !doc.folderId &&
+    Boolean(doc.tags?.some((t) => t.toLowerCase() === "retry-drill"));
+
   const handleGoBack = () => {
     if (isQuiz && attemptId) {
       onChangeAttemptId(null);
+      return;
+    }
+    if (isRetryDrill && onOpenStudyInsights) {
+      onOpenStudyInsights();
       return;
     }
     if (rootSpace && parentFolder && onNavigateFolder) {
@@ -480,6 +563,23 @@ export function DocumentDetail({
                     )}
                   </Fragment>
                 ))}
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 px-0.5 text-[14px] text-muted-foreground/45 select-none"
+                >
+                  /
+                </span>
+              </div>
+            ) : isRetryDrill && onOpenStudyInsights ? (
+              <div className="hidden shrink-0 items-center gap-0.5 sm:flex">
+                <button
+                  type="button"
+                  title="Back to Greenhouse"
+                  onClick={onOpenStudyInsights}
+                  className="inline-flex cursor-pointer items-center rounded-md border-0 bg-transparent px-1.5 py-1 text-[13.5px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                >
+                  Greenhouse
+                </button>
                 <span
                   aria-hidden="true"
                   className="shrink-0 px-0.5 text-[14px] text-muted-foreground/45 select-none"
@@ -693,18 +793,21 @@ export function DocumentDetail({
             className="header-slot hidden md:grid"
           >
             <div className="header-slot-inner gap-1.5">
-              <Button
+              <NewActionMenu
+                variant="icon"
+                align="right"
                 id={showRightControls ? "upload" : undefined}
-                type="button"
-                variant="ghost"
-                size="icon"
-                disabled={isUploading}
-                aria-label="Upload HTML"
-                title="Upload HTML"
-                onClick={onUpload}
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-              </Button>
+                testId="document-header-new-btn"
+                menuTestIdPrefix="document-header-new-menu"
+                isUploading={isUploading}
+                currentFolderName={currentFolderName}
+                onCreateSpace={onCreateSpace}
+                onCreateFolder={onCreateFolder}
+                onUploadFiles={onUpload}
+                onUploadFolder={onUploadFolder}
+                onImportFlashcards={onImportFlashcards}
+                onOpenCameraSnap={onOpenCameraSnap}
+              />
               <Button
                 id={showRightControls ? "toggle-theme" : undefined}
                 type="button"
@@ -1163,7 +1266,147 @@ export function DocumentDetail({
                 {formattedSize} · v{doc.version} · Updated {formattedUpdated}
               </div>
             </div>
-            {!isQuiz && !isDeck ? (
+            {isQuiz || isDeck ? (
+              onSetTextSize ? (
+                <>
+                  <div
+                    role="group"
+                    aria-label="Text size"
+                    className="flex flex-col gap-1.5 px-2 py-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        Text size
+                      </span>
+                      {textSize !== DEFAULT_TEXT_SIZE ? (
+                        <button
+                          id="text-size-reset"
+                          type="button"
+                          aria-label="Reset text size"
+                          title="Reset text size to 100% (⌘⇧0)"
+                          onClick={onResetTextSize}
+                          className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-primary-text transition-colors hover:underline"
+                        >
+                          Reset
+                        </button>
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className="font-mono text-[10px] text-muted-foreground"
+                        >
+                          ⌘⇧−/+
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        id="text-size-decrease"
+                        type="button"
+                        disabled={!canDecreaseTextSize}
+                        aria-label="Decrease text size"
+                        title="Decrease text size (⌘⇧-)"
+                        onClick={onDecreaseTextSize}
+                        className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-surface text-secondary transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-border disabled:hover:bg-surface disabled:hover:text-secondary"
+                      >
+                        <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <label className="flex h-7 min-w-0 flex-1 items-center rounded-md border border-border-strong bg-background px-2 transition-colors focus-within:border-border-focus">
+                        <input
+                          id="text-size-input"
+                          type="text"
+                          inputMode="numeric"
+                          aria-label="Text size percentage"
+                          title={`Enter text size percentage (${MIN_TEXT_SIZE}%–${MAX_TEXT_SIZE}%)`}
+                          value={textSizeDraft}
+                          onFocus={(event) => event.currentTarget.select()}
+                          onChange={(event) =>
+                            setTextSizeDraft(event.target.value)
+                          }
+                          onBlur={commitTextSizeDraft}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              commitTextSizeDraft();
+                              event.currentTarget.blur();
+                            } else if (event.key === "Escape") {
+                              setTextSizeDraft(String(textSize));
+                            } else if (event.key === "ArrowUp") {
+                              event.preventDefault();
+                              const step = event.shiftKey ? 10 : 5;
+                              onSetTextSize(textSize + step);
+                            } else if (event.key === "ArrowDown") {
+                              event.preventDefault();
+                              const step = event.shiftKey ? 10 : 5;
+                              onSetTextSize(textSize - step);
+                            }
+                          }}
+                          className="w-full min-w-0 border-0 bg-transparent text-center font-mono text-xs font-medium text-foreground tabular-nums outline-none"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="shrink-0 font-mono text-[11px] text-muted-foreground select-none"
+                        >
+                          %
+                        </span>
+                      </label>
+                      <button
+                        id="text-size-increase"
+                        type="button"
+                        disabled={!canIncreaseTextSize}
+                        aria-label="Increase text size"
+                        title="Increase text size (⌘⇧+)"
+                        onClick={onIncreaseTextSize}
+                        className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border bg-surface text-secondary transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-border disabled:hover:bg-surface disabled:hover:text-secondary"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                  {isQuiz ? (
+                    <div
+                      role="group"
+                      aria-label="Question view mode"
+                      data-testid="quiz-view-mode-toggle"
+                      className="flex flex-col gap-1.5 px-2 pt-0.5 pb-1.5"
+                    >
+                      <span className="px-0.5 text-[11px] font-medium text-muted-foreground">
+                        Question view
+                      </span>
+                      <div className="grid grid-cols-2 items-center rounded-lg border border-border bg-surface p-0.5">
+                        {(
+                          [
+                            { value: "single", label: "One by one" },
+                            { value: "all", label: "All" },
+                          ] as const
+                        ).map((opt) => {
+                          const active = quizViewMode === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              data-testid={`view-mode-${opt.value}`}
+                              aria-pressed={active}
+                              onClick={() =>
+                                handleChangeQuizViewMode(opt.value)
+                              }
+                              className={cn(
+                                "cursor-pointer rounded-md border px-2 py-1 text-[11.5px] font-medium transition-colors",
+                                active
+                                  ? "border-primary-border bg-primary-soft text-primary-text"
+                                  : "border-transparent text-secondary hover:text-foreground",
+                              )}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+                  <DropdownMenuSeparator />
+                </>
+              ) : null
+            ) : (
               <>
                 <div
                   role="group"
@@ -1258,7 +1501,7 @@ export function DocumentDetail({
             </div>
             <DropdownMenuSeparator />
               </>
-            ) : null}
+            )}
             <DropdownMenuItem
               id="toggle-visibility"
               disabled={isUpdatingVisibility}
@@ -1493,6 +1736,7 @@ export function DocumentDetail({
                     attemptId={attemptId ?? null}
                     onChangeAttemptId={onChangeAttemptId}
                     onOpenUpgrade={onOpenUpgrade}
+                    viewMode={quizViewMode}
                   />
                 </Suspense>
               ) : isDeck ? (

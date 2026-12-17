@@ -14,6 +14,7 @@ import { NotFoundState } from "@/components/not-found-state";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { QuizPlayer } from "@/components/quiz/quiz-player";
+import { useTextSize } from "@/hooks/use-text-size";
 import { useTheme } from "@/hooks/use-theme";
 import {
   ApiClientError,
@@ -96,6 +97,7 @@ export function PublicQuizPage({
   authenticated,
 }: PublicQuizPageProps) {
   const { theme, toggleTheme } = useTheme();
+  useTextSize({ authenticated, enableShortcuts: true });
   const [passcodeDraft, setPasscodeDraft] = useState("");
   const [submittedPasscode, setSubmittedPasscode] = useState<
     string | undefined

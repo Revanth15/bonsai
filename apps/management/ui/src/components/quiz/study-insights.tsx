@@ -1,10 +1,21 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   ChartBar,
   CircleCheck,
   Layers,
-  Lightbulb,
   Lock,
   Sparkles,
   Target,
@@ -16,19 +27,14 @@ import {
   CircleAlert,
   Clock,
   Eye,
-  EyeOff,
-  Hash,
-  Lightbulb as LightbulbLine,
-  Lock as LockLine,
   Play,
   Search,
   Sparkles as SparklesLine,
   Sync,
-  TrendingDown,
   TrendingUp,
   X,
 } from "kubai-icons-react/line";
-import { Check, Copy } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import {
   buildFlashcardCoachDeepLinks,
@@ -42,7 +48,8 @@ import {
 } from "../../../../../../packages/contracts/src/index";
 import { HashtagChip } from "@/components/hashtag";
 import { Button } from "@/components/ui/button";
-import { DifficultyGauge } from "@/components/quiz/difficulty-gauge";
+import { CornerNotice } from "@/components/ui/corner-notice";
+import { HashtagFilterDropdown } from "@/components/ui/hashtag-filter-dropdown";
 import { RichMarkdown } from "@/components/quiz/rich-content";
 import {
   ApiClientError,
@@ -51,7 +58,6 @@ import {
   getGrowthSummary,
   getMistakeBank,
 } from "@/lib/api";
-import { buildStudyPackBundle } from "@/lib/study-pack";
 import type { StudyDaysWindow } from "@/lib/router";
 import { cn, formatDate } from "@/lib/utils";
 
@@ -75,6 +81,16 @@ interface StudyInsightsProps {
   onOpenAttempt: (documentId: string, attemptId: string) => void;
   onOpenUpgrade?: () => void;
   canFetch?: boolean;
+}
+
+const ALL_SUBJECTS_PREVIEW_LIMIT = 6;
+
+type GridSlideDirection = "forward" | "backward";
+
+interface ExitingGridSnapshot {
+  topics: TopicMasterySummary[];
+  showSubjectSubtitle: boolean;
+  overviewBar: { title: string; countLabel: string } | null;
 }
 
 const MISS_REASON_LABELS: Record<FlashcardMissReason, string> = {
@@ -114,22 +130,6 @@ function isReadyForSpacedReview(answeredAt: string): boolean {
   return Date.now() - ts >= 24 * 60 * 60 * 1000;
 }
 
-function getImprovementGuidance(
-  topic: TopicMasterySummary,
-  missedCount: number,
-): string {
-  if (missedCount === 0 && topic.accuracyPercent >= 85) {
-    return "You've mastered this segment. Revisit it occasionally with spaced practice to keep recall sharp.";
-  }
-  if (topic.deltaPercent !== null && topic.deltaPercent > 0) {
-    return `You're trending up (+${topic.deltaPercent}%). Compare your missed answers below, then run a focused retry drill to close the remaining gap.`;
-  }
-  if (topic.accuracyPercent < 60) {
-    return "Start by reviewing why each answer below was off, try Self-test mode to recall the fix, then run a short focused retry drill.";
-  }
-  return "You're close to mastery. Review the contrasting answers below and test yourself on the missed items to lock them in.";
-}
-
 export function StudyInsights({
   days,
   selectedSubject,
@@ -151,12 +151,40 @@ export function StudyInsights({
   const reviewSectionRef = useRef<HTMLElement>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [selfTestMode, setSelfTestMode] = useState(false);
+  const [expandedMistakeKey, setExpandedMistakeKey] = useState<string | null>(
+    null,
+  );
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
+  const [mistakeLimit, setMistakeLimit] = useState(10);
+  const [recentScoresOpen, setRecentScoresOpen] = useState(false);
+  const [recentScoresLimit, setRecentScoresLimit] = useState(5);
+  const [upgradeNoticeOpen, setUpgradeNoticeOpen] = useState(false);
+  const [showAllTopics, setShowAllTopics] = useState(false);
+  const [gridTransition, setGridTransition] = useState<{
+    id: number;
+    direction: GridSlideDirection | null;
+    exiting: ExitingGridSnapshot | null;
+  }>({ id: 0, direction: null, exiting: null });
+
+  const hasFocusSelection = Boolean(selectedSubject || selectedTopic);
+  const selectedTagsKey = selectedTags.join(",");
+
+  useEffect(() => {
+    setMistakeLimit(10);
+    setExpandedMistakeKey(null);
+    setRevealedIds(new Set());
+  }, [selectedSubject, selectedTopic, selectedTagsKey]);
+
+  useEffect(() => {
+    setRecentScoresLimit(5);
+  }, [selectedSubject, selectedTagsKey]);
+
+  useEffect(() => {
+    setShowAllTopics(false);
+  }, [selectedSubject, selectedTagsKey]);
 
   const canViewGrowth = entitlements?.canUseGrowthAnalytics ?? true;
   const canViewMistakes = entitlements?.canUseMistakeBank ?? true;
-  const canUseMcpGrowth = entitlements?.canUseMcpGrowthTools ?? true;
   const maxRetryDrills = entitlements?.maxRetryDrills ?? null;
   const retryDrillsUsed = featureUsage?.retryDrillsUsed ?? 0;
   const retryDrillsRemaining =
@@ -165,7 +193,6 @@ export function StudyInsights({
       : Math.max(0, maxRetryDrills - retryDrillsUsed);
   const retryDrillLocked =
     retryDrillsRemaining !== null && retryDrillsRemaining <= 0;
-  const showFreeSampleBanner = maxRetryDrills !== null || !canUseMcpGrowth;
 
   const growthQuery = useQuery({
     queryKey: documentKeys.growth(days),
@@ -178,58 +205,17 @@ export function StudyInsights({
       subject: selectedSubject,
       tags: selectedTags.length > 0 ? selectedTags : undefined,
       topic: selectedTopic,
+      limit: mistakeLimit,
     }),
-    [selectedSubject, selectedTags, selectedTopic],
+    [selectedSubject, selectedTags, selectedTopic, mistakeLimit],
   );
 
   const mistakesQuery = useQuery({
     queryKey: documentKeys.mistakes(mistakeFilters),
     queryFn: ({ signal }) => getMistakeBank(mistakeFilters, signal),
-    enabled: canFetch && canViewMistakes,
+    enabled: canFetch && canViewMistakes && hasFocusSelection,
+    placeholderData: keepPreviousData,
   });
-
-  const [copyingStudyPack, setCopyingStudyPack] = useState(false);
-  const [copiedStudyPack, setCopiedStudyPack] = useState(false);
-
-  const handleCopyStudyPack = useCallback(async () => {
-    if (copyingStudyPack) return;
-    setCopyingStudyPack(true);
-    try {
-      const { markdown, missedCount, highlightCount } =
-        await buildStudyPackBundle({
-          subject: selectedSubject,
-          missedQuestions: mistakesQuery.data?.mistakes ?? [],
-          strugglingFlashcards: mistakesQuery.data?.strugglingFlashcards ?? [],
-        });
-
-      if (missedCount === 0 && highlightCount === 0) {
-        toast.info(
-          "No missed questions or PDF highlights yet — take a quiz or highlight a PDF first.",
-        );
-        return;
-      }
-
-      await navigator.clipboard.writeText(markdown);
-      setCopiedStudyPack(true);
-      toast.success(
-        `Copied Study Pack (${missedCount} missed ${missedCount === 1 ? "question" : "questions"}, ${highlightCount} PDF ${highlightCount === 1 ? "highlight" : "highlights"}) — paste into any AI chat.`,
-      );
-      window.setTimeout(() => setCopiedStudyPack(false), 2200);
-    } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Could not copy Study Pack to clipboard.",
-      );
-    } finally {
-      setCopyingStudyPack(false);
-    }
-  }, [
-    copyingStudyPack,
-    selectedSubject,
-    mistakesQuery.data?.mistakes,
-    mistakesQuery.data?.strugglingFlashcards,
-  ]);
 
   const retryDrillMutation = useMutation({
     mutationFn: () =>
@@ -253,15 +239,16 @@ export function StudyInsights({
       onOpenQuiz(created.document);
     },
     onError: (err) => {
-      toast.error(
-        err instanceof Error ? err.message : "Could not create practice drill.",
-      );
       if (
         err instanceof ApiClientError &&
         err.code === "PLAN_UPGRADE_REQUIRED"
       ) {
-        onOpenUpgrade?.();
+        setUpgradeNoticeOpen(true);
+        return;
       }
+      toast.error(
+        err instanceof Error ? err.message : "Could not create practice drill.",
+      );
     },
   });
 
@@ -360,6 +347,104 @@ export function StudyInsights({
     normalizedSearchTag,
   ]);
 
+  // Curate "All subjects" overview to top 6 priority segments unless expanded or filtered
+  const isAllSubjectsOverview =
+    !selectedSubject && !normalizedSearch && selectedTags.length === 0;
+  const hasOverflowTopics =
+    isAllSubjectsOverview && visibleTopics.length > ALL_SUBJECTS_PREVIEW_LIMIT;
+  const displayedTopics = useMemo(
+    () =>
+      hasOverflowTopics && !showAllTopics
+        ? visibleTopics.slice(0, ALL_SUBJECTS_PREVIEW_LIMIT)
+        : visibleTopics,
+    [hasOverflowTopics, showAllTopics, visibleTopics],
+  );
+  const overviewBar = useMemo(() => {
+    if (!hasOverflowTopics) return null;
+    const hasNeedsAttention = displayedTopics.some(
+      (t) => t.status !== "strong" || t.missedCount > 0,
+    );
+    return {
+      title: hasNeedsAttention ? "Needs attention" : "Overview",
+      countLabel: showAllTopics
+        ? `All ${visibleTopics.length} segments`
+        : `Top ${displayedTopics.length} of ${visibleTopics.length}`,
+    };
+  }, [hasOverflowTopics, displayedTopics, showAllTopics, visibleTopics.length]);
+
+  const subjectKey = selectedSubject ? selectedSubject.toLowerCase() : "__all__";
+  const activeSubjectIndex = useMemo(() => {
+    if (!selectedSubject) return 0;
+    const idx = visibleSubjects.findIndex(
+      (s) => s.subject.toLowerCase() === selectedSubject.toLowerCase(),
+    );
+    return idx >= 0 ? idx + 1 : 0;
+  }, [selectedSubject, visibleSubjects]);
+
+  const prevSubjectViewRef = useRef<{
+    subjectKey: string;
+    index: number;
+    topics: TopicMasterySummary[];
+    showSubjectSubtitle: boolean;
+    overviewBar: { title: string; countLabel: string } | null;
+  }>({
+    subjectKey,
+    index: activeSubjectIndex,
+    topics: displayedTopics,
+    showSubjectSubtitle: !selectedSubject,
+    overviewBar,
+  });
+
+  useLayoutEffect(() => {
+    const prev = prevSubjectViewRef.current;
+    if (prev.subjectKey !== subjectKey) {
+      const direction: GridSlideDirection =
+        activeSubjectIndex >= prev.index ? "forward" : "backward";
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      setGridTransition((current) => ({
+        id: current.id + 1,
+        direction: prefersReducedMotion ? null : direction,
+        exiting:
+          prefersReducedMotion || prev.topics.length === 0
+            ? null
+            : {
+                topics: prev.topics,
+                showSubjectSubtitle: prev.showSubjectSubtitle,
+                overviewBar: prev.overviewBar,
+              },
+      }));
+    }
+
+    prevSubjectViewRef.current = {
+      subjectKey,
+      index: activeSubjectIndex,
+      topics: displayedTopics,
+      showSubjectSubtitle: !selectedSubject,
+      overviewBar,
+    };
+  }, [
+    subjectKey,
+    activeSubjectIndex,
+    displayedTopics,
+    selectedSubject,
+    overviewBar,
+  ]);
+
+  useEffect(() => {
+    if (!gridTransition.exiting) return;
+    const activeId = gridTransition.id;
+    const timer = window.setTimeout(() => {
+      setGridTransition((prev) =>
+        prev.id === activeId ? { ...prev, exiting: null } : prev,
+      );
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [gridTransition.id, gridTransition.exiting]);
+
   // Also filter mistakes by instant text search if user typed a search query
   const visibleMistakes = useMemo(() => {
     if (!normalizedSearch) return rawMistakes;
@@ -392,25 +477,6 @@ export function StudyInsights({
     });
   }, [growth?.trajectory, selectedSubject, matchesSelectedTags]);
 
-  const activeTopicSummary = useMemo(() => {
-    if (!selectedTopic) return null;
-    return (
-      allTopics.find(
-        (t) =>
-          t.topic.toLowerCase() === selectedTopic.toLowerCase() &&
-          (!selectedSubject ||
-            t.subject.toLowerCase() === selectedSubject.toLowerCase()),
-      ) ?? null
-    );
-  }, [allTopics, selectedTopic, selectedSubject]);
-
-  const spacedDueCount = useMemo(
-    () =>
-      visibleMistakes.filter((m) => isReadyForSpacedReview(m.answeredAt))
-        .length,
-    [visibleMistakes],
-  );
-
   const hasScopeFilter = Boolean(
     selectedSubject || selectedTags.length > 0 || selectedTopic,
   );
@@ -422,78 +488,6 @@ export function StudyInsights({
       : selectedTags.length <= 2
         ? selectedTags.map((t) => `#${t}`).join(", ")
         : `${selectedTags.length} tags`;
-
-  const scopeLabel = selectedTopic
-    ? selectedTopic
-    : selectedSubject && tagsSummaryLabel
-      ? `${selectedSubject} · ${tagsSummaryLabel}`
-      : selectedSubject
-        ? selectedSubject
-        : tagsSummaryLabel;
-
-  const totalMistakes = mistakesQuery.data?.totalCount ?? 0;
-
-  // Compute KPI metrics scoped to the selected subject / #tag / topic (or global when unfiltered)
-  const kpiMetrics = useMemo(() => {
-    if (!hasScopeFilter) {
-      return {
-        attemptCount: growth?.totals.attemptCount ?? 0,
-        avgScorePercent: growth ? growth.totals.avgScorePercent : null,
-        scoreDeltaPercent: growth?.totals.scoreDeltaPercent ?? null,
-        accuracyPercent: growth ? growth.totals.accuracyPercent : null,
-        answeredCount: growth?.totals.totalQuestionsAnswered ?? 0,
-        toReviewCount: totalMistakes,
-      };
-    }
-
-    // Attempts & average score from matching trajectory (newest-first for delta split)
-    const matchingAttempts = [...visibleTrajectory].reverse();
-    const attemptCount = matchingAttempts.length;
-    let avgScorePercent: number | null = null;
-    let scoreDeltaPercent: number | null = null;
-    if (attemptCount > 0) {
-      const pcts = matchingAttempts.map((a) => a.scorePercent);
-      avgScorePercent =
-        Math.round((pcts.reduce((acc, v) => acc + v, 0) / pcts.length) * 10) /
-        10;
-      if (pcts.length >= 2) {
-        const split = Math.max(1, Math.floor(pcts.length / 2));
-        const recent = pcts.slice(0, split);
-        const prior = pcts.slice(split);
-        const recentAvg = recent.reduce((acc, v) => acc + v, 0) / recent.length;
-        const priorAvg = prior.reduce((acc, v) => acc + v, 0) / prior.length;
-        scoreDeltaPercent = Math.round((recentAvg - priorAvg) * 10) / 10;
-      }
-    }
-
-    // Accuracy & answered count from active topic or filtered subject/tag topics
-    const topicSource = activeTopicSummary
-      ? [activeTopicSummary]
-      : visibleTopics;
-    const answeredCount = topicSource.reduce((sum, t) => sum + t.answered, 0);
-    const correctCount = topicSource.reduce((sum, t) => sum + t.correct, 0);
-    const accuracyPercent =
-      answeredCount > 0
-        ? Math.round((correctCount / answeredCount) * 1000) / 10
-        : null;
-
-    return {
-      attemptCount,
-      avgScorePercent,
-      scoreDeltaPercent,
-      accuracyPercent,
-      answeredCount,
-      toReviewCount: visibleMistakes.length,
-    };
-  }, [
-    hasScopeFilter,
-    growth,
-    totalMistakes,
-    visibleTrajectory,
-    activeTopicSummary,
-    visibleTopics,
-    visibleMistakes.length,
-  ]);
 
   const scrollSubjects = (direction: "left" | "right") => {
     const el = subjectStripRef.current;
@@ -532,13 +526,7 @@ export function StudyInsights({
 
   const retryButtonLabel = retryDrillMutation.isPending
     ? "Building drill…"
-    : selectedTopic
-      ? `Retry ${selectedTopic}`
-      : tagsSummaryLabel
-        ? `Retry ${tagsSummaryLabel}`
-        : selectedSubject
-          ? `Retry ${selectedSubject}`
-          : "Retry Missed Questions";
+    : "Retry missed questions";
 
   if (!canViewGrowth && !canViewMistakes) {
     return (
@@ -556,7 +544,7 @@ export function StudyInsights({
             Bloom
           </span>
           <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-            Unlock Study &amp; Growth
+            Unlock Greenhouse
           </h1>
           <p className="mt-2 mb-5 text-[13.5px] leading-[1.6] text-secondary">
             Track your progress across subjects and topics, compare your answers
@@ -584,42 +572,14 @@ export function StudyInsights({
       id="study-insights"
       className="library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-border bg-background"
     >
-      <div className="mx-auto flex w-full max-w-[960px] flex-col gap-7 px-4 py-6 sm:px-8 sm:py-10">
+      <div className="bonsai-text-scale mx-auto flex w-full max-w-[960px] flex-col gap-7 px-4 py-6 sm:px-8 sm:py-10">
         {/* Hero Header */}
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-2">
-            <h1 className="m-0 text-[26px] leading-[1.18] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px]">
-              Study &amp; Growth
-            </h1>
-            <p className="m-0 max-w-[58ch] text-[14px] leading-[1.55] text-secondary">
-              Explore mastery by subject and topic, see what you picked versus
-              the right answer, and focus your next review session.
-            </p>
-          </div>
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="m-0 text-[26px] leading-[1.18] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px]">
+            Greenhouse
+          </h1>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="default"
-              data-testid="copy-study-pack-btn"
-              disabled={copyingStudyPack}
-              onClick={() => void handleCopyStudyPack()}
-              className="h-[34px] rounded-xl border-border bg-surface px-3 text-[12.5px] hover:bg-surface-hover"
-              title="Copy a Markdown bundle of your PDF highlights and missed questions to paste into any AI chat"
-            >
-              {copiedStudyPack ? (
-                <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-              ) : (
-                <Copy className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
-              )}
-              <span>
-                {copyingStudyPack
-                  ? "Packing..."
-                  : copiedStudyPack
-                    ? "Copied Pack"
-                    : "Copy Study Pack"}
-              </span>
-            </Button>
             {dueFlashcardsCount > 0 && onOpenReviewDue ? (
               <Button
                 type="button"
@@ -634,35 +594,6 @@ export function StudyInsights({
                 <span>Review Due ({dueFlashcardsCount})</span>
               </Button>
             ) : null}
-            <div
-              role="group"
-              aria-label="Time window"
-              className="inline-flex items-center rounded-xl border border-border bg-surface p-0.5"
-            >
-              {([7, 30, 90] as const).map((windowVal) => (
-                <button
-                  key={windowVal}
-                  type="button"
-                  aria-pressed={days === windowVal}
-                  onClick={() =>
-                    onChangeFilters({
-                      days: windowVal,
-                      subject: selectedSubject,
-                      tags: selectedTags.length > 0 ? selectedTags : undefined,
-                      topic: selectedTopic,
-                    })
-                  }
-                  className={cn(
-                    "cursor-pointer rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors tabular-nums",
-                    days === windowVal
-                      ? "bg-surface-elevated text-foreground shadow-xs"
-                      : "text-secondary hover:text-foreground",
-                  )}
-                >
-                  {windowVal}d
-                </button>
-              ))}
-            </div>
             <Button
               type="button"
               variant="default"
@@ -671,7 +602,9 @@ export function StudyInsights({
               className="h-[34px] w-[34px] rounded-xl border-border bg-surface hover:bg-surface-hover"
               onClick={() => {
                 void growthQuery.refetch();
-                void mistakesQuery.refetch();
+                if (hasFocusSelection) {
+                  void mistakesQuery.refetch();
+                }
               }}
             >
               <Sync
@@ -687,6 +620,56 @@ export function StudyInsights({
           </div>
         </header>
 
+        {/* Top Search & Hashtag Filter Bar */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search subjects, topics, #tags…"
+              aria-label="Search subjects, topics, or hashtags"
+              className="h-9 w-full rounded-xl border border-border bg-surface pr-8 pl-8.5 text-[12.5px] text-foreground placeholder:text-muted-foreground focus:border-primary-border focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery("")}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+
+          <HashtagFilterDropdown
+            options={availableTags}
+            selectedTags={selectedTags}
+            onToggleTag={toggleTag}
+            onSelectAllTags={(tags) =>
+              onChangeFilters({
+                days,
+                subject: selectedSubject,
+                tags: tags.length > 0 ? tags : undefined,
+                topic: undefined,
+              })
+            }
+            onClearTags={() =>
+              onChangeFilters({
+                days,
+                subject: selectedSubject,
+                tags: undefined,
+                topic: undefined,
+              })
+            }
+          />
+        </div>
+
         {/* Upcoming Exams & Highest-ROI Mark Gains */}
         {upcomingExams.length > 0 ? (
           <section
@@ -694,19 +677,14 @@ export function StudyInsights({
             data-testid="study-insights-upcoming-exams"
             className="space-y-2.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Target
-                  className="h-4 w-4 text-primary-text"
-                  aria-hidden="true"
-                />
-                <h2 className="m-0 text-[13px] font-semibold text-foreground">
-                  Upcoming Exams &amp; Highest Mark Gains
-                </h2>
-              </div>
-              <span className="text-[11.5px] text-secondary">
-                Prioritized by marks you can recover fastest
-              </span>
+            <div className="flex items-center gap-2">
+              <Target
+                className="h-4 w-4 text-primary-text"
+                aria-hidden="true"
+              />
+              <h2 className="m-0 text-[13px] font-semibold text-foreground">
+                Upcoming Exams &amp; Highest Mark Gains
+              </h2>
             </div>
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -836,403 +814,24 @@ export function StudyInsights({
           </section>
         ) : null}
 
-        {/* Subtle Plan Banner on Free */}
-        {showFreeSampleBanner ? (
-          <div
-            data-testid="study-insights-free-banner"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3.5"
-          >
-            <div className="flex min-w-0 flex-1 items-start gap-3">
-              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary-border bg-primary-soft text-primary-text">
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-foreground">
-                  <span>
-                    {retryDrillLocked
-                      ? "Free retry drill used"
-                      : "Your study insights are ready"}
-                  </span>
-                  {retryDrillsRemaining !== null ? (
-                    <span className="rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-medium text-primary-text tabular-nums">
-                      {retryDrillsRemaining > 0
-                        ? `${retryDrillsRemaining} free drill left`
-                        : "0 free drills left"}
-                    </span>
-                  ) : null}
-                </div>
-                <p className="mt-0.5 mb-0 text-[12.5px] leading-[1.5] text-secondary">
-                  {retryDrillLocked
-                    ? "Upgrade to Bloom or grab a $9.99 Semester Pass for unlimited retry drills and AI study summaries."
-                    : "Includes 1 free retry drill on missed questions. Upgrade to Bloom for unlimited drills and AI study summaries."}
-                </p>
-              </div>
-            </div>
-            {onOpenUpgrade ? (
-              <Button
-                id="study-insights-upgrade-btn"
-                type="button"
-                variant={retryDrillLocked ? "primary" : "default"}
-                size="sm"
-                onClick={onOpenUpgrade}
-                className="shrink-0 rounded-lg"
-              >
-                <SparklesLine className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-                <span>Upgrade to Bloom</span>
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* Intrapersonal KPI Strip (reflects selected subject / #tag / topic) */}
-        <section
-          aria-label="Summary metrics"
-          className="grid grid-cols-2 gap-3 sm:grid-cols-4"
-        >
-          <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <div className="text-[12px] font-medium text-muted-foreground">
-              Attempts
-            </div>
-            <div
-              data-testid="growth-attempt-count"
-              className="mt-1.5 text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums"
-            >
-              {kpiMetrics.attemptCount}
-            </div>
-            <div className="mt-2 truncate text-[11.5px] text-muted-foreground">
-              {scopeLabel ? `${scopeLabel} · ${days}d` : `Last ${days} days`}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <div className="text-[12px] font-medium text-muted-foreground">
-              Average score
-            </div>
-            <div className="mt-1.5 flex items-baseline gap-2">
-              <span
-                data-testid="growth-avg-score"
-                className="text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums"
-              >
-                {kpiMetrics.avgScorePercent !== null
-                  ? `${kpiMetrics.avgScorePercent}%`
-                  : "—"}
-              </span>
-              {kpiMetrics.scoreDeltaPercent !== null ? (
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums",
-                    kpiMetrics.scoreDeltaPercent >= 0
-                      ? "bg-primary-soft text-primary-text"
-                      : "bg-destructive-bg text-destructive",
-                  )}
-                >
-                  {kpiMetrics.scoreDeltaPercent >= 0 ? (
-                    <TrendingUp className="h-3 w-3" aria-hidden="true" />
-                  ) : (
-                    <TrendingDown className="h-3 w-3" aria-hidden="true" />
-                  )}
-                  {kpiMetrics.scoreDeltaPercent >= 0 ? "+" : ""}
-                  {kpiMetrics.scoreDeltaPercent}%
-                </span>
-              ) : null}
-            </div>
-            <div className="mt-2 truncate text-[11.5px] text-muted-foreground">
-              {scopeLabel ? `${scopeLabel} trend` : "Personal trend"}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <div className="text-[12px] font-medium text-muted-foreground">
-              Accuracy
-            </div>
-            <div className="mt-1.5 text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums">
-              {kpiMetrics.accuracyPercent !== null
-                ? `${kpiMetrics.accuracyPercent}%`
-                : "—"}
-            </div>
-            <div className="mt-2 text-[11.5px] text-muted-foreground tabular-nums">
-              {kpiMetrics.answeredCount}{" "}
-              {kpiMetrics.answeredCount === 1 ? "question" : "questions"}{" "}
-              answered
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <div className="text-[12px] font-medium text-muted-foreground">
-              To review
-            </div>
-            <div
-              data-testid="mistake-bank-count"
-              className="mt-1.5 text-[26px] leading-none font-semibold tracking-[-0.02em] text-foreground tabular-nums"
-            >
-              {kpiMetrics.toReviewCount}
-            </div>
-            <div className="mt-2 text-[11.5px] text-muted-foreground">
-              {spacedDueCount > 0
-                ? `${spacedDueCount} ready for spaced review`
-                : !hasScopeFilter && growth?.pendingReviewCount
-                  ? `${growth.pendingReviewCount} awaiting review`
-                  : kpiMetrics.toReviewCount > 0
-                    ? "Missed questions"
-                    : "All caught up"}
-            </div>
-          </div>
-        </section>
-
-        {/* TOPIC MASTERY: Search + #Hashtags + Horizontal Subject Scroll + Topic Segments */}
+        {/* TOPIC MASTERY: Horizontal Subject Scroll + Topic Segments */}
         <section
           data-testid="topic-mastery-section"
-          className="space-y-4 rounded-2xl border border-border bg-surface p-4 sm:p-6"
+          className="space-y-3"
         >
-          {/* Top Bar: Heading + Search Input */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <ChartBar
-                  className="h-4.5 w-4.5 text-primary-text"
-                  aria-hidden="true"
-                />
-                <h2 className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-foreground">
-                  Topic Mastery
-                </h2>
-                {allTopics.length > 0 ? (
-                  <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-secondary tabular-nums">
-                    {allSubjects.length}{" "}
-                    {allSubjects.length === 1 ? "subject" : "subjects"} ·{" "}
-                    {allTopics.length}{" "}
-                    {allTopics.length === 1 ? "segment" : "segments"}
-                  </span>
-                ) : null}
-              </div>
-              <p className="mt-1 mb-0 text-[12.5px] text-secondary">
-                Pick a subject or hashtag below to explore its segments and see
-                how to improve.
-              </p>
-            </div>
-
-            <div className="relative w-full sm:w-[260px]">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+          {/* Top Bar: Heading (matches Upcoming Exams header) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ChartBar
+                className="h-4 w-4 text-primary-text"
                 aria-hidden="true"
               />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search subjects, topics, #tags…"
-                aria-label="Search subjects, topics, or hashtags"
-                className="h-9 w-full rounded-xl border border-border bg-background pr-8 pl-8.5 text-[12.5px] text-foreground placeholder:text-muted-foreground focus:border-primary-border focus:outline-none"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => setSearchQuery("")}
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground hover:text-foreground"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              ) : null}
+              <h2 className="m-0 text-[13px] font-semibold text-foreground">
+                Topic Mastery
+              </h2>
             </div>
-          </div>
 
-          {/* Horizontal Scroll View of Subjects (right below Topic Mastery header!) */}
-          {allSubjects.length > 0 ? (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11.5px] font-medium text-muted-foreground">
-                  Recent subjects
-                </span>
-                {visibleSubjects.length > 2 ? (
-                  <div className="hidden items-center gap-1 sm:flex">
-                    <button
-                      type="button"
-                      aria-label="Scroll subjects left"
-                      onClick={() => scrollSubjects("left")}
-                      className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Scroll subjects right"
-                      onClick={() => scrollSubjects("right")}
-                      className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
-                    >
-                      <ChevronRight
-                        className="h-3.5 w-3.5"
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-
-              <div
-                ref={subjectStripRef}
-                data-testid="subject-horizontal-strip"
-                className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              >
-                {/* All Subjects Pill Card */}
-                <button
-                  type="button"
-                  data-testid="subject-card-all"
-                  aria-pressed={!selectedSubject}
-                  onClick={() =>
-                    onChangeFilters({
-                      days,
-                      subject: undefined,
-                      tags: selectedTags.length > 0 ? selectedTags : undefined,
-                      topic: undefined,
-                    })
-                  }
-                  className={cn(
-                    "flex w-[184px] shrink-0 snap-start cursor-pointer flex-col justify-between rounded-xl border p-3.5 text-left transition-all",
-                    !selectedSubject
-                      ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
-                      : "border-border bg-background hover:border-border-hover hover:bg-surface-hover/50",
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
-                      <Layers
-                        className="h-3.5 w-3.5 text-primary-text"
-                        aria-hidden="true"
-                      />
-                      All subjects
-                    </span>
-                    <span className="text-[12px] font-semibold text-foreground tabular-nums">
-                      {growth?.totals.accuracyPercent ?? 0}%
-                    </span>
-                  </div>
-                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
-                    <div
-                      className="h-full rounded-full bg-primary"
-                      style={{
-                        width: `${Math.min(100, growth?.totals.accuracyPercent ?? 0)}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="mt-2 text-[11px] text-muted-foreground tabular-nums">
-                    {allSubjects.length}{" "}
-                    {allSubjects.length === 1 ? "subject" : "subjects"} ·{" "}
-                    {allTopics.length}{" "}
-                    {allTopics.length === 1 ? "segment" : "segments"}
-                  </div>
-                </button>
-
-                {visibleSubjects.map((subj) => {
-                  const isSelected =
-                    selectedSubject?.toLowerCase() ===
-                    subj.subject.toLowerCase();
-                  const meta = TOPIC_STATUS_META[subj.status];
-                  return (
-                    <button
-                      key={subj.subject}
-                      type="button"
-                      data-testid={`subject-card-${subj.subject}`}
-                      aria-pressed={isSelected}
-                      onClick={() =>
-                        onChangeFilters({
-                          days,
-                          subject: isSelected ? undefined : subj.subject,
-                          tags:
-                            selectedTags.length > 0 ? selectedTags : undefined,
-                          topic: undefined,
-                        })
-                      }
-                      className={cn(
-                        "flex w-[204px] shrink-0 snap-start cursor-pointer flex-col justify-between rounded-xl border p-3.5 text-left transition-all",
-                        isSelected
-                          ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
-                          : "border-border bg-background hover:border-border-hover hover:bg-surface-hover/50",
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <span
-                            className={cn(
-                              "h-2 w-2 shrink-0 rounded-full",
-                              meta.dotClass,
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate text-[13px] font-semibold text-foreground">
-                            {subj.subject}
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-[12px] font-semibold text-foreground tabular-nums">
-                          {subj.accuracyPercent}%
-                        </span>
-                      </div>
-
-                      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
-                        <div
-                          className={cn("h-full rounded-full", meta.barClass)}
-                          style={{
-                            width: `${Math.min(100, subj.accuracyPercent)}%`,
-                          }}
-                        />
-                      </div>
-
-                      <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
-                        <span>
-                          {subj.topicCount}{" "}
-                          {subj.topicCount === 1 ? "segment" : "segments"}
-                        </span>
-                        {subj.missedCount > 0 ? (
-                          <span className="font-medium text-destructive">
-                            {subj.missedCount} to review
-                          </span>
-                        ) : (
-                          <span className="text-primary-text">Clear</span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          {/* Horizontal #Hashtag Filter Bar */}
-          {availableTags.length > 0 ? (
-            <div
-              data-testid="hashtag-filter-strip"
-              className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            >
-              <span className="inline-flex shrink-0 items-center gap-1 pr-1 text-[11.5px] font-medium text-muted-foreground">
-                <Hash className="h-3 w-3" aria-hidden="true" />
-                Tags
-              </span>
-              {availableTags.map(({ tag }) => {
-                const isSelected = selectedTagSet.has(tag.toLowerCase());
-                return (
-                  <HashtagChip
-                    key={tag}
-                    tag={tag}
-                    active={isSelected}
-                    size="sm"
-                    onClick={() => toggleTag(tag)}
-                  />
-                );
-              })}
-            </div>
-          ) : null}
-
-          {/* Individual Topic Segments for the Selected Subject / Filters */}
-          <div className="border-t border-border pt-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[12.5px] font-semibold text-foreground">
-                <span>
-                  {selectedSubject
-                    ? `${selectedSubject} segments`
-                    : "Topic segments"}
-                </span>
-                <span className="font-normal text-muted-foreground tabular-nums">
-                  ({visibleTopics.length})
-                </span>
-              </div>
+            <div className="flex items-center gap-2">
               {hasAnyFilter ? (
                 <button
                   type="button"
@@ -1249,330 +848,352 @@ export function StudyInsights({
                 >
                   Reset filters
                 </button>
-              ) : (
-                <span className="text-[11.5px] text-muted-foreground">
-                  Click any segment to inspect mistakes &amp; improve
-                </span>
-              )}
+              ) : null}
+              {visibleSubjects.length > 2 ? (
+                <div className="hidden items-center gap-1 sm:flex">
+                  <button
+                    type="button"
+                    aria-label="Scroll subjects left"
+                    onClick={() => scrollSubjects("left")}
+                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-surface text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Scroll subjects right"
+                    onClick={() => scrollSubjects("right")}
+                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-surface text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                  >
+                    <ChevronRight
+                      className="h-3.5 w-3.5"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+              ) : null}
             </div>
-
-            {!growth || allTopics.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-background/60 px-6 py-10 text-center">
-                <Target
-                  className="mb-2 h-5 w-5 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <p className="m-0 text-[13.5px] font-medium text-foreground">
-                  No quiz topics studied yet
-                </p>
-                <p className="mt-1 mb-0 text-[12.5px] text-secondary">
-                  Complete any quiz to map your subjects, hashtags, and topic
-                  mastery here.
-                </p>
-              </div>
-            ) : visibleTopics.length === 0 ? (
-              <div className="rounded-xl border border-border bg-background px-6 py-8 text-center text-[13px] text-secondary">
-                No topic segments matched your filter. Try clearing the search
-                or switching subjects.
-              </div>
-            ) : (
-              <div
-                data-testid="topic-segments-grid"
-                className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
-              >
-                {visibleTopics.map((topic) => {
-                  const isSelected =
-                    selectedTopic?.toLowerCase() ===
-                      topic.topic.toLowerCase() &&
-                    (!selectedSubject ||
-                      selectedSubject.toLowerCase() ===
-                        topic.subject.toLowerCase());
-                  const meta = TOPIC_STATUS_META[topic.status];
-                  return (
-                    <button
-                      key={`${topic.subject}::${topic.topic}`}
-                      type="button"
-                      data-testid={`topic-segment-${topic.topic}`}
-                      aria-pressed={isSelected}
-                      onClick={() => handleSelectTopic(topic)}
-                      className={cn(
-                        "group flex cursor-pointer flex-col rounded-xl border p-3.5 text-left transition-all",
-                        isSelected
-                          ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
-                          : "border-border bg-background hover:border-border-hover hover:bg-surface-hover/50",
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="truncate text-[13.5px] font-semibold text-foreground">
-                              {topic.topic}
-                            </span>
-                            <span
-                              className={cn(
-                                "shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium",
-                                meta.pillClass,
-                              )}
-                            >
-                              {meta.label}
-                            </span>
-                          </div>
-                          {!selectedSubject ? (
-                            <div className="mt-0.5 text-[11.5px] text-muted-foreground">
-                              {topic.subject}
-                            </div>
-                          ) : null}
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1.5 tabular-nums">
-                          {topic.deltaPercent !== null ? (
-                            <span
-                              className={cn(
-                                "text-[11px] font-medium",
-                                topic.deltaPercent >= 0
-                                  ? "text-primary-text"
-                                  : "text-destructive",
-                              )}
-                            >
-                              {topic.deltaPercent >= 0 ? "+" : ""}
-                              {topic.deltaPercent}%
-                            </span>
-                          ) : null}
-                          <span className="text-[13px] font-semibold text-foreground">
-                            {topic.accuracyPercent}%
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
-                        <div
-                          className={cn(
-                            "h-full rounded-full transition-all",
-                            meta.barClass,
-                          )}
-                          style={{
-                            width: `${Math.min(100, topic.accuracyPercent)}%`,
-                          }}
-                        />
-                      </div>
-
-                      <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px] text-muted-foreground tabular-nums">
-                        <span>
-                          {topic.correct}/{topic.answered} correct
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          {topic.missedCount > 0 ? (
-                            <span className="font-medium text-destructive">
-                              {topic.missedCount} to improve
-                            </span>
-                          ) : (
-                            <span className="text-primary-text">
-                              No mistakes
-                            </span>
-                          )}
-                          <ChevronRight
-                            className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
-                            aria-hidden="true"
-                          />
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
+
+          {/* Horizontal Scroll View of Subjects */}
+          {allSubjects.length > 0 ? (
+            <div
+              ref={subjectStripRef}
+              data-testid="subject-horizontal-strip"
+              className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {/* All Subjects Pill Card */}
+              <button
+                type="button"
+                data-testid="subject-card-all"
+                aria-pressed={!selectedSubject}
+                onClick={() =>
+                  onChangeFilters({
+                    days,
+                    subject: undefined,
+                    tags: selectedTags.length > 0 ? selectedTags : undefined,
+                    topic: undefined,
+                  })
+                }
+                className={cn(
+                  "flex w-[184px] shrink-0 snap-start cursor-pointer flex-col justify-between rounded-2xl border p-3.5 text-left transition-all",
+                  !selectedSubject
+                    ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
+                    : "border-border bg-surface hover:border-border-hover hover:bg-surface-hover/50",
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+                    <Layers
+                      className="h-3.5 w-3.5 text-primary-text"
+                      aria-hidden="true"
+                    />
+                    All subjects
+                  </span>
+                  <span className="text-[12px] font-semibold text-foreground tabular-nums">
+                    {growth?.totals.accuracyPercent ?? 0}%
+                  </span>
+                </div>
+                <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
+                  <div
+                    className="h-full rounded-full bg-primary"
+                    style={{
+                      width: `${Math.min(100, growth?.totals.accuracyPercent ?? 0)}%`,
+                    }}
+                  />
+                </div>
+                <div className="mt-2 text-[11px] text-muted-foreground tabular-nums">
+                  {allSubjects.length}{" "}
+                  {allSubjects.length === 1 ? "subject" : "subjects"} ·{" "}
+                  {allTopics.length}{" "}
+                  {allTopics.length === 1 ? "segment" : "segments"}
+                </div>
+              </button>
+
+              {visibleSubjects.map((subj) => {
+                const isSelected =
+                  selectedSubject?.toLowerCase() ===
+                  subj.subject.toLowerCase();
+                const meta = TOPIC_STATUS_META[subj.status];
+                return (
+                  <button
+                    key={subj.subject}
+                    type="button"
+                    data-testid={`subject-card-${subj.subject}`}
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      onChangeFilters({
+                        days,
+                        subject: isSelected ? undefined : subj.subject,
+                        tags:
+                          selectedTags.length > 0 ? selectedTags : undefined,
+                        topic: undefined,
+                      })
+                    }
+                    className={cn(
+                      "flex w-[204px] shrink-0 snap-start cursor-pointer flex-col justify-between rounded-2xl border p-3.5 text-left transition-all",
+                      isSelected
+                        ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
+                        : "border-border bg-surface hover:border-border-hover hover:bg-surface-hover/50",
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "h-2 w-2 shrink-0 rounded-full",
+                            meta.dotClass,
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate text-[13px] font-semibold text-foreground">
+                          {subj.subject}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[12px] font-semibold text-foreground tabular-nums">
+                        {subj.accuracyPercent}%
+                      </span>
+                    </div>
+
+                    <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
+                      <div
+                        className={cn("h-full rounded-full", meta.barClass)}
+                        style={{
+                          width: `${Math.min(100, subj.accuracyPercent)}%`,
+                        }}
+                      />
+                    </div>
+
+                    <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
+                      <span>
+                        {subj.topicCount}{" "}
+                        {subj.topicCount === 1 ? "segment" : "segments"}
+                      </span>
+                      {subj.missedCount > 0 ? (
+                        <span className="font-medium text-destructive">
+                          {subj.missedCount} to review
+                        </span>
+                      ) : (
+                        <span className="text-primary-text">Clear</span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {/* Individual Topic Segments for the Selected Subject / Filters */}
+          {!growth || allTopics.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-surface/60 px-6 py-10 text-center">
+              <Target
+                className="mb-2 h-5 w-5 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <p className="m-0 text-[13.5px] font-medium text-foreground">
+                No quiz topics studied yet
+              </p>
+              <p className="mt-1 mb-0 text-[12.5px] text-secondary">
+                Complete any quiz to map your subjects, hashtags, and topic
+                mastery here.
+              </p>
+            </div>
+          ) : visibleTopics.length === 0 ? (
+            <div className="rounded-2xl border border-border bg-surface px-6 py-8 text-center text-[13px] text-secondary">
+              No topic segments matched your filter. Try clearing the search or
+              switching subjects.
+            </div>
+          ) : (
+            <div className="relative -m-1 overflow-hidden p-1">
+              {gridTransition.exiting ? (
+                <div
+                  key={`exit-${gridTransition.id}`}
+                  aria-hidden="true"
+                  onAnimationEnd={() =>
+                    setGridTransition((prev) =>
+                      prev.id === gridTransition.id
+                        ? { ...prev, exiting: null }
+                        : prev,
+                    )
+                  }
+                  className={cn(
+                    "pointer-events-none absolute inset-x-1 top-1 z-0 space-y-2.5",
+                    gridTransition.direction === "forward"
+                      ? "greenhouse-grid-exit-forward"
+                      : "greenhouse-grid-exit-backward",
+                  )}
+                >
+                  {gridTransition.exiting.overviewBar ? (
+                    <div className="flex items-center justify-between gap-2 px-0.5 text-[11.5px] text-muted-foreground">
+                      <span className="font-medium text-secondary">
+                        {gridTransition.exiting.overviewBar.title}
+                      </span>
+                      <span className="tabular-nums">
+                        {gridTransition.exiting.overviewBar.countLabel}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {gridTransition.exiting.topics.map((topic) => (
+                      <TopicSegmentCard
+                        key={`${topic.subject}::${topic.topic}`}
+                        topic={topic}
+                        showSubject={
+                          gridTransition.exiting?.showSubjectSubtitle ?? false
+                        }
+                        isSelected={false}
+                        interactive={false}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <div
+                key={`enter-${gridTransition.id}`}
+                className={cn(
+                  "relative z-10 space-y-2.5",
+                  gridTransition.direction === "forward" &&
+                    "greenhouse-grid-enter-forward",
+                  gridTransition.direction === "backward" &&
+                    "greenhouse-grid-enter-backward",
+                )}
+              >
+                {overviewBar ? (
+                  <div
+                    data-testid="all-subjects-overview-bar"
+                    className="flex items-center justify-between gap-2 px-0.5 text-[11.5px] text-muted-foreground"
+                  >
+                    <span className="font-medium text-secondary">
+                      {overviewBar.title}
+                    </span>
+                    <span className="tabular-nums">
+                      {overviewBar.countLabel}
+                    </span>
+                  </div>
+                ) : null}
+
+                <div
+                  data-testid="topic-segments-grid"
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+                >
+                  {displayedTopics.map((topic) => {
+                    const isSelected =
+                      selectedTopic?.toLowerCase() ===
+                        topic.topic.toLowerCase() &&
+                      (!selectedSubject ||
+                        selectedSubject.toLowerCase() ===
+                          topic.subject.toLowerCase());
+                    return (
+                      <TopicSegmentCard
+                        key={`${topic.subject}::${topic.topic}`}
+                        topic={topic}
+                        showSubject={!selectedSubject}
+                        isSelected={isSelected}
+                        onSelect={() => handleSelectTopic(topic)}
+                      />
+                    );
+                  })}
+                </div>
+
+                {hasOverflowTopics ? (
+                  <div className="flex justify-center pt-1">
+                    <button
+                      type="button"
+                      data-testid="toggle-all-topics-btn"
+                      onClick={() => setShowAllTopics((prev) => !prev)}
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 text-[12px] font-medium text-secondary transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground"
+                    >
+                      <span>
+                        {showAllTopics
+                          ? "Show fewer"
+                          : `Show all ${visibleTopics.length} segments`}
+                      </span>
+                      <ChevronDown
+                        className={cn(
+                          "h-3.5 w-3.5 transition-transform duration-150",
+                          showAllTopics && "rotate-180",
+                        )}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          )}
         </section>
 
+        {/* REVIEW & IMPROVE + STRUGGLING FLASHCARDS (lazy-loaded only when a subject or topic segment is selected) */}
+        {hasFocusSelection ? (
+          <>
         {/* REVIEW & IMPROVE (Elaborated Error-Correction Cards) */}
         <section
           ref={reviewSectionRef}
           data-testid="mistake-bank-section"
           className="space-y-4"
         >
-          {/* Focused Segment Improvement Callout when a topic segment is selected */}
-          {activeTopicSummary ? (
-            <div
-              data-testid="segment-improvement-banner"
-              className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-primary-border/60 bg-primary-soft/50 p-4 sm:p-5"
-            >
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary-border bg-background/80 text-primary-text">
-                  <Lightbulb className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-[14px] font-semibold text-foreground">
-                    <span>How to improve: {activeTopicSummary.topic}</span>
-                    <span className="rounded-full border border-border bg-background/80 px-2 py-0.5 text-[11px] font-medium text-secondary tabular-nums">
-                      {activeTopicSummary.accuracyPercent}% mastery (
-                      {activeTopicSummary.correct}/{activeTopicSummary.answered}
-                      )
-                    </span>
-                  </div>
-                  <p className="mt-1 mb-0 text-[13px] leading-[1.55] text-secondary">
-                    {getImprovementGuidance(
-                      activeTopicSummary,
-                      visibleMistakes.length,
-                    )}
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : null}
-
           {/* Toolbar */}
-          <div className="flex flex-wrap items-end justify-between gap-3 px-0.5">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <CircleAlert
-                  className="h-4 w-4 text-destructive"
-                  aria-hidden="true"
-                />
-                <h2 className="m-0 text-[16px] font-semibold text-foreground">
-                  Review &amp; improve
-                </h2>
-                {selectedSubject ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeFilters({
-                        days,
-                        subject: undefined,
-                        tags:
-                          selectedTags.length > 0 ? selectedTags : undefined,
-                        topic: undefined,
-                      })
-                    }
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11.5px] font-medium text-foreground hover:bg-surface-hover"
-                  >
-                    <span>{selectedSubject}</span>
-                    <X className="h-3 w-3 text-muted-foreground" />
-                  </button>
-                ) : null}
-                {selectedTags.map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => toggleTag(tag)}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11.5px] font-medium text-foreground hover:bg-surface-hover"
-                  >
-                    <span>#{tag}</span>
-                    <X className="h-3 w-3 text-muted-foreground" />
-                  </button>
-                ))}
-                {selectedTopic ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeFilters({
-                        days,
-                        subject: selectedSubject,
-                        tags:
-                          selectedTags.length > 0 ? selectedTags : undefined,
-                        topic: undefined,
-                      })
-                    }
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11.5px] font-medium text-primary-text hover:bg-primary-soft/80"
-                  >
-                    <span>{selectedTopic}</span>
-                    <X className="h-3 w-3" />
-                  </button>
-                ) : null}
-              </div>
-              <p className="mt-1 mb-0 text-[12.5px] text-secondary">
-                Compare what you picked with the right answer and explanation.
-                Turn on Self-test to recall answers before revealing them.
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CircleAlert
+                className="h-4 w-4 text-destructive"
+                aria-hidden="true"
+              />
+              <h2 className="m-0 text-[13px] font-semibold text-foreground">
+                Review &amp; improve
+              </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {visibleMistakes.length > 0 ? (
-                <Button
-                  type="button"
-                  variant="default"
-                  size="sm"
-                  aria-pressed={selfTestMode}
-                  className={cn(
-                    "h-9 rounded-xl px-3 text-[12px]",
-                    selfTestMode
-                      ? "border-primary-border bg-primary-soft text-primary-text hover:bg-primary-soft"
-                      : "border-border bg-surface",
-                  )}
-                  onClick={() => {
-                    setSelfTestMode((prev) => !prev);
-                    setRevealedIds(new Set());
-                  }}
-                >
-                  {selfTestMode ? (
-                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>
-                    {selfTestMode ? "Self-test on" : "Self-test mode"}
-                  </span>
-                </Button>
-              ) : null}
-
-              <Button
-                id="retry-missed-btn"
-                type="button"
-                variant={retryDrillLocked ? "default" : "primary"}
-                data-locked={retryDrillLocked ? "true" : "false"}
-                className="h-9 rounded-xl px-4 text-[12.5px]"
-                disabled={
-                  !retryDrillLocked &&
-                  (visibleMistakes.length === 0 || retryDrillMutation.isPending)
+            <Button
+              id="retry-missed-btn"
+              type="button"
+              variant="primary"
+              data-locked={retryDrillLocked ? "true" : "false"}
+              className="h-8 rounded-lg px-3 text-[12px]"
+              disabled={
+                !retryDrillLocked &&
+                (visibleMistakes.length === 0 || retryDrillMutation.isPending)
+              }
+              onClick={() => {
+                if (retryDrillLocked) {
+                  setUpgradeNoticeOpen(true);
+                  return;
                 }
-                onClick={() => {
-                  if (retryDrillLocked) {
-                    if (onOpenUpgrade) {
-                      onOpenUpgrade();
-                    } else {
-                      toast.error(
-                        "You've used your free retry drill. Upgrade to Bloom or grab a $9.99 Semester Pass.",
-                      );
-                    }
-                    return;
-                  }
-                  retryDrillMutation.mutate();
-                }}
-              >
-                {retryDrillLocked ? (
-                  <>
-                    <LockLine className="h-3.5 w-3.5" trigger="parent" aria-hidden="true" />
-                    <span>Unlock Unlimited Drills</span>
-                    <span
-                      data-testid="retry-drill-bloom-badge"
-                      className="ml-0.5 inline-flex items-center rounded-full border border-primary-border bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary-text"
-                    >
-                      Bloom
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Play
-                      className="h-3.5 w-3.5"
-                      variant="fill"
-                      trigger="parent"
-                      aria-hidden="true"
-                    />
-                    <span>{retryButtonLabel}</span>
-                    {retryDrillsRemaining !== null ? (
-                      <span
-                        data-testid="retry-drill-free-badge"
-                        className="ml-0.5 inline-flex items-center rounded-full bg-white/18 px-1.5 py-0.5 text-[10px] leading-none font-semibold tabular-nums"
-                      >
-                        {retryDrillsRemaining} free
-                      </span>
-                    ) : null}
-                  </>
-                )}
-              </Button>
-            </div>
+                retryDrillMutation.mutate();
+              }}
+            >
+              <Play
+                className="h-3 w-3"
+                variant="fill"
+                trigger="parent"
+                aria-hidden="true"
+              />
+              <span>{retryButtonLabel}</span>
+            </Button>
           </div>
 
-          {/* Elaborated Mistake Cards */}
+          {/* Clean Accordion Mistake List with Active Recall */}
           {mistakesQuery.isLoading ? (
             <div className="rounded-2xl border border-border bg-surface py-10 text-center text-[13px] text-muted-foreground">
               Loading missed questions…
@@ -1597,23 +1218,53 @@ export function StudyInsights({
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {visibleMistakes.map((m) => (
-                <MissedReviewCard
-                  key={`${m.attemptId}-${m.questionId}`}
-                  item={m}
-                  selfTestMode={selfTestMode}
-                  revealed={
-                    !selfTestMode ||
-                    revealedIds.has(`${m.attemptId}-${m.questionId}`)
-                  }
-                  onToggleReveal={() =>
-                    toggleRevealCard(`${m.attemptId}-${m.questionId}`)
-                  }
-                  onOpenAttempt={onOpenAttempt}
-                  onSelectTag={(tg) => toggleTag(tg)}
-                />
-              ))}
+            <div className="space-y-2.5">
+              <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+                {visibleMistakes.map((m, idx) => {
+                  const rowKey = `${m.attemptId}-${m.questionId}`;
+                  const nextItem = visibleMistakes[idx + 1];
+                  const nextKey = nextItem
+                    ? `${nextItem.attemptId}-${nextItem.questionId}`
+                    : null;
+                  return (
+                    <MissedReviewRow
+                      key={rowKey}
+                      item={m}
+                      expanded={expandedMistakeKey === rowKey}
+                      revealed={revealedIds.has(rowKey)}
+                      onToggleExpand={() =>
+                        setExpandedMistakeKey((prev) =>
+                          prev === rowKey ? null : rowKey,
+                        )
+                      }
+                      onToggleReveal={() => toggleRevealCard(rowKey)}
+                      onNext={
+                        nextKey
+                          ? () => setExpandedMistakeKey(nextKey)
+                          : undefined
+                      }
+                      onOpenAttempt={onOpenAttempt}
+                    />
+                  );
+                })}
+              </div>
+              {(mistakesQuery.data?.totalCount ?? 0) >
+              (mistakesQuery.data?.mistakes.length ?? 0) ? (
+                <div className="flex justify-center pt-1">
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    disabled={mistakesQuery.isFetching}
+                    onClick={() => setMistakeLimit((prev) => prev + 10)}
+                    className="h-8 rounded-lg border-border bg-surface px-3.5 text-[12px] hover:bg-surface-hover"
+                  >
+                    {mistakesQuery.isFetching
+                      ? "Loading more…"
+                      : `Load more (${Math.max(0, (mistakesQuery.data?.totalCount ?? 0) - (mistakesQuery.data?.mistakes.length ?? 0))} remaining)`}
+                  </Button>
+                </div>
+              ) : null}
             </div>
           )}
         </section>
@@ -1768,10 +1419,17 @@ export function StudyInsights({
             </section>
           );
         })()}
+          </>
+        ) : null}
 
-        {/* Recent Quiz Scores (compact timeline at bottom) */}
+        {/* Recent Quiz Scores (collapsed by default, lazy-expanded & paginated on click) */}
         <section className="space-y-2.5">
-          <div className="flex items-center justify-between px-0.5">
+          <button
+            type="button"
+            aria-expanded={recentScoresOpen}
+            onClick={() => setRecentScoresOpen((prev) => !prev)}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-left transition-colors hover:border-border-hover hover:bg-surface-hover/50"
+          >
             <div className="flex items-center gap-2 text-[13.5px] font-semibold text-foreground">
               <TrendingUp
                 className="h-4 w-4 text-primary-text"
@@ -1782,234 +1440,474 @@ export function StudyInsights({
                 {selectedSubject ? ` · ${selectedSubject}` : ""}
               </span>
             </div>
-            {visibleTrajectory.length > 0 ? (
-              <span className="text-[11.5px] text-muted-foreground tabular-nums">
+            <div className="flex items-center gap-2 text-[12px] text-muted-foreground tabular-nums">
+              <span>
                 {visibleTrajectory.length}{" "}
                 {visibleTrajectory.length === 1 ? "attempt" : "attempts"}
               </span>
-            ) : null}
-          </div>
+              <ChevronDown
+                className={cn(
+                  "h-4 w-4 transition-transform duration-150",
+                  recentScoresOpen && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </div>
+          </button>
 
-          <div className="overflow-hidden rounded-2xl border border-border bg-surface">
-            {visibleTrajectory.length === 0 ? (
-              <div className="px-6 py-8 text-center text-[13px] text-secondary">
-                No completed quizzes in the last {days} days
-                {selectedSubject ? ` for ${selectedSubject}` : ""}.
-              </div>
-            ) : (
-              <div className="divide-y divide-border">
-                {visibleTrajectory.slice(-12).map((pt) => (
-                  <button
-                    key={pt.attemptId}
-                    type="button"
-                    onClick={() => onOpenAttempt(pt.documentId, pt.attemptId)}
-                    className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover/60"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-[13px] font-medium text-foreground">
-                          {pt.documentTitle}
-                        </span>
-                        {pt.subject && !selectedSubject ? (
-                          <span className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[10.5px] text-secondary">
-                            {pt.subject}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="mt-0.5 text-[11.5px] text-muted-foreground tabular-nums">
-                        {formatDate(pt.submittedAt)} · {pt.finalScore}/
-                        {pt.maxScore} pts
-                      </div>
+          {recentScoresOpen ? (
+            <div className="overflow-hidden rounded-2xl border border-border bg-surface">
+              {visibleTrajectory.length === 0 ? (
+                <div className="px-6 py-8 text-center text-[13px] text-secondary">
+                  No completed quizzes yet
+                  {selectedSubject ? ` for ${selectedSubject}` : ""}.
+                </div>
+              ) : (
+                <>
+                  <div className="divide-y divide-border">
+                    {[...visibleTrajectory]
+                      .reverse()
+                      .slice(0, recentScoresLimit)
+                      .map((pt) => (
+                        <button
+                          key={pt.attemptId}
+                          type="button"
+                          onClick={() =>
+                            onOpenAttempt(pt.documentId, pt.attemptId)
+                          }
+                          className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover/60"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="truncate text-[13px] font-medium text-foreground">
+                                {pt.documentTitle}
+                              </span>
+                              {pt.subject && !selectedSubject ? (
+                                <span className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[10.5px] text-secondary">
+                                  {pt.subject}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="mt-0.5 text-[11.5px] text-muted-foreground tabular-nums">
+                              {formatDate(pt.submittedAt)} · {pt.finalScore}/
+                              {pt.maxScore} pts
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2.5">
+                            <div className="hidden w-20 overflow-hidden rounded-full bg-surface-hover sm:block">
+                              <div
+                                className="h-1.5 rounded-full bg-primary"
+                                style={{
+                                  width: `${Math.min(100, pt.scorePercent)}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="w-11 text-right text-[12.5px] font-semibold text-foreground tabular-nums">
+                              {pt.scorePercent}%
+                            </span>
+                            <ChevronRight
+                              className="h-4 w-4 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+                              aria-hidden="true"
+                            />
+                          </div>
+                        </button>
+                      ))}
+                  </div>
+                  {visibleTrajectory.length > recentScoresLimit ? (
+                    <div className="flex justify-center border-t border-border p-2.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          setRecentScoresLimit((prev) => prev + 10)
+                        }
+                        className="h-8 rounded-lg px-3 text-[12px] text-secondary hover:text-foreground"
+                      >
+                        Show more ({visibleTrajectory.length - recentScoresLimit}{" "}
+                        remaining)
+                      </Button>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2.5">
-                      <div className="hidden w-20 overflow-hidden rounded-full bg-surface-hover sm:block">
-                        <div
-                          className="h-1.5 rounded-full bg-primary"
-                          style={{
-                            width: `${Math.min(100, pt.scorePercent)}%`,
-                          }}
-                        />
-                      </div>
-                      <span className="w-11 text-right text-[12.5px] font-semibold text-foreground tabular-nums">
-                        {pt.scorePercent}%
-                      </span>
-                      <ChevronRight
-                        className="h-4 w-4 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
-                        aria-hidden="true"
-                      />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
         </section>
       </div>
+
+      {upgradeNoticeOpen ? (
+        <CornerNotice
+          id="study-insights-retry-upgrade"
+          open={upgradeNoticeOpen}
+          persistDismiss={false}
+          onDismiss={() => setUpgradeNoticeOpen(false)}
+          data-testid="study-insights-free-banner"
+          badge="Bloom"
+          badgeTone="accent"
+          title="Upgrade to unlock unlimited drills"
+          description="You've used your free retry drill. Upgrade to Bloom or grab a $9.99 Semester Pass for unlimited retry drills and AI study summaries."
+          action={
+            onOpenUpgrade
+              ? {
+                  id: "study-insights-upgrade-btn",
+                  label: "Upgrade to Bloom",
+                  onClick: onOpenUpgrade,
+                  variant: "primary",
+                  dismissOnClick: true,
+                  icon: (
+                    <SparklesLine
+                      className="h-3.5 w-3.5"
+                      trigger="parent"
+                      aria-hidden="true"
+                    />
+                  ),
+                }
+              : undefined
+          }
+        />
+      ) : null}
     </div>
   );
 }
 
-function MissedReviewCard({
+function TopicSegmentCard({
+  topic,
+  showSubject,
+  isSelected,
+  interactive = true,
+  onSelect,
+}: {
+  topic: TopicMasterySummary;
+  showSubject: boolean;
+  isSelected: boolean;
+  interactive?: boolean;
+  onSelect?: () => void;
+}) {
+  const meta = TOPIC_STATUS_META[topic.status];
+  const cardClass = cn(
+    "group flex flex-col rounded-2xl border p-4 text-left transition-all",
+    interactive && "cursor-pointer",
+    isSelected
+      ? "border-primary-border bg-primary-soft/60 ring-1 ring-primary-border/40"
+      : "border-border bg-surface hover:border-border-hover hover:bg-surface-hover/50",
+  );
+
+  const content = (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span
+              className={cn("h-2 w-2 shrink-0 rounded-full", meta.dotClass)}
+              aria-hidden="true"
+            />
+            <span className="truncate text-[13.5px] font-semibold text-foreground">
+              {topic.topic}
+            </span>
+          </div>
+          {showSubject ? (
+            <div className="mt-0.5 truncate pl-4 text-[11.5px] text-muted-foreground">
+              {topic.subject}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 tabular-nums">
+          {topic.deltaPercent !== null ? (
+            <span
+              className={cn(
+                "text-[11px] font-medium",
+                topic.deltaPercent >= 0
+                  ? "text-primary-text"
+                  : "text-destructive",
+              )}
+            >
+              {topic.deltaPercent >= 0 ? "+" : ""}
+              {topic.deltaPercent}%
+            </span>
+          ) : null}
+          <span className="text-[13px] font-semibold text-foreground">
+            {topic.accuracyPercent}%
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
+        <div
+          className={cn("h-full rounded-full transition-all", meta.barClass)}
+          style={{
+            width: `${Math.min(100, topic.accuracyPercent)}%`,
+          }}
+        />
+      </div>
+
+      <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px] text-muted-foreground tabular-nums">
+        <span>
+          {topic.correct}/{topic.answered} correct
+        </span>
+        <span className="inline-flex items-center gap-1">
+          {topic.missedCount > 0 ? (
+            <span className="font-medium text-destructive">
+              {topic.missedCount} to improve
+            </span>
+          ) : (
+            <span className="text-primary-text">No mistakes</span>
+          )}
+          <ChevronRight
+            className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+            aria-hidden="true"
+          />
+        </span>
+      </div>
+    </>
+  );
+
+  if (!interactive) {
+    return <div className={cardClass}>{content}</div>;
+  }
+
+  return (
+    <button
+      type="button"
+      data-testid={`topic-segment-${topic.topic}`}
+      aria-pressed={isSelected}
+      onClick={onSelect}
+      className={cardClass}
+    >
+      {content}
+    </button>
+  );
+}
+
+function stripInlineMarkdown(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function MissedReviewRow({
   item: m,
-  selfTestMode,
+  expanded,
   revealed,
+  onToggleExpand,
   onToggleReveal,
+  onNext,
   onOpenAttempt,
 }: {
   item: MissedQuestionItem;
-  selfTestMode: boolean;
+  expanded: boolean;
   revealed: boolean;
+  onToggleExpand: () => void;
   onToggleReveal: () => void;
+  onNext?: () => void;
   onOpenAttempt: (documentId: string, attemptId: string) => void;
-  onSelectTag?: (tag: string) => void;
 }) {
   const spacedReady = isReadyForSpacedReview(m.answeredAt);
   const hasGuidance = Boolean(
     m.explanation || m.feedback || m.hint || m.rubric.length > 0,
   );
+  const previewText = m.prompt ? stripInlineMarkdown(m.prompt) : m.documentTitle;
 
   return (
     <article
       data-testid={`mistake-${m.questionId}`}
-      className="rounded-xl border border-border bg-surface px-4 py-3.5"
+      data-expanded={expanded ? "true" : "false"}
+      className="transition-colors"
     >
-      {/* Compact Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onOpenAttempt(m.documentId, m.attemptId)}
-            className="inline-flex cursor-pointer items-center gap-1 font-medium text-secondary transition-colors hover:text-foreground"
-          >
-            <span className="truncate">{m.documentTitle}</span>
-            <ArrowUpRight className="h-3 w-3 opacity-70" aria-hidden="true" />
-          </button>
-          {m.topic ? (
-            <>
-              <span className="text-muted-foreground/50">·</span>
-              <span className="font-medium text-foreground/85">{m.topic}</span>
-            </>
-          ) : null}
-          {m.difficulty ? (
-            <>
-              <span className="text-muted-foreground/50">·</span>
-              <DifficultyGauge difficulty={m.difficulty} size="sm" />
-            </>
-          ) : null}
-        </div>
+      {/* 1-line compact accordion trigger */}
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={onToggleExpand}
+        className={cn(
+          "group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover/50",
+          expanded && "bg-surface-hover/35",
+        )}
+      >
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+          {previewText}
+        </span>
 
-        <div className="flex shrink-0 items-center gap-2 text-[11px] tabular-nums">
-          {spacedReady ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-medium text-primary-text">
-              <Clock className="h-2.5 w-2.5" aria-hidden="true" />
-              Spaced review
+        <span className="flex shrink-0 items-center gap-2.5 text-[11.5px] tabular-nums">
+          {m.topic ? (
+            <span className="hidden max-w-[160px] truncate text-muted-foreground sm:inline">
+              {m.topic}
             </span>
           ) : null}
           <span className="font-medium text-destructive">
-            {m.pointsAwarded}/{m.maxPoints} pts
+            {m.pointsAwarded}/{m.maxPoints}
           </span>
-          <span className="text-muted-foreground">
-            {formatDate(m.answeredAt)}
-          </span>
-        </div>
-      </div>
-
-      {/* Question Prompt */}
-      {m.prompt ? (
-        <div className="mt-1.5 text-[13.5px] leading-[1.45] font-medium text-foreground">
-          <RichMarkdown text={m.prompt} />
-        </div>
-      ) : null}
-
-      {/* Contrastive Comparison: What you picked vs. Correct answer */}
-      <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {/* What You Picked */}
-        <div
-          data-testid={`mistake-picked-${m.questionId}`}
-          className="rounded-xl border border-destructive-border/70 bg-destructive-bg/60 px-3 py-2.5"
-        >
-          <div className="mb-1 text-[10.5px] font-semibold tracking-wider text-destructive uppercase">
-            What you picked
-          </div>
-          {m.userAnswerText ? (
-            <div className="text-[13px] leading-[1.45] text-foreground">
-              <RichMarkdown text={m.userAnswerText} />
-            </div>
-          ) : (
-            <div className="text-[13px] text-secondary italic">Left blank</div>
-          )}
-          {revealed && m.selectedOptionExplanation ? (
-            <div className="mt-1.5 border-t border-destructive-border/40 pt-1.5 text-[12px] leading-[1.45] text-secondary">
-              {m.selectedOptionExplanation}
-            </div>
-          ) : null}
-        </div>
-
-        {/* Correct Answer (with optional Self-Test blur) */}
-        <div
-          data-testid={`mistake-correct-${m.questionId}`}
-          className="rounded-xl border border-primary-border/70 bg-primary-soft/50 px-3 py-2.5"
-        >
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-semibold tracking-wider text-primary-text uppercase">
-              Correct answer
-            </span>
-            {selfTestMode ? (
-              <button
-                type="button"
-                onClick={onToggleReveal}
-                className="cursor-pointer text-[11px] font-medium text-primary-text hover:underline"
-              >
-                {revealed ? "Hide" : "Reveal"}
-              </button>
-            ) : null}
-          </div>
-          {revealed ? (
-            m.correctAnswerText ? (
-              <div className="text-[13px] leading-[1.45] text-foreground">
-                <RichMarkdown text={m.correctAnswerText} />
-              </div>
-            ) : (
-              <div className="text-[13px] text-secondary">
-                Open the attempt to review the full solution.
-              </div>
-            )
-          ) : (
-            <button
-              type="button"
-              onClick={onToggleReveal}
-              className="mt-0.5 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-primary-border/60 bg-background/70 px-3 py-1.5 text-[12px] font-medium text-primary-text transition-colors hover:bg-background"
-            >
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Recall the answer, then click to reveal</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Inline Explanation Footer (no nested box) */}
-      {revealed && hasGuidance ? (
-        <div className="mt-2.5 flex items-start gap-2 text-[12.5px] leading-[1.5] text-secondary">
-          <LightbulbLine
-            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-text/85"
+          <ChevronRight
+            className={cn(
+              "h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 group-hover:text-foreground",
+              expanded && "rotate-90 text-foreground",
+            )}
             aria-hidden="true"
           />
-          <div className="min-w-0 flex-1 space-y-1.5">
-            {m.explanation ? <RichMarkdown text={m.explanation} /> : null}
-            {!m.explanation && m.hint ? <span>{m.hint}</span> : null}
-            {m.feedback ? (
-              <div className="text-foreground">
-                <span className="font-medium text-primary-text">Note: </span>
-                {m.feedback}
+        </span>
+      </button>
+
+      {/* Expanded active-recall breakdown */}
+      {expanded ? (
+        <div className="space-y-4 border-t border-border/60 bg-background/30 px-4 pt-3.5 pb-4">
+          {/* Quiet metadata row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => onOpenAttempt(m.documentId, m.attemptId)}
+              className="inline-flex cursor-pointer items-center gap-1 font-medium text-secondary transition-colors hover:text-foreground"
+            >
+              <span className="truncate">{m.documentTitle}</span>
+              <ArrowUpRight className="h-3 w-3 opacity-70" aria-hidden="true" />
+            </button>
+            <div className="flex items-center gap-2 tabular-nums">
+              {spacedReady ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-medium text-primary-text">
+                  <Clock className="h-2.5 w-2.5" aria-hidden="true" />
+                  Ready to retest
+                </span>
+              ) : null}
+              <span>{formatDate(m.answeredAt)}</span>
+            </div>
+          </div>
+
+          {/* Full question prompt */}
+          {m.prompt ? (
+            <div className="text-[13.5px] leading-[1.55] font-medium text-foreground">
+              <RichMarkdown text={m.prompt} />
+            </div>
+          ) : null}
+
+          {/* Quiet inline previous attempt (no heavy red box) */}
+          <div
+            data-testid={`mistake-picked-${m.questionId}`}
+            className="border-l-2 border-destructive/50 pl-3 text-[12.5px]"
+          >
+            <div className="text-[11px] font-medium text-muted-foreground">
+              Your previous answer
+            </div>
+            {m.userAnswerText ? (
+              <div className="mt-0.5 leading-[1.5] text-secondary">
+                <RichMarkdown text={m.userAnswerText} />
+              </div>
+            ) : (
+              <div className="mt-0.5 text-destructive/90">Left blank</div>
+            )}
+            {revealed && m.selectedOptionExplanation ? (
+              <div className="mt-1.5 text-[12px] leading-[1.5] text-muted-foreground">
+                {m.selectedOptionExplanation}
               </div>
             ) : null}
-            {m.rubric.length > 0 ? (
-              <ul className="m-0 list-disc space-y-0.5 pl-4 text-[12px]">
-                {m.rubric.map((point, idx) => (
-                  <li key={idx}>{point}</li>
-                ))}
-              </ul>
-            ) : null}
+          </div>
+
+          {/* Active Recall: Reveal button or clean Answer + Why */}
+          <div data-testid={`mistake-correct-${m.questionId}`}>
+            {!revealed ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  onClick={onToggleReveal}
+                  className="h-8 rounded-lg border-border-strong bg-surface-elevated px-3 text-[12px] text-foreground hover:bg-surface-hover"
+                >
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Reveal answer &amp; explanation</span>
+                </Button>
+                {onNext ? (
+                  <button
+                    type="button"
+                    onClick={onNext}
+                    className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <span>Skip</span>
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                <div className="border-l-2 border-primary pl-3">
+                  <div className="text-[11px] font-semibold tracking-wider text-primary-text uppercase">
+                    Answer
+                  </div>
+                  {m.correctAnswerText ? (
+                    <div className="mt-1 text-[13px] leading-[1.55] text-foreground">
+                      <RichMarkdown text={m.correctAnswerText} />
+                    </div>
+                  ) : (
+                    <div className="mt-1 text-[12.5px] text-secondary">
+                      Open the attempt to review the full solution.
+                    </div>
+                  )}
+                </div>
+
+                {hasGuidance ? (
+                  <div className="space-y-1.5 pl-3.5 text-[12.5px] leading-[1.6] text-secondary">
+                    {m.explanation ? (
+                      <div>
+                        <span className="font-semibold text-foreground">
+                          Why:{" "}
+                        </span>
+                        <RichMarkdown text={m.explanation} />
+                      </div>
+                    ) : null}
+                    {!m.explanation && m.hint ? (
+                      <div>
+                        <span className="font-semibold text-foreground">
+                          Hint:{" "}
+                        </span>
+                        <span>{m.hint}</span>
+                      </div>
+                    ) : null}
+                    {m.feedback ? (
+                      <div className="text-foreground">
+                        <span className="font-semibold text-primary-text">
+                          Note:{" "}
+                        </span>
+                        {m.feedback}
+                      </div>
+                    ) : null}
+                    {m.rubric.length > 0 ? (
+                      <ul className="m-0 list-disc space-y-0.5 pl-4 text-[12px]">
+                        {m.rubric.map((point, idx) => (
+                          <li key={idx}>{point}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="flex items-center justify-between gap-2 pt-1 text-[12px]">
+                  <button
+                    type="button"
+                    onClick={onToggleReveal}
+                    className="cursor-pointer text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    Hide answer
+                  </button>
+                  {onNext ? (
+                    <button
+                      type="button"
+                      onClick={onNext}
+                      className="inline-flex cursor-pointer items-center gap-1 font-medium text-primary-text hover:underline"
+                    >
+                      <span>Next mistake</span>
+                      <ChevronRight
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : null}

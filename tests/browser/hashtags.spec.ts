@@ -114,18 +114,25 @@ test.describe("Reusable Hashtags & Centralized Search Repository", () => {
     const homeOpenHashtagsBtn = page.getByTestId("home-open-hashtags-btn");
     await expect(homeOpenHashtagsBtn).toBeVisible();
 
-    // 2. Clicking Hashtags opens the centralized Hashtag Repository, then click #CS2030S
+    // 2. Clicking Search opens /tags, then filter by #CS2030S via the Tags dropdown
     await homeOpenHashtagsBtn.click();
     await expect(page).toHaveURL(/\/tags$/);
     const repo = page.getByTestId("hashtag-repository-page");
     await expect(repo).toBeVisible();
 
-    const directory = page.getByTestId("hashtag-repo-directory");
-    await expect(directory.getByTestId("hashtag-chip-CS2030S")).toBeVisible();
-    await expect(directory.getByTestId("hashtag-chip-NUS")).toBeVisible();
-    await expect(directory.getByTestId("hashtag-chip-Java")).toBeVisible();
+    const tagsFilter = page.getByTestId("hashtag-repo-tags-filter");
+    await tagsFilter.getByRole("button", { name: /Tags/ }).click();
+    await expect(
+      tagsFilter.getByRole("option", { name: /#CS2030S/ }),
+    ).toBeVisible();
+    await expect(
+      tagsFilter.getByRole("option", { name: /#NUS/ }),
+    ).toBeVisible();
+    await expect(
+      tagsFilter.getByRole("option", { name: /#Java/ }),
+    ).toBeVisible();
 
-    await directory.getByTestId("hashtag-chip-CS2030S").click();
+    await tagsFilter.getByRole("option", { name: /#CS2030S/ }).click();
     await expect(page).toHaveURL(/\/tags\?tag=CS2030S/);
 
     // Only the 2 CS2030S files should be shown (doc1 + quizDoc, NOT doc3)
@@ -140,11 +147,8 @@ test.describe("Reusable Hashtags & Centralized Search Repository", () => {
       results.getByTestId(`hashtag-file-card-${doc3.id}`),
     ).toHaveCount(0);
 
-    // 3. Clicking #Java narrows to intersection (#CS2030S + #Java -> only doc1)
-    await page
-      .getByTestId("hashtag-repo-directory")
-      .getByTestId("hashtag-chip-Java")
-      .click();
+    // 3. Selecting #Java narrows to intersection (#CS2030S + #Java -> only doc1)
+    await tagsFilter.getByRole("option", { name: /#Java/ }).click();
     await expect(
       results.getByTestId(`hashtag-file-card-${doc1.id}`),
     ).toBeVisible();
@@ -152,13 +156,37 @@ test.describe("Reusable Hashtags & Centralized Search Repository", () => {
       results.getByTestId(`hashtag-file-card-${quizDoc.id}`),
     ).toHaveCount(0);
 
+    // Close tags dropdown and verify Space + File Type dropdowns work
+    await page.keyboard.press("Escape");
+    await page.getByTestId("hashtag-repo-clear-filters").click();
+    await expect(
+      results.getByTestId(`hashtag-file-card-${doc3.id}`),
+    ).toBeVisible();
+
+    const spaceFilter = page.getByTestId("hashtag-repo-space-filter");
+    await spaceFilter.getByRole("button", { name: "Filter by Space" }).click();
+    await spaceFilter.getByRole("option", { name: "CS2030S" }).click();
+    await expect(
+      results.getByTestId(`hashtag-file-card-${doc1.id}`),
+    ).toBeVisible();
+    await expect(
+      results.getByTestId(`hashtag-file-card-${doc3.id}`),
+    ).toHaveCount(0);
+
+    const typeFilter = page.getByTestId("hashtag-repo-type-filter");
+    await typeFilter.getByRole("button", { name: "Filter by file type" }).click();
+    await typeFilter.getByRole("option", { name: "Quizzes" }).click();
+    await expect(
+      results.getByTestId(`hashtag-file-card-${quizDoc.id}`),
+    ).toBeVisible();
+    await expect(
+      results.getByTestId(`hashtag-file-card-${doc1.id}`),
+    ).toHaveCount(0);
+
     // 4. Open the quiz from Space Drive and click its #NUS hashtag to jump back to /tags?tag=NUS
     await page.goto(`/spaces/${space.id}`);
     const driveQuizCard = page.getByTestId(`drive-file-card-${quizDoc.id}`);
     await expect(driveQuizCard).toBeVisible();
-    await expect(
-      driveQuizCard.getByTestId("hashtag-chip-CS2030S"),
-    ).toBeVisible();
 
     // Open the quiz itself and click #NUS from inside the QuizPlayer
     await driveQuizCard.getByRole("heading", { name: quizDoc.title }).click();
@@ -213,6 +241,77 @@ test.describe("Reusable Hashtags & Centralized Search Repository", () => {
     await expect(
       results.getByTestId(`hashtag-file-card-${doc3.id}`),
     ).toBeVisible();
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("stacks search bar and 3 full-width filter dropdowns on mobile without clipping popovers", async ({
+    page,
+  }) => {
+    const { consoleErrors, pageErrors } = attachErrorListeners(page);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await signUpFreshUser(page);
+
+    const spaceRes = await page.request.post("/v1/folders", {
+      data: { name: "Algorithms", icon: "🧮" },
+    });
+    expect(spaceRes.status()).toBe(201);
+
+    await page.goto("/tags");
+    await expect(page.getByTestId("hashtag-repository-page")).toBeVisible();
+
+    const searchBox = await page
+      .getByTestId("hashtag-repo-search")
+      .boundingBox();
+    const spaceBtnBox = await page
+      .getByTestId("hashtag-repo-space-filter")
+      .getByRole("button")
+      .boundingBox();
+    const typeBtnBox = await page
+      .getByTestId("hashtag-repo-type-filter")
+      .getByRole("button")
+      .boundingBox();
+    const tagsBtnBox = await page
+      .getByTestId("hashtag-repo-tags-filter")
+      .getByRole("button")
+      .boundingBox();
+
+    expect(searchBox).not.toBeNull();
+    expect(spaceBtnBox).not.toBeNull();
+    expect(typeBtnBox).not.toBeNull();
+    expect(tagsBtnBox).not.toBeNull();
+
+    // Row 1: search is above row 2 dropdowns
+    expect(spaceBtnBox!.y).toBeGreaterThan(searchBox!.y + searchBox!.height - 2);
+    // Row 2: all 3 dropdowns sit on the same row and span the full search width
+    expect(Math.abs(spaceBtnBox!.y - typeBtnBox!.y)).toBeLessThan(2);
+    expect(Math.abs(typeBtnBox!.y - tagsBtnBox!.y)).toBeLessThan(2);
+    expect(Math.abs(spaceBtnBox!.x - searchBox!.x)).toBeLessThan(2);
+    expect(
+      Math.abs(
+        tagsBtnBox!.x +
+          tagsBtnBox!.width -
+          (searchBox!.x + searchBox!.width),
+      ),
+    ).toBeLessThan(2);
+
+    // Every dropdown popover must stay strictly within the 375px viewport
+    for (const [testId, role] of [
+      ["hashtag-repo-space-filter", "dialog"],
+      ["hashtag-repo-type-filter", "listbox"],
+      ["hashtag-repo-tags-filter", "dialog"],
+    ] as const) {
+      const container = page.getByTestId(testId);
+      await container.getByRole("button").first().click();
+      const popover = container.getByRole(role);
+      await expect(popover).toBeVisible();
+      const box = await popover.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+      await page.keyboard.press("Escape");
+    }
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);

@@ -358,16 +358,51 @@ export function MiniFilePreview({
   enabled,
   className,
 }: MiniFilePreviewProps) {
+  const needsNetwork =
+    doc.kind === "html" ||
+    (doc.kind === "file" && getFileCategory(doc) === "image");
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(
+    () => !needsNetwork || typeof IntersectionObserver === "undefined",
+  );
+
+  useEffect(() => {
+    if (!needsNetwork || inView || !enabled) return;
+    const node = containerRef.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [needsNetwork, inView, enabled]);
+
+  const previewEnabled = enabled && inView;
+
   return (
-    <div className={cn("h-full w-full overflow-hidden", className)}>
+    <div
+      ref={containerRef}
+      className={cn("h-full w-full overflow-hidden", className)}
+    >
       {doc.kind === "quiz" ? (
         <MiniQuizPreview document={doc} />
       ) : doc.kind === "deck" ? (
         <MiniDeckPreview document={doc} />
       ) : doc.kind === "file" ? (
-        <MiniStudyFilePreview document={doc} enabled={enabled} />
+        <MiniStudyFilePreview document={doc} enabled={previewEnabled} />
       ) : (
-        <MiniHtmlPreview document={doc} enabled={enabled} />
+        <MiniHtmlPreview document={doc} enabled={previewEnabled} />
       )}
     </div>
   );
