@@ -1103,16 +1103,28 @@ describe("Stage 3: OAuth 2.1 Security & Remote MCP (/mcp)", () => {
     expect(roCreate.result.isError).toBe(true);
     expect(roCreate.result.content[0].text).toContain("FORBIDDEN");
 
-    // Create quiz via MCP
+    // Create quiz via MCP (returns compact receipt without echoing full quiz body)
     const createdMcp = (await (
       await mcpCall(aliceFull.tokens.access_token, "tools/call", {
         name: "create_quiz",
         arguments: { quiz: buildAllTypesQuiz() },
       })
     ).json()) as {
-      result: { isError: boolean; structuredContent: QuizDocumentResponse };
+      result: {
+        isError: boolean;
+        structuredContent: {
+          document: QuizDocumentResponse["document"];
+          questionCount: number;
+          maxScore: number;
+          defaultMode: string;
+          quiz?: unknown;
+        };
+      };
     };
     expect(createdMcp.result.isError).toBe(false);
+    expect(createdMcp.result.structuredContent.quiz).toBeUndefined();
+    expect(createdMcp.result.structuredContent.questionCount).toBeGreaterThan(0);
+    expect(createdMcp.result.structuredContent.maxScore).toBeGreaterThan(0);
     const quizDocId = createdMcp.result.structuredContent.document.id;
     expect(createdMcp.result.structuredContent.document.appUrl).toBe(
       `${origin}/documents/${quizDocId}`,

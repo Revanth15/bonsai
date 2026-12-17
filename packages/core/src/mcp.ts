@@ -1,6 +1,11 @@
 import { ApiError } from "../../contracts/src/index";
 import { DECK_V1_SCHEMA_DOC } from "../../contracts/src/deck";
-import { QUIZ_V1_SCHEMA_DOC } from "../../contracts/src/quiz";
+import {
+  QUIZ_V1_SCHEMA_DOC,
+  type QuizDocumentV1,
+  computeQuizMaxScore,
+  countQuizQuestions,
+} from "../../contracts/src/quiz";
 import type { CoreContext } from "./context";
 import * as analytics from "./analytics";
 import * as annotations from "./annotations";
@@ -2082,8 +2087,8 @@ async function dispatchMcpTool(
       };
     }
 
-    case "create_quiz":
-      return quizzes.createQuiz(ctx, {
+    case "create_quiz": {
+      const created = await quizzes.createQuiz(ctx, {
         quiz: args.quiz,
         title: args.title,
         filename: args.filename,
@@ -2093,6 +2098,14 @@ async function dispatchMcpTool(
         visibility: args.visibility,
         changeSummary: args.changeSummary,
       });
+      const fullQuiz = created.quiz as QuizDocumentV1;
+      return {
+        document: created.document,
+        questionCount: countQuizQuestions(fullQuiz),
+        maxScore: computeQuizMaxScore(fullQuiz),
+        defaultMode: fullQuiz.settings?.defaultMode ?? "practice",
+      };
+    }
 
     case "create_deck":
       return decks.createDeck(ctx, {
