@@ -90,8 +90,8 @@ export function OAuthConsentScreen({ session }: { session: SessionResponse }) {
         className="library-scroll m-auto max-h-full w-full max-w-[460px] overflow-y-auto overscroll-y-contain rounded-2xl border border-border-strong bg-surface-elevated p-5 shadow-2xl sm:p-6"
       >
         <div className="mb-4 flex items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
-            <BonsaiMark className="h-4 w-4" />
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/95 p-1 ring-1 ring-black/10">
+            <BonsaiMark className="h-6 w-6" />
           </span>
           <div>
             <h1 className="m-0 text-[16px] font-semibold text-foreground">

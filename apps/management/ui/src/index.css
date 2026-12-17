@@ -1359,7 +1359,26 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   stroke: rgba(255, 255, 255, 0.72);
 }
 
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("/fonts/bricolage-grotesque-latin.woff2") format("woff2");
+}
+
 /* Dia-inspired editorial auth + onboarding split-screen craft */
+.font-wordmark {
+  font-family:
+    "Bricolage Grotesque",
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
 .font-editorial {
   font-family:
     ui-serif,

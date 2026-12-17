@@ -145,7 +145,7 @@ export function HomeFoldersShowcase({
       >
         <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-8">
           <header className="flex flex-wrap items-center justify-between gap-4">
-            <h1 className="m-0 text-[26px] leading-[1.18] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px]">
+            <h1 className="font-wordmark m-0 text-[26px] leading-[1.18] text-foreground sm:text-[30px]">
               {greeting}
             </h1>
           </header>
@@ -213,7 +213,7 @@ export function HomeFoldersShowcase({
     >
       <div className="bonsai-text-scale @container mx-auto flex w-full max-w-[1160px] flex-col gap-9">
         <header className="flex flex-col gap-4 @2xl:flex-row @2xl:items-center @2xl:justify-between">
-          <h1 className="m-0 min-w-0 text-[26px] leading-[1.18] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px] @2xl:truncate">
+          <h1 className="font-wordmark m-0 min-w-0 text-[26px] leading-[1.18] text-foreground sm:text-[30px] @2xl:truncate">
             {greeting}
           </h1>
 

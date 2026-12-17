@@ -258,8 +258,8 @@ export function PreviewStage({
           aria-hidden="true"
         >
           <div className="mb-2.5 inline-flex max-w-full items-center gap-2 self-start rounded-full border border-border bg-surface py-[5px] pr-2.5 pl-[7px]">
-            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-primary-border bg-primary-soft text-primary-text">
-              <BonsaiMark className="h-3 w-3" />
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/95 p-0.5 ring-1 ring-black/10">
+              <BonsaiMark className="h-4 w-4" />
             </span>
             <span
               id="preview-loader-title"

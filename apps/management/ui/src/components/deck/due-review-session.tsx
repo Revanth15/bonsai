@@ -403,7 +403,7 @@ export function DueReviewSession({
                 )}
                 {cramMode ? "CRAM MODE" : "DAILY REVIEW"}
               </span>
-              <h1 className="m-0 text-[14.5px] font-semibold text-foreground">
+              <h1 className="font-wordmark m-0 text-[15px] text-foreground">
                 {cramMode ? "Exam-Week Cram Session" : "Due Across All Decks"}
               </h1>
             </div>

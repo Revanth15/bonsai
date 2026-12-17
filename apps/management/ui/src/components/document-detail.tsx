@@ -473,8 +473,8 @@ export function DocumentDetail({
                 }}
                 className="hidden shrink-0 items-center rounded-md p-0.5 no-underline transition-colors hover:bg-surface-hover sm:flex"
               >
-                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-primary text-white">
-                  <BonsaiMark className="h-3.5 w-3.5" />
+                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-white/95 p-0.5 ring-1 ring-black/10">
+                  <BonsaiMark className="h-5 w-5" />
                 </span>
               </a>
               <span

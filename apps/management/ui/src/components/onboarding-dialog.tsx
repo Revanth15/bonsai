@@ -738,10 +738,10 @@ function LiveWorkspacePreview({
             <div className="space-y-2 border-b border-border/80 p-2.5">
               <div className="flex items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="flex h-4.5 w-4.5 items-center justify-center rounded-[5px] bg-primary text-white">
-                    <BonsaiMark className="h-2.5 w-2.5" />
+                  <span className="flex h-4.5 w-4.5 items-center justify-center rounded-[5px] bg-white/95 p-0.5 ring-1 ring-black/10">
+                    <BonsaiMark className="h-3.5 w-3.5" />
                   </span>
-                  <span className="text-[11.5px] font-semibold tracking-[-0.02em] text-foreground">
+                  <span className="font-wordmark text-[11.5px] text-foreground">
                     Bonsai
                   </span>
                 </div>

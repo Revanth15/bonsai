@@ -609,7 +609,7 @@ export function SettingsPage({
             )}
           >
             <div className="border-b border-border pb-4">
-              <h1 className="m-0 text-[20px] leading-tight font-semibold tracking-tight text-foreground">
+              <h1 className="font-wordmark m-0 text-[20px] leading-tight text-foreground">
                 {activeNav.title}
               </h1>
               <p className="mt-1 mb-0 text-[13px] text-muted-foreground">

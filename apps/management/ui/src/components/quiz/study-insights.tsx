@@ -543,7 +543,7 @@ export function StudyInsights({
             <SparklesLine className="h-3 w-3" aria-hidden="true" />
             Bloom
           </span>
-          <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-foreground">
+          <h1 className="font-wordmark m-0 text-[22px] text-foreground">
             Unlock Greenhouse
           </h1>
           <p className="mt-2 mb-5 text-[13.5px] leading-[1.6] text-secondary">
@@ -575,7 +575,7 @@ export function StudyInsights({
       <div className="bonsai-text-scale mx-auto flex w-full max-w-[960px] flex-col gap-7 px-4 py-6 sm:px-8 sm:py-10">
         {/* Hero Header */}
         <header className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="m-0 text-[26px] leading-[1.18] font-semibold tracking-[-0.03em] text-foreground sm:text-[30px]">
+          <h1 className="font-wordmark m-0 text-[26px] leading-[1.18] text-foreground sm:text-[30px]">
             Greenhouse
           </h1>
 

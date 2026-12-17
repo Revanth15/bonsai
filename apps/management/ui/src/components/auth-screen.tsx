@@ -341,10 +341,10 @@ function AuthWorkspaceShowcase({
             <div className="space-y-2 border-b border-border/80 p-2.5">
               <div className="flex items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="flex h-4.5 w-4.5 items-center justify-center rounded-[5px] bg-primary text-white">
-                    <BonsaiMark className="h-2.5 w-2.5" />
+                  <span className="flex h-4.5 w-4.5 items-center justify-center rounded-[5px] bg-white/95 p-0.5 ring-1 ring-black/10">
+                    <BonsaiMark className="h-3.5 w-3.5" />
                   </span>
-                  <span className="text-[11.5px] font-semibold tracking-[-0.02em] text-foreground">
+                  <span className="font-wordmark text-[11.5px] text-foreground">
                     Bonsai
                   </span>
                 </div>
@@ -1482,10 +1482,10 @@ export function AuthScreen({
                       </div>
                     ) : (
                       <div className="flex items-center gap-2">
-                        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
-                          <BonsaiMark className="h-3.5 w-3.5" />
+                        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/95 p-0.5 shadow-xs ring-1 ring-black/10">
+                          <BonsaiMark className="h-5 w-5" />
                         </span>
-                        <span className="text-[15px] font-semibold tracking-[-0.02em]">
+                        <span className="font-wordmark text-[15.5px]">
                           Bonsai
                         </span>
                       </div>
@@ -1627,10 +1627,10 @@ export function AuthScreen({
 
                   <div className="mb-7 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
-                        <BonsaiMark className="h-3.5 w-3.5" />
+                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/95 p-0.5 shadow-xs ring-1 ring-black/10">
+                        <BonsaiMark className="h-5 w-5" />
                       </span>
-                      <span className="text-[15px] font-semibold tracking-[-0.02em]">
+                      <span className="font-wordmark text-[15.5px]">
                         Bonsai
                       </span>
                     </div>
@@ -1792,10 +1792,10 @@ export function AuthScreen({
                 >
                   <div className="mb-7 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
-                        <BonsaiMark className="h-3.5 w-3.5" />
+                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/95 p-0.5 shadow-xs ring-1 ring-black/10">
+                        <BonsaiMark className="h-5 w-5" />
                       </span>
-                      <span className="text-[15px] font-semibold tracking-[-0.02em]">
+                      <span className="font-wordmark text-[15.5px]">
                         Bonsai
                       </span>
                     </div>
@@ -1870,10 +1870,10 @@ export function AuthScreen({
                 >
                   <div className="mb-7 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
-                        <BonsaiMark className="h-4 w-4" />
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/95 p-0.5 shadow-xs ring-1 ring-black/10">
+                        <BonsaiMark className="h-5.5 w-5.5" />
                       </span>
-                      <span className="text-[16px] font-semibold tracking-[-0.02em]">
+                      <span className="font-wordmark text-[16.5px]">
                         Bonsai
                       </span>
                     </div>
@@ -2086,10 +2086,10 @@ export function AuthScreen({
                 >
                   <div className="mb-7 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
-                        <BonsaiMark className="h-3.5 w-3.5" />
+                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/95 p-0.5 shadow-xs ring-1 ring-black/10">
+                        <BonsaiMark className="h-5 w-5" />
                       </span>
-                      <span className="text-[15px] font-semibold tracking-[-0.02em]">
+                      <span className="font-wordmark text-[15.5px]">
                         Bonsai
                       </span>
                     </div>
@@ -2209,10 +2209,10 @@ export function AuthScreen({
 
                   <div className="mb-6 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-white shadow-xs">
-                        <BonsaiMark className="h-3.5 w-3.5" />
+                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/95 p-0.5 shadow-xs ring-1 ring-black/10">
+                        <BonsaiMark className="h-5 w-5" />
                       </span>
-                      <span className="text-[15px] font-semibold tracking-[-0.02em]">
+                      <span className="font-wordmark text-[15.5px]">
                         Bonsai
                       </span>
                     </div>

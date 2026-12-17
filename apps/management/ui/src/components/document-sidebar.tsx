@@ -1826,10 +1826,10 @@ function SidebarContent({
           }}
           className="flex min-w-0 items-center gap-2 rounded-md py-1 pr-2 pl-1 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline transition-colors hover:bg-surface-hover"
         >
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary text-white">
-            <BonsaiMark className="h-3.5 w-3.5" />
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white/95 p-0.5 ring-1 ring-black/10">
+            <BonsaiMark className="h-5 w-5" />
           </span>
-          <span className="truncate">Bonsai</span>
+          <span className="font-wordmark truncate text-[15.5px]">Bonsai</span>
         </a>
 
         <NewActionMenu
