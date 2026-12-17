@@ -867,7 +867,7 @@ export function BillingTabPanel({
 
       {/* See all plans & features Accordion */}
       <div className="flex flex-col gap-3">
-        <div className="px-1">
+        <div className="flex justify-end px-1">
           <button
             type="button"
             aria-expanded={showComparison}
