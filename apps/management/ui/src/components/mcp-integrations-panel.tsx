@@ -15,13 +15,18 @@ import {
   Plus,
   Terminal,
   Trash,
-  X,
 } from "kubai-icons-react/line";
+import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import type { CreatedApiKey } from "../../../../../packages/contracts/src/index";
 import { SettingsCardSection } from "@/components/settings-card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Dialog } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import {
   AI_PROVIDERS,
   usePreferredAiProvider,
@@ -65,79 +70,54 @@ interface McpIntegrationsPanelProps {
   activeWorkspaceName: string;
 }
 
-const REVEALED_KEY_TTL_MS = 60_000;
+const tokenDateFormatter = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
 
-function RevealedApiKeyBanner({
-  revealedKey,
-  copied,
-  onCopy,
-  onDismiss,
-}: {
-  revealedKey: CreatedApiKey;
-  copied: boolean;
-  onCopy: () => void;
-  onDismiss: () => void;
-}) {
-  const onDismissRef = useRef(onDismiss);
-  onDismissRef.current = onDismiss;
+function formatTokenDate(value: string): string {
+  return tokenDateFormatter
+    .format(new Date(value))
+    .replace(/,/g, "")
+    .toUpperCase();
+}
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      onDismissRef.current();
-    }, REVEALED_KEY_TTL_MS);
-    return () => window.clearTimeout(timer);
-  }, [revealedKey.id]);
+function formatMaskedKeyPrefix(prefix: string): string {
+  if (prefix.startsWith("hd_live_") && prefix.length > 12) {
+    return `hd_live_...${prefix.slice(-4)}`;
+  }
+  return `${prefix}...`;
+}
 
+function TokenStatusDots({ active }: { active: boolean }) {
+  const litCells = active ? new Set(["0-2", "1-3"]) : new Set<string>();
   return (
-    <div
-      id="revealed-api-key"
-      className="mb-3 overflow-hidden rounded-lg border border-primary-border bg-primary-soft"
+    <svg
+      width="8"
+      height="20"
+      viewBox="0 0 8 20"
+      fill="currentColor"
+      className="shrink-0"
+      aria-hidden="true"
     >
-      <div aria-hidden="true" className="h-[3px] w-full bg-primary-border/35">
-        <div
-          className="h-full w-full origin-left bg-primary"
-          style={{
-            animation: `revealed-key-countdown ${REVEALED_KEY_TTL_MS}ms linear forwards`,
-          }}
-        />
-      </div>
-      <div className="p-3.5">
-        <div className="mb-2 flex min-h-6 items-center justify-between gap-2">
-          <div className="text-[12px] font-semibold text-primary-text">
-            Copy your new API token now — it won&apos;t be shown again.
-          </div>
-          {copied ? (
-            <button
-              type="button"
-              onClick={onDismiss}
-              aria-label="Close new API token"
-              title="Close"
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-primary-text/80 transition-colors hover:bg-primary-border/30 hover:text-primary-text"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-2">
-          <code className="min-w-0 flex-1 overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-[12px] text-foreground">
-            {revealedKey.key}
-          </code>
-          <Button
-            type="button"
-            variant="default"
-            onClick={onCopy}
-            className="shrink-0"
-          >
-            {copied ? (
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            <span>{copied ? "Copied" : "Copy"}</span>
-          </Button>
-        </div>
-      </div>
-    </div>
+      {[0, 1].map((col) =>
+        [0, 1, 2, 3].map((row) => {
+          const isLit = litCells.has(`${col}-${row}`);
+          return (
+            <circle
+              key={`${col}-${row}`}
+              cx={col * 4 + 2}
+              cy={row * 5 + 2.5}
+              r="1.15"
+              className={
+                isLit ? "text-foreground" : "text-muted-foreground/30"
+              }
+            />
+          );
+        }),
+      )}
+    </svg>
   );
 }
 
@@ -502,9 +482,27 @@ export function McpIntegrationsPanel({
   const [preferredProvider, setPreferredProvider] = usePreferredAiProvider();
   const [selectedTab, setSelectedTab] = useState<AgentTabId>("claude-code");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [showNewTokenForm, setShowNewTokenForm] = useState(false);
+  const [showNewTokenModal, setShowNewTokenModal] = useState(false);
+  const [openTokenMenuId, setOpenTokenMenuId] = useState<string | null>(null);
   const redirectTimersRef = useRef<{ interval?: number; timeout?: number }>({});
   const mcpUrl = "https://app.mybonsai.space/mcp";
+  void activeWorkspaceName;
+
+  const activeApiKeyCount = useMemo(
+    () => apiKeys.filter((k) => !k.revokedAt).length,
+    [apiKeys],
+  );
+
+  const isTokenModalOpen = showNewTokenModal || Boolean(revealedKey);
+
+  const handleCloseTokenModal = () => {
+    setShowNewTokenModal(false);
+    if (revealedKey) {
+      onDismissRevealedKey();
+    } else {
+      onNewKeyNameChange("");
+    }
+  };
 
   const clearRedirectTimers = () => {
     if (redirectTimersRef.current.interval !== undefined) {
@@ -1303,79 +1301,38 @@ export function McpIntegrationsPanel({
       {/* API tokens */}
       <SettingsCardSection
         title="API tokens"
+        noPadding
+        allowOverflow
         action={
-          <button
-            id="open-new-token-btn"
-            type="button"
-            onClick={() => setShowNewTokenForm((prev) => !prev)}
-            className="inline-flex h-7.5 items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-[12px] font-medium text-foreground transition-colors hover:bg-surface-hover"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>New token</span>
-          </button>
+          <div className="flex items-center gap-3">
+            {apiKeys.length > 0 ? (
+              <span className="font-mono text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+                {String(activeApiKeyCount).padStart(2, "0")} active
+              </span>
+            ) : null}
+            <button
+              id="open-new-token-btn"
+              type="button"
+              onClick={() => {
+                if (revealedKey) onDismissRevealedKey();
+                setShowNewTokenModal(true);
+              }}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 text-[12px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>New token</span>
+            </button>
+          </div>
         }
         caption="Tokens are for scripts and agents that run with no one to sign in. A token reaches the whole workspace until you revoke it."
       >
-        {showNewTokenForm ? (
-          <form
-            onSubmit={(e) => {
-              onCreateKey(e);
-            }}
-            className="mb-3 flex flex-col gap-2.5 rounded-lg border border-border bg-background p-3.5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label
-                htmlFor="new-api-key-name"
-                className="text-[12.5px] font-medium text-foreground"
-              >
-                Create token for{" "}
-                <span className="text-secondary">{activeWorkspaceName}</span>
-              </label>
-              <span className="text-[11px] text-muted-foreground">
-                Secret shown once on creation
-              </span>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <Input
-                id="new-api-key-name"
-                type="text"
-                placeholder="Token name (e.g. Laptop CLI)"
-                value={newKeyName}
-                onChange={(e) => onNewKeyNameChange(e.target.value)}
-                disabled={isCreatingApiKey}
-                className="flex-1"
-              />
-              <Button
-                id="create-api-key-submit"
-                type="submit"
-                variant="primary"
-                disabled={isCreatingApiKey || !newKeyName.trim()}
-                className="shrink-0"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Create token</span>
-              </Button>
-            </div>
-          </form>
-        ) : null}
-
-        {revealedKey ? (
-          <RevealedApiKeyBanner
-            key={revealedKey.id}
-            revealedKey={revealedKey}
-            copied={copiedRevealedKey}
-            onCopy={onCopyRevealedKey}
-            onDismiss={onDismissRevealedKey}
-          />
-        ) : null}
-
         {isLoadingApiKeys ? (
-          <div className="flex flex-col gap-2">
-            <div className="skeleton-block h-14 rounded-lg" />
-            <div className="skeleton-block h-14 rounded-lg" />
+          <div className="flex flex-col gap-2 p-4">
+            <div className="skeleton-block h-16 rounded-lg" />
+            <div className="skeleton-block h-16 rounded-lg" />
           </div>
         ) : apiKeys.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-7 text-center">
+          <div className="flex flex-col items-center justify-center gap-2 px-4 py-7 text-center">
             <DottedMatrixIcon />
             <div className="mt-1 font-mono text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
               No tokens
@@ -1385,59 +1342,279 @@ export function McpIntegrationsPanel({
             </p>
           </div>
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="divide-y divide-border">
             {apiKeys.map((key) => {
               const isRevoked = Boolean(key.revokedAt);
+              const isMenuOpen = openTokenMenuId === key.id;
               return (
                 <div
                   key={key.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3.5 py-3"
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5"
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-medium text-foreground">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <TokenStatusDots active={!isRevoked} />
+                    <div className="min-w-0">
+                      <div
+                        className={cn(
+                          "truncate text-[13.5px] font-medium",
+                          isRevoked ? "text-muted-foreground" : "text-foreground",
+                        )}
+                      >
                         {key.name}
-                      </span>
-                      <code className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                        {key.keyPrefix}…
-                      </code>
-                      {isRevoked ? (
-                        <span className="rounded-full border border-destructive-border bg-destructive-bg px-2 py-0.5 text-[10px] font-medium text-destructive">
-                          Revoked
+                      </div>
+                      <div className="mt-0.5 font-mono text-[10.5px] tracking-[0.1em] text-muted-foreground uppercase">
+                        {key.lastUsedAt
+                          ? `Last used ${formatTokenDate(key.lastUsedAt)}`
+                          : `Created ${formatTokenDate(key.createdAt)}`}
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "truncate font-mono text-[12px]",
+                            isRevoked
+                              ? "text-muted-foreground/65"
+                              : "text-secondary",
+                          )}
+                        >
+                          {key.id}
                         </span>
-                      ) : null}
-                    </div>
-                    <div className="mt-0.5 text-[11.5px] text-muted-foreground">
-                      Created {formatDate(key.createdAt)}
-                      {key.lastUsedAt
-                        ? ` · Last used ${formatDate(key.lastUsedAt)}`
-                        : " · Never used"}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyText(
+                              `token-id-${key.id}`,
+                              key.id,
+                              "Token ID copied.",
+                            )
+                          }
+                          aria-label={`Copy token ID for ${key.name}`}
+                          title="Copy token ID"
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                        >
+                          {copiedKey === `token-id-${key.id}` ? (
+                            <Check
+                              className="h-3.5 w-3.5 text-primary-text"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
                     </div>
                   </div>
-                  {!isRevoked ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Revoke ${key.name}`}
-                      title="Revoke API token"
-                      disabled={isRevokingApiKey}
-                      onClick={() => onRevokeKey(key.id)}
-                      className="shrink-0 text-muted-foreground hover:text-destructive"
+
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <code
+                      className={cn(
+                        "rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-[12px]",
+                        isRevoked
+                          ? "text-muted-foreground/55"
+                          : "text-secondary",
+                      )}
                     >
-                      <Trash
-                        className="h-3.5 w-3.5"
-                        trigger="parent"
-                        aria-hidden="true"
-                      />
-                    </Button>
-                  ) : null}
+                      {formatMaskedKeyPrefix(key.keyPrefix)}
+                    </code>
+
+                    {!isRevoked ? (
+                      <>
+                        <DropdownMenu
+                          menuId={`token-actions-${key.id}`}
+                          open={isMenuOpen}
+                          onOpenChange={(open) =>
+                            setOpenTokenMenuId(open ? key.id : null)
+                          }
+                          trigger={
+                            <button
+                              type="button"
+                              aria-label={`More actions for ${key.name}`}
+                              aria-haspopup="menu"
+                              aria-expanded={isMenuOpen}
+                              onClick={() =>
+                                setOpenTokenMenuId(isMenuOpen ? null : key.id)
+                              }
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                            >
+                              <MoreHorizontal
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          }
+                        >
+                          <DropdownMenuItem
+                            onClick={() => {
+                              setOpenTokenMenuId(null);
+                              void copyText(
+                                `token-id-${key.id}`,
+                                key.id,
+                                "Token ID copied.",
+                              );
+                            }}
+                          >
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Copy token ID</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            destructive
+                            disabled={isRevokingApiKey}
+                            onClick={() => {
+                              setOpenTokenMenuId(null);
+                              onRevokeKey(key.id);
+                            }}
+                          >
+                            <Trash className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Revoke token</span>
+                          </DropdownMenuItem>
+                        </DropdownMenu>
+
+                        <button
+                          type="button"
+                          aria-label={`Revoke ${key.name}`}
+                          disabled={isRevokingApiKey}
+                          onClick={() => onRevokeKey(key.id)}
+                          className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-transparent px-3 font-mono text-[11px] font-medium tracking-[0.12em] text-secondary uppercase transition-colors hover:border-destructive-border hover:bg-destructive-bg hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Revoke
+                        </button>
+                      </>
+                    ) : (
+                      <span className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-transparent px-3 font-mono text-[11px] font-medium tracking-[0.12em] text-muted-foreground/60 uppercase select-none">
+                        Revoked
+                      </span>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
         )}
       </SettingsCardSection>
+
+      {/* Two-step API token creation modal */}
+      <Dialog
+        id="api-token-modal"
+        open={isTokenModalOpen}
+        onOpenChange={(open) => {
+          if (!open) handleCloseTokenModal();
+        }}
+        className="max-w-[460px] overflow-hidden rounded-3xl border border-border-strong bg-surface-elevated p-0"
+      >
+        {revealedKey ? (
+          <div id="revealed-api-key">
+            <div className="px-6 pt-6 pb-5">
+              <h3 className="m-0 text-[16px] font-semibold tracking-tight text-foreground">
+                Token created
+              </h3>
+              <p className="mt-1 mb-0 text-[13px] leading-[1.5] text-muted-foreground">
+                Copy your token now. It won&apos;t be shown again.
+              </p>
+
+              <div className="mt-5 rounded-lg border border-border bg-surface-hover/55 px-3.5 py-3">
+                <code className="block overflow-x-auto whitespace-nowrap font-mono text-[13px] text-foreground select-all">
+                  {revealedKey.key}
+                </code>
+              </div>
+
+              <div className="mt-3.5 flex items-center gap-2 text-[12.5px]">
+                <span className="shrink-0 text-muted-foreground">Token ID</span>
+                <span className="min-w-0 truncate font-mono text-secondary">
+                  {revealedKey.id}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyText(
+                      `revealed-token-id-${revealedKey.id}`,
+                      revealedKey.id,
+                      "Token ID copied.",
+                    )
+                  }
+                  aria-label="Copy token ID"
+                  title="Copy token ID"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                >
+                  {copiedKey === `revealed-token-id-${revealedKey.id}` ? (
+                    <Check
+                      className="h-3.5 w-3.5 text-primary-text"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 border-t border-border px-6 py-4">
+              <button
+                type="button"
+                onClick={handleCloseTokenModal}
+                className="inline-flex h-9 items-center justify-center rounded-full border border-border-strong bg-surface px-4 text-[13px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+              >
+                Done
+              </button>
+              <button
+                type="button"
+                onClick={onCopyRevealedKey}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-foreground px-4 font-mono text-[11.5px] font-semibold tracking-[0.12em] text-background uppercase transition-opacity hover:opacity-90"
+              >
+                {copiedRevealedKey ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <span>Copy token</span>
+                )}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={onCreateKey}>
+            <div className="px-6 pt-6 pb-5">
+              <h3 className="m-0 text-[16px] font-semibold tracking-tight text-foreground">
+                Create API token
+              </h3>
+              <p className="mt-1 mb-0 text-[13px] leading-[1.5] text-muted-foreground">
+                Give your token a name to identify it later.
+              </p>
+
+              <input
+                id="new-api-key-name"
+                type="text"
+                data-autofocus
+                autoComplete="off"
+                placeholder="e.g. Production, CI/CD, Local dev"
+                value={newKeyName}
+                onChange={(e) => onNewKeyNameChange(e.target.value)}
+                disabled={isCreatingApiKey}
+                className="mt-5 w-full rounded-lg border border-border bg-surface-hover/55 px-3.5 py-2.5 text-[13.5px] text-foreground placeholder:text-muted-foreground transition-colors focus:border-border-focus focus:outline-none disabled:opacity-50"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 border-t border-border px-6 py-4">
+              <button
+                type="button"
+                onClick={handleCloseTokenModal}
+                disabled={isCreatingApiKey}
+                className="inline-flex h-9 items-center justify-center rounded-full border border-border-strong bg-surface px-4 text-[13px] font-medium text-foreground transition-colors hover:bg-surface-hover disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                id="create-api-key-submit"
+                type="submit"
+                disabled={isCreatingApiKey || !newKeyName.trim()}
+                className="inline-flex h-9 items-center justify-center rounded-full bg-foreground px-4 text-[13px] font-medium text-background transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {isCreatingApiKey ? "Creating…" : "Create token"}
+              </button>
+            </div>
+          </form>
+        )}
+      </Dialog>
 
       {/* Public CLI & Agent Skill */}
       <SettingsCardSection

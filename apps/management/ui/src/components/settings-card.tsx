@@ -11,6 +11,8 @@ interface SettingsCardSectionProps {
   caption?: ReactNode;
   className?: string;
   cardClassName?: string;
+  noPadding?: boolean;
+  allowOverflow?: boolean;
   children: ReactNode;
 }
 
@@ -28,6 +30,8 @@ export function SettingsCardSection({
   caption,
   className,
   cardClassName,
+  noPadding = false,
+  allowOverflow = false,
   children,
 }: SettingsCardSectionProps) {
   const headingClass = cn(
@@ -50,7 +54,9 @@ export function SettingsCardSection({
 
       <div
         className={cn(
-          "overflow-hidden rounded-3xl border border-border bg-surface-sub p-4",
+          "rounded-3xl border border-border bg-surface-sub",
+          !allowOverflow && "overflow-hidden",
+          !noPadding && "p-4",
           cardClassName,
         )}
       >
