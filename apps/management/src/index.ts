@@ -1296,6 +1296,7 @@ async function route(
       const body = await readJson(request);
       checkFields(body, [
         "preferredAiProvider",
+        "preferredStudyMethod",
         "textSize",
         "onboardingCompletedAt",
         "referralSource",
@@ -1306,6 +1307,26 @@ async function route(
       status: 405,
       headers: { Allow: "GET, PATCH" },
     });
+  }
+
+  if (path === "/v1/onboarding/seed-starter") {
+    if (method !== "POST") {
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    }
+    const contentType = request.headers.get("content-type") ?? "";
+    let body: Record<string, unknown> = {};
+    if (contentType.toLowerCase().includes("application/json")) {
+      body = await readJson(request);
+      checkFields(body, ["spaceId", "spaceName", "spaceIcon"]);
+    }
+    return json(
+      await core.seedStarterSpace(coreCtx, {
+        spaceId: body.spaceId,
+        spaceName: body.spaceName,
+        spaceIcon: body.spaceIcon,
+      }),
+      200,
+    );
   }
 
   if (path === "/v1/account/profile") {

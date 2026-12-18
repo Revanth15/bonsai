@@ -7,6 +7,7 @@ import {
   type DragEvent,
   type ReactNode,
 } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BarChart3,
@@ -17,20 +18,25 @@ import {
   CornerDownLeft,
   FileText,
   Folder,
+  HelpCircle,
   Home,
+  Layers,
   LoaderCircle,
-  MessageCircle,
   Plug,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
   Upload,
-  Users,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { AiProviderId } from "../../../../../packages/contracts/src/index";
+import type {
+  AiProviderId,
+  OAuthConnectedTokenSummary,
+  StudyMethodId,
+} from "../../../../../packages/contracts/src/index";
 import {
   SpaceIcon,
   SPACE_BUILTIN_ICONS,
@@ -43,6 +49,9 @@ import { useDismissable } from "@/hooks/use-dismissable";
 import {
   createDocument,
   createFolder,
+  documentKeys,
+  listConnectedOAuthTokens,
+  seedStarterSpace,
   updateAccountSettings,
   uploadFile,
 } from "@/lib/api";
@@ -51,18 +60,6 @@ import { cn, formatBytes } from "@/lib/utils";
 
 type OnboardingStep = 1 | 2 | 3 | 4 | 5;
 const TOTAL_STEPS = 5;
-
-type ReferralSourceId =
-  | "x"
-  | "reddit"
-  | "youtube"
-  | "tiktok"
-  | "instagram"
-  | "google"
-  | "discord"
-  | "ai"
-  | "friend"
-  | "other";
 
 type SpacePresetId = "exam-prep" | "coursework" | "quantitative" | "custom";
 
@@ -101,12 +98,6 @@ interface StagedFile {
   isSample?: boolean;
 }
 
-interface ReferralOption {
-  id: ReferralSourceId;
-  label: string;
-  icon: ReactNode;
-}
-
 interface AgentOption {
   id: AgentId;
   label: string;
@@ -120,6 +111,7 @@ interface AgentOption {
   copyValue: string;
   commandSnippet?: string;
   toastText: string;
+  matchPatterns: string[];
 }
 
 const MCP_URL = "https://app.mybonsai.space/mcp";
@@ -250,6 +242,45 @@ const SAMPLE_FILE_BY_FOLDER: Record<FileCategoryId, Omit<StagedFile, "id">> = {
   },
 };
 
+interface StudyMethodOption {
+  id: StudyMethodId;
+  label: string;
+  description: string;
+  icon: ReactNode;
+  iconBgClass: string;
+}
+
+const STUDY_METHOD_OPTIONS: ReadonlyArray<StudyMethodOption> = [
+  {
+    id: "quizzes",
+    label: "Doing practice quizzes",
+    description: "Test your understanding and spot weak topics",
+    icon: <HelpCircle className="h-4 w-4 text-primary-text" aria-hidden="true" />,
+    iconBgClass: "border-primary-border/60 bg-primary-soft",
+  },
+  {
+    id: "flashcards",
+    label: "Reviewing flashcards",
+    description: "Lock in concepts with spaced repetition",
+    icon: <Layers className="h-4 w-4 text-violet-500" aria-hidden="true" />,
+    iconBgClass: "border-violet-500/25 bg-violet-500/12",
+  },
+  {
+    id: "notes",
+    label: "Reading notes & past papers",
+    description: "Organize PDFs, rubrics, and lecture slides",
+    icon: <FileText className="h-4 w-4 text-sky-500" aria-hidden="true" />,
+    iconBgClass: "border-sky-500/25 bg-sky-500/12",
+  },
+  {
+    id: "all",
+    label: "All of the above",
+    description: "Quizzes, flashcards, and study files together",
+    icon: <Sparkles className="h-4 w-4 text-amber-500" aria-hidden="true" />,
+    iconBgClass: "border-amber-500/25 bg-amber-500/12",
+  },
+];
+
 function getStagedFileExtLabel(filename: string): string {
   const dot = filename.lastIndexOf(".");
   if (dot <= 0 || dot === filename.length - 1) return "FILE";
@@ -262,119 +293,6 @@ function encodeBase64(value: string): string {
   } catch {
     return btoa(value);
   }
-}
-
-/* Crisp platform brand marks for "How did you hear about us?" */
-function XPlatformLogo() {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-    </svg>
-  );
-}
-
-function RedditLogo() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
-      <circle cx="12" cy="12.2" r="9.6" fill="#FFFFFF" />
-      <path
-        fill="#FF4500"
-        d="M12 0C5.373 0 0 5.373 0 12c0 3.314 1.343 6.314 3.515 8.485l-2.286 2.286C.775 23.225 1.097 24 1.738 24H12c6.627 0 12-5.373 12-12S18.627 0 12 0Zm4.388 3.199c1.104 0 1.999.895 1.999 1.999 0 1.105-.895 2-1.999 2-.946 0-1.739-.657-1.947-1.539v.002c-1.147.162-2.032 1.15-2.032 2.341v.007c1.776.067 3.4.567 4.686 1.363.473-.363 1.064-.58 1.707-.58 1.547 0 2.802 1.254 2.802 2.802 0 1.117-.655 2.081-1.601 2.531-.088 3.256-3.637 5.876-7.997 5.876-4.361 0-7.905-2.617-7.998-5.87-.954-.447-1.614-1.415-1.614-2.538 0-1.548 1.255-2.802 2.803-2.802.645 0 1.239.218 1.712.585 1.275-.79 2.881-1.291 4.64-1.365v-.01c0-1.663 1.263-3.034 2.88-3.207.188-.911.993-1.595 1.959-1.595Zm-8.085 8.376c-.784 0-1.459.78-1.506 1.797-.047 1.016.64 1.429 1.426 1.429.786 0 1.371-.369 1.418-1.385.047-1.017-.553-1.841-1.338-1.841Zm7.406 0c-.786 0-1.385.824-1.338 1.841.047 1.017.634 1.385 1.418 1.385.785 0 1.473-.413 1.426-1.429-.046-1.017-.721-1.797-1.506-1.797Zm-3.703 4.013c-.974 0-1.907.048-2.77.135-.147.015-.241.168-.183.305.483 1.154 1.622 1.964 2.953 1.964 1.33 0 2.47-.81 2.953-1.964.057-.137-.037-.29-.184-.305-.863-.087-1.795-.135-2.769-.135Z"
-      />
-    </svg>
-  );
-}
-
-function YouTubeLogo() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
-      <path
-        fill="#FF0000"
-        d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"
-      />
-      <path fill="#FFFFFF" d="M9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-    </svg>
-  );
-}
-
-function TikTokLogo() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-      <path
-        fill="#25F4EE"
-        d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"
-        transform="translate(-0.75 -0.65)"
-      />
-      <path
-        fill="#FE2C55"
-        d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"
-        transform="translate(0.75 0.65)"
-      />
-      <path
-        fill="currentColor"
-        d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"
-      />
-    </svg>
-  );
-}
-
-function InstagramLogo() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-      <defs>
-        <radialGradient
-          id="ig-official-grad"
-          cx="30%"
-          cy="107%"
-          r="150%"
-        >
-          <stop offset="0%" stopColor="#fdf497" />
-          <stop offset="5%" stopColor="#fdf497" />
-          <stop offset="45%" stopColor="#fd5949" />
-          <stop offset="60%" stopColor="#d6249f" />
-          <stop offset="90%" stopColor="#285AEB" />
-        </radialGradient>
-      </defs>
-      <path
-        fill="url(#ig-official-grad)"
-        d="M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077"
-      />
-    </svg>
-  );
-}
-
-function GoogleLogo() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.24 0 5.95-1.07 7.93-2.9l-3.87-3c-1.07.72-2.45 1.14-4.06 1.14-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.29v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.39l4-3.1Z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"
-      />
-    </svg>
-  );
-}
-
-function DiscordLogo() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
-      <path
-        fill="#5865F2"
-        d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"
-      />
-    </svg>
-  );
 }
 
 function ClaudeMascotIcon({ className }: { className?: string }) {
@@ -390,41 +308,10 @@ function ClaudeMascotIcon({ className }: { className?: string }) {
   );
 }
 
-const REFERRAL_OPTIONS: ReadonlyArray<ReferralOption> = [
-  { id: "x", label: "X / Twitter", icon: <XPlatformLogo /> },
-  { id: "reddit", label: "Reddit", icon: <RedditLogo /> },
-  { id: "youtube", label: "YouTube", icon: <YouTubeLogo /> },
-  { id: "tiktok", label: "TikTok", icon: <TikTokLogo /> },
-  { id: "instagram", label: "Instagram", icon: <InstagramLogo /> },
-  { id: "google", label: "Google", icon: <GoogleLogo /> },
-  { id: "discord", label: "Discord", icon: <DiscordLogo /> },
-  {
-    id: "ai",
-    label: "ChatGPT / AI",
-    icon: (
-      <img
-        src="/logos/openai.svg"
-        alt=""
-        aria-hidden="true"
-        className="h-3.5 w-3.5 shrink-0 object-contain dark:invert"
-      />
-    ),
-  },
-  {
-    id: "friend",
-    label: "Friend / Classmate",
-    icon: <Users className="h-3.5 w-3.5 shrink-0 text-secondary" aria-hidden="true" />,
-  },
-  {
-    id: "other",
-    label: "Other",
-    icon: <MessageCircle className="h-3.5 w-3.5 shrink-0 text-secondary" aria-hidden="true" />,
-  },
-];
-
 function StepBadge({ number, done }: { number: number; done?: boolean }) {
   return (
     <span
+      data-step-done={done ? "true" : "false"}
       className={cn(
         "mt-[1px] inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md border text-[11px] font-medium tabular-nums transition-colors",
         done
@@ -432,7 +319,11 @@ function StepBadge({ number, done }: { number: number; done?: boolean }) {
           : "border-border-strong bg-surface-elevated text-secondary",
       )}
     >
-      {done ? <Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" /> : number}
+      {done ? (
+        <Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />
+      ) : (
+        number
+      )}
     </span>
   );
 }
@@ -465,7 +356,9 @@ function CompactIconPopover({
         title="Choose icon"
         className={cn(
           "flex h-[42px] w-[42px] cursor-pointer items-center justify-center rounded-lg border bg-surface-elevated text-foreground transition-colors hover:border-border-focus hover:bg-surface-hover",
-          open ? "border-primary-border ring-2 ring-primary-soft" : "border-border-strong",
+          open
+            ? "border-primary-border ring-2 ring-primary-soft"
+            : "border-border-strong",
         )}
       >
         <SpaceIcon
@@ -480,7 +373,7 @@ function CompactIconPopover({
         <div
           role="dialog"
           aria-label="Pick space icon"
-          className="actions-menu-surface absolute top-[calc(100%+8px)] left-0 z-50 w-[264px] rounded-2xl border border-border-strong bg-surface-elevated p-2.5 shadow-xl"
+          className="actions-menu-surface absolute top-[calc(100%+8px)] left-0 z-50 w-[264px] rounded-2xl border border-border-strong bg-surface-elevated p-2 shadow-xl"
         >
           <div className="mb-2 flex items-center">
             <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
@@ -551,7 +444,11 @@ function CompactIconPopover({
                       : "border-transparent bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground",
                   )}
                 >
-                  <Component className="h-4 w-4" trigger="parent" aria-hidden="true" />
+                  <Component
+                    className="h-4 w-4"
+                    trigger="parent"
+                    aria-hidden="true"
+                  />
                 </button>
               ))}
             </div>
@@ -591,7 +488,7 @@ function AgentDropdown({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="flex h-[44px] w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border-strong bg-surface-elevated px-3.5 text-left text-[14px] font-medium text-foreground transition-colors hover:border-border-hover hover:bg-surface-hover focus:border-border-focus focus:outline-none"
+        className="flex h-[44px] w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border-strong bg-surface-elevated px-3.5 text-left text-[14px] font-medium text-foreground transition-colors hover:border-border-hover hover:bg-surface-hover focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary-soft focus-visible:outline-none"
       >
         <span className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-5 w-5 shrink-0 items-center justify-center">
@@ -667,9 +564,40 @@ function categoryMeta(category: FileCategoryId): {
   }
   return {
     label: "General",
-    pillClass: "bg-[#262629] text-[#a3a3a3] border-[#38383c]",
+    pillClass: "bg-surface-elevated text-secondary border-border-strong",
   };
 }
+
+function matchConnectedTokenForAgent(
+  agent: AgentOption,
+  tokens: ReadonlyArray<OAuthConnectedTokenSummary>,
+): OAuthConnectedTokenSummary | undefined {
+  if (tokens.length === 0) return undefined;
+  if (agent.matchPatterns.length === 0) {
+    return tokens[0];
+  }
+  return tokens.find((tok) => {
+    const normalized = tok.clientName.toLowerCase();
+    return agent.matchPatterns.some((pattern) => normalized.includes(pattern));
+  });
+}
+
+const STARTER_PREVIEW_ITEMS = [
+  {
+    key: "starter-quiz",
+    name: "1-Min Recall Warm-Up",
+    badge: "Quiz",
+    pillClass: "bg-primary-soft text-primary-text border-primary-border",
+    kind: "quiz" as const,
+  },
+  {
+    key: "starter-deck",
+    name: "1-Min Starter Deck",
+    badge: "Deck",
+    pillClass: "bg-violet-500/15 text-violet-500 border-violet-500/25",
+    kind: "deck" as const,
+  },
+] as const;
 
 function LiveWorkspacePreview({
   step,
@@ -677,7 +605,7 @@ function LiveWorkspacePreview({
   spaceIcon,
   selectedFolders,
   files,
-  selectedAgent,
+  studyMethod,
   agentConnected,
 }: {
   step: OnboardingStep;
@@ -685,13 +613,22 @@ function LiveWorkspacePreview({
   spaceIcon: string;
   selectedFolders: Array<Exclude<FileCategoryId, "general">>;
   files: StagedFile[];
-  selectedAgent: AgentOption;
+  studyMethod: StudyMethodId;
   agentConnected: boolean;
 }) {
   const hasNamedSpace = spaceName.trim().length > 0;
-  const displaySpaceName = hasNamedSpace ? spaceName.trim() : "My First Space";
-  const showFiles = files.length > 0;
-  const showFolders = !showFiles && step >= 3;
+  const displaySpaceName = hasNamedSpace ? spaceName.trim() : "Quick Start";
+  const displaySpaceIcon = hasNamedSpace ? spaceIcon : "🌱";
+  const showQuizPreview = step === 4 && studyMethod === "quizzes";
+  const showDeckPreview = step === 4 && studyMethod === "flashcards";
+  const showStarterKit =
+    !showQuizPreview &&
+    !showDeckPreview &&
+    step >= 4 &&
+    studyMethod !== "notes";
+  const showFiles = !showQuizPreview && !showDeckPreview && !showStarterKit && files.length > 0;
+  const showFolders =
+    !showQuizPreview && !showDeckPreview && !showStarterKit && !showFiles && step >= 2;
 
   const folderRows = useMemo(
     () =>
@@ -721,15 +658,17 @@ function LiveWorkspacePreview({
     [files],
   );
 
-  const activeRowCount = showFiles
-    ? fileRows.length
-    : showFolders
-      ? folderRows.length
-      : 0;
+  const activeRowCount = showStarterKit
+    ? STARTER_PREVIEW_ITEMS.length + Math.min(fileRows.length, 3)
+    : showFiles
+      ? fileRows.length
+      : showFolders
+        ? folderRows.length
+        : 0;
   const skeletonCount = Math.max(0, 5 - activeRowCount);
 
   return (
-    <div className="relative flex w-full max-w-[560px] flex-col pl-4 md:pl-6 md:-mr-28">
+    <div className="relative flex w-full max-w-[560px] flex-col pl-4 md:-mr-28 md:pl-6">
       {/* Live miniature of Bonsai's actual 2-pane UI (Sidebar + Space Drive Canvas) */}
       <div className="dia-bleed-window onboarding-preview-window relative overflow-hidden rounded-2xl bg-background text-foreground">
         <div className="grid min-h-[410px] grid-cols-[172px_minmax(0,1fr)]">
@@ -748,11 +687,13 @@ function LiveWorkspacePreview({
                 <span
                   className={cn(
                     "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold text-white transition-colors",
-                    step === 5 && agentConnected ? "bg-primary" : "bg-primary/95",
+                    step === 5 && agentConnected
+                      ? "bg-primary"
+                      : "bg-primary/95",
                   )}
                 >
                   <Plus className="h-2.5 w-2.5" strokeWidth={2.5} />
-                  <span>{step === 4 ? "Upload" : "New"}</span>
+                  <span>{step === 3 ? "Upload" : "New"}</span>
                 </span>
               </div>
 
@@ -774,23 +715,17 @@ function LiveWorkspacePreview({
               </div>
 
               <div className="space-y-1">
-                {step === 1 && !hasNamedSpace ? (
-                  <div className="px-2 py-1">
-                    <div className="h-2 w-24 rounded-full bg-foreground/10" />
-                  </div>
-                ) : (
-                  <div className="mcp-row-enter flex items-center gap-1.5 px-2 text-[9px] font-semibold tracking-[0.05em] text-muted-foreground uppercase">
-                    <SpaceIcon
-                      icon={spaceIcon}
-                      className="h-3 w-3 shrink-0"
-                      emojiClassName="text-[11px] leading-none"
-                      showFallbackFolder
-                    />
-                    <span className="truncate">{displaySpaceName}</span>
-                  </div>
-                )}
+                <div className="mcp-row-enter flex items-center gap-1.5 px-2 text-[9px] font-semibold tracking-[0.05em] text-muted-foreground uppercase">
+                  <SpaceIcon
+                    icon={displaySpaceIcon}
+                    className="h-3 w-3 shrink-0"
+                    emojiClassName="text-[11px] leading-none"
+                    showFallbackFolder
+                  />
+                  <span className="truncate">{displaySpaceName}</span>
+                </div>
 
-                {step >= 3
+                {step >= 2
                   ? folderRows.slice(0, 4).map((row, idx) => (
                       <div
                         key={`side-${row.key}`}
@@ -835,7 +770,7 @@ function LiveWorkspacePreview({
               <div className="flex items-center gap-1">
                 <span className="flex h-6 w-6 items-center justify-center rounded-md bg-surface-active text-[10px] ring-1 ring-primary-border">
                   <SpaceIcon
-                    icon={spaceIcon}
+                    icon={displaySpaceIcon}
                     className="h-3 w-3"
                     emojiClassName="text-[11px] leading-none"
                     showFallbackFolder
@@ -856,101 +791,231 @@ function LiveWorkspacePreview({
                 <Home className="h-3 w-3 shrink-0" />
                 <span>Spaces</span>
                 <ChevronRight className="h-2.5 w-2.5 shrink-0 opacity-50" />
-                {step === 1 && !hasNamedSpace ? (
-                  <div
-                    className="h-2 w-24 rounded-full bg-foreground/10"
-                    aria-hidden="true"
+                <span className="mcp-row-enter flex min-w-0 items-center gap-1 font-semibold text-foreground">
+                  <SpaceIcon
+                    icon={displaySpaceIcon}
+                    className="h-3 w-3 shrink-0"
+                    emojiClassName="text-[11px] leading-none"
+                    showFallbackFolder
                   />
-                ) : (
-                  <span className="mcp-row-enter flex min-w-0 items-center gap-1 font-semibold text-foreground">
-                    <SpaceIcon
-                      icon={spaceIcon}
-                      className="h-3 w-3 shrink-0"
-                      emojiClassName="text-[11px] leading-none"
-                      showFallbackFolder
-                    />
-                    <span className="truncate">{displaySpaceName}</span>
-                  </span>
-                )}
+                  <span className="truncate">{displaySpaceName}</span>
+                </span>
               </div>
             </div>
 
-            {/* Section heading */}
-            <div className="mt-3 mb-2 flex items-center justify-between text-[8.5px] font-semibold tracking-[0.07em] text-muted-foreground uppercase">
-              <span>{showFiles ? `Files (${fileRows.length})` : showFolders ? `Folders (${folderRows.length})` : "Workspace"}</span>
-              <span>{showFiles ? "Folder" : "Items"}</span>
-            </div>
-
-            {/* Live rows */}
-            <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface px-3">
-              {showFiles
-                ? fileRows.map((row, idx) => (
-                    <div
-                      key={row.key}
-                      style={{ animationDelay: `${idx * 35}ms` }}
-                      className="mcp-row-enter flex items-center justify-between gap-2.5 py-2.5 text-[11px]"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <FileText
-                          className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                        <span className="truncate font-medium text-foreground">
-                          {row.name}
-                        </span>
-                      </div>
-                      <span
-                        className={cn(
-                          "inline-flex shrink-0 items-center rounded-md border px-1.5 py-[2px] text-[9.5px] font-medium leading-tight",
-                          row.pillClass,
-                        )}
-                      >
-                        {row.folderLabel}
-                      </span>
-                    </div>
-                  ))
-                : null}
-
-              {showFolders
-                ? folderRows.map((row, idx) => (
-                    <div
-                      key={row.key}
-                      style={{ animationDelay: `${idx * 35}ms` }}
-                      className="mcp-row-enter flex items-center justify-between gap-2.5 py-2.5 text-[11px]"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Folder
-                          className={cn(
-                            "h-3.5 w-3.5 shrink-0 opacity-85",
-                            row.iconColorClass,
-                          )}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate font-medium text-foreground">
-                          {row.name}
-                        </span>
-                      </div>
-                      <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
-                        0 files
-                      </span>
-                    </div>
-                  ))
-                : null}
-
-              {Array.from({ length: skeletonCount }).map((_, idx) => (
-                <div
-                  key={`skeleton-${idx}`}
-                  className="flex items-center justify-between gap-3 py-3"
-                  aria-hidden="true"
-                >
-                  <div
-                    className="h-2 rounded-full bg-foreground/[0.08]"
-                    style={{ width: `${56 - idx * 6}%` }}
-                  />
-                  <div className="h-2 w-10 rounded-full bg-foreground/[0.06]" />
+            {showQuizPreview ? (
+              <div
+                key="preview-quiz"
+                className="mcp-row-enter mt-3 flex flex-1 flex-col gap-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-md border border-primary-border bg-primary-soft px-1.5 py-[1px] text-[9px] font-semibold text-primary-text">
+                      Practice
+                    </span>
+                    <span className="rounded-md border border-border bg-surface px-1.5 py-[1px] text-[9px] font-medium text-muted-foreground">
+                      Exam
+                    </span>
+                  </div>
+                  <span className="text-[9px] font-medium text-muted-foreground tabular-nums">
+                    Q1 / 3
+                  </span>
                 </div>
-              ))}
-            </div>
+
+                <div className="rounded-xl border border-border bg-surface p-3">
+                  <div className="text-[10.5px] leading-snug font-semibold text-foreground">
+                    1-Min Recall Warm-Up
+                  </div>
+                  <div className="mt-2.5 space-y-1.5">
+                    <div className="flex items-center gap-2 rounded-lg border border-border/80 bg-background px-2 py-1.5">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-border-strong" />
+                      <span className="h-1.5 w-28 rounded-full bg-foreground/15" />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-primary-border bg-primary-soft px-2 py-1.5">
+                      <span className="flex items-center gap-2">
+                        <span className="flex h-2.5 w-2.5 shrink-0 items-center justify-center rounded-full bg-primary">
+                          <span className="h-1 w-1 rounded-full bg-white" />
+                        </span>
+                        <span className="h-1.5 w-32 rounded-full bg-primary-text/70" />
+                      </span>
+                      <Check
+                        className="h-2.5 w-2.5 shrink-0 text-primary-text"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 rounded-lg border border-border/80 bg-background px-2 py-1.5">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-border-strong" />
+                      <span className="h-1.5 w-24 rounded-full bg-foreground/15" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : showDeckPreview ? (
+              <div
+                key="preview-deck"
+                className="mcp-row-enter mt-3 flex flex-1 flex-col gap-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-md border border-violet-500/25 bg-violet-500/15 px-1.5 py-[1px] text-[9px] font-semibold text-violet-500">
+                    DECK · SM-2
+                  </span>
+                  <span className="text-[9px] font-medium text-muted-foreground tabular-nums">
+                    Card 1 of 4
+                  </span>
+                </div>
+
+                <div className="flex flex-1 flex-col justify-between rounded-xl border border-border bg-surface p-3">
+                  <div className="space-y-2 py-3">
+                    <div className="mx-auto h-2 w-36 rounded-full bg-foreground/20" />
+                    <div className="mx-auto h-2 w-28 rounded-full bg-foreground/12" />
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 pt-2">
+                    <span className="rounded-md border border-rose-500/25 bg-rose-500/10 py-1 text-center text-[8.5px] font-medium text-rose-400">
+                      Again
+                    </span>
+                    <span className="rounded-md border border-amber-500/25 bg-amber-500/10 py-1 text-center text-[8.5px] font-medium text-amber-400">
+                      Hard
+                    </span>
+                    <span className="rounded-md border border-primary-border bg-primary-soft py-1 text-center text-[8.5px] font-semibold text-primary-text">
+                      Good
+                    </span>
+                    <span className="rounded-md border border-sky-500/25 bg-sky-500/10 py-1 text-center text-[8.5px] font-medium text-sky-400">
+                      Easy
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Section heading */}
+                <div className="mt-3 mb-2 flex items-center justify-between text-[8.5px] font-semibold tracking-[0.07em] text-muted-foreground uppercase">
+                  <span>
+                    {showStarterKit
+                      ? `Ready to study (${STARTER_PREVIEW_ITEMS.length + fileRows.length})`
+                      : showFiles
+                        ? `Files (${fileRows.length})`
+                        : showFolders
+                          ? `Folders (${folderRows.length})`
+                          : "Starter Space"}
+                  </span>
+                  <span>
+                    {showStarterKit
+                      ? "Starter"
+                      : showFiles
+                        ? "Folder"
+                        : "Items"}
+                  </span>
+                </div>
+
+                {/* Live rows */}
+                <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface px-3">
+                  {showStarterKit
+                    ? STARTER_PREVIEW_ITEMS.map((item, idx) => (
+                        <div
+                          key={item.key}
+                          style={{ animationDelay: `${idx * 35}ms` }}
+                          className="mcp-row-enter flex items-center justify-between gap-2.5 py-2.5 text-[11px]"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            {item.kind === "quiz" ? (
+                              <HelpCircle
+                                className="h-3.5 w-3.5 shrink-0 text-primary-text"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Layers
+                                className="h-3.5 w-3.5 shrink-0 text-violet-500"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="truncate font-medium text-foreground">
+                              {item.name}
+                            </span>
+                          </div>
+                          <span
+                            className={cn(
+                              "inline-flex shrink-0 items-center rounded-md border px-1.5 py-[2px] text-[9.5px] leading-tight font-medium",
+                              item.pillClass,
+                            )}
+                          >
+                            {item.badge}
+                          </span>
+                        </div>
+                      ))
+                    : null}
+
+                  {showFiles || showStarterKit
+                    ? fileRows
+                        .slice(0, showStarterKit ? 3 : 5)
+                        .map((row, idx) => (
+                          <div
+                            key={row.key}
+                            style={{ animationDelay: `${idx * 35}ms` }}
+                            className="mcp-row-enter flex items-center justify-between gap-2.5 py-2.5 text-[11px]"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <FileText
+                                className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                              <span className="truncate font-medium text-foreground">
+                                {row.name}
+                              </span>
+                            </div>
+                            <span
+                              className={cn(
+                                "inline-flex shrink-0 items-center rounded-md border px-1.5 py-[2px] text-[9.5px] leading-tight font-medium",
+                                row.pillClass,
+                              )}
+                            >
+                              {row.folderLabel}
+                            </span>
+                          </div>
+                        ))
+                    : null}
+
+                  {showFolders
+                    ? folderRows.map((row, idx) => (
+                        <div
+                          key={row.key}
+                          style={{ animationDelay: `${idx * 35}ms` }}
+                          className="mcp-row-enter flex items-center justify-between gap-2.5 py-2.5 text-[11px]"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <Folder
+                              className={cn(
+                                "h-3.5 w-3.5 shrink-0 opacity-85",
+                                row.iconColorClass,
+                              )}
+                              aria-hidden="true"
+                            />
+                            <span className="truncate font-medium text-foreground">
+                              {row.name}
+                            </span>
+                          </div>
+                          <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                            0 files
+                          </span>
+                        </div>
+                      ))
+                    : null}
+
+                  {Array.from({ length: skeletonCount }).map((_, idx) => (
+                    <div
+                      key={`skeleton-${idx}`}
+                      className="flex items-center justify-between gap-3 py-3"
+                      aria-hidden="true"
+                    >
+                      <div
+                        className="h-2 rounded-full bg-foreground/[0.08]"
+                        style={{ width: `${56 - idx * 6}%` }}
+                      />
+                      <div className="h-2 w-10 rounded-full bg-foreground/[0.06]" />
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -967,11 +1032,11 @@ function mapAgentToAiProvider(agentId: AgentId): AiProviderId | undefined {
 
 interface OnboardingDraft {
   step: OnboardingStep;
-  referralSource: ReferralSourceId | null;
   spaceName: string;
   spaceIcon: string;
   preset: SpacePresetId;
   selectedFolders: Array<Exclude<FileCategoryId, "general">>;
+  studyMethod: StudyMethodId;
   selectedAgentId: AgentId;
 }
 
@@ -979,7 +1044,9 @@ function getDraftStorageKey(userId?: string | null): string | null {
   return userId ? `bonsai:onboarding-draft:${userId}` : null;
 }
 
-function readOnboardingDraft(userId?: string | null): Partial<OnboardingDraft> | null {
+function readOnboardingDraft(
+  userId?: string | null,
+): Partial<OnboardingDraft> | null {
   const key = getDraftStorageKey(userId);
   if (!key) return null;
   try {
@@ -1017,6 +1084,7 @@ function clearOnboardingDraft(userId?: string | null): void {
 
 export interface OnboardingCompleteResult {
   createdSpaceId?: string | null;
+  initialDocumentId?: string | null;
   skipped?: boolean;
 }
 
@@ -1050,7 +1118,7 @@ export function OnboardingDialog({
       id="onboarding-dialog"
       open={open}
       onOpenChange={onOpenChange}
-      className="onboarding-dialog-shell dia-split-shell max-w-[1000px] w-[calc(100%-24px)] sm:w-[calc(100%-40px)] overflow-hidden rounded-3xl p-0"
+      className="onboarding-dialog-shell dia-split-shell w-[calc(100%-24px)] max-w-[1000px] overflow-hidden rounded-3xl p-0 sm:w-[calc(100%-40px)]"
     >
       <div aria-hidden="true" className="dia-seam-blur" />
       {open ? (
@@ -1090,10 +1158,9 @@ export function OnboardingFlowContent({
     return saved && saved >= 1 && saved <= TOTAL_STEPS ? saved : 1;
   });
   const [stepDir, setStepDir] = useState<"forward" | "back">("forward");
-  const [referralSource, setReferralSource] = useState<ReferralSourceId | null>(
-    () => initialDraft?.referralSource ?? null,
+  const [spaceName, setSpaceName] = useState(
+    () => initialDraft?.spaceName ?? "",
   );
-  const [spaceName, setSpaceName] = useState(() => initialDraft?.spaceName ?? "");
   const [spaceIcon, setSpaceIcon] = useState(
     () => initialDraft?.spaceIcon ?? "📚",
   );
@@ -1116,10 +1183,16 @@ export function OnboardingFlowContent({
     useState<FileCategoryId | null>(null);
   const activeBrowseFolderRef = useRef<FileCategoryId>("general");
 
+  // Step 4 preferred study method (single-select, tailors post-onboarding landing)
+  const [studyMethod, setStudyMethod] = useState<StudyMethodId>(
+    () => initialDraft?.studyMethod ?? "all",
+  );
+
+  // Step 5 agent + real OAuth verification state
   const [selectedAgentId, setSelectedAgentId] = useState<AgentId>(
     () => initialDraft?.selectedAgentId ?? "chatgpt",
   );
-  const [agentConnected, setAgentConnected] = useState(false);
+  const [awaitingAgentId, setAwaitingAgentId] = useState<AgentId | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -1130,22 +1203,22 @@ export function OnboardingFlowContent({
     if (!isLive) return;
     writeOnboardingDraft(userId, {
       step,
-      referralSource,
       spaceName,
       spaceIcon,
       preset,
       selectedFolders,
+      studyMethod,
       selectedAgentId,
     });
   }, [
     isLive,
     userId,
     step,
-    referralSource,
     spaceName,
     spaceIcon,
     preset,
     selectedFolders,
+    studyMethod,
     selectedAgentId,
   ]);
 
@@ -1172,24 +1245,29 @@ export function OnboardingFlowContent({
           <img
             src="/logos/openai.svg"
             alt=""
+            width={16}
+            height={16}
             aria-hidden="true"
-            className="h-4 w-4 object-contain dark:invert"
+            className="h-4 w-4 object-contain [html:not([data-theme='light'])_&]:invert"
           />
         ),
         previewLogo: (
           <img
             src="/logos/openai.svg"
             alt=""
+            width={24}
+            height={24}
             aria-hidden="true"
             className="h-6 w-6 object-contain [html:not([data-theme='light'])_&]:invert"
           />
         ),
-        stepTwoLabel: "Click continue and follow your agent’s instructions",
+        stepTwoLabel: "Click continue and authorize Bonsai in ChatGPT",
         ctaLabel: "Continue to ChatGPT",
         actionKind: "external",
         href: "https://chatgpt.com/#settings/Connectors",
         copyValue: MCP_URL,
         toastText: "MCP URL copied — paste it in ChatGPT Connectors.",
+        matchPatterns: ["chatgpt", "openai"],
       },
       {
         id: "claude-web",
@@ -1199,6 +1277,8 @@ export function OnboardingFlowContent({
           <img
             src="/logos/claude.svg"
             alt=""
+            width={16}
+            height={16}
             aria-hidden="true"
             className="h-4 w-4 object-contain"
           />
@@ -1207,16 +1287,19 @@ export function OnboardingFlowContent({
           <img
             src="/logos/claude.svg"
             alt=""
+            width={24}
+            height={24}
             aria-hidden="true"
             className="h-6 w-6 object-contain"
           />
         ),
-        stepTwoLabel: "Click continue and follow your agent’s instructions",
+        stepTwoLabel: "Click continue and authorize Bonsai in Claude.ai",
         ctaLabel: "Continue to Claude.ai",
         actionKind: "external",
         href: "https://claude.ai/settings/connectors",
         copyValue: MCP_URL,
         toastText: "MCP URL copied — paste it in Claude Connectors.",
+        matchPatterns: ["claude.ai", "claude"],
       },
       {
         id: "claude-code",
@@ -1230,6 +1313,7 @@ export function OnboardingFlowContent({
         copyValue: claudeCmd,
         commandSnippet: claudeCmd,
         toastText: "Claude Code MCP command copied.",
+        matchPatterns: ["claude code", "claude-code", "claude"],
       },
       {
         id: "cursor",
@@ -1239,24 +1323,29 @@ export function OnboardingFlowContent({
           <img
             src="/logos/cursor.svg"
             alt=""
+            width={16}
+            height={16}
             aria-hidden="true"
-            className="h-4 w-4 object-contain dark:invert"
+            className="h-4 w-4 object-contain [html:not([data-theme='light'])_&]:invert"
           />
         ),
         previewLogo: (
           <img
             src="/logos/cursor.svg"
             alt=""
+            width={24}
+            height={24}
             aria-hidden="true"
             className="h-6 w-6 object-contain [html:not([data-theme='light'])_&]:invert"
           />
         ),
-        stepTwoLabel: "Click continue to install Bonsai MCP in Cursor",
+        stepTwoLabel: "Click continue to install & sign in to Bonsai in Cursor",
         ctaLabel: "Continue to Cursor",
         actionKind: "deeplink",
         href: cursorDeepLink,
         copyValue: MCP_URL,
         toastText: "Opening Cursor to add Bonsai MCP…",
+        matchPatterns: ["cursor"],
       },
       {
         id: "codex",
@@ -1266,6 +1355,8 @@ export function OnboardingFlowContent({
           <img
             src="/logos/codex.svg"
             alt=""
+            width={16}
+            height={16}
             aria-hidden="true"
             className="h-4 w-4 rounded-[3px] object-cover"
           />
@@ -1274,6 +1365,8 @@ export function OnboardingFlowContent({
           <img
             src="/logos/codex.svg"
             alt=""
+            width={24}
+            height={24}
             aria-hidden="true"
             className="h-6 w-6 rounded-[4px] object-cover"
           />
@@ -1284,6 +1377,7 @@ export function OnboardingFlowContent({
         copyValue: codexCmd,
         commandSnippet: codexCmd,
         toastText: "Codex MCP command copied.",
+        matchPatterns: ["codex", "openai"],
       },
       {
         id: "gemini",
@@ -1293,6 +1387,8 @@ export function OnboardingFlowContent({
           <img
             src="/logos/gemini.svg"
             alt=""
+            width={16}
+            height={16}
             aria-hidden="true"
             className="h-4 w-4 object-contain"
           />
@@ -1301,35 +1397,91 @@ export function OnboardingFlowContent({
           <img
             src="/logos/gemini.svg"
             alt=""
+            width={24}
+            height={24}
             aria-hidden="true"
             className="h-6 w-6 object-contain"
           />
         ),
-        stepTwoLabel: "Click continue and follow your agent’s instructions",
+        stepTwoLabel: "Click continue and authorize Bonsai in Gemini",
         ctaLabel: "Continue to Gemini",
         actionKind: "external",
         href: "https://gemini.google.com/apps",
         copyValue: MCP_URL,
         toastText: "MCP URL copied — paste it in Gemini Connectors.",
+        matchPatterns: ["gemini", "google"],
       },
       {
         id: "other",
         label: "Other MCP client",
         badgeText: "HTTP",
         icon: <Plug className="h-4 w-4 text-secondary" aria-hidden="true" />,
-        previewLogo: <Plug className="h-5 w-5 text-foreground" aria-hidden="true" />,
+        previewLogo: (
+          <Plug className="h-5 w-5 text-foreground" aria-hidden="true" />
+        ),
         stepTwoLabel: "Copy the Streamable HTTP URL into your MCP client",
         ctaLabel: "Copy MCP URL",
         actionKind: "copy",
         copyValue: MCP_URL,
         commandSnippet: MCP_URL,
         toastText: "Bonsai MCP server URL copied.",
+        matchPatterns: [],
       },
     ];
   }, []);
 
   const selectedAgent =
     agentOptions.find((item) => item.id === selectedAgentId) ?? agentOptions[0];
+
+  // Live MCP OAuth verification in Step 5 (never flips optimistically on click!)
+  const oauthTokensQuery = useQuery({
+    queryKey: documentKeys.oauthTokens(),
+    queryFn: ({ signal }) => listConnectedOAuthTokens(signal),
+    enabled: isLive && step === 5,
+    staleTime: 0,
+    refetchInterval: (query) => {
+      if (!isLive || step !== 5) return false;
+      const tokens = query.state.data?.tokens ?? [];
+      if (matchConnectedTokenForAgent(selectedAgent, tokens)) {
+        return false;
+      }
+      return awaitingAgentId === selectedAgent.id ? 3000 : 5000;
+    },
+  });
+
+  const connectedTokens = oauthTokensQuery.data?.tokens ?? [];
+  const matchedAgentToken = useMemo(
+    () =>
+      isLive
+        ? matchConnectedTokenForAgent(selectedAgent, connectedTokens)
+        : undefined,
+    [isLive, selectedAgent, connectedTokens],
+  );
+  const otherConnectedToken = useMemo(
+    () =>
+      isLive && !matchedAgentToken && connectedTokens.length > 0
+        ? connectedTokens[0]
+        : undefined,
+    [isLive, matchedAgentToken, connectedTokens],
+  );
+  const agentConnected = Boolean(matchedAgentToken);
+  const isWaitingForOAuth =
+    isLive && !agentConnected && awaitingAgentId === selectedAgent.id;
+
+  // Immediately re-verify OAuth tokens when user returns to this tab after consenting
+  useEffect(() => {
+    if (!isLive || step !== 5 || agentConnected) return;
+    const recheck = () => {
+      if (document.visibilityState === "hidden") return;
+      void oauthTokensQuery.refetch();
+    };
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, [isLive, step, agentConnected, oauthTokensQuery.refetch]);
 
   const presetOptions = useMemo<ReadonlyArray<SelectOption<SpacePresetId>>>(
     () =>
@@ -1369,15 +1521,19 @@ export function OnboardingFlowContent({
 
   const handleReset = useCallback(() => {
     setStep(1);
-    setReferralSource(null);
     setSpaceName("");
     setSpaceIcon("📚");
     setPreset("exam-prep");
-    setSelectedFolders(["past-year-papers", "grading-rubrics", "lecture-notes"]);
+    setSelectedFolders([
+      "past-year-papers",
+      "grading-rubrics",
+      "lecture-notes",
+    ]);
     setFiles([]);
     setDraggingFolderId(null);
+    setStudyMethod("all");
     setSelectedAgentId("chatgpt");
-    setAgentConnected(false);
+    setAwaitingAgentId(null);
     setCopiedKey(null);
   }, []);
 
@@ -1467,29 +1623,28 @@ export function OnboardingFlowContent({
   };
 
   const handleAgentPrimaryAction = async () => {
-    setAgentConnected(true);
+    setAwaitingAgentId(selectedAgent.id);
+
     if (selectedAgent.actionKind === "copy") {
       await copyValue(
         selectedAgent.id,
         selectedAgent.copyValue,
         selectedAgent.toastText,
       );
-      return;
-    }
-
-    if (selectedAgent.actionKind === "deeplink" && selectedAgent.href) {
+    } else if (selectedAgent.actionKind === "deeplink" && selectedAgent.href) {
       toast.success(selectedAgent.toastText);
       window.location.href = selectedAgent.href;
-      return;
-    }
-
-    if (selectedAgent.actionKind === "external" && selectedAgent.href) {
+    } else if (selectedAgent.actionKind === "external" && selectedAgent.href) {
       await copyValue(
         selectedAgent.id,
         selectedAgent.copyValue,
         selectedAgent.toastText,
       );
       window.open(selectedAgent.href, "_blank", "noopener,noreferrer");
+    }
+
+    if (isLive) {
+      void oauthTokensQuery.refetch();
     }
   };
 
@@ -1501,13 +1656,19 @@ export function OnboardingFlowContent({
     }
     setSaving(true);
     try {
-      await updateAccountSettings({
-        onboardingCompletedAt: new Date().toISOString(),
-        ...(referralSource ? { referralSource } : {}),
-      });
+      // Seed the starter Space in parallel with marking onboarding complete.
+      const [seededResult] = await Promise.all([
+        seedStarterSpace().catch(() => null),
+        updateAccountSettings({
+          onboardingCompletedAt: new Date().toISOString(),
+        }),
+      ]);
       clearOnboardingDraft(userId);
       if (onComplete) {
-        await onComplete({ skipped: true });
+        await onComplete({
+          createdSpaceId: seededResult?.spaceId ?? null,
+          skipped: true,
+        });
       } else {
         onClose();
       }
@@ -1517,7 +1678,7 @@ export function OnboardingFlowContent({
       );
       setSaving(false);
     }
-  }, [saving, isLive, onClose, referralSource, userId, onComplete]);
+  }, [saving, isLive, onClose, userId, onComplete]);
 
   const handleFinish = useCallback(async () => {
     if (saving) return;
@@ -1537,15 +1698,17 @@ export function OnboardingFlowContent({
 
     setSaving(true);
     let createdSpaceId: string | null = null;
+    let initialDocumentId: string | null = null;
     try {
       const trimmedSpaceName = spaceName.trim();
       const realFiles = files.filter(
         (item): item is StagedFile & { file: File } =>
           !item.isSample && item.file instanceof File,
       );
-      const shouldCreateSpace = trimmedSpaceName.length > 0 || realFiles.length > 0;
+      const shouldCreateCustomSpace =
+        trimmedSpaceName.length > 0 || realFiles.length > 0;
 
-      if (shouldCreateSpace) {
+      if (shouldCreateCustomSpace) {
         const createdSpace = await createFolder({
           name: trimmedSpaceName || "My First Space",
           icon: spaceIcon || null,
@@ -1553,45 +1716,68 @@ export function OnboardingFlowContent({
         createdSpaceId = createdSpace.id;
 
         const folderIdByCategory = new Map<FileCategoryId, string>();
-        for (const folderId of selectedFolders) {
-          const def = STARTER_FOLDER_MAP.get(folderId);
-          if (!def) continue;
-          try {
-            const sub = await createFolder({
-              name: def.name,
-              parentId: createdSpace.id,
-              icon: null,
-            });
-            folderIdByCategory.set(folderId, sub.id);
-          } catch {
-            // Continue creating remaining folders even if one fails.
-          }
-        }
-
-        let uploadedCount = 0;
-        for (const item of realFiles) {
-          const targetFolderId =
-            folderIdByCategory.get(item.category) ?? createdSpace.id;
-          try {
-            const lowerName = item.file.name.toLowerCase();
-            if (lowerName.endsWith(".html") || lowerName.endsWith(".htm")) {
-              const html = await item.file.text();
-              await createDocument({
-                title: item.file.name.replace(/\.(html?|HTML?)$/, ""),
-                filename: item.file.name,
-                html,
-                folderId: targetFolderId,
+        await Promise.all(
+          selectedFolders.map(async (folderId) => {
+            const def = STARTER_FOLDER_MAP.get(folderId);
+            if (!def) return;
+            try {
+              const sub = await createFolder({
+                name: def.name,
+                parentId: createdSpace.id,
+                icon: null,
               });
-            } else {
-              await uploadFile({
-                file: item.file,
-                folderId: targetFolderId,
-              });
+              folderIdByCategory.set(folderId, sub.id);
+            } catch {
+              // Continue creating remaining folders even if one fails.
             }
-            uploadedCount += 1;
-          } catch {
-            // Don't block onboarding completion if an individual upload fails.
-          }
+          }),
+        );
+
+        const uploadResults = await Promise.all(
+          realFiles.map(async (item) => {
+            const targetFolderId =
+              folderIdByCategory.get(item.category) ?? createdSpace.id;
+            try {
+              const lowerName = item.file.name.toLowerCase();
+              if (lowerName.endsWith(".html") || lowerName.endsWith(".htm")) {
+                const html = await item.file.text();
+                await createDocument({
+                  title: item.file.name.replace(/\.(html?|HTML?)$/, ""),
+                  filename: item.file.name,
+                  html,
+                  folderId: targetFolderId,
+                });
+              } else {
+                await uploadFile({
+                  file: item.file,
+                  folderId: targetFolderId,
+                });
+              }
+              return true;
+            } catch {
+              // Don't block onboarding completion if an individual upload fails.
+              return false;
+            }
+          }),
+        );
+        const uploadedCount = uploadResults.filter(Boolean).length;
+
+        const preferredProvider = mapAgentToAiProvider(selectedAgentId);
+        // Seed starter quiz & deck in parallel with saving account settings.
+        const [seeded] = await Promise.all([
+          seedStarterSpace({ spaceId: createdSpace.id }).catch(() => null),
+          updateAccountSettings({
+            onboardingCompletedAt: new Date().toISOString(),
+            preferredStudyMethod: studyMethod,
+            ...(preferredProvider
+              ? { preferredAiProvider: preferredProvider }
+              : {}),
+          }),
+        ]);
+        if (seeded) {
+          if (studyMethod === "quizzes") initialDocumentId = seeded.quizId;
+          else if (studyMethod === "flashcards")
+            initialDocumentId = seeded.deckId;
         }
 
         if (uploadedCount > 0) {
@@ -1601,18 +1787,30 @@ export function OnboardingFlowContent({
         } else {
           toast.success(`Created your ${createdSpace.name} Space.`);
         }
+      } else {
+        const preferredProvider = mapAgentToAiProvider(selectedAgentId);
+        // User left Space blank — seed Quick Start in parallel with saving account settings.
+        const [seeded] = await Promise.all([
+          seedStarterSpace(),
+          updateAccountSettings({
+            onboardingCompletedAt: new Date().toISOString(),
+            preferredStudyMethod: studyMethod,
+            ...(preferredProvider
+              ? { preferredAiProvider: preferredProvider }
+              : {}),
+          }),
+        ]);
+        createdSpaceId = seeded.spaceId;
+        if (studyMethod === "quizzes") initialDocumentId = seeded.quizId;
+        else if (studyMethod === "flashcards")
+          initialDocumentId = seeded.deckId;
+        toast.success(`Your ${seeded.spaceName} Space is ready.`);
       }
 
-      const preferredProvider = mapAgentToAiProvider(selectedAgentId);
-      await updateAccountSettings({
-        onboardingCompletedAt: new Date().toISOString(),
-        ...(referralSource ? { referralSource } : {}),
-        ...(preferredProvider ? { preferredAiProvider: preferredProvider } : {}),
-      });
       clearOnboardingDraft(userId);
 
       if (onComplete) {
-        await onComplete({ createdSpaceId });
+        await onComplete({ createdSpaceId, initialDocumentId });
       } else {
         onClose();
       }
@@ -1631,8 +1829,8 @@ export function OnboardingFlowContent({
     spaceIcon,
     files,
     selectedFolders,
+    studyMethod,
     selectedAgentId,
-    referralSource,
     userId,
     onComplete,
   ]);
@@ -1693,10 +1891,10 @@ export function OnboardingFlowContent({
   const progressPercent = (currentProgressStep / effectiveTotalSteps) * 100;
   const hasEdits =
     step > 1 ||
-    referralSource !== null ||
     spaceName.trim().length > 0 ||
     files.length > 0 ||
-    agentConnected;
+    studyMethod !== "all" ||
+    awaitingAgentId !== null;
 
   return (
     <div
@@ -1758,19 +1956,19 @@ export function OnboardingFlowContent({
               ) : null}
             </div>
 
-            {step > 1 ? (
-              <div className="flex shrink-0 items-center gap-2.5">
-                {step === 2 || step === 3 ? (
-                  <button
-                    type="button"
-                    data-testid="onboarding-skip-btn"
-                    onClick={() => void handleSkip()}
-                    disabled={saving}
-                    className="cursor-pointer border-0 bg-transparent px-1 py-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-                  >
-                    Skip for now
-                  </button>
-                ) : null}
+            <div className="flex shrink-0 items-center gap-2.5">
+              {step <= 3 ? (
+                <button
+                  type="button"
+                  data-testid="onboarding-skip-btn"
+                  onClick={() => void handleSkip()}
+                  disabled={saving}
+                  className="cursor-pointer border-0 bg-transparent px-1 py-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+                >
+                  Skip for now
+                </button>
+              ) : null}
+              {step > 1 ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -1785,63 +1983,20 @@ export function OnboardingFlowContent({
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Back</span>
                 </button>
-              </div>
-            ) : null}
+              ) : null}
+            </div>
           </div>
 
-          {/* STEP 1: HOW DID YOU HEAR ABOUT US? */}
+          {/* STEP 1: WELCOME + NAME YOUR FIRST SPACE (direct to value, no referral friction) */}
           {step === 1 ? (
             <div key="step-1" className="space-y-6">
               <div className="dia-stagger-1">
-                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-foreground sm:text-[33px]">
-                  {firstName ? `Welcome, ${firstName}` : "Welcome to Bonsai"}
-                </h2>
-                <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
-                  How did you hear about us? Pick one to help us learn where
-                  students find Bonsai.
-                </p>
-              </div>
-
-              <div
-                role="radiogroup"
-                aria-label="How did you hear about Bonsai?"
-                className="dia-stagger-2 flex flex-wrap gap-2"
-              >
-                {REFERRAL_OPTIONS.map((opt) => {
-                  const selected = referralSource === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      data-enter-advance="true"
-                      onClick={() =>
-                        setReferralSource((prev) =>
-                          prev === opt.id ? null : opt.id,
-                        )
-                      }
-                      className={cn(
-                        "inline-flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-2 text-[12.5px] font-medium transition-all",
-                        selected
-                          ? "border-primary-border bg-primary-soft text-primary-text shadow-2xs"
-                          : "border-border-strong bg-surface-elevated text-foreground hover:border-border-hover hover:bg-surface-hover",
-                      )}
-                    >
-                      {opt.icon}
-                      <span>{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          {/* STEP 2: NAME YOUR FIRST SPACE */}
-          {step === 2 ? (
-            <div key="step-2" className="space-y-6">
-              <div className="dia-stagger-1">
-                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-foreground sm:text-[33px]">
+                {firstName ? (
+                  <p className="m-0 mb-1.5 text-[12px] font-semibold tracking-[0.04em] text-primary-text uppercase">
+                    Welcome, {firstName}
+                  </p>
+                ) : null}
+                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-balance text-foreground sm:text-[33px]">
                   What are you studying?
                 </h2>
                 <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
@@ -1852,17 +2007,23 @@ export function OnboardingFlowContent({
 
               <div className="dia-stagger-2 space-y-3">
                 <div className="flex items-center gap-2">
-                  <CompactIconPopover value={spaceIcon} onChange={setSpaceIcon} />
+                  <CompactIconPopover
+                    value={spaceIcon}
+                    onChange={setSpaceIcon}
+                  />
                   <input
                     id="onboarding-space-name"
+                    name="spaceName"
+                    aria-label="Space name"
+                    autoComplete="off"
                     data-autofocus
                     autoFocus
                     type="text"
                     value={spaceName}
                     onChange={(event) => setSpaceName(event.target.value)}
-                    placeholder="e.g. Organic Chemistry, Finals..."
+                    placeholder="e.g. Organic Chemistry, Finals…"
                     maxLength={80}
-                    className="h-[42px] min-w-0 flex-1 rounded-lg border border-border-strong bg-surface-elevated px-3 text-[13.5px] text-foreground outline-none transition-colors placeholder:text-muted-foreground hover:border-border-hover focus:border-primary"
+                    className="h-[42px] min-w-0 flex-1 rounded-lg border border-border-strong bg-surface-elevated px-3 text-[13.5px] text-foreground transition-colors outline-none placeholder:text-muted-foreground hover:border-border-hover focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary-soft"
                   />
                 </div>
 
@@ -1895,11 +2056,11 @@ export function OnboardingFlowContent({
             </div>
           ) : null}
 
-          {/* STEP 3: CHOOSE FOLDERS TO INCLUDE */}
-          {step === 3 ? (
-            <div key="step-3" className="space-y-6">
+          {/* STEP 2: CHOOSE FOLDERS TO INCLUDE */}
+          {step === 2 ? (
+            <div key="step-2" className="space-y-6">
               <div className="dia-stagger-1">
-                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-foreground sm:text-[33px]">
+                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-balance text-foreground sm:text-[33px]">
                   Choose folders to include
                 </h2>
                 <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
@@ -1963,12 +2124,12 @@ export function OnboardingFlowContent({
             </div>
           ) : null}
 
-          {/* STEP 4: DIRECT PER-FOLDER DROP BOXES */}
-          {step === 4 ? (
-            <div key="step-4" className="flex min-h-0 flex-1 flex-col gap-3.5">
+          {/* STEP 3: DIRECT PER-FOLDER DROP BOXES */}
+          {step === 3 ? (
+            <div key="step-3" className="flex min-h-0 flex-1 flex-col gap-3.5">
               <div className="dia-stagger-1 flex shrink-0 items-start justify-between gap-3">
                 <div>
-                  <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-foreground sm:text-[33px]">
+                  <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-balance text-foreground sm:text-[33px]">
                     Add files to {effectiveSpaceName}
                   </h2>
                   <p className="mt-2 mb-0 text-[13.5px] leading-[1.55] text-secondary">
@@ -2017,7 +2178,6 @@ export function OnboardingFlowContent({
                             : "border-dashed border-border-strong bg-surface-sub hover:border-border-hover",
                       )}
                     >
-                      {/* Folder drop box header (clickable to browse) */}
                       <button
                         type="button"
                         onClick={() => triggerBrowseForFolder(folder.id)}
@@ -2057,7 +2217,6 @@ export function OnboardingFlowContent({
                         </span>
                       </button>
 
-                      {/* Staged files inside this folder */}
                       {folderFiles.length > 0 ? (
                         <div className="mt-1.5 space-y-1">
                           {folderFiles.map((file) => (
@@ -2128,11 +2287,89 @@ export function OnboardingFlowContent({
             </div>
           ) : null}
 
-          {/* STEP 5: CONNECT AGENT TO MCP (mirrors Notion reference) */}
-          {step === 5 ? (
-            <div key="step-5" className="space-y-6">
+          {/* STEP 4: HOW DO YOU STUDY? (SINGLE-SELECT PREFERENCE) */}
+          {step === 4 ? (
+            <div key="step-4" className="space-y-5">
               <div className="dia-stagger-1">
-                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-foreground sm:text-[33px]">
+                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-balance text-foreground sm:text-[33px]">
+                  How do you study?
+                </h2>
+                <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
+                  This helps us tailor your experience.
+                </p>
+              </div>
+
+              <div
+                role="radiogroup"
+                aria-label="How do you study?"
+                className="dia-stagger-2 space-y-2"
+              >
+                {STUDY_METHOD_OPTIONS.map((opt) => {
+                  const selected = studyMethod === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      data-testid={`onboarding-study-method-${opt.id}`}
+                      data-enter-advance="true"
+                      onClick={() => setStudyMethod(opt.id)}
+                      className={cn(
+                        "flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border p-2 pr-3 text-left transition-colors",
+                        selected
+                          ? "border-primary-border bg-primary-soft/75"
+                          : "border-border-strong bg-surface-elevated/70 hover:border-border-hover hover:bg-surface-hover",
+                      )}
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className={cn(
+                            "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
+                            opt.iconBgClass,
+                          )}
+                        >
+                          {opt.icon}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate text-[13.5px] font-semibold text-foreground">
+                            {opt.label}
+                          </div>
+                          <div className="truncate text-[12px] text-secondary">
+                            {opt.description}
+                          </div>
+                        </div>
+                      </div>
+
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "mr-1 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border transition-colors",
+                          selected
+                            ? "border-primary bg-primary text-white"
+                            : "border-border-strong bg-surface",
+                        )}
+                      >
+                        {selected ? (
+                          <Check
+                            className="h-2.5 w-2.5"
+                            strokeWidth={3}
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {/* STEP 5: CONNECT AGENT TO MCP (REAL OAUTH STATUS VERIFICATION) */}
+          {step === 5 ? (
+            <div key="step-5" className="space-y-5">
+              <div className="dia-stagger-1">
+                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-balance text-foreground sm:text-[33px]">
                   Let your agent study with you
                 </h2>
                 <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
@@ -2141,119 +2378,207 @@ export function OnboardingFlowContent({
                 </p>
               </div>
 
-              <div className="dia-stagger-2 space-y-6">
-              <div className="space-y-2.5">
-                <div className="flex items-start gap-2.5">
-                  <StepBadge number={1} />
-                  <span className="text-[13.5px] leading-[1.45] font-medium text-foreground">
-                    What&apos;s your favorite agent?
-                  </span>
+              <div className="dia-stagger-2 space-y-5">
+                <div className="space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <StepBadge number={1} />
+                    <span className="text-[13.5px] leading-[1.45] font-medium text-foreground">
+                      What&apos;s your favorite agent?
+                    </span>
+                  </div>
+
+                  <div className="pl-[32px]">
+                    <AgentDropdown
+                      value={selectedAgentId}
+                      options={agentOptions}
+                      onChange={(nextId) => {
+                        setSelectedAgentId(nextId);
+                      }}
+                    />
+                  </div>
                 </div>
 
-                <div className="pl-[32px]">
-                  <AgentDropdown
-                    value={selectedAgentId}
-                    options={agentOptions}
-                    onChange={(nextId) => {
-                      setSelectedAgentId(nextId);
-                      setAgentConnected(false);
-                    }}
-                  />
-                </div>
-              </div>
+                <div className="space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <StepBadge number={2} done={agentConnected} />
+                    <span className="text-[13.5px] leading-[1.45] font-medium text-foreground">
+                      {selectedAgent.stepTwoLabel}
+                    </span>
+                  </div>
 
-              <div className="space-y-2.5">
-                <div className="flex items-start gap-2.5">
-                  <StepBadge number={2} done={agentConnected} />
-                  <span className="text-[13.5px] leading-[1.45] font-medium text-foreground">
-                    {selectedAgent.stepTwoLabel}
-                  </span>
-                </div>
-
-                <div className="space-y-2.5 pl-[32px]">
-                  {selectedAgent.commandSnippet ? (
-                    <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-sub px-3 py-2">
-                      <code className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-secondary">
-                        {selectedAgent.commandSnippet}
-                      </code>
-                      <button
-                        type="button"
-                        aria-label="Copy snippet"
-                        onClick={() =>
-                          void copyValue(
-                            `inline-${selectedAgent.id}`,
-                            selectedAgent.copyValue,
-                            selectedAgent.toastText,
-                          )
-                        }
-                        className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-                      >
-                        {copiedKey === `inline-${selectedAgent.id}` ? (
-                          <Check
-                            className="h-3.5 w-3.5 text-primary-text"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                      </button>
-                    </div>
-                  ) : null}
-
-                  <button
-                    type="button"
-                    data-testid="onboarding-agent-cta"
-                    onClick={() => void handleAgentPrimaryAction()}
-                    className={cn(
-                      "flex h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border text-[13.5px] font-medium transition-colors",
-                      agentConnected
-                        ? "border-primary-border bg-primary-soft text-primary-text"
-                        : "border-border-strong bg-surface-elevated text-foreground hover:border-border-hover hover:bg-surface-hover",
-                    )}
-                  >
-                    {copiedKey === selectedAgent.id ? (
-                      <>
-                        <Check className="h-4 w-4" aria-hidden="true" />
-                        <span>Copied to clipboard</span>
-                      </>
-                    ) : (
-                      <span>{selectedAgent.ctaLabel}</span>
-                    )}
-                  </button>
-
-                  {selectedAgent.actionKind === "external" ? (
-                    <div className="flex items-center justify-between gap-2 px-0.5 text-[11.5px] text-muted-foreground">
-                      <span className="truncate font-mono">{MCP_URL}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void copyValue(
-                            `url-${selectedAgent.id}`,
-                            MCP_URL,
-                            "MCP URL copied.",
-                          )
-                        }
-                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11.5px] font-medium text-secondary transition-colors hover:text-foreground"
-                      >
-                        {copiedKey === `url-${selectedAgent.id}` ? (
-                          <>
+                  <div className="space-y-2.5 pl-[32px]">
+                    {selectedAgent.commandSnippet ? (
+                      <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-sub px-3 py-2">
+                        <code className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-secondary">
+                          {selectedAgent.commandSnippet}
+                        </code>
+                        <button
+                          type="button"
+                          aria-label="Copy snippet"
+                          onClick={() => {
+                            setAwaitingAgentId(selectedAgent.id);
+                            void copyValue(
+                              `inline-${selectedAgent.id}`,
+                              selectedAgent.copyValue,
+                              selectedAgent.toastText,
+                            );
+                          }}
+                          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                        >
+                          {copiedKey === `inline-${selectedAgent.id}` ? (
                             <Check
-                              className="h-3 w-3 text-primary-text"
+                              className="h-3.5 w-3.5 text-primary-text"
                               aria-hidden="true"
                             />
-                            <span className="text-primary-text">Copied</span>
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      data-testid="onboarding-agent-cta"
+                      onClick={() => void handleAgentPrimaryAction()}
+                      className={cn(
+                        "flex h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border text-[13.5px] font-medium transition-colors",
+                        agentConnected
+                          ? "border-primary-border bg-primary-soft text-primary-text"
+                          : "border-border-strong bg-surface-elevated text-foreground hover:border-border-hover hover:bg-surface-hover",
+                      )}
+                    >
+                      {agentConnected ? (
+                        <>
+                          <Check className="h-4 w-4" aria-hidden="true" />
+                          <span>Connected to {selectedAgent.label}</span>
+                        </>
+                      ) : copiedKey === selectedAgent.id ? (
+                        <>
+                          <Check className="h-4 w-4" aria-hidden="true" />
+                          <span>Copied to clipboard</span>
+                        </>
+                      ) : (
+                        <span>{selectedAgent.ctaLabel}</span>
+                      )}
+                    </button>
+
+                    {/* Live OAuth connection verification row */}
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      data-testid="onboarding-mcp-status"
+                      data-connection-state={
+                        !isLive
+                          ? "preview"
+                          : agentConnected
+                            ? "connected"
+                            : isWaitingForOAuth
+                              ? "waiting"
+                              : "disconnected"
+                      }
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface-sub px-2.5 py-2 text-[11.5px]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        {!isLive ? (
+                          <>
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground/45"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate text-muted-foreground">
+                              OAuth status is verified live during signup
+                            </span>
+                          </>
+                        ) : agentConnected && matchedAgentToken ? (
+                          <>
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full bg-primary"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate font-medium text-primary-text">
+                              Verified OAuth · {matchedAgentToken.clientName}
+                            </span>
+                          </>
+                        ) : isWaitingForOAuth ? (
+                          <>
+                            <LoaderCircle
+                              className="h-3.5 w-3.5 shrink-0 animate-spin text-primary-text"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate text-secondary">
+                              Waiting for {selectedAgent.label} OAuth
+                              confirmation…
+                            </span>
                           </>
                         ) : (
                           <>
-                            <Copy className="h-3 w-3" aria-hidden="true" />
-                            <span>Copy URL</span>
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground/45"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate text-muted-foreground">
+                              {otherConnectedToken
+                                ? `${otherConnectedToken.clientName} connected · ${selectedAgent.label} not connected`
+                                : "Not connected yet — finish OAuth to verify"}
+                            </span>
                           </>
                         )}
-                      </button>
+                      </div>
+
+                      {isLive && !agentConnected ? (
+                        <button
+                          type="button"
+                          data-testid="onboarding-check-connection-btn"
+                          onClick={() => void oauthTokensQuery.refetch()}
+                          disabled={oauthTokensQuery.isFetching}
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            className={cn(
+                              "h-3 w-3",
+                              oauthTokensQuery.isFetching && "animate-spin",
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span>Check</span>
+                        </button>
+                      ) : null}
                     </div>
-                  ) : null}
+
+                    {selectedAgent.actionKind === "external" ? (
+                      <div className="flex items-center justify-between gap-2 px-0.5 text-[11.5px] text-muted-foreground">
+                        <span className="truncate font-mono">{MCP_URL}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void copyValue(
+                              `url-${selectedAgent.id}`,
+                              MCP_URL,
+                              "MCP URL copied.",
+                            )
+                          }
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11.5px] font-medium text-secondary transition-colors hover:text-foreground"
+                        >
+                          {copiedKey === `url-${selectedAgent.id}` ? (
+                            <>
+                              <Check
+                                className="h-3 w-3 text-primary-text"
+                                aria-hidden="true"
+                              />
+                              <span className="text-primary-text">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                              <span>Copy URL</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
               </div>
             </div>
           ) : null}
@@ -2264,14 +2589,14 @@ export function OnboardingFlowContent({
           key={`cta-step-${step}`}
           className="dia-stagger-3 mt-5 flex shrink-0 flex-col gap-2.5 pt-2"
         >
-          {step === 4 && files.length === 0 ? (
+          {step === 3 && files.length === 0 ? (
             <div className="flex items-center justify-between text-[12px] text-muted-foreground">
               <span>You can always drag files in later.</span>
               <button
                 type="button"
                 onClick={() => {
                   setStepDir("forward");
-                  setStep(5);
+                  setStep(4);
                 }}
                 disabled={saving}
                 className="cursor-pointer border-0 bg-transparent p-0 font-medium text-secondary transition-colors hover:text-foreground"
@@ -2290,7 +2615,10 @@ export function OnboardingFlowContent({
               className="dia-cta-btn inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-[14px] font-semibold disabled:cursor-not-allowed disabled:opacity-60"
             >
               <span>Next</span>
-              <CornerDownLeft className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+              <CornerDownLeft
+                className="h-3.5 w-3.5 opacity-70"
+                aria-hidden="true"
+              />
             </button>
           ) : (
             <button
@@ -2302,13 +2630,19 @@ export function OnboardingFlowContent({
             >
               {saving ? (
                 <>
-                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <LoaderCircle
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
                   <span>Setting up workspace…</span>
                 </>
               ) : (
                 <>
                   <span>Finish setup</span>
-                  <CornerDownLeft className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+                  <CornerDownLeft
+                    className="h-3.5 w-3.5 opacity-70"
+                    aria-hidden="true"
+                  />
                 </>
               )}
             </button>
@@ -2324,7 +2658,7 @@ export function OnboardingFlowContent({
           spaceIcon={spaceIcon}
           selectedFolders={selectedFolders}
           files={files}
-          selectedAgent={selectedAgent}
+          studyMethod={studyMethod}
           agentConnected={agentConnected}
         />
 
@@ -2340,7 +2674,7 @@ export function OnboardingFlowContent({
               height="22"
               viewBox="0 0 20 22"
               fill="none"
-              className="-mr-1.5 -mt-2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
+              className="-mt-2 -mr-1.5 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
             >
               <path
                 d="M2.2 1.8L16.8 10.6L10.3 12.1L7.3 18.2L2.2 1.8Z"
@@ -2350,8 +2684,13 @@ export function OnboardingFlowContent({
                 strokeLinejoin="round"
               />
             </svg>
-            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border-strong bg-surface-elevated shadow-[0_12px_28px_rgba(0,0,0,0.28)]">
+            <div className="relative flex h-12 w-12 items-center justify-center rounded-full border border-border-strong bg-surface-elevated shadow-[0_12px_28px_rgba(0,0,0,0.28)]">
               {selectedAgent.previewLogo}
+              {agentConnected ? (
+                <span className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full border-2 border-surface-elevated bg-primary text-white">
+                  <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                </span>
+              ) : null}
             </div>
           </div>
         ) : null}

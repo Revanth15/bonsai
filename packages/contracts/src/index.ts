@@ -120,12 +120,29 @@ export function isAiProviderId(value: unknown): value is AiProviderId {
   );
 }
 
+export const STUDY_METHOD_IDS = [
+  "quizzes",
+  "flashcards",
+  "notes",
+  "all",
+] as const;
+
+export type StudyMethodId = (typeof STUDY_METHOD_IDS)[number];
+
+export function isStudyMethodId(value: unknown): value is StudyMethodId {
+  return (
+    typeof value === "string" &&
+    (STUDY_METHOD_IDS as readonly string[]).includes(value)
+  );
+}
+
 export const MIN_TEXT_SIZE = 80;
 export const MAX_TEXT_SIZE = 150;
 export const DEFAULT_TEXT_SIZE = 100;
 
 export interface UserSettings {
   preferredAiProvider: AiProviderId;
+  preferredStudyMethod?: StudyMethodId;
   /**
    * UI & study text size percentage (80–150, default 100).
    */
@@ -145,6 +162,14 @@ export type UserSettingsPatch = Partial<UserSettings>;
 export interface UserSettingsResponse {
   settings: UserSettings;
   updatedAt: string | null;
+}
+
+export interface SeedStarterSpaceResponse {
+  spaceId: string;
+  spaceName: string;
+  quizId: string;
+  deckId: string;
+  alreadySeeded: boolean;
 }
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {

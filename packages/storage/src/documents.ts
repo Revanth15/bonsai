@@ -247,6 +247,22 @@ export async function countWorkspaceDocuments(
   return row?.count ?? 0;
 }
 
+export async function findDocumentsByFilenames(
+  db: D1Queryable,
+  workspaceId: string,
+  filenames: readonly string[],
+): Promise<DocumentMetadataRow[]> {
+  if (filenames.length === 0) return [];
+  const placeholders = filenames.map(() => "?").join(", ");
+  const result = await db
+    .prepare(
+      `SELECT ${metadataColumns} FROM documents WHERE workspace_id=? AND filename IN (${placeholders})`,
+    )
+    .bind(workspaceId, ...filenames)
+    .all<DocumentMetadataRow>();
+  return result.results ?? [];
+}
+
 const MAX_CONTENT_FTS_CHARS = 200_000;
 
 export async function incrementDocumentCloneCount(
