@@ -12,6 +12,7 @@ export interface SelectOption<T extends string = string> {
 }
 
 interface SelectProps<T extends string = string> {
+  id?: string;
   value: T;
   onValueChange: (value: T) => void;
   options: ReadonlyArray<SelectOption<T>>;
@@ -26,6 +27,7 @@ interface SelectProps<T extends string = string> {
 }
 
 export function Select<T extends string = string>({
+  id,
   value,
   onValueChange,
   options,
@@ -64,6 +66,7 @@ export function Select<T extends string = string>({
   return (
     <div className={cn("relative", className)}>
       <button
+        id={id}
         ref={triggerRef}
         type="button"
         disabled={disabled}
