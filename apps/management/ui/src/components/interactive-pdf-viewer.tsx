@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  MessageCircle,
   MessageSquarePlus,
   Minus,
   Plus,
@@ -356,13 +357,22 @@ const PdfPageView = memo(function PdfPageView({
         className="pdf-text-layer z-20"
       />
 
-      {/* Right-margin comment indicators (Google Docs style) */}
+      {/* Right-margin expanding chat bubble indicators */}
       {rectAnnotations.map((ann) => {
         const firstRect = ann.rects[0];
         if (!firstRect || !ann.note) return null;
         const isActive = ann.id === activeAnnotationId;
-        const dotClass =
-          ANNOTATION_COLOR_META[ann.color]?.dot ?? "bg-amber-400";
+        const expandDown = firstRect.y < 0.12;
+        const iconColor =
+          ann.color === "green"
+            ? "text-emerald-400"
+            : ann.color === "blue"
+              ? "text-sky-400"
+              : ann.color === "pink"
+                ? "text-pink-400"
+                : ann.color === "purple"
+                  ? "text-violet-400"
+                  : "text-amber-400";
         return (
           <button
             key={`pin-${ann.id}`}
@@ -371,15 +381,41 @@ const PdfPageView = memo(function PdfPageView({
               e.stopPropagation();
               onSelectAnnotation(ann);
             }}
-            style={{ top: `${Math.max(1, Math.min(94, firstRect.y * 100))}%` }}
-            title={ann.note}
-            aria-label={`View note on page ${pageNumber}`}
+            style={{
+              top: `${Math.max(1, Math.min(94, firstRect.y * 100))}%`,
+              transform: expandDown ? undefined : "translateY(calc(-100% + 28px))",
+            }}
+            aria-label={`View note on page ${pageNumber}: ${ann.note}`}
             className={cn(
-              "absolute -right-3 z-30 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-border bg-surface-elevated shadow-md transition-transform hover:scale-110",
-              isActive && "scale-110 ring-2 ring-primary",
+              "group/pin absolute -right-3.5 z-30 inline-flex min-h-7 cursor-pointer rounded-[14px] rounded-bl-[4px] border border-border-strong bg-surface-elevated/95 p-0 text-left shadow-[0_6px_20px_rgba(0,0,0,0.32)] backdrop-blur-md transition-[border-color,box-shadow] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] hover:z-40 hover:border-border-hover focus-visible:z-40 focus-visible:outline-none motion-reduce:transition-none",
+              expandDown ? "items-start" : "items-end",
+              isActive && "border-primary/80 ring-2 ring-primary/35",
             )}
           >
-            <span className={cn("h-2.5 w-2.5 rounded-full", dotClass)} />
+            <span className="grid grid-cols-[0fr] grid-rows-[0fr] opacity-0 transition-[grid-template-columns,grid-template-rows,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/pin:grid-cols-[1fr] group-hover/pin:grid-rows-[1fr] group-hover/pin:opacity-100 group-focus-visible/pin:grid-cols-[1fr] group-focus-visible/pin:grid-rows-[1fr] group-focus-visible/pin:opacity-100 motion-reduce:transition-none">
+              <span className="min-h-0 min-w-0 overflow-hidden">
+                <span className="flex w-max max-w-[230px] flex-col gap-0.5 py-2 pr-1 pl-3">
+                  {ann.label ? (
+                    <span className="truncate text-[10.5px] font-medium text-muted-foreground">
+                      {ann.label}
+                    </span>
+                  ) : null}
+                  <span className="line-clamp-4 text-[12px] leading-[1.45] font-medium text-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {ann.note}
+                  </span>
+                </span>
+              </span>
+            </span>
+
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center">
+              <MessageCircle
+                className={cn(
+                  "h-3.5 w-3.5 fill-current transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/pin:scale-105",
+                  iconColor,
+                )}
+                aria-hidden="true"
+              />
+            </span>
           </button>
         );
       })}
@@ -783,36 +819,40 @@ export function InteractivePdfViewer({
   return (
     <div
       data-testid="interactive-pdf-viewer"
-      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-900/90 dark:bg-zinc-950/90"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
     >
       {/* Compact Interactive PDF Control Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface/90 px-3 py-1.5 text-[12px]">
-        <div className="flex items-center gap-1">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-sub/60 px-3.5 text-[12px]">
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             disabled={currentPage <= 1}
             onClick={() => scrollToPage(currentPage - 1)}
             aria-label="Previous page"
-            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
-          <span className="min-w-[54px] text-center font-mono text-[11.5px] text-foreground">
-            {numPages > 0 ? `${currentPage} / ${numPages}` : "…"}
+          <span className="min-w-[52px] text-center font-mono text-[11.5px] text-secondary tabular-nums">
+            {numPages > 0 ? (
+              <>
+                <span className="text-foreground">{currentPage}</span>
+                <span className="mx-1 opacity-50">/</span>
+                <span>{numPages}</span>
+              </>
+            ) : (
+              "—"
+            )}
           </span>
           <button
             type="button"
             disabled={numPages === 0 || currentPage >= numPages}
             onClick={() => scrollToPage(currentPage + 1)}
             aria-label="Next page"
-            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
-        </div>
-
-        <div className="hidden text-[11px] text-muted-foreground md:block">
-          Drag over any text to highlight or comment
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -827,36 +867,36 @@ export function InteractivePdfViewer({
             }
             aria-pressed={currentPageBookmarked}
             className={cn(
-              "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors disabled:opacity-60",
+              "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-[11.5px] font-medium transition-colors disabled:opacity-60",
               currentPageBookmarked
-                ? "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                : "border-border bg-background text-secondary hover:bg-surface-hover hover:text-foreground",
+                ? "bg-amber-500/12 text-amber-600 hover:bg-amber-500/20 dark:text-amber-300"
+                : "bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground",
             )}
           >
             <Bookmark
-              className={cn("h-3 w-3", currentPageBookmarked && "fill-current")}
+              className={cn("h-3.5 w-3.5", currentPageBookmarked && "fill-current")}
             />
-            <span>
-              {currentPageBookmarked
-                ? `Bookmarked p.${currentPage}`
-                : `Bookmark p.${currentPage}`}
+            <span className="hidden sm:inline">
+              {currentPageBookmarked ? "Bookmarked" : "Bookmark"}
             </span>
           </button>
 
-          <div className="inline-flex items-center rounded-md border border-border bg-background p-0.5">
+          <span className="h-3.5 w-px bg-border" aria-hidden="true" />
+
+          <div className="inline-flex items-center gap-0.5">
             <button
               type="button"
               onClick={() => setZoom((z) => Math.max(60, z - 15))}
               aria-label="Zoom out"
-              className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
             >
-              <Minus className="h-3 w-3" />
+              <Minus className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               onClick={() => setZoom(100)}
               title="Reset zoom to 100%"
-              className="cursor-pointer border-0 bg-transparent px-1.5 font-mono text-[11px] text-foreground"
+              className="min-w-[44px] cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-1 font-mono text-[11.5px] text-secondary tabular-nums transition-colors hover:bg-surface-hover hover:text-foreground"
             >
               {zoom}%
             </button>
@@ -864,9 +904,9 @@ export function InteractivePdfViewer({
               type="button"
               onClick={() => setZoom((z) => Math.min(200, z + 15))}
               aria-label="Zoom in"
-              className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
             >
-              <Plus className="h-3 w-3" />
+              <Plus className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -927,11 +967,11 @@ export function InteractivePdfViewer({
                   ? "translate(-50%, -100%)"
                   : "translate(-50%, 0)",
             }}
-            className="absolute z-40 w-max max-w-[320px] rounded-xl border border-border-strong bg-surface-elevated/98 p-2 shadow-2xl backdrop-blur"
+            className="absolute z-40 w-max max-w-[320px] rounded-xl border border-border-strong bg-surface-elevated/98 p-1.5 shadow-2xl backdrop-blur"
           >
             {!popover.commentMode ? (
               <div className="flex items-center gap-1.5">
-                <div className="flex items-center gap-1 px-0.5">
+                <div className="flex items-center gap-1 px-1">
                   {COLOR_ORDER.map((c) => (
                     <button
                       key={c}
@@ -959,7 +999,7 @@ export function InteractivePdfViewer({
                       prev ? { ...prev, commentMode: true } : null,
                     )
                   }
-                  className="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-2 text-[12px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+                  className="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-[6px] border-0 bg-transparent px-2 text-[12px] font-medium text-foreground transition-colors hover:bg-surface-hover"
                 >
                   <MessageSquarePlus className="h-3.5 w-3.5 text-primary-text" />
                   <span>Comment</span>
@@ -971,7 +1011,7 @@ export function InteractivePdfViewer({
                   onClick={() => void handleCopyQuote()}
                   title="Copy selected text"
                   aria-label="Copy selected text"
-                  className="inline-flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                  className="inline-flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
                 >
                   {copiedSelection ? (
                     <Check className="h-3.5 w-3.5 text-primary-text" />

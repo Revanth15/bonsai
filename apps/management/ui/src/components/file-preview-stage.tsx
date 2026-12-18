@@ -21,10 +21,10 @@ import {
   X,
 } from "kubai-icons-react/line";
 import {
-  Bookmark,
   Hash,
   Highlighter,
   MessageSquare,
+  MoreHorizontal,
   RefreshCw,
   Save,
   Sparkles,
@@ -48,6 +48,13 @@ import {
 import { HashtagEditor, HashtagList } from "@/components/hashtag";
 import { SpaceIcon } from "@/components/space-icon";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuLink,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
   createFileAnnotation,
   deleteFileAnnotation,
@@ -273,6 +280,7 @@ export function FilePreviewStage({
   const [notesDraft, setNotesDraft] = useState(doc.description ?? "");
   const [editingTags, setEditingTags] = useState(false);
   const [tagsDraft, setTagsDraft] = useState<string[]>(doc.tags);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [draftPrefill, setDraftPrefill] =
     useState<AnnotationDraftPrefill | null>(null);
@@ -298,6 +306,7 @@ export function FilePreviewStage({
     setEditingNotes(false);
     setTagsDraft(doc.tags);
     setEditingTags(false);
+    setMoreMenuOpen(false);
     setPdfTab("pdf");
     let openInEdit = false;
     try {
@@ -529,11 +538,6 @@ export function FilePreviewStage({
     });
   }, [selectionDraft, createAnnotationMutation]);
 
-  const handleQuickFlagPage = useCallback(() => {
-    setDraftPrefill({ kind: "bookmark", pageNumber: currentPdfPage });
-    setPanelOpen(true);
-  }, [currentPdfPage]);
-
   const needsBlob = category === "pdf" || category === "image";
   const needsText =
     category !== "image" && (category !== "pdf" || pdfTab === "text");
@@ -747,324 +751,400 @@ export function FilePreviewStage({
     return buildHighlightedNodes(text, annotations, () => setPanelOpen(true));
   }, [textQuery.data?.text, annotations]);
 
+  const hasMetadataRow =
+    Boolean(doc.description) ||
+    doc.tags.length > 0 ||
+    editingNotes ||
+    editingTags;
+  const hasAiMenuItems = category !== "image";
+
   return (
     <div
       data-testid="file-preview-stage"
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-none border-t border-border bg-background md:rounded-2xl md:border"
     >
-      {/* Top Info & AI Context Bar */}
-      <div className="flex flex-col gap-2 border-b border-border bg-surface/65 px-4 py-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span
-              className={cn(
-                "inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold",
-                badge.className,
-              )}
-            >
-              {badge.label}
-            </span>
+      {/* Unified Stage Header Bar */}
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-sub px-3.5 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold",
+              badge.className,
+            )}
+          >
+            {badge.label}
+          </span>
 
-            {breadcrumbs.length > 0 && rootSpace ? (
-              <nav
-                aria-label="File location"
-                className="flex min-w-0 flex-wrap items-center gap-0.5 text-[12px] text-secondary"
-              >
-                {breadcrumbs.map((crumb, idx) => (
-                  <span key={crumb.id} className="inline-flex items-center gap-0.5">
-                    {idx > 0 ? (
-                      <ChevronRight
-                        className="h-3 w-3 opacity-50"
+          {breadcrumbs.length > 0 && rootSpace ? (
+            <nav
+              aria-label="File location"
+              className="flex min-w-0 flex-wrap items-center gap-0.5 text-[12px] text-secondary"
+            >
+              {breadcrumbs.map((crumb, idx) => (
+                <span key={crumb.id} className="inline-flex items-center gap-0.5">
+                  {idx > 0 ? (
+                    <ChevronRight
+                      className="h-3 w-3 opacity-45"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNavigateFolder(
+                        rootSpace.id,
+                        crumb.id === rootSpace.id ? undefined : crumb.id,
+                      )
+                    }
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                  >
+                    <SpaceIcon
+                      icon={crumb.icon}
+                      className="h-3 w-3 shrink-0"
+                      emojiClassName="text-[11px] leading-none"
+                      showFallbackFolder={idx > 0}
+                    />
+                    <span className="max-w-[140px] truncate">{crumb.name}</span>
+                  </button>
+                </span>
+              ))}
+            </nav>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[12px] text-muted-foreground">
+              <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>All Documents</span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1">
+          {category === "pdf" ? (
+            <div
+              data-side="right"
+              data-open={pdfTab === "text"}
+              aria-hidden={pdfTab !== "text"}
+              inert={pdfTab !== "text"}
+              className="header-slot"
+            >
+              <div className="header-slot-inner gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={reextractMutation.isPending}
+                  onClick={() => reextractMutation.mutate()}
+                  title="Re-run PDF text extraction"
+                  className="h-7 px-2 text-[11.5px]"
+                >
+                  <RefreshCw
+                    className={cn(
+                      "h-3 w-3",
+                      reextractMutation.isPending && "animate-spin",
+                    )}
+                  />
+                  <span>
+                    {reextractMutation.isPending ? "Extracting…" : "Re-extract"}
+                  </span>
+                </Button>
+
+                <div
+                  data-side="right"
+                  data-open={Boolean(textQuery.data?.text)}
+                  aria-hidden={!textQuery.data?.text}
+                  inert={!textQuery.data?.text}
+                  className="header-slot"
+                >
+                  <div className="header-slot-inner">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => void handleCopyText()}
+                      className="h-7 px-2 text-[11.5px]"
+                    >
+                      {copiedText ? (
+                        <Check className="h-3 w-3 text-primary-text" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      <span>{copiedText ? "Copied" : "Copy text"}</span>
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : textQuery.data?.text ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => void handleCopyText()}
+              className="h-7 px-2 text-[11.5px]"
+            >
+              {copiedText ? (
+                <Check className="h-3 w-3 text-primary-text" />
+              ) : (
+                <Copy className="h-3 w-3" />
+              )}
+              <span>{copiedText ? "Copied" : "Copy text"}</span>
+            </Button>
+          ) : null}
+
+          {category === "markdown" ? (
+            <div
+              data-side="right"
+              data-open={markdownTab === "edit" || markdownTab === "split"}
+              aria-hidden={markdownTab !== "edit" && markdownTab !== "split"}
+              inert={markdownTab !== "edit" && markdownTab !== "split"}
+              className="header-slot"
+            >
+              <div className="header-slot-inner">
+                <Button
+                  type="button"
+                  variant={markdownDirty ? "primary" : "default"}
+                  data-testid="save-markdown-note-btn"
+                  disabled={!markdownDirty || saveMarkdownMutation.isPending}
+                  onClick={() => saveMarkdownMutation.mutate(markdownDraft)}
+                  className="h-7 px-2.5 text-[11.5px]"
+                >
+                  <Save className="h-3 w-3" aria-hidden="true" />
+                  <span>
+                    {saveMarkdownMutation.isPending
+                      ? "Saving…"
+                      : markdownDirty
+                        ? "Save"
+                        : "Saved"}
+                  </span>
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {category === "pdf" ? (
+            <SegmentedControl
+              value={pdfTab}
+              onChange={setPdfTab}
+              ariaLabel="PDF display mode"
+              options={[
+                { value: "pdf", label: "PDF View" },
+                { value: "text", label: "Extracted Text" },
+              ]}
+            />
+          ) : null}
+
+          {category === "markdown" ? (
+            <SegmentedControl
+              value={markdownTab}
+              onChange={setMarkdownTab}
+              ariaLabel="Markdown display mode"
+              options={[
+                {
+                  value: "rendered",
+                  label: "Preview",
+                  testId: "markdown-tab-rendered",
+                },
+                {
+                  value: "edit",
+                  label: "Edit",
+                  testId: "markdown-tab-edit",
+                },
+                {
+                  value: "split",
+                  label: "Split",
+                  testId: "markdown-tab-split",
+                  className: "hidden md:inline-flex",
+                },
+                {
+                  value: "raw",
+                  label: "Raw",
+                  testId: "markdown-tab-raw",
+                },
+              ]}
+            />
+          ) : null}
+
+          {category === "csv" ? (
+            <SegmentedControl
+              value={csvTab}
+              onChange={setCsvTab}
+              ariaLabel="CSV display mode"
+              options={[
+                {
+                  value: "table",
+                  label: (
+                    <>
+                      <Table
+                        className="h-3 w-3"
+                        trigger="parent"
                         aria-hidden="true"
                       />
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onNavigateFolder(
-                          rootSpace.id,
-                          crumb.id === rootSpace.id ? undefined : crumb.id,
-                        )
-                      }
-                      className="inline-flex cursor-pointer items-center gap-1 rounded border-0 bg-transparent px-1.5 py-0.5 text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
-                    >
-                      <SpaceIcon
-                        icon={crumb.icon}
-                        className="h-3 w-3 shrink-0"
-                        emojiClassName="text-[11px] leading-none"
-                        showFallbackFolder={idx > 0}
-                      />
-                      <span className="max-w-[140px] truncate">{crumb.name}</span>
-                    </button>
-                  </span>
-                ))}
-              </nav>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[12px] text-muted-foreground">
-                <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>All Documents</span>
-              </span>
+                      <span>Table</span>
+                    </>
+                  ),
+                },
+                { value: "raw", label: "Raw" },
+              ]}
+            />
+          ) : null}
+
+          <button
+            type="button"
+            data-testid="toggle-active-reading"
+            aria-pressed={panelOpen}
+            onClick={() => setPanelOpen((prev) => !prev)}
+            className={cn(
+              "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2 text-[11.5px] font-medium transition-colors",
+              panelOpen
+                ? "bg-primary-soft text-primary-text"
+                : "bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground",
             )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {category === "pdf" ? (
-              <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-[11.5px]">
-                <button
-                  type="button"
-                  onClick={() => setPdfTab("pdf")}
-                  className={cn(
-                    "cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors",
-                    pdfTab === "pdf"
-                      ? "bg-surface-active text-foreground"
-                      : "bg-transparent text-secondary hover:text-foreground",
-                  )}
-                >
-                  PDF View
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPdfTab("text")}
-                  className={cn(
-                    "cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors",
-                    pdfTab === "text"
-                      ? "bg-surface-active text-foreground"
-                      : "bg-transparent text-secondary hover:text-foreground",
-                  )}
-                >
-                  Extracted Text
-                </button>
-              </div>
+          >
+            <Highlighter className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Notes</span>
+            {annotationSummary.total > 0 ? (
+              <span className="font-mono text-[11px] tabular-nums opacity-75">
+                {annotationSummary.total}
+              </span>
             ) : null}
+          </button>
 
-            {category === "markdown" ? (
-              <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-[11.5px]">
-                <button
-                  type="button"
-                  data-testid="markdown-tab-rendered"
-                  onClick={() => setMarkdownTab("rendered")}
-                  className={cn(
-                    "cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors",
-                    markdownTab === "rendered"
-                      ? "bg-surface-active text-foreground"
-                      : "bg-transparent text-secondary hover:text-foreground",
-                  )}
-                >
-                  Preview
-                </button>
-                <button
-                  type="button"
-                  data-testid="markdown-tab-edit"
-                  onClick={() => setMarkdownTab("edit")}
-                  className={cn(
-                    "cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors",
-                    markdownTab === "edit"
-                      ? "bg-surface-active text-foreground"
-                      : "bg-transparent text-secondary hover:text-foreground",
-                  )}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  data-testid="markdown-tab-split"
-                  onClick={() => setMarkdownTab("split")}
-                  className={cn(
-                    "hidden cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors md:inline-block",
-                    markdownTab === "split"
-                      ? "bg-surface-active text-foreground"
-                      : "bg-transparent text-secondary hover:text-foreground",
-                  )}
-                >
-                  Split
-                </button>
-                <button
-                  type="button"
-                  data-testid="markdown-tab-raw"
-                  onClick={() => setMarkdownTab("raw")}
-                  className={cn(
-                    "cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors",
-                    markdownTab === "raw"
-                      ? "bg-surface-active text-foreground"
-                      : "bg-transparent text-secondary hover:text-foreground",
-                  )}
-                >
-                  Raw
-                </button>
-              </div>
-            ) : null}
-
-            {category === "markdown" &&
-            (markdownTab === "edit" || markdownTab === "split") ? (
-              <Button
-                type="button"
-                variant={markdownDirty ? "primary" : "default"}
-                data-testid="save-markdown-note-btn"
-                disabled={!markdownDirty || saveMarkdownMutation.isPending}
-                onClick={() => saveMarkdownMutation.mutate(markdownDraft)}
-                className="h-7 px-2.5 text-[11.5px]"
-              >
-                <Save className="h-3 w-3" aria-hidden="true" />
-                <span>
-                  {saveMarkdownMutation.isPending
-                    ? "Saving…"
-                    : markdownDirty
-                      ? "Save"
-                      : "Saved"}
-                </span>
-              </Button>
-            ) : null}
-
-            {category === "csv" ? (
-              <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-[11.5px]">
-                <button
-                  type="button"
-                  onClick={() => setCsvTab("table")}
-                  className={cn(
-                    "inline-flex cursor-pointer items-center gap-1 rounded border-0 px-2 py-0.5 font-medium transition-colors",
-                    csvTab === "table"
-                      ? "bg-surface-active text-foreground"
-                      : "bg-transparent text-secondary hover:text-foreground",
-                  )}
-                >
-                  <Table className="h-3 w-3" trigger="parent" aria-hidden="true" />
-                  <span>Table</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCsvTab("raw")}
-                  className={cn(
-                    "cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors",
-                    csvTab === "raw"
-                      ? "bg-surface-active text-foreground"
-                      : "bg-transparent text-secondary hover:text-foreground",
-                  )}
-                >
-                  Raw
-                </button>
-              </div>
-            ) : null}
-
-            {category === "pdf" && pdfTab === "text" ? (
+          <DropdownMenu
+            menuId={`file-stage-more-${doc.id}`}
+            open={moreMenuOpen}
+            onOpenChange={setMoreMenuOpen}
+            anchored
+            menuClassName="min-w-[196px]"
+            trigger={
               <Button
                 type="button"
                 variant="ghost"
-                disabled={reextractMutation.isPending}
-                onClick={() => reextractMutation.mutate()}
-                title="Re-run PDF text extraction using the updated extractor"
-                className="h-7 px-2 text-[11.5px]"
+                size="icon-sm"
+                aria-label="More file actions"
+                aria-haspopup="menu"
+                aria-expanded={moreMenuOpen}
+                title="More actions"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setMoreMenuOpen((prev) => !prev);
+                }}
+                className={cn(
+                  "h-7 w-7",
+                  moreMenuOpen
+                    ? "bg-surface-hover text-foreground"
+                    : "text-secondary hover:text-foreground",
+                )}
               >
-                <RefreshCw
-                  className={cn(
-                    "h-3 w-3",
-                    reextractMutation.isPending && "animate-spin",
-                  )}
-                />
-                <span>
-                  {reextractMutation.isPending ? "Extracting…" : "Re-extract"}
-                </span>
+                <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
-            ) : null}
-
-            {category !== "image" ? (
-              <Button
-                type="button"
-                variant="default"
+            }
+          >
+            {hasAiMenuItems ? (
+              <DropdownMenuItem
                 data-testid="copy-study-pack-btn"
                 disabled={copyingStudyPack}
-                onClick={() => void handleQuickCopyStudyPack()}
-                title="1-click copy prompt + extracted text for ChatGPT Free, Gemini, Claude, or NotebookLM"
-                className="h-7 border-primary-border/60 bg-primary-soft/60 px-2 text-[11.5px] text-primary-text hover:bg-primary-soft"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  void handleQuickCopyStudyPack();
+                }}
               >
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                <Sparkles
+                  className="h-3.5 w-3.5 shrink-0 text-primary-text"
+                  aria-hidden="true"
+                />
                 <span>
                   {copyingStudyPack ? "Copying…" : "Copy Study Pack"}
                 </span>
-              </Button>
+              </DropdownMenuItem>
             ) : null}
 
-            {onOpenAiBridge && category !== "image" ? (
-              <Button
-                type="button"
-                variant="ghost"
+            {onOpenAiBridge && hasAiMenuItems ? (
+              <DropdownMenuItem
                 data-testid="open-ai-bridge-btn"
-                onClick={() => onOpenAiBridge(doc, "copy")}
-                title="Customize Study Pack or paste AI output back into Bonsai"
-                className="h-7 px-2 text-[11.5px]"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onOpenAiBridge(doc, "copy");
+                }}
               >
-                <span className="hidden sm:inline">Paste AI Output</span>
-                <span className="sm:hidden">AI Bridge</span>
-              </Button>
+                <FileText
+                  className="h-3.5 w-3.5 shrink-0 text-secondary"
+                  aria-hidden="true"
+                />
+                <span>Paste AI Output</span>
+              </DropdownMenuItem>
             ) : null}
 
-            {textQuery.data?.text ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => void handleCopyText()}
-                className="h-7 px-2 text-[11.5px]"
+            {textQuery.data?.text && category === "pdf" && pdfTab === "pdf" ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  void handleCopyText();
+                }}
               >
-                {copiedText ? (
-                  <Check className="h-3 w-3 text-primary-text" />
-                ) : (
-                  <Copy className="h-3 w-3" />
-                )}
-                <span>{copiedText ? "Copied" : "Copy text"}</span>
-              </Button>
+                <Copy
+                  className="h-3.5 w-3.5 shrink-0 text-secondary"
+                  aria-hidden="true"
+                />
+                <span>Copy extracted text</span>
+              </DropdownMenuItem>
             ) : null}
 
-            {category === "pdf" ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={handleQuickFlagPage}
-                className="h-7 px-2 text-[11.5px]"
-                title="Bookmark a page or slide for AI study"
+            {hasAiMenuItems ? <DropdownMenuSeparator /> : null}
+
+            {onUpdateDescription ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  setNotesDraft(doc.description ?? "");
+                  setEditingNotes(true);
+                }}
               >
-                <Bookmark className="h-3 w-3" />
-                <span className="hidden sm:inline">Flag page</span>
-              </Button>
+                <Pencil
+                  className="h-3.5 w-3.5 shrink-0 text-secondary"
+                  aria-hidden="true"
+                />
+                <span>{doc.description ? "Edit note" : "Add note"}</span>
+              </DropdownMenuItem>
             ) : null}
 
-            <button
-              type="button"
-              data-testid="toggle-active-reading"
-              onClick={() => setPanelOpen((prev) => !prev)}
-              className={cn(
-                "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors",
-                panelOpen
-                  ? "border-primary bg-primary-soft text-primary-text"
-                  : "border-border bg-surface text-secondary hover:bg-surface-hover hover:text-foreground",
-              )}
-            >
-              <Highlighter className="h-3 w-3" aria-hidden="true" />
-              <span>Notes</span>
-              {annotationSummary.total > 0 ? (
-                <span className="rounded-full bg-background/80 px-1.5 py-0.2 font-mono text-[10px] text-foreground">
-                  {annotationSummary.total}
-                </span>
-              ) : null}
-            </button>
+            {onUpdateTags ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  setTagsDraft(doc.tags);
+                  setEditingTags(true);
+                }}
+              >
+                <Hash
+                  className="h-3.5 w-3.5 shrink-0 text-secondary"
+                  aria-hidden="true"
+                />
+                <span>{doc.tags.length > 0 ? "Edit hashtags" : "Add hashtag"}</span>
+              </DropdownMenuItem>
+            ) : null}
 
             {blobUrl ? (
-              <a
-                href={blobUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open original file in new tab"
-                className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-surface px-2 text-[11.5px] font-medium text-secondary no-underline transition-colors hover:bg-surface-hover hover:text-foreground"
-              >
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                <span className="hidden md:inline">Open</span>
-              </a>
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLink
+                  href={blobUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMoreMenuOpen(false)}
+                >
+                  <ExternalLink
+                    className="h-3.5 w-3.5 shrink-0 text-secondary"
+                    aria-hidden="true"
+                  />
+                  <span>Open in new tab</span>
+                </DropdownMenuLink>
+              </>
             ) : null}
-          </div>
+          </DropdownMenu>
         </div>
+      </div>
 
-        {/* Editable Study Notes / AI Instructions */}
-        <div className="flex items-center gap-2 text-[12px]">
+      {/* Optional Metadata Strip — only shown when note or tags exist or are being edited */}
+      {hasMetadataRow ? (
+        <div className="flex flex-col gap-2 border-b border-border bg-surface-sub/50 px-3.5 py-2">
           {editingNotes ? (
-            <div className="flex flex-1 items-center gap-1.5">
+            <div className="flex items-center gap-1.5">
               <input
                 type="text"
                 value={notesDraft}
@@ -1076,7 +1156,7 @@ export function FilePreviewStage({
                     setEditingNotes(false);
                   }
                 }}
-                placeholder="Add notes for yourself or AI (e.g. '2024 IB HL Paper 2 rubric — use for grading free-response')…"
+                placeholder="Add a note for yourself or AI (e.g. rubric criteria, exam year)…"
                 maxLength={1000}
                 autoFocus
                 className="h-7 flex-1 rounded-md border border-border-focus bg-background px-2.5 text-[12px] text-foreground outline-none placeholder:text-muted-foreground"
@@ -1102,83 +1182,66 @@ export function FilePreviewStage({
                 <X className="h-3.5 w-3.5" />
               </Button>
             </div>
-          ) : (
+          ) : doc.description ? (
             <button
               type="button"
-              onClick={() => setEditingNotes(true)}
-              className="group/note flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1 py-0.5 text-left text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+              onClick={() => {
+                if (!onUpdateDescription) return;
+                setNotesDraft(doc.description ?? "");
+                setEditingNotes(true);
+              }}
+              className="group/note flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1 py-0.5 text-left text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
             >
               <Pencil
-                className="h-3 w-3 shrink-0 opacity-60 group-hover/note:opacity-100"
+                className="h-3 w-3 shrink-0 opacity-50 group-hover/note:opacity-100"
                 aria-hidden="true"
               />
-              <span className="truncate">
-                {doc.description ||
-                  "Add notes (e.g. rubric criteria, exam year)…"}
-              </span>
+              <span className="truncate">{doc.description}</span>
             </button>
-          )}
-        </div>
+          ) : null}
 
-        {/* Clickable Hashtags + Inline Tag Editor */}
-        {doc.tags.length > 0 || onUpdateTags ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {editingTags && onUpdateTags ? (
-              <div className="flex flex-1 flex-wrap items-start gap-2">
-                <HashtagEditor
-                  tags={tagsDraft}
-                  onChange={setTagsDraft}
-                  suggestions={workspaceTags.map((t) => t.tag)}
-                  compact
-                  className="min-w-[240px] flex-1"
-                />
-                <div className="flex items-center gap-1 pt-0.5">
-                  <Button
-                    type="button"
-                    variant="primary"
-                    onClick={() => {
-                      onUpdateTags(doc, tagsDraft);
-                      setEditingTags(false);
-                    }}
-                    className="h-7 px-2.5 text-[11.5px]"
-                  >
-                    Save
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Cancel editing hashtags"
-                    onClick={() => {
-                      setTagsDraft(doc.tags);
-                      setEditingTags(false);
-                    }}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
+          {editingTags && onUpdateTags ? (
+            <div className="flex flex-wrap items-start gap-2">
+              <HashtagEditor
+                tags={tagsDraft}
+                onChange={setTagsDraft}
+                suggestions={workspaceTags.map((t) => t.tag)}
+                compact
+                className="min-w-[240px] flex-1"
+              />
+              <div className="flex items-center gap-1 pt-0.5">
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => {
+                    onUpdateTags(doc, tagsDraft);
+                    setEditingTags(false);
+                  }}
+                  className="h-7 px-2.5 text-[11.5px]"
+                >
+                  Save
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Cancel editing hashtags"
+                  onClick={() => {
+                    setTagsDraft(doc.tags);
+                    setEditingTags(false);
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
               </div>
-            ) : (
-              <>
-                <HashtagList tags={doc.tags} size="xs" />
-                {onUpdateTags ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTagsDraft(doc.tags);
-                      setEditingTags(true);
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-border-strong bg-transparent px-2 py-[2px] text-[10.5px] font-medium text-muted-foreground transition-colors hover:border-primary-border hover:bg-primary-soft hover:text-primary-text"
-                  >
-                    <Hash className="h-2.5 w-2.5" aria-hidden="true" />
-                    <span>{doc.tags.length > 0 ? "Edit tags" : "Add hashtag"}</span>
-                  </button>
-                ) : null}
-              </>
-            )}
-          </div>
-        ) : null}
-      </div>
+            </div>
+          ) : doc.tags.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <HashtagList tags={doc.tags} size="xs" />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Main Content Body + Active Reading Side Panel */}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:flex-row">
@@ -1562,7 +1625,16 @@ export function FilePreviewStage({
           )}
         </div>
 
-        {panelOpen ? (
+        <div
+          aria-hidden={!panelOpen}
+          inert={!panelOpen}
+          className={cn(
+            "flex shrink-0 overflow-hidden transition-[width,max-height,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+            panelOpen
+              ? "max-h-[460px] w-full opacity-100 lg:max-h-none lg:w-[320px] xl:w-[348px]"
+              : "pointer-events-none max-h-0 w-full opacity-0 lg:max-h-none lg:w-0",
+          )}
+        >
           <ActiveReadingPanel
             document={doc}
             isPdf={category === "pdf"}
@@ -1583,8 +1655,12 @@ export function FilePreviewStage({
             onSelectAnnotation={handleSelectAnnotation}
             onJumpToPage={handleJumpToPage}
             onClose={() => setPanelOpen(false)}
+            className={cn(
+              "transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              panelOpen ? "translate-x-0" : "lg:translate-x-5",
+            )}
           />
-        ) : null}
+        </div>
       </div>
     </div>
   );

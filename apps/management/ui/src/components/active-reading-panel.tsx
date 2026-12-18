@@ -2,8 +2,6 @@ import { memo, useEffect, useMemo, useState } from "react";
 import {
   Bookmark,
   Check,
-  Highlighter,
-  MessageSquare,
   Pencil,
   Plus,
   Sparkles,
@@ -19,6 +17,7 @@ import type {
   FileAnnotationSummary,
 } from "../../../../../packages/contracts/src/index";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import type {
   CreateFileAnnotationInput,
   UpdateFileAnnotationInput,
@@ -109,6 +108,7 @@ interface ActiveReadingPanelProps {
   onSelectAnnotation?: (annotation: FileAnnotationRecord) => void;
   onJumpToPage?: (pageNumber: number) => void;
   onClose: () => void;
+  className?: string;
 }
 
 function buildAiStudyPrompt(
@@ -150,11 +150,11 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
   onSelectAnnotation,
   onJumpToPage,
   onClose,
+  className,
 }: ActiveReadingPanelProps) {
   const [filterKind, setFilterKind] = useState<"all" | FileAnnotationKind>(
     "all",
   );
-  const [filterPage, setFilterPage] = useState<number | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [kind, setKind] = useState<FileAnnotationKind>(
     isPdf ? "bookmark" : "note",
@@ -178,7 +178,6 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
 
   useEffect(() => {
     setFilterKind("all");
-    setFilterPage(null);
     setEditingId(null);
     setComposerOpen(false);
     setKind(isPdf ? "bookmark" : "note");
@@ -207,10 +206,9 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
   const filteredAnnotations = useMemo(() => {
     return annotations.filter((ann) => {
       if (filterKind !== "all" && ann.kind !== filterKind) return false;
-      if (filterPage !== null && ann.pageNumber !== filterPage) return false;
       return true;
     });
-  }, [annotations, filterKind, filterPage]);
+  }, [annotations, filterKind]);
 
   const resetComposer = () => {
     setPageInput("");
@@ -304,35 +302,39 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
   return (
     <aside
       data-testid="active-reading-panel"
-      aria-label="Active Reading annotations"
-      className="flex min-h-0 w-full shrink-0 flex-col border-t border-border bg-surface/50 lg:w-[320px] lg:border-t-0 lg:border-l xl:w-[348px]"
+      aria-label="Notes and annotations"
+      className={cn(
+        "flex h-full min-h-0 w-full shrink-0 flex-col border-t border-border bg-surface-sub lg:w-[320px] lg:border-t-0 lg:border-l xl:w-[348px]",
+        className,
+      )}
     >
-      {/* Panel Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
+      {/* Panel Header — aligned with PDF viewer bar (h-10) */}
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <Bookmark className="h-3.5 w-3.5 shrink-0 text-primary-text" />
           <span className="truncate text-[12.5px] font-semibold text-foreground">
-            Active Reading
+            Notes
           </span>
-          <span className="rounded-full bg-surface-elevated px-1.5 py-0.5 font-mono text-[10.5px] text-secondary">
-            {summary.total}
-          </span>
+          {summary.total > 0 ? (
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              {summary.total}
+            </span>
+          ) : null}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           {summary.total > 0 ? (
             <button
               type="button"
               onClick={() => void handleCopyPrompt()}
-              title="Copy an AI prompt to quiz yourself on these annotations via MCP"
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border bg-background px-2 text-[11px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+              aria-label="Copy AI study prompt"
+              title="Copy AI study prompt for these annotations"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
             >
               {copiedPrompt ? (
-                <Check className="h-3 w-3 text-primary-text" />
+                <Check className="h-3.5 w-3.5 text-primary-text" />
               ) : (
-                <Sparkles className="h-3 w-3 text-primary-text" />
+                <Sparkles className="h-3.5 w-3.5" />
               )}
-              <span>{copiedPrompt ? "Copied" : "AI Prompt"}</span>
             </button>
           ) : null}
 
@@ -347,92 +349,48 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
                 return next;
               });
             }}
-            aria-label="Add page bookmark or note"
-            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+            aria-label="Add bookmark or note"
+            title="Add bookmark or note"
+            aria-pressed={composerOpen}
+            className={cn(
+              "inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 transition-colors",
+              composerOpen
+                ? "bg-surface-active text-foreground"
+                : "bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground",
+            )}
           >
-            <Plus className="h-3 w-3" />
-            <span>Add</span>
+            <Plus className="h-3.5 w-3.5" />
           </button>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Active Reading panel"
-            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+            aria-label="Close Notes panel"
+            title="Close"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Flagged Pages Strip */}
-      {summary.flaggedPages.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1 border-b border-border/70 bg-background/50 px-3.5 py-2">
-          <span className="mr-1 text-[10.5px] font-medium text-muted-foreground">
-            Flagged pages:
-          </span>
-          {summary.flaggedPages.map((pg) => {
-            const active = filterPage === pg;
-            return (
-              <button
-                key={pg}
-                type="button"
-                onClick={() => {
-                  setFilterPage(active ? null : pg);
-                  if (!active && isPdf) onJumpToPage?.(pg);
-                }}
-                className={cn(
-                  "cursor-pointer rounded-md border px-1.5 py-0.5 font-mono text-[10.5px] font-medium transition-colors",
-                  active
-                    ? "border-primary bg-primary-soft text-primary-text"
-                    : "border-border bg-surface text-secondary hover:bg-surface-hover hover:text-foreground",
-                )}
-              >
-                p.{pg}
-              </button>
-            );
-          })}
-          {filterPage !== null ? (
-            <button
-              type="button"
-              onClick={() => setFilterPage(null)}
-              className="ml-auto cursor-pointer border-0 bg-transparent text-[10.5px] text-muted-foreground hover:text-foreground"
-            >
-              Clear
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-
       {/* Quick Composer */}
       {composerOpen ? (
         <div
           data-testid="annotation-composer"
-          className="flex flex-col gap-2 border-b border-border bg-background p-3"
+          className="flex flex-col gap-2 border-b border-border bg-background/60 px-3.5 py-3"
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex rounded-md border border-border bg-surface p-0.5 text-[11px]">
-              {(
-                [
-                  { id: "bookmark", label: "Bookmark" },
-                  { id: "note", label: "Note" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setKind(opt.id)}
-                  className={cn(
-                    "cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors",
-                    kind === opt.id
-                      ? "bg-background text-foreground shadow-2xs"
-                      : "bg-transparent text-secondary hover:text-foreground",
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              value={kind === "highlight" ? "note" : kind}
+              onChange={(next) => setKind(next)}
+              ariaLabel="Annotation type"
+              className="bg-surface-sub text-[11px]"
+              options={[
+                { value: "bookmark", label: "Bookmark" },
+                { value: "note", label: "Note" },
+              ]}
+            />
 
             <div className="flex items-center gap-1" role="radiogroup" aria-label="Annotation color">
               {COLOR_ORDER.map((c) => (
@@ -465,7 +423,7 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
               onChange={(e) => setPageInput(e.target.value)}
               placeholder="Page #"
               aria-label="Page or slide number"
-              className="h-7 w-20 rounded-md border border-border bg-surface px-2 text-[12px] text-foreground outline-none focus:border-border-focus"
+              className="h-7 w-20 rounded-md border border-border bg-background px-2 text-[12px] text-foreground outline-none focus:border-border-focus"
             />
             <input
               type="text"
@@ -474,10 +432,10 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
               placeholder={
                 kind === "bookmark"
                   ? "Label (e.g. Kirchhoff's loop rule)…"
-                  : "Optional heading / topic…"
+                  : "Optional topic…"
               }
               maxLength={160}
-              className="h-7 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-[12px] text-foreground outline-none focus:border-border-focus"
+              className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[12px] text-foreground outline-none focus:border-border-focus"
             />
           </div>
 
@@ -485,10 +443,10 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
             <textarea
               value={quote}
               onChange={(e) => setQuote(e.target.value)}
-              placeholder="Highlighted passage from the file…"
+              placeholder="Highlighted passage…"
               rows={2}
               maxLength={2000}
-              className="w-full resize-none rounded-md border border-border bg-surface px-2 py-1.5 text-[12px] text-foreground outline-none focus:border-border-focus"
+              className="w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 text-[12px] text-foreground outline-none focus:border-border-focus"
             />
           ) : null}
 
@@ -503,12 +461,12 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
             }}
             placeholder={
               kind === "note"
-                ? "Write a margin note, question, or exam tip…"
-                : "Optional margin note…"
+                ? "Write a note or question…"
+                : "Optional note…"
             }
             rows={kind === "note" ? 3 : 2}
             maxLength={4000}
-            className="w-full resize-none rounded-md border border-border bg-surface px-2 py-1.5 text-[12px] text-foreground outline-none focus:border-border-focus"
+            className="w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 text-[12px] text-foreground outline-none focus:border-border-focus"
           />
 
           <div className="flex items-center justify-end gap-1.5">
@@ -533,50 +491,42 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
         </div>
       ) : null}
 
-      {/* Filter Tabs */}
+      {/* Filter Segmented Bar */}
       {summary.total > 0 ? (
-        <div className="flex items-center gap-1 border-b border-border/60 px-3 py-1.5 text-[11px]">
-          {(
-            [
-              { id: "all", label: `All (${summary.total})` },
-              { id: "bookmark", label: `Pages (${summary.bookmarks})` },
-              { id: "highlight", label: `Highlights (${summary.highlights})` },
-              { id: "note", label: `Notes (${summary.notes})` },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilterKind(tab.id)}
-              className={cn(
-                "cursor-pointer rounded-md border-0 px-2 py-0.5 font-medium transition-colors",
-                filterKind === tab.id
-                  ? "bg-surface-active text-foreground"
-                  : "bg-transparent text-secondary hover:text-foreground",
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="border-b border-border px-3.5 py-2">
+          <SegmentedControl
+            value={filterKind}
+            onChange={setFilterKind}
+            ariaLabel="Filter notes"
+            fullWidth
+            className="text-[11px]"
+            buttonClassName="px-1.5 py-1"
+            options={[
+              { value: "all", label: "All" },
+              { value: "bookmark", label: "Pages" },
+              { value: "highlight", label: "Highlights" },
+              { value: "note", label: "Notes" },
+            ]}
+          />
         </div>
       ) : null}
 
-      {/* Annotation List */}
-      <div className="library-scroll min-h-0 flex-1 overflow-y-auto p-3">
+      {/* Flat Divided Annotation List */}
+      <div className="library-scroll min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
-          <p className="m-0 py-6 text-center text-[12px] text-muted-foreground">
-            Loading annotations…
+          <p className="m-0 py-8 text-center text-[12px] text-muted-foreground">
+            Loading notes…
           </p>
         ) : filteredAnnotations.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-background/50 px-4 py-6 text-center">
-            <Bookmark className="h-5 w-5 text-muted-foreground" />
+          <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
+            <Bookmark className="h-4.5 w-4.5 text-muted-foreground/70" />
             <p className="m-0 text-[12.5px] font-medium text-foreground">
-              {summary.total === 0
-                ? "No bookmarks or notes yet"
-                : "No matches for this filter"}
+              {summary.total === 0 ? "No notes yet" : "Nothing here"}
             </p>
-            <p className="m-0 text-[11.5px] leading-relaxed text-secondary">
-              Drag across any text in the document to highlight or comment inline—just like Google Docs. Your AI tutor reads all annotations via MCP.
+            <p className="m-0 text-[11.5px] leading-relaxed text-muted-foreground">
+              {summary.total === 0
+                ? "Select any text to highlight or comment, or bookmark a page."
+                : "No annotations match this filter."}
             </p>
             {summary.total === 0 && !composerOpen ? (
               <Button
@@ -588,29 +538,27 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
                   }
                   setComposerOpen(true);
                 }}
-                className="mt-1 h-7 px-2.5 text-[11.5px]"
+                className="mt-1.5 h-7 px-2.5 text-[11.5px]"
               >
                 <Plus className="h-3 w-3" />
                 <span>
-                  {isPdf
-                    ? `Bookmark page ${currentPage ?? 1}`
-                    : "Add a note"}
+                  {isPdf ? `Bookmark p.${currentPage ?? 1}` : "Add a note"}
                 </span>
               </Button>
             ) : null}
           </div>
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="divide-y divide-border">
             {filteredAnnotations.map((ann) => {
               const colorMeta =
                 ANNOTATION_COLOR_META[ann.color] ?? ANNOTATION_COLOR_META.amber;
               const isEditing = editingId === ann.id;
-              const KindIcon =
+              const kindLabel =
                 ann.kind === "bookmark"
-                  ? Bookmark
+                  ? "Bookmark"
                   : ann.kind === "highlight"
-                    ? Highlighter
-                    : MessageSquare;
+                    ? "Highlight"
+                    : "Note";
 
               return (
                 <div
@@ -625,14 +573,15 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
                     }
                   }}
                   className={cn(
-                    "group cursor-pointer rounded-lg border border-border border-l-[3px] bg-background p-2.5 transition-colors hover:border-border-strong",
-                    colorMeta.border,
-                    activeAnnotationId === ann.id &&
-                      "border-primary/70 bg-primary-soft/25 ring-1 ring-primary/40",
+                    "group cursor-pointer px-3.5 py-3.5 transition-colors hover:bg-surface-hover/50",
+                    activeAnnotationId === ann.id && "bg-primary-soft/30",
                   )}
                 >
                   {isEditing ? (
-                    <div className="flex flex-col gap-2">
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex flex-col gap-2"
+                    >
                       <div className="flex items-center gap-1.5">
                         <input
                           type="number"
@@ -641,7 +590,7 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
                           value={editPageInput}
                           onChange={(e) => setEditPageInput(e.target.value)}
                           placeholder="Page #"
-                          className="h-7 w-16 rounded-md border border-border bg-surface px-2 text-[11.5px] text-foreground outline-none focus:border-border-focus"
+                          className="h-7 w-16 rounded-md border border-border bg-background px-2 text-[11.5px] text-foreground outline-none focus:border-border-focus"
                         />
                         <input
                           type="text"
@@ -649,16 +598,16 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
                           onChange={(e) => setEditLabel(e.target.value)}
                           placeholder="Label…"
                           maxLength={160}
-                          className="h-7 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-[11.5px] text-foreground outline-none focus:border-border-focus"
+                          className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[11.5px] text-foreground outline-none focus:border-border-focus"
                         />
                       </div>
                       <textarea
                         value={editNote}
                         onChange={(e) => setEditNote(e.target.value)}
-                        placeholder="Margin note…"
+                        placeholder="Note…"
                         rows={2}
                         maxLength={4000}
-                        className="w-full resize-none rounded-md border border-border bg-surface px-2 py-1 text-[12px] text-foreground outline-none focus:border-border-focus"
+                        className="w-full resize-none rounded-md border border-border bg-background px-2 py-1 text-[12px] text-foreground outline-none focus:border-border-focus"
                       />
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1">
@@ -701,51 +650,49 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
                     </div>
                   ) : (
                     <>
-                      <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-1.5">
-                          <KindIcon
-                            className="h-3 w-3 shrink-0 text-secondary"
+                          <span
                             aria-hidden="true"
+                            className={cn(
+                              "h-2 w-2 shrink-0 rounded-full",
+                              colorMeta.dot,
+                            )}
                           />
+                          <span
+                            className={cn(
+                              "truncate text-[12px]",
+                              ann.label
+                                ? "font-medium text-foreground"
+                                : "font-medium text-secondary",
+                            )}
+                          >
+                            {ann.label || kindLabel}
+                          </span>
                           {ann.pageNumber !== null ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                isPdf
-                                  ? onJumpToPage?.(ann.pageNumber!)
-                                  : setFilterPage(
-                                      filterPage === ann.pageNumber
-                                        ? null
-                                        : ann.pageNumber,
-                                    )
-                              }
-                              title={
-                                isPdf
-                                  ? `Jump to page ${ann.pageNumber}`
-                                  : `Page ${ann.pageNumber}`
-                              }
-                              className="cursor-pointer rounded bg-surface-elevated px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-foreground transition-colors hover:bg-primary-soft hover:text-primary-text"
-                            >
-                              p.{ann.pageNumber}
-                            </button>
+                            <>
+                              <span
+                                aria-hidden="true"
+                                className="text-[11px] text-muted-foreground/60"
+                              >
+                                ·
+                              </span>
+                              <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                                p.{ann.pageNumber}
+                              </span>
+                            </>
                           ) : null}
-                          {ann.label ? (
-                            <span className="truncate text-[12px] font-medium text-foreground">
-                              {ann.label}
-                            </span>
-                          ) : (
-                            <span className="text-[11px] capitalize text-muted-foreground">
-                              {ann.kind}
-                            </span>
-                          )}
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
+                        >
                           <button
                             type="button"
                             onClick={() => startEdit(ann)}
                             aria-label="Edit annotation"
-                            className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
+                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
                           >
                             <Pencil className="h-3 w-3" />
                           </button>
@@ -753,7 +700,7 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
                             type="button"
                             onClick={() => void onDelete(ann.id)}
                             aria-label="Delete annotation"
-                            className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-secondary hover:bg-destructive-bg hover:text-destructive"
+                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary transition-colors hover:bg-destructive-bg hover:text-destructive"
                           >
                             <Trash2 className="h-3 w-3" />
                           </button>
@@ -763,8 +710,8 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
                       {ann.quote ? (
                         <blockquote
                           className={cn(
-                            "mt-1.5 mb-0 rounded-md border px-2 py-1.5 text-[11.5px] leading-relaxed text-foreground/90 whitespace-pre-wrap [overflow-wrap:anywhere]",
-                            colorMeta.quoteBg,
+                            "mt-2 mb-0 border-l-2 pl-2.5 text-[12.5px] leading-[1.55] text-foreground/90 whitespace-pre-wrap [overflow-wrap:anywhere]",
+                            colorMeta.border,
                           )}
                         >
                           “{ann.quote}”
@@ -772,7 +719,12 @@ export const ActiveReadingPanel = memo(function ActiveReadingPanel({
                       ) : null}
 
                       {ann.note ? (
-                        <p className="mt-1.5 mb-0 text-[12px] leading-relaxed text-secondary whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        <p
+                          className={cn(
+                            "mt-2 mb-0 text-[12.5px] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]",
+                            ann.quote ? "text-secondary" : "text-foreground",
+                          )}
+                        >
                           {ann.note}
                         </p>
                       ) : null}
