@@ -1783,7 +1783,7 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   position: absolute;
   top: 0;
   left: 0;
-  border-radius: 4px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-elevated);
   box-shadow:
@@ -2924,6 +2924,18 @@ body:has(.hd-popover[data-open="true"]) .preview-stage iframe {
   height: 4px;
   border-radius: 9999px;
   background: transparent;
+}
+
+:root[data-theme="light"] .bonsai-range-slider::-webkit-slider-thumb {
+  background: #ffffff;
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-theme="light"] .bonsai-range-slider::-moz-range-thumb {
+  background: #ffffff;
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
 }
 
 /* Let RichMarkdown inside flashcard faces inherit the card's larger typography */
