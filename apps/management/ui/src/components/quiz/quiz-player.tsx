@@ -283,21 +283,28 @@ const CONFIDENCE_OPTIONS: ReadonlyArray<{
   value: QuestionConfidence;
   label: string;
   activeClass: string;
+  hoverClass: string;
 }> = [
   {
     value: "sure",
     label: "Sure",
     activeClass: "border-primary-border bg-primary-soft text-primary-text",
+    hoverClass:
+      "hover:border-primary-border hover:bg-primary-soft hover:text-primary-text",
   },
   {
     value: "unsure",
     label: "Unsure",
     activeClass: "border-amber-500/40 bg-amber-500/12 text-amber-500",
+    hoverClass:
+      "hover:border-amber-500/40 hover:bg-amber-500/12 hover:text-amber-500",
   },
   {
     value: "guessed",
     label: "Guessed",
     activeClass: "border-destructive-border bg-destructive-bg text-destructive",
+    hoverClass:
+      "hover:border-destructive-border hover:bg-destructive-bg hover:text-destructive",
   },
 ];
 
@@ -309,7 +316,6 @@ interface QuestionCardProps {
   hiddenOnScreen?: boolean;
   chromeless?: boolean;
   chromelessFlush?: boolean;
-  enterDirection?: "forward" | "backward" | "none";
   answer: unknown;
   confidence?: QuestionConfidence | null;
   attachments?: AttemptWorkAttachment[];
@@ -346,7 +352,6 @@ function QuestionCard({
   hiddenOnScreen = false,
   chromeless = false,
   chromelessFlush = false,
-  enterDirection = "none",
   answer,
   confidence = null,
   attachments = [],
@@ -454,12 +459,6 @@ function QuestionCard({
             )
           : "rounded-3xl border border-border bg-surface p-5 sm:p-6",
         hiddenOnScreen && "hidden print:block",
-        !hiddenOnScreen &&
-          enterDirection === "forward" &&
-          "quiz-question-enter-forward",
-        !hiddenOnScreen &&
-          enterDirection === "backward" &&
-          "quiz-question-enter-backward",
       )}
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1141,13 +1140,17 @@ function QuestionCard({
       {!submitted && !isFocusedExam && showConfidenceButtons ? (
         <div
           data-testid={`confidence-bar-${q.id}`}
-          className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 print:hidden"
+          className="mt-3.5 -mb-2 flex flex-col gap-2 sm:-mb-2.5 print:hidden"
         >
-          <span className="text-[11px] font-medium text-muted-foreground">
-            Confidence
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="h-px flex-1 bg-border" aria-hidden="true" />
+            <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+              Confidence
+            </span>
+            <span className="h-px flex-1 bg-border" aria-hidden="true" />
+          </div>
           <div
-            className="inline-flex items-center gap-1"
+            className="flex flex-wrap items-center justify-center gap-1.5"
             role="group"
             aria-label={`Confidence for question ${displayNumber}`}
           >
@@ -1163,10 +1166,13 @@ function QuestionCard({
                     onChangeConfidence(q.id, selected ? null : opt.value)
                   }
                   className={cn(
-                    "cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                    "cursor-pointer rounded-full border px-3 py-0.5 text-[11.5px] font-medium transition-colors",
                     selected
                       ? opt.activeClass
-                      : "border-border bg-background text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                      : cn(
+                          "border-border bg-background text-muted-foreground",
+                          opt.hoverClass,
+                        ),
                   )}
                 >
                   {opt.label}
@@ -1316,6 +1322,9 @@ function QuestionCard({
   );
 }
 
+const CARD_HEIGHT_EASING = "cubic-bezier(0.2, 0.9, 0.2, 1)";
+const CARD_HEIGHT_DURATION_MS = 240;
+
 function SingleQuestionCardShell({
   activeKey,
   children,
@@ -1325,128 +1334,149 @@ function SingleQuestionCardShell({
 }) {
   const shellRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const prevHeightRef = useRef<number | null>(null);
+  const lastSettledHeightRef = useRef<number | null>(null);
+  const activeTargetHeightRef = useRef<number | null>(null);
   const prevWidthRef = useRef<number | null>(null);
-  const isAnimatingRef = useRef(false);
+  const animRef = useRef<Animation | null>(null);
   const isResizingTextareaRef = useRef(false);
-  const settleTimerRef = useRef<number | null>(null);
 
-  const measureBorderY = useCallback((shell: HTMLDivElement): number => {
-    const cs = window.getComputedStyle(shell);
-    return (
-      (parseFloat(cs.borderTopWidth) || 0) +
-      (parseFloat(cs.borderBottomWidth) || 0)
-    );
-  }, []);
-
-  const settleShell = useCallback(() => {
-    if (settleTimerRef.current !== null) {
-      window.clearTimeout(settleTimerRef.current);
-      settleTimerRef.current = null;
-    }
+  const measureTargetHeight = useCallback((): number | null => {
     const shell = shellRef.current;
     const content = contentRef.current;
-    if (shell) {
-      shell.style.height = "";
-      shell.style.overflow = "";
-      if (content) {
-        prevHeightRef.current =
-          content.getBoundingClientRect().height + measureBorderY(shell);
-      }
+    if (!shell || !content) return null;
+    const cs = window.getComputedStyle(shell);
+    const borderY =
+      (parseFloat(cs.borderTopWidth) || 0) +
+      (parseFloat(cs.borderBottomWidth) || 0);
+    return content.getBoundingClientRect().height + borderY;
+  }, []);
+
+  const stopAnimation = useCallback(() => {
+    if (animRef.current) {
+      animRef.current.cancel();
+      animRef.current = null;
     }
-    isAnimatingRef.current = false;
-  }, [measureBorderY]);
+    activeTargetHeightRef.current = null;
+    if (shellRef.current) {
+      shellRef.current.style.overflow = "";
+    }
+  }, []);
 
   const animateHeightTo = useCallback(
     (targetHeight: number) => {
       const shell = shellRef.current;
       if (!shell) return;
 
-      const startHeight = isAnimatingRef.current
-        ? shell.getBoundingClientRect().height
-        : prevHeightRef.current;
-
+      // Ignore duplicate triggers targeting the same height while already animating there
       if (
-        startHeight === null ||
-        Math.abs(targetHeight - startHeight) < 2 ||
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+        animRef.current &&
+        activeTargetHeightRef.current !== null &&
+        Math.abs(targetHeight - activeTargetHeightRef.current) < 1
       ) {
-        prevHeightRef.current = targetHeight;
         return;
       }
 
-      if (settleTimerRef.current !== null) {
-        window.clearTimeout(settleTimerRef.current);
-        settleTimerRef.current = null;
+      const startHeight = animRef.current
+        ? shell.getBoundingClientRect().height
+        : lastSettledHeightRef.current;
+
+      if (
+        startHeight === null ||
+        Math.abs(targetHeight - startHeight) < 1 ||
+        typeof shell.animate !== "function" ||
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      ) {
+        stopAnimation();
+        lastSettledHeightRef.current = targetHeight;
+        return;
       }
 
-      // Freeze at start height synchronously before paint
-      shell.style.transition = "none";
-      shell.style.height = `${startHeight}px`;
+      if (animRef.current) {
+        animRef.current.cancel();
+        animRef.current = null;
+      }
+
       shell.style.overflow = "hidden";
+      activeTargetHeightRef.current = targetHeight;
 
-      // Force reflow so browser registers start height
-      void shell.offsetHeight;
+      const anim = shell.animate(
+        [{ height: `${startHeight}px` }, { height: `${targetHeight}px` }],
+        {
+          duration: CARD_HEIGHT_DURATION_MS,
+          easing: CARD_HEIGHT_EASING,
+        },
+      );
+      animRef.current = anim;
 
-      // Re-enable CSS spring transition and animate to target height
-      shell.style.transition = "";
-      shell.style.height = `${targetHeight}px`;
-      prevHeightRef.current = targetHeight;
-      isAnimatingRef.current = true;
+      anim.onfinish = () => {
+        if (animRef.current !== anim) return;
+        animRef.current = null;
+        activeTargetHeightRef.current = null;
+        if (shellRef.current) {
+          shellRef.current.style.overflow = "";
+        }
+        const settled = measureTargetHeight();
+        if (settled !== null) {
+          lastSettledHeightRef.current = settled;
+        }
+      };
 
-      settleTimerRef.current = window.setTimeout(settleShell, 340);
+      anim.oncancel = () => {
+        if (animRef.current === anim) {
+          animRef.current = null;
+          activeTargetHeightRef.current = null;
+        }
+      };
     },
-    [settleShell],
+    [measureTargetHeight, stopAnimation],
   );
 
-  // Run synchronously before paint when switching questions
+  // Measure and start height animation synchronously before paint when switching questions
   useLayoutEffect(() => {
     const shell = shellRef.current;
-    const content = contentRef.current;
-    if (!shell || !content) return;
-    const width = shell.getBoundingClientRect().width;
-    const targetHeight =
-      content.getBoundingClientRect().height + measureBorderY(shell);
-    if (prevHeightRef.current === null) {
-      prevHeightRef.current = targetHeight;
+    const targetHeight = measureTargetHeight();
+    if (!shell || targetHeight === null) return;
+    const width = Math.round(shell.getBoundingClientRect().width);
+    if (lastSettledHeightRef.current === null) {
+      lastSettledHeightRef.current = targetHeight;
       prevWidthRef.current = width;
       return;
     }
     prevWidthRef.current = width;
     animateHeightTo(targetHeight);
-  }, [activeKey, animateHeightTo, measureBorderY]);
+  }, [activeKey, animateHeightTo, measureTargetHeight]);
 
-  // Animate dynamic height changes within the active question (e.g. hints, photos, KaTeX)
+  // Smoothly animate dynamic height changes within the active question (e.g. hints, photos)
   useEffect(() => {
     const shell = shellRef.current;
     const content = contentRef.current;
     if (!shell || !content || typeof ResizeObserver === "undefined") return;
 
     const observer = new ResizeObserver(() => {
-      const width = shell.getBoundingClientRect().width;
-      const targetHeight =
-        content.getBoundingClientRect().height + measureBorderY(shell);
+      const width = Math.round(shell.getBoundingClientRect().width);
+      const targetHeight = measureTargetHeight();
+      if (targetHeight === null) return;
 
-      // Don't spring-animate when the user resizes the viewport width or drags a textarea handle
+      // Skip animation during viewport width resizes or manual textarea dragging
       if (
         isResizingTextareaRef.current ||
         (prevWidthRef.current !== null &&
           Math.abs(width - prevWidthRef.current) >= 2)
       ) {
         prevWidthRef.current = width;
-        prevHeightRef.current = targetHeight;
-        if (isAnimatingRef.current) {
-          settleShell();
-        }
+        stopAnimation();
+        lastSettledHeightRef.current = targetHeight;
         return;
       }
 
       prevWidthRef.current = width;
-      if (prevHeightRef.current === null) {
-        prevHeightRef.current = targetHeight;
+      const baseline =
+        activeTargetHeightRef.current ?? lastSettledHeightRef.current;
+      if (baseline === null) {
+        lastSettledHeightRef.current = targetHeight;
         return;
       }
-      if (Math.abs(targetHeight - prevHeightRef.current) >= 2) {
+      if (Math.abs(targetHeight - baseline) >= 2) {
         animateHeightTo(targetHeight);
       }
     });
@@ -1454,12 +1484,9 @@ function SingleQuestionCardShell({
     observer.observe(content);
     return () => {
       observer.disconnect();
-      if (settleTimerRef.current !== null) {
-        window.clearTimeout(settleTimerRef.current);
-        settleTimerRef.current = null;
-      }
+      stopAnimation();
     };
-  }, [animateHeightTo, measureBorderY, settleShell]);
+  }, [animateHeightTo, measureTargetHeight, stopAnimation]);
 
   return (
     <div
@@ -1475,16 +1502,162 @@ function SingleQuestionCardShell({
       onPointerCancel={() => {
         isResizingTextareaRef.current = false;
       }}
-      onTransitionEnd={(e) => {
-        if (e.target === shellRef.current && e.propertyName === "height") {
-          settleShell();
-        }
-      }}
-      className="quiz-card-height-spring rounded-3xl border border-border bg-surface print:h-auto! print:overflow-visible! print:rounded-none print:border-0 print:bg-transparent"
+      className="rounded-3xl border border-border bg-surface will-change-[height] print:h-auto! print:overflow-visible! print:rounded-none print:border-0 print:bg-transparent"
     >
-      <div ref={contentRef} className="print:space-y-4">
+      <div ref={contentRef} className="flow-root print:space-y-4">
         {children}
       </div>
+    </div>
+  );
+}
+
+const SUBMIT_FLY_EASING = "cubic-bezier(0.34, 1.15, 0.64, 1)";
+
+function SingleQuestionNav({
+  currentQuestionIndex,
+  totalQuestions,
+  submitted,
+  isSubmitting,
+  onPrev,
+  onNext,
+  onRequestSubmit,
+}: {
+  currentQuestionIndex: number;
+  totalQuestions: number;
+  submitted: boolean;
+  isSubmitting: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+  onRequestSubmit: () => void;
+}) {
+  const isLastQuestion = currentQuestionIndex >= totalQuestions - 1;
+  const navRef = useRef<HTMLDivElement>(null);
+  const submitSlotRef = useRef<HTMLDivElement>(null);
+  const prevRelLeftRef = useRef<number | null>(null);
+  const flyAnimRef = useRef<Animation | null>(null);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    const slot = submitSlotRef.current;
+    if (!nav || !slot || submitted) return;
+    const updateBaseline = () => {
+      if (flyAnimRef.current?.playState === "running") return;
+      prevRelLeftRef.current =
+        slot.getBoundingClientRect().left - nav.getBoundingClientRect().left;
+    };
+    updateBaseline();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateBaseline);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [submitted]);
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const slot = submitSlotRef.current;
+    if (!nav || !slot || submitted) {
+      prevRelLeftRef.current = null;
+      return;
+    }
+
+    if (flyAnimRef.current) {
+      flyAnimRef.current.cancel();
+      flyAnimRef.current = null;
+    }
+
+    const nextRelLeft =
+      slot.getBoundingClientRect().left - nav.getBoundingClientRect().left;
+    const prevRelLeft = prevRelLeftRef.current;
+    prevRelLeftRef.current = nextRelLeft;
+
+    if (
+      prevRelLeft === null ||
+      Math.abs(prevRelLeft - nextRelLeft) < 2 ||
+      typeof slot.animate !== "function" ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    const dx = prevRelLeft - nextRelLeft;
+    const keyframes: Keyframe[] = [
+      { transform: `translate3d(${dx}px, 0, 0) scale(0.96)` },
+      { transform: "translate3d(0, 0, 0) scale(1)" },
+    ];
+    flyAnimRef.current = slot.animate(keyframes, {
+      duration: 260,
+      easing: SUBMIT_FLY_EASING,
+    });
+    flyAnimRef.current.onfinish = () => {
+      flyAnimRef.current = null;
+    };
+  }, [isLastQuestion, submitted]);
+
+  return (
+    <div
+      ref={navRef}
+      data-testid="quiz-single-nav"
+      className="relative flex items-center justify-between gap-3 pt-1 print:hidden"
+    >
+      <Button
+        type="button"
+        variant="default"
+        data-testid="quiz-prev-btn"
+        disabled={currentQuestionIndex <= 0}
+        onClick={onPrev}
+      >
+        <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Previous</span>
+      </Button>
+
+      {!submitted ? (
+        <>
+          <div ref={submitSlotRef} className="relative z-10 inline-flex">
+            <Button
+              id="submit-quiz-btn"
+              type="button"
+              variant={isLastQuestion ? "primary" : "default"}
+              data-testid={isLastQuestion ? "quiz-finish-submit-btn" : undefined}
+              disabled={isSubmitting}
+              onClick={onRequestSubmit}
+              className="duration-300 ease-out"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isSubmitting ? "Grading…" : "Submit Quiz"}</span>
+            </Button>
+          </div>
+
+          <Button
+            type="button"
+            variant="primary"
+            data-testid={!isLastQuestion ? "quiz-next-btn" : undefined}
+            aria-hidden={isLastQuestion || undefined}
+            tabIndex={isLastQuestion ? -1 : undefined}
+            disabled={isLastQuestion}
+            onClick={onNext}
+            className={cn(
+              "transition-[opacity,transform] duration-180 ease-out",
+              isLastQuestion
+                ? "pointer-events-none absolute top-1 right-0 z-0 scale-90 opacity-0!"
+                : "relative z-0 scale-100 opacity-100",
+            )}
+          >
+            <span>Next</span>
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        </>
+      ) : (
+        <Button
+          type="button"
+          variant={isLastQuestion ? "default" : "primary"}
+          data-testid="quiz-next-btn"
+          disabled={isLastQuestion}
+          onClick={onNext}
+        >
+          <span>Next</span>
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
+      )}
     </div>
   );
 }
@@ -1941,9 +2114,6 @@ export function QuizPlayer({
   const [internalViewMode] = useState<QuizViewMode>(() => readStoredViewMode());
   const viewMode = controlledViewMode ?? internalViewMode;
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
-  const [questionNavDirection, setQuestionNavDirection] = useState<
-    "forward" | "backward" | "none"
-  >("none");
   const [confirmBlankOpen, setConfirmBlankOpen] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -1985,7 +2155,6 @@ export function QuizPlayer({
     setPreviewAttachment(null);
     setFlaggedIds(readStoredFlags(activeAttemptId));
     setActiveQuestionId(null);
-    setQuestionNavDirection("none");
     setElapsedSec(0);
     setCopiedPrompt(false);
     setShowTopicReview(false);
@@ -2654,19 +2823,11 @@ export function QuizPlayer({
 
   const handleJumpToQuestion = useCallback(
     (questionId: string) => {
-      const nextIdx = flatQuestions.findIndex(
-        (entry) => entry.question.id === questionId,
-      );
-      if (nextIdx >= 0 && nextIdx !== currentQuestionIndex) {
-        setQuestionNavDirection(
-          nextIdx > currentQuestionIndex ? "forward" : "backward",
-        );
-      } else {
-        setQuestionNavDirection("none");
-      }
       setActiveQuestionId(questionId);
       if (effectiveViewMode === "single") {
-        scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+        if (scrollContainerRef.current && scrollContainerRef.current.scrollTop > 0) {
+          scrollContainerRef.current.scrollTo({ top: 0, behavior: "smooth" });
+        }
         return;
       }
       scrollSpyLockedRef.current = true;
@@ -2695,7 +2856,7 @@ export function QuizPlayer({
         unlock();
       }, 800);
     },
-    [effectiveViewMode, flatQuestions, currentQuestionIndex],
+    [effectiveViewMode],
   );
 
   // Keyboard Left/Right navigation between questions in One-by-one mode.
@@ -2978,11 +3139,6 @@ export function QuizPlayer({
                   hiddenOnScreen={isSingleView && subQ.id !== currentQuestionId}
                   chromeless={isSingleView}
                   chromelessFlush={isSingleView}
-                  enterDirection={
-                    isSingleView && subQ.id === currentQuestionId
-                      ? questionNavDirection
-                      : "none"
-                  }
                   answer={answers[subQ.id]}
                   confidence={confidenceByQuestion[subQ.id] ?? null}
                   attachments={
@@ -3036,11 +3192,6 @@ export function QuizPlayer({
           submitted={submitted}
           hiddenOnScreen={isSingleView && item.id !== currentQuestionId}
           chromeless={isSingleView}
-          enterDirection={
-            isSingleView && item.id === currentQuestionId
-              ? questionNavDirection
-              : "none"
-          }
           answer={answers[item.id]}
           confidence={confidenceByQuestion[item.id] ?? null}
           attachments={
@@ -3964,85 +4115,27 @@ export function QuizPlayer({
             {activeAttempt &&
             effectiveViewMode === "single" &&
             flatQuestions.length > 0 ? (
-              <div
-                data-testid="quiz-single-nav"
-                className="flex items-center justify-between gap-3 pt-1 print:hidden"
-              >
-                <Button
-                  type="button"
-                  variant="default"
-                  data-testid="quiz-prev-btn"
-                  disabled={currentQuestionIndex <= 0}
-                  onClick={() => {
-                    if (currentQuestionIndex > 0) {
-                      handleJumpToQuestion(
-                        flatQuestions[currentQuestionIndex - 1].question.id,
-                      );
-                    }
-                  }}
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Previous</span>
-                </Button>
-
-                {!submitted &&
-                currentQuestionIndex < flatQuestions.length - 1 ? (
-                  <Button
-                    id="submit-quiz-btn"
-                    type="button"
-                    variant="default"
-                    disabled={submitMutation.isPending}
-                    onClick={handleRequestSubmit}
-                  >
-                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>
-                      {submitMutation.isPending ? "Grading…" : "Submit Quiz"}
-                    </span>
-                  </Button>
-                ) : null}
-
-                {currentQuestionIndex < flatQuestions.length - 1 ? (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    data-testid="quiz-next-btn"
-                    onClick={() =>
-                      handleJumpToQuestion(
-                        flatQuestions[currentQuestionIndex + 1].question.id,
-                      )
-                    }
-                  >
-                    <span>Next</span>
-                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Button>
-                ) : !submitted ? (
-                  <Button
-                    id="submit-quiz-btn"
-                    type="button"
-                    variant="primary"
-                    data-testid="quiz-finish-submit-btn"
-                    disabled={submitMutation.isPending}
-                    onClick={handleRequestSubmit}
-                  >
-                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>
-                      {submitMutation.isPending
-                        ? "Grading…"
-                        : "Submit Quiz"}
-                    </span>
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="default"
-                    data-testid="quiz-next-btn"
-                    disabled
-                  >
-                    <span>Next</span>
-                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Button>
-                )}
-              </div>
+              <SingleQuestionNav
+                currentQuestionIndex={currentQuestionIndex}
+                totalQuestions={flatQuestions.length}
+                submitted={submitted}
+                isSubmitting={submitMutation.isPending}
+                onPrev={() => {
+                  if (currentQuestionIndex > 0) {
+                    handleJumpToQuestion(
+                      flatQuestions[currentQuestionIndex - 1].question.id,
+                    );
+                  }
+                }}
+                onNext={() => {
+                  if (currentQuestionIndex < flatQuestions.length - 1) {
+                    handleJumpToQuestion(
+                      flatQuestions[currentQuestionIndex + 1].question.id,
+                    );
+                  }
+                }}
+                onRequestSubmit={handleRequestSubmit}
+              />
             ) : activeAttempt && !submitted ? (
               <div className="flex justify-end pt-2 print:hidden">
                 <Button
@@ -4083,9 +4176,10 @@ export function QuizPlayer({
         className="max-w-[460px] rounded-2xl p-5 sm:p-6"
       >
         <div className="flex items-start gap-3">
-          <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-destructive-border bg-destructive-bg text-destructive">
-            <TriangleAlert className="h-5 w-5" aria-hidden="true" />
-          </span>
+          <TriangleAlert
+            className="mt-0.5 h-9 w-9 shrink-0 text-destructive"
+            aria-hidden="true"
+          />
           <div className="min-w-0 flex-1">
             <h2 className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-foreground">
               Submit with {unansweredQuestions.length} blank{" "}
