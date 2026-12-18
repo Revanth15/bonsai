@@ -249,6 +249,33 @@ function DriveTypeFilterDropdown({
   );
 }
 
+const STARTER_DISMISS_STORAGE_PREFIX = "bonsai:dismiss-starter-folders:";
+
+function readStarterDismissed(spaceId: string): boolean {
+  try {
+    return (
+      typeof window !== "undefined" &&
+      window.localStorage.getItem(`${STARTER_DISMISS_STORAGE_PREFIX}${spaceId}`) ===
+        "1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function writeStarterDismissed(spaceId: string): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(
+        `${STARTER_DISMISS_STORAGE_PREFIX}${spaceId}`,
+        "1",
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface SpaceDriveViewProps {
   space: FolderRecord;
   currentFolderId: string;
@@ -325,6 +352,9 @@ export const SpaceDriveView = memo(function SpaceDriveView({
   );
   const [openFolderMenuId, setOpenFolderMenuId] = useState<string | null>(null);
   const [addExamToken, setAddExamToken] = useState(0);
+  const [dismissedStarterBySpace, setDismissedStarterBySpace] = useState<
+    Record<string, boolean>
+  >({});
   const canvasDragDepthRef = useRef(0);
 
   const tree = useMemo(() => buildFolderTreeIndex(allFolders), [allFolders]);
@@ -517,7 +547,15 @@ export const SpaceDriveView = memo(function SpaceDriveView({
 
   const isLoading = directDocsQuery.isPending && directDocs.length === 0;
   const isRootOfSpace = currentFolder.id === space.id;
-  const showStarterChips = isRootOfSpace && directSubfolders.length === 0;
+  const isStarterDismissed =
+    dismissedStarterBySpace[space.id] ?? readStarterDismissed(space.id);
+  const showStarterChips =
+    isRootOfSpace && directSubfolders.length === 0 && !isStarterDismissed;
+
+  const handleDismissStarterChips = useCallback(() => {
+    writeStarterDismissed(space.id);
+    setDismissedStarterBySpace((prev) => ({ ...prev, [space.id]: true }));
+  }, [space.id]);
 
   return (
     <div
@@ -898,8 +936,19 @@ export const SpaceDriveView = memo(function SpaceDriveView({
         ) : showStarterChips ? (
           <section
             aria-label="Quick starter folders"
-            className="rounded-xl border border-dashed border-border-strong bg-surface/60 px-4 py-3.5"
+            data-testid="starter-folders-banner"
+            className="relative rounded-xl border border-dashed border-border-strong bg-surface/60 px-4 py-2.5"
           >
+            <button
+              type="button"
+              data-testid="dismiss-starter-folders-btn"
+              aria-label="Hide starter folder suggestions"
+              title="Dismiss for this Space"
+              onClick={handleDismissStarterChips}
+              className="absolute -top-2.5 -right-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-border-strong bg-surface-elevated text-muted-foreground shadow-sm transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground"
+            >
+              <X className="h-3 w-3" aria-hidden="true" />
+            </button>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[12px] text-secondary">
                 <FolderLine
