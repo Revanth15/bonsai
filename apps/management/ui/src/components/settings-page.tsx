@@ -144,6 +144,10 @@ interface SettingsPageProps {
   onIncreaseTextSize: () => void;
   onDecreaseTextSize: () => void;
   onResetTextSize: () => void;
+  quizShowFlag: boolean;
+  onToggleQuizShowFlag: () => void;
+  quizShowConfidence: boolean;
+  onToggleQuizShowConfidence: () => void;
 }
 
 export function SettingsPage({
@@ -167,6 +171,10 @@ export function SettingsPage({
   onIncreaseTextSize,
   onDecreaseTextSize,
   onResetTextSize,
+  quizShowFlag,
+  onToggleQuizShowFlag,
+  quizShowConfidence,
+  onToggleQuizShowConfidence,
 }: SettingsPageProps) {
   const queryClient = useQueryClient();
   const [newKeyName, setNewKeyName] = useState("");
@@ -1428,6 +1436,10 @@ export function SettingsPage({
                 onResetTextSize={onResetTextSize}
                 theme={theme}
                 onToggleTheme={onToggleTheme}
+                quizShowFlag={quizShowFlag}
+                onToggleQuizShowFlag={onToggleQuizShowFlag}
+                quizShowConfidence={quizShowConfidence}
+                onToggleQuizShowConfidence={onToggleQuizShowConfidence}
               />
             ) : null}
 

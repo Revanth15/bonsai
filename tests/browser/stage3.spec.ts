@@ -394,6 +394,13 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   await page.locator("#start-quiz-btn").click();
   await expect(page).toHaveURL(/\/documents\/[^/]+\/attempts\/att_[0-9a-f]+$/);
 
+  // Starting a quiz automatically collapses the sidebar and hides optional buttons like Flag by default.
+  await expect(page.locator("#toggle-sidebar")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(page.locator('[data-testid="flag-q-q_mcq1"]')).toHaveCount(0);
+
   // Quizzes default to One-by-one mode: only Q1 is shown until navigating or toggling to All.
   await expect(
     page.locator('[data-testid="view-mode-single"]'),
@@ -583,6 +590,7 @@ test("Stage 3 E2E: OAuth 2.1 consent + MCP create_quiz -> React Quiz Player (9 t
   );
 
   // 6. Open Study & Growth view -> verify URL updates to /study, survives reload, and shows q_sa!
+  await page.locator("#toggle-sidebar").click();
   await page.locator("#nav-study-insights").click();
   await expect(page).toHaveURL(/\/study$/);
   await expect(page.locator("#study-insights")).toBeVisible();

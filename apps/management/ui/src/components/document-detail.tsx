@@ -73,6 +73,10 @@ import {
   MAX_TEXT_SIZE,
   MIN_TEXT_SIZE,
 } from "@/hooks/use-text-size";
+import {
+  DEFAULT_QUIZ_SHOW_CONFIDENCE,
+  DEFAULT_QUIZ_SHOW_FLAG,
+} from "@/hooks/use-quiz-preferences";
 import type { Theme } from "@/hooks/use-theme";
 import { cn, formatBytes, formatDate, formatDateTime } from "@/lib/utils";
 
@@ -96,6 +100,11 @@ interface DocumentDetailProps {
   textSize?: number;
   canIncreaseTextSize?: boolean;
   canDecreaseTextSize?: boolean;
+  quizShowFlag?: boolean;
+  quizShowConfidence?: boolean;
+  onToggleQuizShowFlag?: () => void;
+  onToggleQuizShowConfidence?: () => void;
+  onQuizStart?: () => void;
   isReplacing: boolean;
   isUploading: boolean;
   isUpdatingVisibility: boolean;
@@ -180,6 +189,11 @@ export function DocumentDetail({
   textSize = DEFAULT_TEXT_SIZE,
   canIncreaseTextSize = true,
   canDecreaseTextSize = true,
+  quizShowFlag = DEFAULT_QUIZ_SHOW_FLAG,
+  quizShowConfidence = DEFAULT_QUIZ_SHOW_CONFIDENCE,
+  onToggleQuizShowFlag,
+  onToggleQuizShowConfidence,
+  onQuizStart,
   isReplacing,
   isUploading,
   isUpdatingVisibility,
@@ -1378,36 +1392,109 @@ export function DocumentDetail({
                     </div>
                   </div>
                   {isQuiz ? (
-                    <div
-                      role="group"
-                      aria-label="Question view mode"
-                      data-testid="quiz-view-mode-toggle"
-                      className="flex flex-col gap-1.5 px-2 pt-0.5 pb-1.5"
-                    >
-                      <span className="px-0.5 text-[11px] font-medium text-muted-foreground">
-                        Question view
-                      </span>
-                      <SegmentedControl
-                        value={quizViewMode}
-                        onChange={handleChangeQuizViewMode}
-                        ariaLabel="Question view mode"
-                        fullWidth
-                        className="bg-surface text-[11.5px]"
-                        buttonClassName="px-2 py-1"
-                        options={[
-                          {
-                            value: "single",
-                            label: "One by one",
-                            testId: "view-mode-single",
-                          },
-                          {
-                            value: "all",
-                            label: "All",
-                            testId: "view-mode-all",
-                          },
-                        ]}
-                      />
-                    </div>
+                    <>
+                      <div
+                        role="group"
+                        aria-label="Question view mode"
+                        data-testid="quiz-view-mode-toggle"
+                        className="flex flex-col gap-1.5 px-2 pt-0.5 pb-1.5"
+                      >
+                        <span className="px-0.5 text-[11px] font-medium text-muted-foreground">
+                          Question view
+                        </span>
+                        <SegmentedControl
+                          value={quizViewMode}
+                          onChange={handleChangeQuizViewMode}
+                          ariaLabel="Question view mode"
+                          fullWidth
+                          className="bg-surface text-[11.5px]"
+                          buttonClassName="px-2 py-1"
+                          options={[
+                            {
+                              value: "single",
+                              label: "One by one",
+                              testId: "view-mode-single",
+                            },
+                            {
+                              value: "all",
+                              label: "All",
+                              testId: "view-mode-all",
+                            },
+                          ]}
+                        />
+                      </div>
+                      {onToggleQuizShowFlag || onToggleQuizShowConfidence ? (
+                        <div
+                          role="group"
+                          aria-label="Quiz controls"
+                          className="flex flex-col gap-1 px-2 pt-0.5 pb-1.5"
+                        >
+                          <span className="px-0.5 text-[11px] font-medium text-muted-foreground">
+                            Question buttons
+                          </span>
+                          {onToggleQuizShowFlag ? (
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={quizShowFlag}
+                              data-testid="menu-quiz-show-flag"
+                              onClick={onToggleQuizShowFlag}
+                              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-1.5 text-left text-[12px] text-foreground transition-colors hover:bg-surface-hover"
+                            >
+                              <span>Flag button</span>
+                              <span
+                                aria-hidden="true"
+                                className={cn(
+                                  "relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors",
+                                  quizShowFlag
+                                    ? "border-primary bg-primary"
+                                    : "border-border-strong bg-surface-elevated",
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    "inline-block h-2.5 w-2.5 rounded-full bg-background shadow-xs transition-transform",
+                                    quizShowFlag
+                                      ? "translate-x-3.5"
+                                      : "translate-x-0.5",
+                                  )}
+                                />
+                              </span>
+                            </button>
+                          ) : null}
+                          {onToggleQuizShowConfidence ? (
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={quizShowConfidence}
+                              data-testid="menu-quiz-show-confidence"
+                              onClick={onToggleQuizShowConfidence}
+                              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-1.5 text-left text-[12px] text-foreground transition-colors hover:bg-surface-hover"
+                            >
+                              <span>Confidence ratings</span>
+                              <span
+                                aria-hidden="true"
+                                className={cn(
+                                  "relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors",
+                                  quizShowConfidence
+                                    ? "border-primary bg-primary"
+                                    : "border-border-strong bg-surface-elevated",
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    "inline-block h-2.5 w-2.5 rounded-full bg-background shadow-xs transition-transform",
+                                    quizShowConfidence
+                                      ? "translate-x-3.5"
+                                      : "translate-x-0.5",
+                                  )}
+                                />
+                              </span>
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </>
                   ) : null}
                   <DropdownMenuSeparator />
                 </>
@@ -1742,6 +1829,9 @@ export function DocumentDetail({
                     attemptId={attemptId ?? null}
                     onChangeAttemptId={onChangeAttemptId}
                     onOpenUpgrade={onOpenUpgrade}
+                    onQuizStart={onQuizStart}
+                    showFlagButton={quizShowFlag}
+                    showConfidenceButtons={quizShowConfidence}
                     viewMode={quizViewMode}
                   />
                 </Suspense>

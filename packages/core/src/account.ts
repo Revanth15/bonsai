@@ -405,6 +405,14 @@ function normalizeUserSettings(raw: unknown): UserSettings {
     textSize: isValidTextSize(obj.textSize) ? obj.textSize : DEFAULT_TEXT_SIZE,
   };
 
+  if (typeof obj.quizShowFlag === "boolean") {
+    out.quizShowFlag = obj.quizShowFlag;
+  }
+
+  if (typeof obj.quizShowConfidence === "boolean") {
+    out.quizShowConfidence = obj.quizShowConfidence;
+  }
+
   if (obj.onboardingCompletedAt === null) {
     out.onboardingCompletedAt = null;
   } else if (isValidIsoTimestamp(obj.onboardingCompletedAt)) {
@@ -511,6 +519,28 @@ export async function updateAccountSettings(
       );
     }
     next.textSize = input.textSize;
+  }
+
+  if ("quizShowFlag" in input && input.quizShowFlag !== undefined) {
+    if (typeof input.quizShowFlag !== "boolean") {
+      throw new ApiError(
+        400,
+        "INVALID_FIELD",
+        "quizShowFlag must be a boolean.",
+      );
+    }
+    next.quizShowFlag = input.quizShowFlag;
+  }
+
+  if ("quizShowConfidence" in input && input.quizShowConfidence !== undefined) {
+    if (typeof input.quizShowConfidence !== "boolean") {
+      throw new ApiError(
+        400,
+        "INVALID_FIELD",
+        "quizShowConfidence must be a boolean.",
+      );
+    }
+    next.quizShowConfidence = input.quizShowConfidence;
   }
 
   if ("onboardingCompletedAt" in input && input.onboardingCompletedAt !== undefined) {

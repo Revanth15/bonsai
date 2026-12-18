@@ -280,6 +280,7 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   ).toHaveCount(0);
 
   // 6b. Open Study Insights on Free -> sees real accumulated weak topic (Mechanics) & 1 mistake, runs 1 free Retry Missed drill -> 2nd locks to Bloom!
+  await page.locator("#toggle-sidebar").click();
   await page.locator("#nav-study-insights").click();
   await expect(page.locator('[data-testid="growth-attempt-count"]')).toHaveText(
     "2",

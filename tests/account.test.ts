@@ -570,6 +570,8 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
         preferredAiProvider: "gemini",
         preferredStudyMethod: "quizzes",
         textSize: 125,
+        quizShowFlag: true,
+        quizShowConfidence: true,
         onboardingCompletedAt: completedAt,
         referralSource: "reddit",
       }),
@@ -580,6 +582,8 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
       preferredAiProvider: "gemini",
       preferredStudyMethod: "quizzes",
       textSize: 125,
+      quizShowFlag: true,
+      quizShowConfidence: true,
       onboardingCompletedAt: completedAt,
       referralSource: "reddit",
     });
@@ -594,9 +598,32 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
       preferredAiProvider: "gemini",
       preferredStudyMethod: "quizzes",
       textSize: 125,
+      quizShowFlag: true,
+      quizShowConfidence: true,
       onboardingCompletedAt: completedAt,
       referralSource: "reddit",
     });
+
+    // Rejects invalid quizShowFlag / quizShowConfidence values
+    const badQuizFlagRes = await mgmtFetch("/v1/account/settings", {
+      method: "PATCH",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ quizShowFlag: "yes" }),
+    });
+    expect(badQuizFlagRes.status).toBe(400);
+
+    const badQuizConfidenceRes = await mgmtFetch("/v1/account/settings", {
+      method: "PATCH",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ quizShowConfidence: 1 }),
+    });
+    expect(badQuizConfidenceRes.status).toBe(400);
 
     // Rejects invalid textSize values
     const badTextSizeRes = await mgmtFetch("/v1/account/settings", {

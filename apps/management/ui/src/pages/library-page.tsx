@@ -163,6 +163,7 @@ function preloadDueReviewChunk() {
 }
 import type { BillingSyncState } from "@/components/billing-tab";
 import { usePreviewZoom } from "@/hooks/use-preview-zoom";
+import { useQuizPreferences } from "@/hooks/use-quiz-preferences";
 import { useSidebar } from "@/hooks/use-sidebar";
 import { useTextSize } from "@/hooks/use-text-size";
 import { useTheme } from "@/hooks/use-theme";
@@ -1066,6 +1067,21 @@ export function LibraryPage({
     serverTextSize: session?.settings?.textSize,
     enableShortcuts: isQuizOrDeckSelected || route.kind === "review",
   });
+
+  const {
+    showFlagButton: quizShowFlag,
+    showConfidenceButtons: quizShowConfidence,
+    toggleShowFlagButton: toggleQuizShowFlag,
+    toggleShowConfidenceButtons: toggleQuizShowConfidence,
+  } = useQuizPreferences({
+    authenticated: Boolean(session?.authenticated),
+    serverQuizShowFlag: session?.settings?.quizShowFlag,
+    serverQuizShowConfidence: session?.settings?.quizShowConfidence,
+  });
+
+  const handleQuizStart = useCallback(() => {
+    setCollapsed(true);
+  }, [setCollapsed]);
 
   const selectedState = useMemo(
     () =>
@@ -3442,6 +3458,10 @@ export function LibraryPage({
                 onIncreaseTextSize={increaseTextSize}
                 onDecreaseTextSize={decreaseTextSize}
                 onResetTextSize={resetTextSize}
+                quizShowFlag={quizShowFlag}
+                onToggleQuizShowFlag={toggleQuizShowFlag}
+                quizShowConfidence={quizShowConfidence}
+                onToggleQuizShowConfidence={toggleQuizShowConfidence}
               />
             </Suspense>
           ) : selected ? (
@@ -3465,6 +3485,11 @@ export function LibraryPage({
               textSize={textSize}
               canIncreaseTextSize={canIncreaseTextSize}
               canDecreaseTextSize={canDecreaseTextSize}
+              quizShowFlag={quizShowFlag}
+              quizShowConfidence={quizShowConfidence}
+              onToggleQuizShowFlag={toggleQuizShowFlag}
+              onToggleQuizShowConfidence={toggleQuizShowConfidence}
+              onQuizStart={handleQuizStart}
               isReplacing={replaceMutation.isPending}
               isUploading={uploadBatchMutation.isPending}
               isUpdatingVisibility={visibilityMutation.isPending}

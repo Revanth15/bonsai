@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { Check, Minus, Moon, Plus, RotateCcw, Sun } from "lucide-react";
+import { Check, Flag, Gauge, Minus, Moon, Plus, RotateCcw, Sun } from "lucide-react";
 import {
   SettingsCardList,
   SettingsCardSection,
@@ -24,6 +24,10 @@ interface AppearancePanelProps {
   onResetTextSize: () => void;
   theme: Theme;
   onToggleTheme: () => void;
+  quizShowFlag: boolean;
+  onToggleQuizShowFlag: () => void;
+  quizShowConfidence: boolean;
+  onToggleQuizShowConfidence: () => void;
 }
 
 const THEME_OPTIONS = [
@@ -51,6 +55,10 @@ export function AppearancePanel({
   onResetTextSize,
   theme,
   onToggleTheme,
+  quizShowFlag,
+  onToggleQuizShowFlag,
+  quizShowConfidence,
+  onToggleQuizShowConfidence,
 }: AppearancePanelProps) {
   const isDefaultSize = textSize === DEFAULT_TEXT_SIZE;
   const sliderProgress =
@@ -309,6 +317,95 @@ export function AppearancePanel({
             );
           })}
         </div>
+      </SettingsCardSection>
+
+      <SettingsCardSection
+        id="appearance-quiz-section"
+        title="Quiz controls"
+        noPadding
+        caption="Show or hide optional question buttons while taking quizzes. Also available from any quiz’s ⋮ menu."
+      >
+        <SettingsCardList>
+          <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
+            <div className="flex min-w-0 items-start gap-3">
+              <Flag
+                className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-medium text-foreground">
+                  Flag button
+                </div>
+                <div className="mt-0.5 text-[12px] text-muted-foreground">
+                  Show the Flag button on quiz questions to mark items for review.
+                </div>
+              </div>
+            </div>
+            <button
+              id="settings-quiz-show-flag"
+              type="button"
+              role="switch"
+              aria-checked={quizShowFlag}
+              aria-label="Show Flag button on quiz questions"
+              data-testid="settings-quiz-show-flag"
+              onClick={onToggleQuizShowFlag}
+              className={cn(
+                "relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none",
+                quizShowFlag
+                  ? "border-primary bg-primary"
+                  : "border-border-strong bg-surface-elevated",
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "pointer-events-none inline-block h-4 w-4 rounded-full bg-background shadow-sm transition-transform",
+                  quizShowFlag ? "translate-x-5" : "translate-x-1",
+                )}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-5">
+            <div className="flex min-w-0 items-start gap-3">
+              <Gauge
+                className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-medium text-foreground">
+                  Confidence ratings
+                </div>
+                <div className="mt-0.5 text-[12px] text-muted-foreground">
+                  Show Sure, Unsure, and Guessed buttons in Practice mode.
+                </div>
+              </div>
+            </div>
+            <button
+              id="settings-quiz-show-confidence"
+              type="button"
+              role="switch"
+              aria-checked={quizShowConfidence}
+              aria-label="Show Confidence rating buttons on quiz questions"
+              data-testid="settings-quiz-show-confidence"
+              onClick={onToggleQuizShowConfidence}
+              className={cn(
+                "relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none",
+                quizShowConfidence
+                  ? "border-primary bg-primary"
+                  : "border-border-strong bg-surface-elevated",
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "pointer-events-none inline-block h-4 w-4 rounded-full bg-background shadow-sm transition-transform",
+                  quizShowConfidence ? "translate-x-5" : "translate-x-1",
+                )}
+              />
+            </button>
+          </div>
+        </SettingsCardList>
       </SettingsCardSection>
     </div>
   );

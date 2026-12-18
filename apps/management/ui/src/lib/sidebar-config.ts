@@ -119,7 +119,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
         label: "Appearance",
         title: "Appearance",
         description:
-          "Adjust text size across your workspace, quizzes, and flashcards, and switch themes.",
+          "Adjust text size, theme, and quiz display controls across your workspace.",
         icon: Type,
         keywords: [
           "font",
@@ -132,6 +132,9 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
           "larger",
           "smaller",
           "quiz",
+          "flag",
+          "confidence",
+          "buttons",
           "flashcards",
           "theme",
           "dark",

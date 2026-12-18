@@ -3,9 +3,11 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Award, BookOpen, ShieldCheck, TriangleAlert } from "kubai-icons-react";
@@ -79,6 +81,7 @@ import {
   submitQuizAttempt,
   uploadAttemptWorkAttachment,
 } from "@/lib/api";
+import { useQuizPreferences } from "@/hooks/use-quiz-preferences";
 import { cn, formatDateTime } from "@/lib/utils";
 import { lazyWithRetry } from "@/lib/lazy-import";
 
@@ -304,6 +307,9 @@ interface QuestionCardProps {
   mode: QuizMode;
   submitted: boolean;
   hiddenOnScreen?: boolean;
+  chromeless?: boolean;
+  chromelessFlush?: boolean;
+  enterDirection?: "forward" | "backward" | "none";
   answer: unknown;
   confidence?: QuestionConfidence | null;
   attachments?: AttemptWorkAttachment[];
@@ -313,6 +319,8 @@ interface QuestionCardProps {
   itemResult?: QuizAttemptItemRecord;
   showHintsInPractice: boolean;
   allowSelfGradeInPractice: boolean;
+  showFlagButton: boolean;
+  showConfidenceButtons: boolean;
   isSelfGrading: boolean;
   onToggleFlag: (questionId: string) => void;
   onChangeConfidence: (
@@ -336,6 +344,9 @@ function QuestionCard({
   mode,
   submitted,
   hiddenOnScreen = false,
+  chromeless = false,
+  chromelessFlush = false,
+  enterDirection = "none",
   answer,
   confidence = null,
   attachments = [],
@@ -345,6 +356,8 @@ function QuestionCard({
   itemResult,
   showHintsInPractice,
   allowSelfGradeInPractice,
+  showFlagButton,
+  showConfidenceButtons,
   isSelfGrading,
   onToggleFlag,
   onChangeConfidence,
@@ -433,8 +446,20 @@ function QuestionCard({
       data-question-id={q.id}
       data-testid={`question-${q.id}`}
       className={cn(
-        "quiz-question-card scroll-mt-16 rounded-3xl border border-border bg-surface p-5 sm:p-6 lg:scroll-mt-5",
+        "quiz-question-card scroll-mt-40",
+        chromeless
+          ? cn(
+              chromelessFlush ? "p-0" : "p-5 sm:p-6",
+              "print:rounded-3xl print:border print:border-border print:bg-surface print:p-5",
+            )
+          : "rounded-3xl border border-border bg-surface p-5 sm:p-6",
         hiddenOnScreen && "hidden print:block",
+        !hiddenOnScreen &&
+          enterDirection === "forward" &&
+          "quiz-question-enter-forward",
+        !hiddenOnScreen &&
+          enterDirection === "backward" &&
+          "quiz-question-enter-backward",
       )}
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -477,7 +502,7 @@ function QuestionCard({
               </span>
             </button>
           ) : null}
-          {!submitted ? (
+          {!submitted && showFlagButton ? (
             <button
               type="button"
               data-testid={`flag-q-${q.id}`}
@@ -1112,8 +1137,8 @@ function QuestionCard({
         </div>
       ) : null}
 
-      {/* Confidence Tag Toggle (Sure / Unsure / Guessed) — Practice Mode only */}
-      {!submitted && !isFocusedExam ? (
+      {/* Confidence Tag Toggle (Sure / Unsure / Guessed) — Practice Mode only, optional setting */}
+      {!submitted && !isFocusedExam && showConfidenceButtons ? (
         <div
           data-testid={`confidence-bar-${q.id}`}
           className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 print:hidden"
@@ -1291,10 +1316,185 @@ function QuestionCard({
   );
 }
 
+function SingleQuestionCardShell({
+  activeKey,
+  children,
+}: {
+  activeKey: string | null;
+  children: ReactNode;
+}) {
+  const shellRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const prevHeightRef = useRef<number | null>(null);
+  const prevWidthRef = useRef<number | null>(null);
+  const isAnimatingRef = useRef(false);
+  const isResizingTextareaRef = useRef(false);
+  const settleTimerRef = useRef<number | null>(null);
+
+  const measureBorderY = useCallback((shell: HTMLDivElement): number => {
+    const cs = window.getComputedStyle(shell);
+    return (
+      (parseFloat(cs.borderTopWidth) || 0) +
+      (parseFloat(cs.borderBottomWidth) || 0)
+    );
+  }, []);
+
+  const settleShell = useCallback(() => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+    const shell = shellRef.current;
+    const content = contentRef.current;
+    if (shell) {
+      shell.style.height = "";
+      shell.style.overflow = "";
+      if (content) {
+        prevHeightRef.current =
+          content.getBoundingClientRect().height + measureBorderY(shell);
+      }
+    }
+    isAnimatingRef.current = false;
+  }, [measureBorderY]);
+
+  const animateHeightTo = useCallback(
+    (targetHeight: number) => {
+      const shell = shellRef.current;
+      if (!shell) return;
+
+      const startHeight = isAnimatingRef.current
+        ? shell.getBoundingClientRect().height
+        : prevHeightRef.current;
+
+      if (
+        startHeight === null ||
+        Math.abs(targetHeight - startHeight) < 2 ||
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      ) {
+        prevHeightRef.current = targetHeight;
+        return;
+      }
+
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
+
+      // Freeze at start height synchronously before paint
+      shell.style.transition = "none";
+      shell.style.height = `${startHeight}px`;
+      shell.style.overflow = "hidden";
+
+      // Force reflow so browser registers start height
+      void shell.offsetHeight;
+
+      // Re-enable CSS spring transition and animate to target height
+      shell.style.transition = "";
+      shell.style.height = `${targetHeight}px`;
+      prevHeightRef.current = targetHeight;
+      isAnimatingRef.current = true;
+
+      settleTimerRef.current = window.setTimeout(settleShell, 340);
+    },
+    [settleShell],
+  );
+
+  // Run synchronously before paint when switching questions
+  useLayoutEffect(() => {
+    const shell = shellRef.current;
+    const content = contentRef.current;
+    if (!shell || !content) return;
+    const width = shell.getBoundingClientRect().width;
+    const targetHeight =
+      content.getBoundingClientRect().height + measureBorderY(shell);
+    if (prevHeightRef.current === null) {
+      prevHeightRef.current = targetHeight;
+      prevWidthRef.current = width;
+      return;
+    }
+    prevWidthRef.current = width;
+    animateHeightTo(targetHeight);
+  }, [activeKey, animateHeightTo, measureBorderY]);
+
+  // Animate dynamic height changes within the active question (e.g. hints, photos, KaTeX)
+  useEffect(() => {
+    const shell = shellRef.current;
+    const content = contentRef.current;
+    if (!shell || !content || typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() => {
+      const width = shell.getBoundingClientRect().width;
+      const targetHeight =
+        content.getBoundingClientRect().height + measureBorderY(shell);
+
+      // Don't spring-animate when the user resizes the viewport width or drags a textarea handle
+      if (
+        isResizingTextareaRef.current ||
+        (prevWidthRef.current !== null &&
+          Math.abs(width - prevWidthRef.current) >= 2)
+      ) {
+        prevWidthRef.current = width;
+        prevHeightRef.current = targetHeight;
+        if (isAnimatingRef.current) {
+          settleShell();
+        }
+        return;
+      }
+
+      prevWidthRef.current = width;
+      if (prevHeightRef.current === null) {
+        prevHeightRef.current = targetHeight;
+        return;
+      }
+      if (Math.abs(targetHeight - prevHeightRef.current) >= 2) {
+        animateHeightTo(targetHeight);
+      }
+    });
+
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
+    };
+  }, [animateHeightTo, measureBorderY, settleShell]);
+
+  return (
+    <div
+      ref={shellRef}
+      onPointerDown={(e) => {
+        if ((e.target as HTMLElement | null)?.tagName === "TEXTAREA") {
+          isResizingTextareaRef.current = true;
+        }
+      }}
+      onPointerUp={() => {
+        isResizingTextareaRef.current = false;
+      }}
+      onPointerCancel={() => {
+        isResizingTextareaRef.current = false;
+      }}
+      onTransitionEnd={(e) => {
+        if (e.target === shellRef.current && e.propertyName === "height") {
+          settleShell();
+        }
+      }}
+      className="quiz-card-height-spring rounded-3xl border border-border bg-surface print:h-auto! print:overflow-visible! print:rounded-none print:border-0 print:bg-transparent"
+    >
+      <div ref={contentRef} className="print:space-y-4">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 interface QuestionMiniMapProps {
   questions: Array<{ question: AnyQuestion; displayNumber: string }>;
   answers: Record<string, unknown>;
+  attachmentsByQuestion?: Record<string, AttemptWorkAttachment[]>;
   flaggedIds: Set<string>;
+  showFlagIndicator: boolean;
   activeQuestionId: string | null;
   submitted: boolean;
   itemsByQuestionId: Map<string, QuizAttemptItemRecord>;
@@ -1304,126 +1504,238 @@ interface QuestionMiniMapProps {
 function QuestionMiniMap({
   questions,
   answers,
+  attachmentsByQuestion,
   flaggedIds,
+  showFlagIndicator,
   activeQuestionId,
   submitted,
   itemsByQuestionId,
   onJumpToQuestion,
 }: QuestionMiniMapProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const tileRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollEdges = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const maxScrollLeft = el.scrollWidth - el.clientWidth;
+    if (maxScrollLeft <= 2) {
+      setCanScrollLeft(false);
+      setCanScrollRight(false);
+      return;
+    }
+    setCanScrollLeft(el.scrollLeft > 2);
+    setCanScrollRight(el.scrollLeft < maxScrollLeft - 2);
+  }, []);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    updateScrollEdges();
+    el.addEventListener("scroll", updateScrollEdges, { passive: true });
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(updateScrollEdges);
+      observer.observe(el);
+    }
+    window.addEventListener("resize", updateScrollEdges);
+    return () => {
+      el.removeEventListener("scroll", updateScrollEdges);
+      observer?.disconnect();
+      window.removeEventListener("resize", updateScrollEdges);
+    };
+  }, [questions.length, updateScrollEdges]);
+
+  // Keep the active question box smoothly centered inside the horizontal strip when overflowing.
+  useEffect(() => {
+    if (!activeQuestionId) return;
+    const container = scrollRef.current;
+    const tile = tileRefs.current.get(activeQuestionId);
+    if (!container || !tile) return;
+    if (container.scrollWidth <= container.clientWidth + 2) return;
+    const targetLeft =
+      tile.offsetLeft - container.clientWidth / 2 + tile.offsetWidth / 2;
+    container.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: "smooth",
+    });
+  }, [activeQuestionId]);
+
+  const scrollByStep = (direction: -1 | 1) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const delta = Math.max(180, Math.round(el.clientWidth * 0.6)) * direction;
+    el.scrollBy({ left: delta, behavior: "smooth" });
+  };
+
   return (
-    <div
-      data-testid="question-minimap"
-      className="grid grid-cols-3 gap-2"
-      role="navigation"
-      aria-label="Question navigator"
-    >
-      {questions.map(({ question: q, displayNumber }) => {
-        const answered = isAnswered(q, answers[q.id]);
-        const flagged = flaggedIds.has(q.id);
-        const isActive = activeQuestionId === q.id;
-        const result = submitted ? itemsByQuestionId.get(q.id) : undefined;
-
-        let tileTone =
-          "border-border bg-background text-foreground hover:border-border-hover hover:bg-surface-hover";
-        let indicator: React.ReactNode = (
-          <span
-            aria-label="Unanswered"
-            className="font-mono text-[13px] leading-none tracking-[-0.1em] text-muted-foreground"
+    <div className="relative w-full">
+      {canScrollLeft ? (
+        <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center bg-gradient-to-r from-background via-background/85 to-transparent pr-5">
+          <button
+            type="button"
+            aria-label="Scroll questions left"
+            onClick={() => scrollByStep(-1)}
+            className="pointer-events-auto inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-secondary shadow-xs transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground"
           >
-            --
-          </span>
-        );
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
 
-        if (submitted && result) {
-          if (result.gradedBy === "pending") {
-            tileTone =
-              "border-border-strong bg-surface-elevated text-secondary hover:bg-surface-hover";
-            indicator = (
-              <Clock
-                className="h-3.5 w-3.5 text-secondary"
-                aria-label="Pending grading"
-                aria-hidden={undefined}
-              />
+      <div
+        ref={scrollRef}
+        onWheel={(e) => {
+          const el = scrollRef.current;
+          if (!el || el.scrollWidth <= el.clientWidth + 2) return;
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            e.preventDefault();
+            el.scrollLeft += e.deltaY;
+          }
+        }}
+        className="w-full overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        <div
+          data-testid="question-minimap"
+          className="mx-auto flex w-max items-center gap-2"
+          role="navigation"
+          aria-label="Question navigator"
+        >
+          {questions.map(({ question: q, displayNumber }) => {
+            const answered = isAnswered(
+              q,
+              answers[q.id],
+              attachmentsByQuestion?.[q.id],
             );
-          } else if (result.isCorrect) {
-            tileTone =
-              "border-primary-border bg-primary-soft text-primary-text hover:opacity-90";
-            indicator = (
-              <Check
-                className="h-3.5 w-3.5 text-primary-text"
-                strokeWidth={2.6}
-                aria-label="Correct"
-                aria-hidden={undefined}
-              />
-            );
-          } else if (result.pointsAwarded > 0) {
-            tileTone =
-              "border-amber-500/40 bg-amber-500/12 text-amber-500 hover:opacity-90";
-            indicator = (
+            const flagged = flaggedIds.has(q.id);
+            const isActive = activeQuestionId === q.id;
+            const result = submitted ? itemsByQuestionId.get(q.id) : undefined;
+
+            let tileTone =
+              "border-border bg-surface text-foreground hover:border-border-hover hover:bg-surface-hover";
+            let indicator: React.ReactNode = (
               <span
-                aria-label="Partial credit"
-                className="font-mono text-[10.5px] leading-none font-semibold"
+                aria-label="Unanswered"
+                className="font-mono text-[13px] leading-none tracking-[-0.1em] text-muted-foreground"
               >
-                {result.pointsAwarded}/{result.maxPoints}
+                --
               </span>
             );
-          } else {
-            tileTone =
-              "border-destructive-border bg-destructive-bg text-destructive hover:opacity-90";
-            indicator = (
-              <X
-                className="h-3.5 w-3.5 text-destructive"
-                strokeWidth={2.5}
-                aria-label="Incorrect"
-                aria-hidden={undefined}
-              />
+
+            if (submitted && result) {
+              if (result.gradedBy === "pending") {
+                tileTone =
+                  "border-border-strong bg-surface-elevated text-secondary hover:bg-surface-hover";
+                indicator = (
+                  <Clock
+                    className="h-3.5 w-3.5 text-secondary"
+                    aria-label="Pending grading"
+                    aria-hidden={undefined}
+                  />
+                );
+              } else if (result.isCorrect) {
+                tileTone =
+                  "border-primary-border bg-primary-soft text-primary-text hover:opacity-90";
+                indicator = (
+                  <Check
+                    className="h-3.5 w-3.5 text-primary-text"
+                    strokeWidth={2.6}
+                    aria-label="Correct"
+                    aria-hidden={undefined}
+                  />
+                );
+              } else if (result.pointsAwarded > 0) {
+                tileTone =
+                  "border-amber-500/40 bg-amber-500/12 text-amber-500 hover:opacity-90";
+                indicator = (
+                  <span
+                    aria-label="Partial credit"
+                    className="font-mono text-[10.5px] leading-none font-semibold"
+                  >
+                    {result.pointsAwarded}/{result.maxPoints}
+                  </span>
+                );
+              } else {
+                tileTone =
+                  "border-destructive-border bg-destructive-bg text-destructive hover:opacity-90";
+                indicator = (
+                  <X
+                    className="h-3.5 w-3.5 text-destructive"
+                    strokeWidth={2.5}
+                    aria-label="Incorrect"
+                    aria-hidden={undefined}
+                  />
+                );
+              }
+            } else if (answered) {
+              tileTone =
+                "border-primary-border/70 bg-primary-soft/60 text-foreground hover:bg-primary-soft";
+              indicator = (
+                <Check
+                  className="h-3.5 w-3.5 text-primary-text"
+                  strokeWidth={2.6}
+                  aria-label="Answered"
+                  aria-hidden={undefined}
+                />
+              );
+            }
+
+            const shortLabel = displayNumber.replace("(", "").replace(")", "");
+
+            return (
+              <button
+                key={q.id}
+                ref={(node) => {
+                  if (node) {
+                    tileRefs.current.set(q.id, node);
+                  } else {
+                    tileRefs.current.delete(q.id);
+                  }
+                }}
+                type="button"
+                data-testid={`minimap-tile-${q.id}`}
+                aria-current={isActive ? "step" : undefined}
+                title={`Question ${displayNumber}${showFlagIndicator && flagged ? " (flagged)" : ""}`}
+                onClick={() => onJumpToQuestion(q.id)}
+                className={cn(
+                  "relative flex h-[50px] min-w-[50px] shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border px-2 py-1.5 transition-colors",
+                  tileTone,
+                  isActive &&
+                    "border-primary shadow-[inset_0_0_0_1px_var(--color-primary)]",
+                )}
+              >
+                {showFlagIndicator && flagged && !submitted ? (
+                  <span
+                    aria-label="Flagged"
+                    className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-amber-500"
+                  />
+                ) : null}
+                <span className="font-mono text-[12.5px] leading-none font-semibold text-primary-text">
+                  {shortLabel}
+                </span>
+                <span className="flex h-4 items-center justify-center">
+                  {indicator}
+                </span>
+              </button>
             );
-          }
-        } else if (answered) {
-          tileTone =
-            "border-primary-border/70 bg-primary-soft/60 text-foreground hover:bg-primary-soft";
-          indicator = (
-            <Check
-              className="h-3.5 w-3.5 text-primary-text"
-              strokeWidth={2.6}
-              aria-label="Answered"
-              aria-hidden={undefined}
-            />
-          );
-        }
+          })}
+        </div>
+      </div>
 
-        const shortLabel = displayNumber.replace("(", "").replace(")", "");
-
-        return (
+      {canScrollRight ? (
+        <div className="pointer-events-none absolute inset-y-0 right-0 z-10 flex items-center bg-gradient-to-l from-background via-background/85 to-transparent pl-5">
           <button
-            key={q.id}
             type="button"
-            data-testid={`minimap-tile-${q.id}`}
-            aria-current={isActive ? "step" : undefined}
-            title={`Question ${displayNumber}${flagged ? " (flagged)" : ""}`}
-            onClick={() => onJumpToQuestion(q.id)}
-            className={cn(
-              "relative flex h-[54px] cursor-pointer flex-col items-center justify-center gap-1 rounded-[10px] border px-1 py-1.5 transition-colors",
-              tileTone,
-              isActive &&
-                "border-primary shadow-[inset_0_0_0_1px_var(--color-primary)]",
-            )}
+            aria-label="Scroll questions right"
+            onClick={() => scrollByStep(1)}
+            className="pointer-events-auto inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-secondary shadow-xs transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground"
           >
-            {flagged && !submitted ? (
-              <span
-                aria-label="Flagged"
-                className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-amber-500"
-              />
-            ) : null}
-            <span className="font-mono text-[12.5px] leading-none font-semibold text-primary-text">
-              {shortLabel}
-            </span>
-            <span className="flex h-4 items-center justify-center">
-              {indicator}
-            </span>
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
-        );
-      })}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1445,6 +1757,9 @@ interface QuizPlayerProps {
   onSaveGuestAttempt?: (attempt: QuizAttemptDetail) => void;
   onAttemptCompleted?: () => void;
   onOpenUpgrade?: () => void;
+  onQuizStart?: () => void;
+  showFlagButton?: boolean;
+  showConfidenceButtons?: boolean;
   viewMode?: QuizViewMode;
 }
 
@@ -1526,8 +1841,15 @@ export function QuizPlayer({
   onSaveGuestAttempt,
   onAttemptCompleted,
   onOpenUpgrade,
+  onQuizStart,
+  showFlagButton: controlledShowFlagButton,
+  showConfidenceButtons: controlledShowConfidenceButtons,
   viewMode: controlledViewMode,
 }: QuizPlayerProps) {
+  const quizPrefs = useQuizPreferences({ authenticated });
+  const showFlagButton = controlledShowFlagButton ?? quizPrefs.showFlagButton;
+  const showConfidenceButtons =
+    controlledShowConfidenceButtons ?? quizPrefs.showConfidenceButtons;
   const isPublic = Boolean(publicQuiz);
   const canUseExamMode = isPublic || (entitlements?.canUseExamMode ?? true);
   const maxExamRuns = isPublic ? null : (entitlements?.maxExamRuns ?? null);
@@ -1619,7 +1941,9 @@ export function QuizPlayer({
   const [internalViewMode] = useState<QuizViewMode>(() => readStoredViewMode());
   const viewMode = controlledViewMode ?? internalViewMode;
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
-  const [mobileMapOpen, setMobileMapOpen] = useState(false);
+  const [questionNavDirection, setQuestionNavDirection] = useState<
+    "forward" | "backward" | "none"
+  >("none");
   const [confirmBlankOpen, setConfirmBlankOpen] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -1661,7 +1985,7 @@ export function QuizPlayer({
     setPreviewAttachment(null);
     setFlaggedIds(readStoredFlags(activeAttemptId));
     setActiveQuestionId(null);
-    setMobileMapOpen(false);
+    setQuestionNavDirection("none");
     setElapsedSec(0);
     setCopiedPrompt(false);
     setShowTopicReview(false);
@@ -1791,6 +2115,7 @@ export function QuizPlayer({
     },
     onSuccess: async (started) => {
       attemptVersionRef.current = started.version;
+      onQuizStart?.();
       if (isPublic) {
         setLocalPublicAttempt(started);
         setAnswers({});
@@ -2329,8 +2654,17 @@ export function QuizPlayer({
 
   const handleJumpToQuestion = useCallback(
     (questionId: string) => {
+      const nextIdx = flatQuestions.findIndex(
+        (entry) => entry.question.id === questionId,
+      );
+      if (nextIdx >= 0 && nextIdx !== currentQuestionIndex) {
+        setQuestionNavDirection(
+          nextIdx > currentQuestionIndex ? "forward" : "backward",
+        );
+      } else {
+        setQuestionNavDirection("none");
+      }
       setActiveQuestionId(questionId);
-      setMobileMapOpen(false);
       if (effectiveViewMode === "single") {
         scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
         return;
@@ -2361,7 +2695,7 @@ export function QuizPlayer({
         unlock();
       }, 800);
     },
-    [effectiveViewMode],
+    [effectiveViewMode, flatQuestions, currentQuestionIndex],
   );
 
   // Keyboard Left/Right navigation between questions in One-by-one mode.
@@ -2604,7 +2938,9 @@ export function QuizPlayer({
             key={item.id}
             data-testid={`stimulus-group-${item.id}`}
             className={cn(
-              "space-y-3 rounded-xl border border-border-strong bg-surface-sub p-4",
+              isSingleView
+                ? "space-y-4 p-5 sm:p-6 print:space-y-3 print:rounded-xl print:border print:border-border-strong print:bg-surface-sub print:p-4"
+                : "space-y-3 rounded-xl border border-border-strong bg-surface-sub p-4",
               !groupHasActive && "hidden print:block",
             )}
           >
@@ -2640,6 +2976,13 @@ export function QuizPlayer({
                   mode={activeAttempt?.mode ?? selectedMode}
                   submitted={submitted}
                   hiddenOnScreen={isSingleView && subQ.id !== currentQuestionId}
+                  chromeless={isSingleView}
+                  chromelessFlush={isSingleView}
+                  enterDirection={
+                    isSingleView && subQ.id === currentQuestionId
+                      ? questionNavDirection
+                      : "none"
+                  }
                   answer={answers[subQ.id]}
                   confidence={confidenceByQuestion[subQ.id] ?? null}
                   attachments={
@@ -2657,6 +3000,8 @@ export function QuizPlayer({
                   allowSelfGradeInPractice={
                     quizData.settings?.allowSelfGradeInPractice ?? true
                   }
+                  showFlagButton={showFlagButton}
+                  showConfidenceButtons={showConfidenceButtons}
                   isSelfGrading={selfGradeMutation.isPending}
                   onToggleFlag={handleToggleFlag}
                   onChangeConfidence={handleChangeConfidence}
@@ -2690,6 +3035,12 @@ export function QuizPlayer({
           mode={activeAttempt?.mode ?? selectedMode}
           submitted={submitted}
           hiddenOnScreen={isSingleView && item.id !== currentQuestionId}
+          chromeless={isSingleView}
+          enterDirection={
+            isSingleView && item.id === currentQuestionId
+              ? questionNavDirection
+              : "none"
+          }
           answer={answers[item.id]}
           confidence={confidenceByQuestion[item.id] ?? null}
           attachments={
@@ -2705,6 +3056,8 @@ export function QuizPlayer({
           allowSelfGradeInPractice={
             quizData.settings?.allowSelfGradeInPractice ?? true
           }
+          showFlagButton={showFlagButton}
+          showConfidenceButtons={showConfidenceButtons}
           isSelfGrading={selfGradeMutation.isPending}
           onToggleFlag={handleToggleFlag}
           onChangeConfidence={handleChangeConfidence}
@@ -2732,16 +3085,18 @@ export function QuizPlayer({
     >
       <div
         className={cn(
-          "bonsai-text-scale mx-auto w-full print:block print:max-w-none print:p-0",
+          "bonsai-text-scale mx-auto flex w-full max-w-[780px] flex-col print:block print:max-w-none print:p-0",
           activeAttempt
-            ? "max-w-[1080px] p-4 sm:p-6 lg:grid lg:grid-cols-[minmax(0,1fr)_224px] lg:items-start lg:gap-5"
-            : "max-w-[780px] px-4 py-6 sm:px-8 sm:py-10",
+            ? effectiveViewMode === "all"
+              ? "flex-1 px-4 pb-8 sm:px-8 sm:pb-10"
+              : "flex-1 px-4 py-4 sm:px-8 sm:py-6"
+            : "px-4 py-6 sm:px-8 sm:py-10",
         )}
       >
         <div
           className={cn(
             "flex min-w-0 flex-col",
-            activeAttempt ? "gap-5" : "gap-7",
+            activeAttempt ? "flex-1 gap-5" : "gap-7",
           )}
         >
           {!activeAttempt ? (
@@ -3103,7 +3458,12 @@ export function QuizPlayer({
                         <button
                           key={att.id}
                           type="button"
-                          onClick={() => setActiveAttemptId(att.id)}
+                          onClick={() => {
+                            if (isInProgress) {
+                              onQuizStart?.();
+                            }
+                            setActiveAttemptId(att.id);
+                          }}
                           className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-hover/70"
                         >
                           <div className="flex min-w-0 flex-wrap items-center gap-3">
@@ -3172,67 +3532,127 @@ export function QuizPlayer({
             </>
           ) : null}
 
-          {/* Active Attempt Sticky Status Bar (Mobile / Tablet only; desktop uses the right rail) */}
-          {activeAttempt && !submitted ? (
-            <div className="sticky top-2 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-strong bg-surface-elevated px-4 py-2.5 shadow-sm lg:hidden print:hidden">
-              <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
-                <span className="rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-text capitalize">
-                  {activeAttempt.mode} mode
-                </span>
-                <span className="font-medium text-foreground tabular-nums">
-                  {answeredCount} / {flatQuestions.length} answered
-                </span>
-                <span className="inline-flex items-center gap-1 font-mono text-[12px] text-secondary tabular-nums">
-                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                  {remainingSec !== null ? (
-                    <>
-                      <AnimatedDuration seconds={remainingSec} /> left
-                    </>
-                  ) : (
-                    <AnimatedDuration seconds={elapsedSec} />
+          {/* Top Horizontal Progress Bar, Counter, Timer & Question Navigator */}
+          {activeAttempt ? (
+            <div
+              data-testid="question-minimap-rail"
+              className={cn(
+                "flex flex-col gap-3 print:hidden",
+                effectiveViewMode === "all" &&
+                  "sticky top-0 z-10 -mx-4 border-b border-border/60 bg-background/95 px-4 pt-4 pb-3 backdrop-blur-md sm:-mx-8 sm:px-8 sm:pt-5",
+              )}
+            >
+              {/* Progress Bar Header (Question X of X left, Timer right, Progress Bar below) */}
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-3 text-[12px] text-secondary tabular-nums">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    {submitted ? (
+                      <span className="font-medium text-foreground">
+                        Score {activeAttempt.finalScore}/
+                        {activeAttempt.maxScore}{" "}
+                        <span className="text-primary-text">
+                          ({activeAttempt.scorePercent}%)
+                        </span>
+                      </span>
+                    ) : effectiveViewMode === "single" &&
+                      flatQuestions.length > 0 ? (
+                      <span
+                        data-testid="quiz-question-counter"
+                        className="font-medium text-secondary tabular-nums"
+                      >
+                        Question{" "}
+                        <span className="font-semibold text-foreground">
+                          {currentQuestionIndex + 1}
+                        </span>{" "}
+                        of {flatQuestions.length}
+                      </span>
+                    ) : (
+                      <span className="font-medium text-secondary tabular-nums">
+                        <span className="font-semibold text-foreground">
+                          {answeredCount}
+                        </span>{" "}
+                        of {flatQuestions.length} answered
+                      </span>
+                    )}
+                    {!submitted && activeAttempt.mode === "exam" ? (
+                      <span className="rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold text-primary-text">
+                        Exam
+                      </span>
+                    ) : null}
+                    {showFlagButton && !submitted && flaggedIds.size > 0 ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/12 px-2 py-0.5 text-[10.5px] font-medium text-amber-500">
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                        <span
+                          key={displayFlaggedCount}
+                          className="quiz-flagged-tick inline-block tabular-nums"
+                        >
+                          {displayFlaggedCount}
+                        </span>{" "}
+                        flagged
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    {!submitted && autosaveMutation.isPending ? (
+                      <span className="text-[11px] text-muted-foreground">
+                        Saving…
+                      </span>
+                    ) : null}
+                    <span className="inline-flex items-center gap-1 font-mono text-[12px] text-secondary tabular-nums">
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      {remainingSec !== null && !submitted ? (
+                        <>
+                          <AnimatedDuration seconds={remainingSec} />
+                          <span className="font-sans text-[11px] text-muted-foreground">
+                            left
+                          </span>
+                        </>
+                      ) : (
+                        <AnimatedDuration seconds={elapsedSec} />
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  className={cn(
+                    "h-1.5 w-full overflow-hidden rounded-full",
+                    submitted ? "bg-destructive/30" : "bg-surface-elevated",
                   )}
-                </span>
-                {autosaveMutation.isPending ? (
-                  <span className="text-[11px] text-muted-foreground">
-                    Saving…
-                  </span>
-                ) : null}
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="default"
-                  aria-expanded={mobileMapOpen}
-                  onClick={() => setMobileMapOpen((open) => !open)}
                 >
-                  <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Questions</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled={submitMutation.isPending}
-                  onClick={handleRequestSubmit}
-                >
-                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    {submitMutation.isPending ? "Grading…" : "Submit Quiz"}
-                  </span>
-                </Button>
-              </div>
-              {mobileMapOpen ? (
-                <div className="w-full border-t border-border pt-3">
-                  <QuestionMiniMap
-                    questions={flatQuestions}
-                    answers={answers}
-                    flaggedIds={flaggedIds}
-                    activeQuestionId={currentQuestionId}
-                    submitted={submitted}
-                    itemsByQuestionId={itemsByQuestionId}
-                    onJumpToQuestion={handleJumpToQuestion}
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-300"
+                    style={{
+                      width: `${
+                        submitted
+                          ? Math.max(
+                              0,
+                              Math.min(100, activeAttempt.scorePercent),
+                            )
+                          : flatQuestions.length > 0
+                            ? Math.round(
+                                (answeredCount / flatQuestions.length) * 100,
+                              )
+                            : 0
+                      }%`,
+                    }}
                   />
                 </div>
-              ) : null}
+              </div>
+
+              {/* Horizontal Scrollable / Auto-Centered Question Boxes */}
+              <QuestionMiniMap
+                questions={flatQuestions}
+                answers={answers}
+                attachmentsByQuestion={attachmentsByQuestion}
+                flaggedIds={flaggedIds}
+                showFlagIndicator={showFlagButton}
+                activeQuestionId={currentQuestionId}
+                submitted={submitted}
+                itemsByQuestionId={itemsByQuestionId}
+                onJumpToQuestion={handleJumpToQuestion}
+              />
             </div>
           ) : null}
 
@@ -3526,36 +3946,21 @@ export function QuizPlayer({
             </div>
           ) : null}
 
-          {/* Question Counter (One by one mode) */}
-          {activeAttempt &&
-          !submitted &&
-          effectiveViewMode === "single" &&
-          flatQuestions.length > 0 ? (
-            <div
-              data-testid="quiz-view-bar"
-              className="flex flex-wrap items-center justify-between gap-2.5 print:hidden"
-            >
-              <div
-                data-testid="quiz-question-counter"
-                className="text-[12.5px] font-medium text-secondary tabular-nums"
-              >
-                Question{" "}
-                <span className="font-semibold text-foreground">
-                  {currentQuestionIndex + 1}
-                </span>{" "}
-                of {flatQuestions.length}
-              </div>
-            </div>
-          ) : null}
-
           {/* Questions List (shown during active attempt, post-submit review, or print preview) */}
           <div
             className={cn(
               "flex flex-col gap-4 print:block print:space-y-4",
               !activeAttempt && "hidden print:block",
+              isSingleView && "my-auto py-2",
             )}
           >
-            {renderItems(quizData.items)}
+            {isSingleView ? (
+              <SingleQuestionCardShell activeKey={currentQuestionId}>
+                {renderItems(quizData.items)}
+              </SingleQuestionCardShell>
+            ) : (
+              renderItems(quizData.items)
+            )}
             {activeAttempt &&
             effectiveViewMode === "single" &&
             flatQuestions.length > 0 ? (
@@ -3580,9 +3985,21 @@ export function QuizPlayer({
                   <span>Previous</span>
                 </Button>
 
-                <span className="font-mono text-[12px] text-muted-foreground tabular-nums">
-                  {currentQuestionIndex + 1} / {flatQuestions.length}
-                </span>
+                {!submitted &&
+                currentQuestionIndex < flatQuestions.length - 1 ? (
+                  <Button
+                    id="submit-quiz-btn"
+                    type="button"
+                    variant="default"
+                    disabled={submitMutation.isPending}
+                    onClick={handleRequestSubmit}
+                  >
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {submitMutation.isPending ? "Grading…" : "Submit Quiz"}
+                    </span>
+                  </Button>
+                ) : null}
 
                 {currentQuestionIndex < flatQuestions.length - 1 ? (
                   <Button
@@ -3600,6 +4017,7 @@ export function QuizPlayer({
                   </Button>
                 ) : !submitted ? (
                   <Button
+                    id="submit-quiz-btn"
                     type="button"
                     variant="primary"
                     data-testid="quiz-finish-submit-btn"
@@ -3610,7 +4028,7 @@ export function QuizPlayer({
                     <span>
                       {submitMutation.isPending
                         ? "Grading…"
-                        : "Submit & Grade Quiz"}
+                        : "Submit Quiz"}
                     </span>
                   </Button>
                 ) : (
@@ -3628,6 +4046,7 @@ export function QuizPlayer({
             ) : activeAttempt && !submitted ? (
               <div className="flex justify-end pt-2 print:hidden">
                 <Button
+                  id="submit-quiz-btn"
                   type="button"
                   variant="primary"
                   disabled={submitMutation.isPending}
@@ -3654,148 +4073,6 @@ export function QuizPlayer({
             </footer>
           ) : null}
         </div>
-
-        {/* Sticky Side Question Mini-Map & Attempt Status (Desktop) */}
-        {activeAttempt ? (
-          <aside
-            data-testid="question-minimap-rail"
-            className="sticky top-4 hidden rounded-3xl border border-border bg-surface p-3.5 lg:block print:hidden"
-          >
-            {!submitted && activeAttempt.mode !== "practice" ? (
-              <div className="mb-2.5 flex items-center justify-between gap-2">
-                <span className="rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10.5px] font-semibold text-primary-text capitalize">
-                  {activeAttempt.mode} mode
-                </span>
-              </div>
-            ) : null}
-
-            {submitted ? (
-              <>
-                <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] font-semibold tracking-wide text-foreground uppercase">
-                    Score
-                  </span>
-                  <span className="font-mono text-[11.5px] text-secondary tabular-nums">
-                    {activeAttempt.finalScore}/{activeAttempt.maxScore}
-                  </span>
-                </div>
-                <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-destructive/30">
-                  <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-200"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, activeAttempt.scorePercent))}%`,
-                    }}
-                  />
-                </div>
-              </>
-            ) : (
-              /* Compact timer + progress bar + count while taking */
-              <div className="mb-3 flex items-center gap-2.5 px-1 pt-0.5">
-                <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11.5px] text-secondary tabular-nums">
-                  <Clock className="h-3 w-3" aria-hidden="true" />
-                  <AnimatedDuration
-                    seconds={remainingSec !== null ? remainingSec : elapsedSec}
-                  />
-                </span>
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-elevated">
-                  <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-200"
-                    style={{
-                      width: `${
-                        flatQuestions.length > 0
-                          ? Math.round(
-                              (answeredCount / flatQuestions.length) * 100,
-                            )
-                          : 0
-                      }%`,
-                    }}
-                  />
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {autosaveMutation.isPending ? (
-                    <span className="text-[10.5px] text-muted-foreground">
-                      Saving…
-                    </span>
-                  ) : null}
-                  <span className="font-mono text-[11.5px] text-secondary tabular-nums">
-                    {answeredCount}/{flatQuestions.length}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            <div className="library-scroll max-h-[calc(100dvh-330px)] overflow-y-auto pr-0.5">
-              <QuestionMiniMap
-                questions={flatQuestions}
-                answers={answers}
-                flaggedIds={flaggedIds}
-                activeQuestionId={currentQuestionId}
-                submitted={submitted}
-                itemsByQuestionId={itemsByQuestionId}
-                onJumpToQuestion={handleJumpToQuestion}
-              />
-            </div>
-
-            {!submitted ? (
-              <div
-                aria-hidden={flaggedIds.size === 0}
-                className={cn(
-                  "grid transition-[grid-template-rows,opacity,margin] duration-200 ease-out",
-                  flaggedIds.size > 0
-                    ? "mt-3 grid-rows-[1fr] opacity-100"
-                    : "pointer-events-none mt-0 grid-rows-[0fr] opacity-0",
-                )}
-              >
-                <div className="overflow-hidden">
-                  <div className="flex items-center gap-2 text-[10.5px] font-semibold tracking-wider text-amber-500 uppercase">
-                    <div className="h-px flex-1 bg-border" />
-                    <span className="inline-flex shrink-0 items-center gap-1.5">
-                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                      <span
-                        key={displayFlaggedCount}
-                        className="quiz-flagged-tick inline-block tabular-nums"
-                      >
-                        {displayFlaggedCount}
-                      </span>{" "}
-                      flagged
-                    </span>
-                    <div className="h-px flex-1 bg-border" />
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            {!submitted ? (
-              <Button
-                id="submit-quiz-btn"
-                type="button"
-                variant="primary"
-                className="mt-3 w-full rounded-[10px]"
-                disabled={submitMutation.isPending}
-                onClick={handleRequestSubmit}
-              >
-                <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {submitMutation.isPending ? "Grading…" : "Submit Quiz"}
-                </span>
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="default"
-                className="mt-3 w-full rounded-[10px]"
-                onClick={() =>
-                  scrollContainerRef.current?.scrollTo({
-                    top: 0,
-                    behavior: "smooth",
-                  })
-                }
-              >
-                <span>Back to summary</span>
-              </Button>
-            )}
-          </aside>
-        ) : null}
       </div>
 
       {/* Confirm Submission with Blank Questions */}

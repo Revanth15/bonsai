@@ -148,6 +148,14 @@ export interface UserSettings {
    */
   textSize?: number;
   /**
+   * Whether to show the Flag button on quiz questions (default false).
+   */
+  quizShowFlag?: boolean;
+  /**
+   * Whether to show Confidence rating buttons on quiz questions in Practice mode (default false).
+   */
+  quizShowConfidence?: boolean;
+  /**
    * Onboarding completion state:
    * - `undefined`: pre-existing account created before onboarding tracking (skip onboarding)
    * - `null`: newly created account with onboarding pending

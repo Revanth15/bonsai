@@ -1298,6 +1298,8 @@ async function route(
         "preferredAiProvider",
         "preferredStudyMethod",
         "textSize",
+        "quizShowFlag",
+        "quizShowConfidence",
         "onboardingCompletedAt",
         "referralSource",
       ]);
