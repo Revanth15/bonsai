@@ -45,6 +45,9 @@ interface HomeFoldersShowcaseProps {
   ) => void;
   onTriggerUploadToFolder: (targetFolderId: string | null) => void;
   onTriggerFolderUploadToFolder?: (targetFolderId: string | null) => void;
+  onCreateDeck?: (targetFolderId: string | null) => void;
+  onCreateNote?: (targetFolderId: string | null) => void;
+  onOpenAiBridge?: (targetFolderId: string | null) => void;
   onImportFlashcards?: (targetFolderId: string | null) => void;
   onOpenCameraSnap?: (targetFolderId: string | null) => void;
 }
@@ -104,6 +107,9 @@ export function HomeFoldersShowcase({
   onUploadEntries,
   onTriggerUploadToFolder,
   onTriggerFolderUploadToFolder,
+  onCreateDeck,
+  onCreateNote,
+  onOpenAiBridge,
   onImportFlashcards,
   onOpenCameraSnap,
 }: HomeFoldersShowcaseProps) {
@@ -170,6 +176,11 @@ export function HomeFoldersShowcase({
             menuTestIdPrefix: "home-empty-new-menu",
             isUploading,
             onCreateSpace,
+            onCreateDeck: onCreateDeck ? () => onCreateDeck(null) : undefined,
+            onCreateNote: onCreateNote ? () => onCreateNote(null) : undefined,
+            onOpenAiBridge: onOpenAiBridge
+              ? () => onOpenAiBridge(null)
+              : undefined,
             onUploadFiles: () => onTriggerUploadToFolder(null),
             onUploadFolder: onTriggerFolderUploadToFolder
               ? () => onTriggerFolderUploadToFolder(null)

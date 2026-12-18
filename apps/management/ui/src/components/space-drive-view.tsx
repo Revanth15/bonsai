@@ -283,6 +283,9 @@ interface SpaceDriveViewProps {
   ) => void;
   onTriggerUploadToFolder: (targetFolderId: string) => void;
   onTriggerFolderUploadToFolder?: (targetFolderId: string) => void;
+  onCreateDeck?: (targetFolderId: string) => void;
+  onCreateNote?: (targetFolderId: string) => void;
+  onOpenAiBridge?: (targetFolderId: string) => void;
   onImportFlashcards?: (targetFolderId: string) => void;
   onOpenCameraSnap?: (targetFolderId: string) => void;
 }
@@ -308,6 +311,9 @@ export const SpaceDriveView = memo(function SpaceDriveView({
   onUploadEntries,
   onTriggerUploadToFolder,
   onTriggerFolderUploadToFolder,
+  onCreateDeck,
+  onCreateNote,
+  onOpenAiBridge,
   onImportFlashcards,
   onOpenCameraSnap,
 }: SpaceDriveViewProps) {
@@ -954,6 +960,15 @@ export const SpaceDriveView = memo(function SpaceDriveView({
                       menuTestIdPrefix: "drive-empty-new-menu",
                       isUploading,
                       onCreateFolder: () => onCreateSubfolder(currentFolder.id),
+                      onCreateDeck: onCreateDeck
+                        ? () => onCreateDeck(currentFolder.id)
+                        : undefined,
+                      onCreateNote: onCreateNote
+                        ? () => onCreateNote(currentFolder.id)
+                        : undefined,
+                      onOpenAiBridge: onOpenAiBridge
+                        ? () => onOpenAiBridge(currentFolder.id)
+                        : undefined,
                       onUploadFiles: () =>
                         onTriggerUploadToFolder(currentFolder.id),
                       onUploadFolder: onTriggerFolderUploadToFolder

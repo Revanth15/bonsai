@@ -10,6 +10,7 @@ import {
   type CheckoutPlanId,
   type CheckoutSessionResponse,
   type CloneDocumentResponse,
+  type CloneExamPackResponse,
   type ConfirmCheckoutResponse,
   type CreatedApiKey,
   type DeckDocumentResponse,
@@ -43,12 +44,14 @@ import {
   type PdfExportAllowanceResponse,
   type PortalSessionResponse,
   type PublicSharedDocumentResponse,
+  type PublicSharedExamPackResponse,
   type QuestionConfidence,
   type QuizAttemptDetail,
   type QuizAttemptList,
   type QuizAttemptSummary,
   type QuizDocumentResponse,
   type QuizMode,
+  type QuizPatchOperation,
   type ReviewFlashcardResponse,
   type SessionResponse,
   type UpdateProfileResponse,
@@ -195,10 +198,13 @@ export const documentKeys = {
   annotations: (id: string) =>
     [...documentKeys.detail(id), "annotations"] as const,
   quiz: (id: string) => [...documentKeys.detail(id), "quiz"] as const,
+  quizAuthor: (id: string) =>
+    [...documentKeys.detail(id), "quiz", "author"] as const,
   deck: (id: string) => [...documentKeys.detail(id), "deck"] as const,
   dueDecks: () => ["decks", "due"] as const,
   publicQuiz: (id: string) => ["public-quiz", id] as const,
   publicDocument: (id: string) => ["public-document", id] as const,
+  publicExamPack: (id: string) => ["public-exam-pack", id] as const,
   attempts: (documentId?: string) =>
     documentId
       ? (["attempts", "doc", documentId] as const)
@@ -808,7 +814,10 @@ export function createQuiz(input: {
 
 export function getQuizDocument(
   id: string,
-  options?: QuizMode | { mode?: QuizMode; includeAttempts?: boolean },
+  options?:
+    | QuizMode
+    | "author"
+    | { mode?: QuizMode | "author"; includeAttempts?: boolean },
   signal?: AbortSignal,
 ): Promise<QuizDocumentResponse> {
   const mode = typeof options === "string" ? options : options?.mode;
@@ -824,6 +833,44 @@ export function getQuizDocument(
       signal,
     },
   );
+}
+
+export function replaceQuiz(input: {
+  id: string;
+  version: number;
+  quiz: unknown;
+  changeSummary?: string;
+}): Promise<QuizDocumentResponse> {
+  return apiFetch<QuizDocumentResponse>(`/v1/quizzes/${input.id}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      "If-Match": `"${input.version}"`,
+    },
+    body: JSON.stringify({
+      quiz: input.quiz,
+      ...(input.changeSummary ? { changeSummary: input.changeSummary } : {}),
+    }),
+  });
+}
+
+export function patchQuiz(
+  documentId: string,
+  version: number,
+  operations: QuizPatchOperation[],
+  changeSummary?: string,
+): Promise<QuizDocumentResponse> {
+  return apiFetch<QuizDocumentResponse>(`/v1/quizzes/${documentId}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      "If-Match": `"${version}"`,
+    },
+    body: JSON.stringify({
+      operations,
+      ...(changeSummary ? { changeSummary } : {}),
+    }),
+  });
 }
 
 export function getPublicQuizDocument(
@@ -1320,6 +1367,8 @@ export function updateExam(
     weightPercent?: number | null;
     rubricNotes?: string | null;
     rubricDocumentId?: string | null;
+    visibility?: DocumentVisibility;
+    sharedDocumentIds?: string[];
     status?: ExamStatus;
     addTopics?: Array<{
       title: string;
@@ -1349,6 +1398,73 @@ export function deleteExam(examId: string): Promise<void> {
   return apiFetch<void>(`/v1/exams/${examId}`, {
     method: "DELETE",
   });
+}
+
+export function getPublicSharedExamPack(
+  examId: string,
+  signal?: AbortSignal,
+): Promise<PublicSharedExamPackResponse> {
+  return apiFetch<PublicSharedExamPackResponse>(
+    `/v1/public/exams/${encodeURIComponent(examId)}`,
+    { signal },
+  );
+}
+
+export function getPublicExamPackDocument(
+  examId: string,
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<
+  | ({ kind: "quiz" } & QuizDocumentResponse)
+  | ({ kind: "deck" | "file" | "html" } & PublicSharedDocumentResponse)
+> {
+  return apiFetch(
+    `/v1/public/exams/${encodeURIComponent(examId)}/documents/${encodeURIComponent(documentId)}`,
+    { signal },
+  );
+}
+
+export function gradePublicExamPackQuiz(input: {
+  examId: string;
+  documentId: string;
+  answers: Record<string, unknown>;
+  mode: QuizMode;
+  durationSec?: number;
+}): Promise<QuizAttemptDetail> {
+  return apiFetch<QuizAttemptDetail>(
+    `/v1/public/exams/${encodeURIComponent(input.examId)}/quizzes/${encodeURIComponent(input.documentId)}/grade`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        answers: input.answers,
+        mode: input.mode,
+        ...(input.durationSec !== undefined
+          ? { durationSec: input.durationSec }
+          : {}),
+      }),
+    },
+  );
+}
+
+export function cloneSharedExamPack(input: {
+  sourceExamId: string;
+  targetSpaceId?: string | null;
+  newSpaceName?: string;
+}): Promise<CloneExamPackResponse> {
+  const payload: Record<string, unknown> = {};
+  if (input.targetSpaceId) payload.targetSpaceId = input.targetSpaceId;
+  if (input.newSpaceName?.trim()) {
+    payload.newSpaceName = input.newSpaceName.trim();
+  }
+  return apiFetch<CloneExamPackResponse>(
+    `/v1/exams/${encodeURIComponent(input.sourceExamId)}/clone`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export function addExamTopic(

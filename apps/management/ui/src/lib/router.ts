@@ -69,6 +69,13 @@ export function parseSharedDocumentId(pathname: string): string | null {
   return match ? safeDecode(match[1]) : null;
 }
 
+export function parseSharedExamPackId(pathname: string): string | null {
+  const normalized =
+    pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const match = /^\/e\/([^/]+)$/.exec(normalized);
+  return match ? safeDecode(match[1]) : null;
+}
+
 function parseStudyDays(raw: string | null): StudyDaysWindow {
   if (raw === "7") return 7;
   if (raw === "90") return 90;

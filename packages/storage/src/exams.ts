@@ -1,4 +1,4 @@
-import type { ExamStatus } from "../../contracts/src/index";
+import type { DocumentVisibility, ExamStatus } from "../../contracts/src/index";
 import type { D1Queryable } from "./session";
 
 export interface SpaceExamRow {
@@ -11,6 +11,9 @@ export interface SpaceExamRow {
   weight_percent: number | null;
   rubric_notes: string | null;
   rubric_document_id: string | null;
+  visibility: DocumentVisibility;
+  clone_count: number;
+  shared_document_ids_json: string | null;
   status: ExamStatus;
   created_by: string | null;
   created_at: string;
@@ -49,7 +52,7 @@ export interface ExamTopicMistakeRow {
 }
 
 const examColumns =
-  "id,workspace_id,folder_id,title,exam_date,total_marks,weight_percent,rubric_notes,rubric_document_id,status,created_by,created_at,updated_at";
+  "id,workspace_id,folder_id,title,exam_date,total_marks,weight_percent,rubric_notes,rubric_document_id,visibility,clone_count,shared_document_ids_json,status,created_by,created_at,updated_at";
 
 const topicColumns =
   "id,exam_id,workspace_id,title,description,marks_weight,sort_order,is_covered,created_at,updated_at";
@@ -61,7 +64,7 @@ export async function insertSpaceExam(
   await db
     .prepare(
       `INSERT INTO space_exams (${examColumns})
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .bind(
       row.id,
@@ -73,11 +76,42 @@ export async function insertSpaceExam(
       row.weight_percent,
       row.rubric_notes,
       row.rubric_document_id,
+      row.visibility,
+      row.clone_count,
+      row.shared_document_ids_json,
       row.status,
       row.created_by,
       row.created_at,
       row.updated_at,
     )
+    .run();
+}
+
+export function getSpaceExamById(
+  db: D1Queryable,
+  examId: string,
+): Promise<SpaceExamRow | null> {
+  return db
+    .prepare(
+      `SELECT ${examColumns}
+       FROM space_exams
+       WHERE id = ?`,
+    )
+    .bind(examId)
+    .first<SpaceExamRow>();
+}
+
+export async function incrementExamCloneCount(
+  db: D1Queryable,
+  examId: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE space_exams
+       SET clone_count = clone_count + 1
+       WHERE id = ?`,
+    )
+    .bind(examId)
     .run();
 }
 
@@ -141,6 +175,8 @@ export function updateSpaceExam(
     weight_percent?: number | null;
     rubric_notes?: string | null;
     rubric_document_id?: string | null;
+    visibility?: DocumentVisibility;
+    shared_document_ids_json?: string | null;
     status?: ExamStatus;
     updated_at: string;
   },
@@ -171,6 +207,14 @@ export function updateSpaceExam(
   if (patch.rubric_document_id !== undefined) {
     sets.push("rubric_document_id = ?");
     bindings.push(patch.rubric_document_id);
+  }
+  if (patch.visibility !== undefined) {
+    sets.push("visibility = ?");
+    bindings.push(patch.visibility);
+  }
+  if (patch.shared_document_ids_json !== undefined) {
+    sets.push("shared_document_ids_json = ?");
+    bindings.push(patch.shared_document_ids_json);
   }
   if (patch.status !== undefined) {
     sets.push("status = ?");
@@ -218,6 +262,23 @@ export async function listExamSyllabusTopics(
          ORDER BY sort_order ASC, created_at ASC, id ASC`,
       )
       .bind(workspaceId, ...examIds)
+      .all<ExamSyllabusTopicRow>()
+  ).results;
+}
+
+export async function listExamSyllabusTopicsByExamId(
+  db: D1Queryable,
+  examId: string,
+): Promise<ExamSyllabusTopicRow[]> {
+  return (
+    await db
+      .prepare(
+        `SELECT ${topicColumns}
+         FROM exam_syllabus_topics
+         WHERE exam_id = ?
+         ORDER BY sort_order ASC, created_at ASC, id ASC`,
+      )
+      .bind(examId)
       .all<ExamSyllabusTopicRow>()
   ).results;
 }

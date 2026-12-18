@@ -20,7 +20,15 @@ import {
   Table,
   X,
 } from "kubai-icons-react/line";
-import { Bookmark, Hash, Highlighter, MessageSquare, RefreshCw } from "lucide-react";
+import {
+  Bookmark,
+  Hash,
+  Highlighter,
+  MessageSquare,
+  RefreshCw,
+  Save,
+  Sparkles,
+} from "lucide-react";
 import { toast } from "sonner";
 import type {
   DocumentMetadata,
@@ -31,6 +39,7 @@ import type {
   FolderRecord,
   WorkspaceTagSummary,
 } from "../../../../../packages/contracts/src/index";
+import { buildZeroMcpStudyPackPrompt } from "../../../../../packages/contracts/src/ai-bridge";
 import {
   ActiveReadingPanel,
   ANNOTATION_COLOR_META,
@@ -47,10 +56,12 @@ import {
   getDocumentText,
   listFileAnnotations,
   reextractDocumentText,
+  replaceFileContent,
   updateFileAnnotation,
   type CreateFileAnnotationInput,
   type UpdateFileAnnotationInput,
 } from "@/lib/api";
+import { applyDocumentPatchToCache } from "@/lib/optimistic-cache";
 import {
   buildFolderTreeIndex,
   getFileBadge,
@@ -207,6 +218,10 @@ interface FilePreviewStageProps {
   onNavigateFolder: (spaceId: string, folderId?: string) => void;
   onUpdateDescription?: (doc: DocumentMetadata, description: string | null) => void;
   onUpdateTags?: (doc: DocumentMetadata, tags: string[]) => void;
+  onOpenAiBridge?: (
+    sourceDoc: DocumentMetadata,
+    initialStep?: "copy" | "paste",
+  ) => void;
 }
 
 export function FilePreviewStage({
@@ -218,6 +233,7 @@ export function FilePreviewStage({
   onNavigateFolder,
   onUpdateDescription,
   onUpdateTags,
+  onOpenAiBridge,
 }: FilePreviewStageProps) {
   const category = useMemo(() => getFileCategory(doc), [doc]);
   const badge = useMemo(() => getFileBadge(doc), [doc]);
@@ -232,9 +248,25 @@ export function FilePreviewStage({
   const textViewportRef = useRef<HTMLDivElement>(null);
 
   const [pdfTab, setPdfTab] = useState<"pdf" | "text">("pdf");
-  const [markdownTab, setMarkdownTab] = useState<"rendered" | "raw">(
-    "rendered",
-  );
+  const [markdownTab, setMarkdownTab] = useState<
+    "rendered" | "edit" | "split" | "raw"
+  >(() => {
+    try {
+      if (
+        typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("mode") === "edit"
+      ) {
+        return "edit";
+      }
+    } catch {
+      // ignore
+    }
+    return "rendered";
+  });
+  const [markdownDraft, setMarkdownDraft] = useState("");
+  const [markdownDirty, setMarkdownDirty] = useState(false);
+  const [copyingStudyPack, setCopyingStudyPack] = useState(false);
+  const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [csvTab, setCsvTab] = useState<"table" | "raw">("table");
   const [copiedText, setCopiedText] = useState(false);
   const [editingNotes, setEditingNotes] = useState(false);
@@ -267,7 +299,16 @@ export function FilePreviewStage({
     setTagsDraft(doc.tags);
     setEditingTags(false);
     setPdfTab("pdf");
-    setMarkdownTab("rendered");
+    let openInEdit = false;
+    try {
+      openInEdit =
+        typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("mode") === "edit";
+    } catch {
+      openInEdit = false;
+    }
+    setMarkdownTab(openInEdit ? "edit" : "rendered");
+    setMarkdownDirty(false);
     setCsvTab("table");
     setDraftPrefill(null);
     setActiveAnnotationId(null);
@@ -512,6 +553,128 @@ export function FilePreviewStage({
     staleTime: 10 * 60 * 1000,
   });
 
+  useEffect(() => {
+    if (category === "markdown" && textQuery.data && !markdownDirty) {
+      setMarkdownDraft(textQuery.data.text ?? "");
+    }
+  }, [category, textQuery.data, markdownDirty]);
+
+  const saveMarkdownMutation = useMutation({
+    mutationFn: async (nextContent: string) => {
+      const file = new File([nextContent], doc.filename, {
+        type: "text/markdown",
+      });
+      return replaceFileContent({
+        id: doc.id,
+        version: doc.version,
+        file,
+        changeSummary: "Edited Markdown note",
+      });
+    },
+    onSuccess: (updated, savedContent) => {
+      applyDocumentPatchToCache(queryClient, updated.id, updated, updated);
+      queryClient.setQueryData(
+        [...documentKeys.text(updated.id, updated.version), reloadNonce],
+        {
+          documentId: updated.id,
+          version: updated.version,
+          mimeType: updated.mimeType ?? "text/markdown",
+          text: savedContent,
+          totalChars: savedContent.length,
+          offset: 0,
+          truncated: false,
+          source: "r2",
+        },
+      );
+      void queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      setMarkdownDirty(false);
+      toast.success(`Note saved (v${updated.version}).`);
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not save Markdown note.",
+      );
+    },
+  });
+
+  const insertMarkdownSnippet = useCallback(
+    (prefix: string, suffix = "", placeholder = "") => {
+      const el = markdownTextareaRef.current;
+      if (!el) {
+        setMarkdownDraft((prev) => `${prev}${prefix}${placeholder}${suffix}`);
+        setMarkdownDirty(true);
+        return;
+      }
+      const start = el.selectionStart ?? markdownDraft.length;
+      const end = el.selectionEnd ?? markdownDraft.length;
+      const selected = markdownDraft.slice(start, end) || placeholder;
+      const next =
+        markdownDraft.slice(0, start) +
+        prefix +
+        selected +
+        suffix +
+        markdownDraft.slice(end);
+      setMarkdownDraft(next);
+      setMarkdownDirty(true);
+      requestAnimationFrame(() => {
+        el.focus();
+        const cursorStart = start + prefix.length;
+        el.setSelectionRange(cursorStart, cursorStart + selected.length);
+      });
+    },
+    [markdownDraft],
+  );
+
+  const handleQuickCopyStudyPack = useCallback(async () => {
+    setCopyingStudyPack(true);
+    try {
+      let extractedText = textQuery.data?.text ?? null;
+      if (!extractedText) {
+        const res = await getDocumentText(doc.id, { maxChars: 60_000 });
+        extractedText = res.text ?? "";
+      }
+      if (!extractedText.trim() && annotations.length === 0) {
+        toast.error(
+          "No extracted text found yet. Try Re-extract or open Study with AI to paste notes.",
+        );
+        return;
+      }
+      const built = buildZeroMcpStudyPackPrompt({
+        target: "quiz",
+        title: doc.title || doc.filename,
+        subject: doc.subject ?? undefined,
+        sources: [
+          {
+            title: doc.title || doc.filename,
+            text: extractedText,
+            highlights: annotations,
+          },
+        ],
+      });
+      await navigator.clipboard.writeText(built.prompt);
+      toast.success(
+        "Study Pack copied! Paste into ChatGPT, Gemini, Claude, or NotebookLM — then paste the AI's reply back.",
+        {
+          duration: 6000,
+          ...(onOpenAiBridge
+            ? {
+                action: {
+                  label: "Paste AI output",
+                  onClick: () => onOpenAiBridge(doc, "paste"),
+                },
+              }
+            : {}),
+        },
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not copy Study Pack.",
+      );
+    } finally {
+      setCopyingStudyPack(false);
+    }
+  }, [textQuery.data?.text, doc, annotations, onOpenAiBridge]);
+
   const handleTextMouseUp = useCallback(() => {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed) {
@@ -678,6 +841,7 @@ export function FilePreviewStage({
               <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-[11.5px]">
                 <button
                   type="button"
+                  data-testid="markdown-tab-rendered"
                   onClick={() => setMarkdownTab("rendered")}
                   className={cn(
                     "cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors",
@@ -686,10 +850,37 @@ export function FilePreviewStage({
                       : "bg-transparent text-secondary hover:text-foreground",
                   )}
                 >
-                  Rendered
+                  Preview
                 </button>
                 <button
                   type="button"
+                  data-testid="markdown-tab-edit"
+                  onClick={() => setMarkdownTab("edit")}
+                  className={cn(
+                    "cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors",
+                    markdownTab === "edit"
+                      ? "bg-surface-active text-foreground"
+                      : "bg-transparent text-secondary hover:text-foreground",
+                  )}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  data-testid="markdown-tab-split"
+                  onClick={() => setMarkdownTab("split")}
+                  className={cn(
+                    "hidden cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors md:inline-block",
+                    markdownTab === "split"
+                      ? "bg-surface-active text-foreground"
+                      : "bg-transparent text-secondary hover:text-foreground",
+                  )}
+                >
+                  Split
+                </button>
+                <button
+                  type="button"
+                  data-testid="markdown-tab-raw"
                   onClick={() => setMarkdownTab("raw")}
                   className={cn(
                     "cursor-pointer rounded border-0 px-2 py-0.5 font-medium transition-colors",
@@ -701,6 +892,27 @@ export function FilePreviewStage({
                   Raw
                 </button>
               </div>
+            ) : null}
+
+            {category === "markdown" &&
+            (markdownTab === "edit" || markdownTab === "split") ? (
+              <Button
+                type="button"
+                variant={markdownDirty ? "primary" : "default"}
+                data-testid="save-markdown-note-btn"
+                disabled={!markdownDirty || saveMarkdownMutation.isPending}
+                onClick={() => saveMarkdownMutation.mutate(markdownDraft)}
+                className="h-7 px-2.5 text-[11.5px]"
+              >
+                <Save className="h-3 w-3" aria-hidden="true" />
+                <span>
+                  {saveMarkdownMutation.isPending
+                    ? "Saving…"
+                    : markdownDirty
+                      ? "Save"
+                      : "Saved"}
+                </span>
+              </Button>
             ) : null}
 
             {category === "csv" ? (
@@ -751,6 +963,37 @@ export function FilePreviewStage({
                 <span>
                   {reextractMutation.isPending ? "Extracting…" : "Re-extract"}
                 </span>
+              </Button>
+            ) : null}
+
+            {category !== "image" ? (
+              <Button
+                type="button"
+                variant="default"
+                data-testid="copy-study-pack-btn"
+                disabled={copyingStudyPack}
+                onClick={() => void handleQuickCopyStudyPack()}
+                title="1-click copy prompt + extracted text for ChatGPT Free, Gemini, Claude, or NotebookLM"
+                className="h-7 border-primary-border/60 bg-primary-soft/60 px-2 text-[11.5px] text-primary-text hover:bg-primary-soft"
+              >
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                <span>
+                  {copyingStudyPack ? "Copying…" : "Copy Study Pack"}
+                </span>
+              </Button>
+            ) : null}
+
+            {onOpenAiBridge && category !== "image" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                data-testid="open-ai-bridge-btn"
+                onClick={() => onOpenAiBridge(doc, "copy")}
+                title="Customize Study Pack or paste AI output back into Bonsai"
+                className="h-7 px-2 text-[11.5px]"
+              >
+                <span className="hidden sm:inline">Paste AI Output</span>
+                <span className="sm:hidden">AI Bridge</span>
               </Button>
             ) : null}
 
@@ -1003,6 +1246,86 @@ export function FilePreviewStage({
                 Could not load image preview.
               </div>
             )
+          ) : category === "markdown" &&
+            (markdownTab === "edit" || markdownTab === "split") ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+              {/* Compact Markdown Formatting Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface/40 px-4 py-1.5 text-[11.5px]">
+                <div className="flex flex-wrap items-center gap-1">
+                  {[
+                    { label: "H2", prefix: "## ", suffix: "", placeholder: "Heading" },
+                    { label: "Bold", prefix: "**", suffix: "**", placeholder: "bold" },
+                    { label: "Italic", prefix: "*", suffix: "*", placeholder: "italic" },
+                    { label: "Code", prefix: "`", suffix: "`", placeholder: "code" },
+                    { label: "Math", prefix: "$", suffix: "$", placeholder: "E = mc^2" },
+                    { label: "List", prefix: "- ", suffix: "", placeholder: "item" },
+                    { label: "Task", prefix: "- [ ] ", suffix: "", placeholder: "review topic" },
+                  ].map((tool) => (
+                    <button
+                      key={tool.label}
+                      type="button"
+                      onClick={() =>
+                        insertMarkdownSnippet(
+                          tool.prefix,
+                          tool.suffix,
+                          tool.placeholder,
+                        )
+                      }
+                      className="cursor-pointer rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                    >
+                      {tool.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  {markdownDirty ? "Unsaved changes · ⌘S to save" : "All changes saved"}
+                </span>
+              </div>
+
+              <div
+                className={cn(
+                  "grid min-h-0 flex-1 overflow-hidden",
+                  markdownTab === "split"
+                    ? "grid-cols-1 md:grid-cols-2"
+                    : "grid-cols-1",
+                )}
+              >
+                <textarea
+                  ref={markdownTextareaRef}
+                  data-testid="markdown-note-editor"
+                  value={markdownDraft}
+                  onChange={(e) => {
+                    setMarkdownDraft(e.target.value);
+                    setMarkdownDirty(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+                      e.preventDefault();
+                      if (markdownDirty && !saveMarkdownMutation.isPending) {
+                        saveMarkdownMutation.mutate(markdownDraft);
+                      }
+                    }
+                  }}
+                  placeholder="Write your Markdown note here (supports headings, checklists, code blocks, and $KaTeX$ math)…"
+                  className={cn(
+                    "library-scroll h-full w-full resize-none border-0 bg-background p-5 font-mono text-[13px] leading-[1.7] text-foreground outline-none sm:p-7",
+                    markdownTab === "split" && "md:border-r md:border-border",
+                  )}
+                />
+
+                {markdownTab === "split" ? (
+                  <div className="library-scroll hidden min-h-0 overflow-y-auto bg-surface/25 p-5 sm:p-7 md:block">
+                    <Suspense fallback={null}>
+                      <div className="prose-like mx-auto max-w-[760px] text-[14px] leading-[1.75] text-foreground">
+                        <RichMarkdown
+                          text={markdownDraft || "*Live preview appears here…*"}
+                        />
+                      </div>
+                    </Suspense>
+                  </div>
+                ) : null}
+              </div>
+            </div>
           ) : textQuery.isPending ? (
             <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-muted-foreground">
               Loading document…

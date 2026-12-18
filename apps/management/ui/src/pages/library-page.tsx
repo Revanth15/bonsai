@@ -98,6 +98,27 @@ import type {
   FlashcardImportTab,
   ImportFlashcardsConfirmPayload,
 } from "@/components/import-flashcards-dialog";
+const CreateDeckDialog = lazyWithRetry(() =>
+  import("@/components/create-deck-dialog").then((m) => ({
+    default: m.CreateDeckDialog,
+  })),
+);
+import type { CreateBlankDeckPayload } from "@/components/create-deck-dialog";
+const CreateNoteDialog = lazyWithRetry(() =>
+  import("@/components/create-note-dialog").then((m) => ({
+    default: m.CreateNoteDialog,
+  })),
+);
+import type { CreateNoteConfirmPayload } from "@/components/create-note-dialog";
+const AiBridgeDialog = lazyWithRetry(() =>
+  import("@/components/ai-bridge-dialog").then((m) => ({
+    default: m.AiBridgeDialog,
+  })),
+);
+import type {
+  AiBridgeImportPayload,
+  AiBridgeStep,
+} from "@/components/ai-bridge-dialog";
 const QuickCameraSnapDialog = lazyWithRetry(() =>
   import("@/components/quick-camera-snap-dialog").then((m) => ({
     default: m.QuickCameraSnapDialog,
@@ -347,6 +368,25 @@ export function LibraryPage({
     open: false,
     initialTab: "anki",
     initialFile: null,
+    targetFolderId: null,
+  });
+  const [createDeckState, setCreateDeckState] = useState<{
+    open: boolean;
+    targetFolderId: string | null;
+  }>({ open: false, targetFolderId: null });
+  const [createNoteState, setCreateNoteState] = useState<{
+    open: boolean;
+    targetFolderId: string | null;
+  }>({ open: false, targetFolderId: null });
+  const [aiBridgeState, setAiBridgeState] = useState<{
+    open: boolean;
+    initialStep: AiBridgeStep;
+    sourceDoc: DocumentMetadata | null;
+    targetFolderId: string | null;
+  }>({
+    open: false,
+    initialStep: "copy",
+    sourceDoc: null,
     targetFolderId: null,
   });
   const [onboardingOpen, setOnboardingOpen] = useState(() => {
@@ -3041,6 +3081,173 @@ export function LibraryPage({
     },
     [],
   );
+
+  const handleOpenCreateDeck = useCallback((targetFolderId?: string | null) => {
+    const resolvedTarget =
+      targetFolderId !== undefined
+        ? targetFolderId
+        : (activeDriveFolderIdRef.current ?? activeSpaceIdRef.current ?? null);
+    setCreateDeckState({ open: true, targetFolderId: resolvedTarget });
+  }, []);
+
+  const handleOpenCreateNote = useCallback((targetFolderId?: string | null) => {
+    const resolvedTarget =
+      targetFolderId !== undefined
+        ? targetFolderId
+        : (activeDriveFolderIdRef.current ?? activeSpaceIdRef.current ?? null);
+    setCreateNoteState({ open: true, targetFolderId: resolvedTarget });
+  }, []);
+
+  const handleOpenAiBridge = useCallback(
+    (options?: {
+      targetFolderId?: string | null;
+      sourceDoc?: DocumentMetadata | null;
+      initialStep?: AiBridgeStep;
+    }) => {
+      const resolvedTarget =
+        options?.targetFolderId !== undefined
+          ? options.targetFolderId
+          : (options?.sourceDoc?.folderId ??
+            activeDriveFolderIdRef.current ??
+            activeSpaceIdRef.current ??
+            null);
+      setAiBridgeState({
+        open: true,
+        initialStep: options?.initialStep ?? "copy",
+        sourceDoc: options?.sourceDoc ?? null,
+        targetFolderId: resolvedTarget,
+      });
+    },
+    [],
+  );
+
+  const createBlankDeckMutation = useMutation({
+    mutationFn: async (payload: CreateBlankDeckPayload) => {
+      const slug = payload.deck.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 80);
+      const created = await createDeck({
+        deck: payload.deck,
+        title: payload.deck.title,
+        filename: `${slug || "flashcards"}.deck.json`,
+        ...(payload.targetFolderId ? { folderId: payload.targetFolderId } : {}),
+        ...(payload.deck.subject ? { subject: payload.deck.subject } : {}),
+      });
+      return { created, openInEditMode: payload.openInEditMode };
+    },
+    onSuccess: async ({ created, openInEditMode }) => {
+      setCreateDeckState({ open: false, targetFolderId: null });
+      queryClient.setQueryData(
+        documentKeys.detail(created.document.id),
+        created.document,
+      );
+      queryClient.setQueryData(documentKeys.deck(created.document.id), created);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: documentKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.dueDecks() }),
+      ]);
+      toast.success(`Created "${created.document.title}"`);
+      if (openInEditMode) {
+        window.history.pushState(
+          null,
+          "",
+          `/documents/${encodeURIComponent(created.document.id)}?mode=edit`,
+        );
+      }
+      onNavigate(
+        { kind: "document", documentId: created.document.id },
+        { replace: openInEditMode },
+      );
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not create flashcard deck.",
+      );
+    },
+  });
+
+  const createMarkdownNoteMutation = useMutation({
+    mutationFn: async (payload: CreateNoteConfirmPayload) => {
+      const file = new File([payload.content], payload.filename, {
+        type: "text/markdown",
+      });
+      return uploadFile({
+        file,
+        title: payload.title,
+        folderId: payload.targetFolderId,
+        ...(payload.subject ? { subject: payload.subject } : {}),
+      });
+    },
+    onSuccess: async (created) => {
+      setCreateNoteState({ open: false, targetFolderId: null });
+      queryClient.setQueryData(documentKeys.detail(created.id), created);
+      await queryClient.invalidateQueries({ queryKey: documentKeys.lists() });
+      toast.success(`Created note "${created.title}"`);
+      window.history.pushState(
+        null,
+        "",
+        `/documents/${encodeURIComponent(created.id)}?mode=edit`,
+      );
+      onNavigate({ kind: "document", documentId: created.id }, { replace: true });
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not create Markdown note.",
+      );
+    },
+  });
+
+  const aiBridgeImportMutation = useMutation({
+    mutationFn: async (payload: AiBridgeImportPayload) => {
+      if (payload.kind === "quiz") {
+        const created = await createQuiz({
+          quiz: payload.quiz,
+          title: payload.quiz.title,
+          folderId: payload.targetFolderId,
+        });
+        return { kind: "quiz" as const, doc: created.document };
+      }
+      const slug = payload.deck.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 80);
+      const created = await createDeck({
+        deck: payload.deck,
+        title: payload.deck.title,
+        filename: `${slug || "flashcards"}.deck.json`,
+        ...(payload.targetFolderId ? { folderId: payload.targetFolderId } : {}),
+        ...(payload.deck.subject ? { subject: payload.deck.subject } : {}),
+      });
+      return { kind: "deck" as const, doc: created.document };
+    },
+    onSuccess: async ({ kind, doc }) => {
+      setAiBridgeState({
+        open: false,
+        initialStep: "copy",
+        sourceDoc: null,
+        targetFolderId: null,
+      });
+      queryClient.setQueryData(documentKeys.detail(doc.id), doc);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: documentKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: documentKeys.dueDecks() }),
+      ]);
+      toast.success(
+        kind === "quiz"
+          ? `Imported quiz "${doc.title}"`
+          : `Imported flashcard deck "${doc.title}"`,
+      );
+      onNavigate({ kind: "document", documentId: doc.id });
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Could not import AI output.",
+      );
+    },
+  });
   const handleUploadCameraPhoto = useCallback(
     async (input: {
       file: File;
@@ -3148,6 +3355,9 @@ export function LibraryPage({
           onToggleSidebar={toggleSidebar}
           onUpload={handleTriggerUpload}
           onUploadFolder={handleTriggerFolderUpload}
+          onCreateDeck={() => handleOpenCreateDeck()}
+          onCreateNote={() => handleOpenCreateNote()}
+          onOpenAiBridge={() => handleOpenAiBridge()}
           onImportFlashcards={() => handleOpenFlashcardImport()}
           onOpenCameraSnap={() => handleOpenCameraSnap()}
           onToggleTheme={toggleTheme}
@@ -3288,6 +3498,27 @@ export function LibraryPage({
               }
               onUpload={handleTriggerUpload}
               onUploadFolder={handleTriggerFolderUpload}
+              onCreateDeck={() =>
+                handleOpenCreateDeck(
+                  selected.folderId ?? activeDriveFolderId ?? activeSpaceId,
+                )
+              }
+              onCreateNote={() =>
+                handleOpenCreateNote(
+                  selected.folderId ?? activeDriveFolderId ?? activeSpaceId,
+                )
+              }
+              onOpenAiBridge={(sourceDoc, initialStep) =>
+                handleOpenAiBridge({
+                  sourceDoc: sourceDoc ?? null,
+                  initialStep: initialStep ?? "copy",
+                  targetFolderId:
+                    sourceDoc?.folderId ??
+                    selected.folderId ??
+                    activeDriveFolderId ??
+                    activeSpaceId,
+                })
+              }
               onImportFlashcards={() =>
                 handleOpenFlashcardImport(
                   selected.folderId ?? activeDriveFolderId ?? activeSpaceId,
@@ -3444,6 +3675,9 @@ export function LibraryPage({
                         }
                         onUploadFiles={handleTriggerUpload}
                         onUploadFolder={handleTriggerFolderUpload}
+                        onCreateDeck={() => handleOpenCreateDeck()}
+                        onCreateNote={() => handleOpenCreateNote()}
+                        onOpenAiBridge={() => handleOpenAiBridge()}
                         onImportFlashcards={() => handleOpenFlashcardImport()}
                         onOpenCameraSnap={() => handleOpenCameraSnap()}
                       />
@@ -3594,6 +3828,15 @@ export function LibraryPage({
                       onTriggerFolderUploadToFolder={(targetId) =>
                         handleTriggerFolderUploadToFolder(targetId)
                       }
+                      onCreateDeck={(targetId) =>
+                        handleOpenCreateDeck(targetId)
+                      }
+                      onCreateNote={(targetId) =>
+                        handleOpenCreateNote(targetId)
+                      }
+                      onOpenAiBridge={(targetId) =>
+                        handleOpenAiBridge({ targetFolderId: targetId })
+                      }
                       onImportFlashcards={(targetId) =>
                         handleOpenFlashcardImport(targetId)
                       }
@@ -3640,6 +3883,15 @@ export function LibraryPage({
                       }
                       onTriggerFolderUploadToFolder={(targetId) =>
                         handleTriggerFolderUploadToFolder(targetId)
+                      }
+                      onCreateDeck={(targetId) =>
+                        handleOpenCreateDeck(targetId)
+                      }
+                      onCreateNote={(targetId) =>
+                        handleOpenCreateNote(targetId)
+                      }
+                      onOpenAiBridge={(targetId) =>
+                        handleOpenAiBridge({ targetFolderId: targetId })
                       }
                       onImportFlashcards={(targetId) =>
                         handleOpenFlashcardImport(targetId)
@@ -4083,6 +4335,75 @@ export function LibraryPage({
               }
             }}
             onConfirm={(payload) => importFlashcardsMutation.mutate(payload)}
+          />
+        </Suspense>
+      ) : null}
+      {createDeckState.open ? (
+        <Suspense fallback={null}>
+          <CreateDeckDialog
+            open
+            spaces={spaces}
+            defaultFolderId={createDeckState.targetFolderId}
+            defaultFolderLabel={
+              createDeckState.targetFolderId
+                ? (folderTree.byId.get(createDeckState.targetFolderId)?.name ??
+                  null)
+                : null
+            }
+            isPending={createBlankDeckMutation.isPending}
+            onCancel={() =>
+              setCreateDeckState({ open: false, targetFolderId: null })
+            }
+            onConfirm={(payload) => createBlankDeckMutation.mutate(payload)}
+          />
+        </Suspense>
+      ) : null}
+      {createNoteState.open ? (
+        <Suspense fallback={null}>
+          <CreateNoteDialog
+            open
+            spaces={spaces}
+            defaultFolderId={createNoteState.targetFolderId}
+            defaultFolderLabel={
+              createNoteState.targetFolderId
+                ? (folderTree.byId.get(createNoteState.targetFolderId)?.name ??
+                  null)
+                : null
+            }
+            isPending={createMarkdownNoteMutation.isPending}
+            onCancel={() =>
+              setCreateNoteState({ open: false, targetFolderId: null })
+            }
+            onConfirm={(payload) => createMarkdownNoteMutation.mutate(payload)}
+          />
+        </Suspense>
+      ) : null}
+      {aiBridgeState.open ? (
+        <Suspense fallback={null}>
+          <AiBridgeDialog
+            open
+            initialStep={aiBridgeState.initialStep}
+            initialSourceDoc={aiBridgeState.sourceDoc}
+            spaces={spaces}
+            defaultFolderId={aiBridgeState.targetFolderId}
+            defaultFolderLabel={
+              aiBridgeState.targetFolderId
+                ? (folderTree.byId.get(aiBridgeState.targetFolderId)?.name ??
+                  null)
+                : null
+            }
+            isPending={aiBridgeImportMutation.isPending}
+            onCancel={() =>
+              setAiBridgeState({
+                open: false,
+                initialStep: "copy",
+                sourceDoc: null,
+                targetFolderId: null,
+              })
+            }
+            onConfirmImport={(payload) =>
+              aiBridgeImportMutation.mutate(payload)
+            }
           />
         </Suspense>
       ) : null}

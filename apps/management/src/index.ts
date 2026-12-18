@@ -20,7 +20,12 @@ import {
   type ContentEdgeCache,
 } from "../../../packages/storage/src/index";
 import * as core from "../../../packages/core/src/index";
-import { injectSharedOgMeta, renderSharedOgSvg } from "./og";
+import {
+  injectSharedExamOgMeta,
+  injectSharedOgMeta,
+  renderSharedExamOgSvg,
+  renderSharedOgSvg,
+} from "./og";
 import {
   createBetterAuth,
   resolveAuthBaseUrl,
@@ -224,6 +229,7 @@ function shouldSetNoindex(pathname: string): boolean {
     normalized.startsWith("/api/auth/") ||
     normalized.startsWith("/q/") ||
     normalized.startsWith("/s/") ||
+    normalized.startsWith("/e/") ||
     normalized.startsWith("/og/shared/") ||
     normalized.startsWith("/v1/public/")
   );
@@ -993,6 +999,85 @@ async function route(
     return json(sharedRes);
   }
 
+  const publicExamQuizGradeMatch =
+    /^\/v1\/public\/exams\/([^/]+)\/quizzes\/([^/]+)\/grade$/.exec(path);
+  if (publicExamQuizGradeMatch) {
+    if (method !== "POST") {
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    }
+    checkSameOriginMutation(request, url);
+    await core.assertRateLimit({
+      kv: env.AUTH_KV,
+      namespace: "public-quiz-grade",
+      key: core.extractClientIp(request),
+      limit: 60,
+      windowSeconds: 60,
+    });
+    const body = await readJson(request, true, MAX_STATE_BYTES);
+    checkFields(body, ["answers", "mode", "durationSec"]);
+    const publicCtx = core.createCoreContext({
+      db,
+      bucket: env.CONTENT_BUCKET,
+      cache: edgeCache,
+      contentBaseUrl: env.CONTENT_BASE_URL,
+      appBaseUrl: authBaseOrigin,
+      waitUntil,
+    });
+    const graded = await core.gradePublicExamPackQuiz(
+      publicCtx,
+      publicExamQuizGradeMatch[1],
+      publicExamQuizGradeMatch[2],
+      {
+        answers: body.answers ?? {},
+        mode: body.mode,
+        durationSec: body.durationSec,
+      },
+    );
+    return json(graded);
+  }
+
+  const publicExamDocMatch =
+    /^\/v1\/public\/exams\/([^/]+)\/documents\/([^/]+)$/.exec(path);
+  if (publicExamDocMatch) {
+    if (method !== "GET") {
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    }
+    const publicCtx = core.createCoreContext({
+      db,
+      bucket: env.CONTENT_BUCKET,
+      cache: edgeCache,
+      contentBaseUrl: env.CONTENT_BASE_URL,
+      appBaseUrl: authBaseOrigin,
+      waitUntil,
+    });
+    const docRes = await core.getPublicExamPackDocument(
+      publicCtx,
+      publicExamDocMatch[1],
+      publicExamDocMatch[2],
+    );
+    return json(docRes);
+  }
+
+  const publicExamMatch = /^\/v1\/public\/exams\/([^/]+)$/.exec(path);
+  if (publicExamMatch) {
+    if (method !== "GET") {
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    }
+    const publicCtx = core.createCoreContext({
+      db,
+      bucket: env.CONTENT_BUCKET,
+      cache: edgeCache,
+      contentBaseUrl: env.CONTENT_BASE_URL,
+      appBaseUrl: authBaseOrigin,
+      waitUntil,
+    });
+    const pack = await core.getPublicSharedExamPack(
+      publicCtx,
+      publicExamMatch[1],
+    );
+    return json(pack);
+  }
+
   const publicQuizMatch = /^\/v1\/public\/quizzes\/([^/]+)$/.exec(path);
   if (publicQuizMatch) {
     if (method !== "GET") {
@@ -1033,6 +1118,26 @@ async function route(
         headers: { Allow: "GET, HEAD" },
       });
     }
+    // Dynamic OG preview image for shared exam packs
+    const sharedExamOgMatch = /^\/og\/shared\/exam\/([^/]+)\.svg$/i.exec(path);
+    if (sharedExamOgMatch) {
+      const meta = await core.getPublicExamPackOgMetadata(
+        db,
+        sharedExamOgMatch[1],
+      );
+      if (!meta) {
+        return new Response("Not found", { status: 404 });
+      }
+      const svg = renderSharedExamOgSvg(meta);
+      return new Response(method === "HEAD" ? null : svg, {
+        status: 200,
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
+        },
+      });
+    }
+
     // Dynamic OG preview image for shared quizzes, decks, and study docs
     const sharedOgImageMatch = /^\/og\/shared\/([^/]+)\.svg$/i.exec(path);
     if (sharedOgImageMatch) {
@@ -1059,6 +1164,29 @@ async function route(
       const indexRes = await env.ASSETS.fetch(
         new Request(new URL("/", url), request),
       );
+      const sharedExamRouteMatch = /^\/e\/([^/]+)$/.exec(path);
+      if (sharedExamRouteMatch && indexRes.ok) {
+        const meta = await core.getPublicExamPackOgMetadata(
+          db,
+          sharedExamRouteMatch[1],
+        );
+        if (meta) {
+          const rawHtml = await indexRes.text();
+          const rewritten = injectSharedExamOgMeta(
+            rawHtml,
+            meta,
+            `${authBaseOrigin}${path}`,
+            authBaseOrigin,
+          );
+          const headers = new Headers(indexRes.headers);
+          headers.set("Content-Type", "text/html; charset=utf-8");
+          headers.delete("Content-Length");
+          return new Response(method === "HEAD" ? null : rewritten, {
+            status: indexRes.status,
+            headers,
+          });
+        }
+      }
       const sharedRouteMatch = /^\/(?:q|s)\/([^/]+)$/.exec(path);
       if (sharedRouteMatch && indexRes.ok) {
         const meta = await core.getPublicOgMetadata(db, sharedRouteMatch[1]);
@@ -1440,6 +1568,8 @@ async function route(
         "weightPercent",
         "rubricNotes",
         "rubricDocumentId",
+        "visibility",
+        "sharedDocumentIds",
         "status",
         "topics",
       ]);
@@ -1452,6 +1582,8 @@ async function route(
         weightPercent: body.weightPercent,
         rubricNotes: body.rubricNotes,
         rubricDocumentId: body.rubricDocumentId,
+        visibility: body.visibility,
+        sharedDocumentIds: body.sharedDocumentIds,
         status: body.status,
         topics: body.topics,
       });
@@ -1517,6 +1649,27 @@ async function route(
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
 
+  const examCloneMatch = /^\/v1\/exams\/([^/]+)\/clone$/.exec(path);
+  if (examCloneMatch) {
+    const [, sourceExamId] = examCloneMatch;
+    if (method === "POST") {
+      let body: Record<string, unknown> = {};
+      if (request.headers.get("content-type")) {
+        body = await readJson(request, true);
+        checkFields(body, ["targetSpaceId", "newSpaceName"]);
+      }
+      const cloned = await core.cloneSharedExamPack(coreCtx, {
+        sourceExamId,
+        targetSpaceId: body.targetSpaceId,
+        newSpaceName: body.newSpaceName,
+      });
+      return json(cloned, 201, {
+        Location: `/v1/exams/${cloned.exam.id}`,
+      });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
   const examMatch = /^\/v1\/exams\/([^/]+)$/.exec(path);
   if (examMatch) {
     const [, examId] = examMatch;
@@ -1532,6 +1685,8 @@ async function route(
         "weightPercent",
         "rubricNotes",
         "rubricDocumentId",
+        "visibility",
+        "sharedDocumentIds",
         "status",
         "addTopics",
         "updateTopics",
@@ -1544,6 +1699,8 @@ async function route(
         weightPercent: body.weightPercent,
         rubricNotes: body.rubricNotes,
         rubricDocumentId: body.rubricDocumentId,
+        visibility: body.visibility,
+        sharedDocumentIds: body.sharedDocumentIds,
         status: body.status,
         addTopics: body.addTopics,
         updateTopics: body.updateTopics,

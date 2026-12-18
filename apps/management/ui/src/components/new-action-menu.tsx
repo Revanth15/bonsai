@@ -7,7 +7,14 @@ import {
   type CSSProperties,
 } from "react";
 import { createPortal } from "react-dom";
-import { Camera, FileUp, FolderUp, Layers } from "lucide-react";
+import {
+  Camera,
+  FilePenLine,
+  FileUp,
+  FolderUp,
+  Layers,
+  Sparkles,
+} from "lucide-react";
 import { FolderPlus, Plus } from "kubai-icons-react/line";
 import { useDismissable } from "@/hooks/use-dismissable";
 import { cn } from "@/lib/utils";
@@ -35,6 +42,12 @@ export interface NewActionMenuProps {
   onCreateSpace?: () => void;
   /** Handler to create a subfolder inside the current Space/folder. Omit to hide "New folder". */
   onCreateFolder?: () => void;
+  /** Handler to create a blank flashcard deck. */
+  onCreateDeck?: () => void;
+  /** Handler to create a new Markdown note. */
+  onCreateNote?: () => void;
+  /** Handler to open the Zero-MCP AI Study Pack Bridge (Copy/Paste). */
+  onOpenAiBridge?: () => void;
   /** Handler to open the file upload picker. */
   onUploadFiles?: () => void;
   /** Handler to open the folder upload picker. */
@@ -65,6 +78,9 @@ export function NewActionMenu({
   currentFolderName,
   onCreateSpace,
   onCreateFolder,
+  onCreateDeck,
+  onCreateNote,
+  onOpenAiBridge,
   onUploadFiles,
   onUploadFolder,
   onOpenCameraSnap,
@@ -109,7 +125,7 @@ export function NewActionMenu({
     const rect = trigger.getBoundingClientRect();
     const menuWidth =
       variant === "sidebar" ? Math.max(MENU_WIDTH, Math.round(rect.width)) : MENU_WIDTH;
-    const menuHeight = menuRef.current?.offsetHeight || 220;
+    const menuHeight = menuRef.current?.offsetHeight || 340;
 
     let left: number;
     let origin: "top-left" | "top-right" | "top-center" | "bottom-left";
@@ -169,6 +185,7 @@ export function NewActionMenu({
   };
 
   const hasCreateGroup = Boolean(onCreateSpace || onCreateFolder);
+  const hasAuthorGroup = Boolean(onCreateDeck || onCreateNote || onOpenAiBridge);
   const hasUploadGroup = Boolean(
     onUploadFiles || onUploadFolder || onImportFlashcards,
   );
@@ -305,7 +322,67 @@ export function NewActionMenu({
                 </button>
               ) : null}
 
-              {hasCreateGroup && hasUploadGroup ? (
+              {hasCreateGroup && (hasAuthorGroup || hasUploadGroup) ? (
+                <div
+                  role="separator"
+                  className="mx-1.5 my-1 h-px bg-border"
+                />
+              ) : null}
+
+              {onCreateDeck ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`${menuTestIdPrefix}-new-deck`}
+                  disabled={isUploading}
+                  onClick={() => runAction(onCreateDeck)}
+                  className={itemClass}
+                >
+                  <Layers
+                    className="h-4 w-4 shrink-0 text-amber-500"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 truncate">
+                    New flashcard deck
+                  </span>
+                </button>
+              ) : null}
+
+              {onCreateNote ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`${menuTestIdPrefix}-new-note`}
+                  disabled={isUploading}
+                  onClick={() => runAction(onCreateNote)}
+                  className={itemClass}
+                >
+                  <FilePenLine
+                    className="h-4 w-4 shrink-0 text-sky-500"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 truncate">New note</span>
+                </button>
+              ) : null}
+
+              {onOpenAiBridge ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`${menuTestIdPrefix}-ai-bridge`}
+                  disabled={isUploading}
+                  onClick={() => runAction(onOpenAiBridge)}
+                  className={itemClass}
+                >
+                  <Sparkles
+                    className="h-4 w-4 shrink-0 text-primary-text"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 truncate">AI Study Pack</span>
+                </button>
+              ) : null}
+
+              {hasAuthorGroup && hasUploadGroup ? (
                 <div
                   role="separator"
                   className="mx-1.5 my-1 h-px bg-border"

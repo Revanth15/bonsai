@@ -10,11 +10,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
+  BookmarkCheck,
   CheckCircle2,
   Pencil,
   Plus,
   RotateCcw,
   Search,
+  Shuffle,
   Sparkles,
   Trash2,
   X,
@@ -23,6 +25,7 @@ import { toast } from "sonner";
 import {
   buildFlashcardCoachDeepLinks,
   type DeckDocumentResponse,
+  type DeckDocumentV1,
   type DeckPatchOperation,
   type DocumentMetadata,
   type FlashcardItem,
@@ -55,8 +58,17 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+export interface PublicDeckSessionSummary {
+  reviewedCount: number;
+  missedCardIds: string[];
+  sessionCounts: Record<FlashcardRating, number>;
+}
+
 interface DeckPlayerProps {
   document: DocumentMetadata;
+  publicDeck?: DeckDocumentV1;
+  authenticated?: boolean;
+  onSaveAndTrack?: (summary: PublicDeckSessionSummary) => void;
 }
 
 const TEN_MINUTES_DAYS = 10 / (24 * 60);
@@ -148,11 +160,34 @@ const MISS_REASON_OPTIONS: ReadonlyArray<{
   { value: "misunderstood", label: "Misunderstood" },
 ];
 
-export function DeckPlayer({ document: doc }: DeckPlayerProps) {
+export function DeckPlayer({
+  document: doc,
+  publicDeck,
+  authenticated = false,
+  onSaveAndTrack,
+}: DeckPlayerProps) {
+  const isPublic = Boolean(publicDeck);
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState<"study" | "browse">("study");
-  const [practiceAllMode, setPracticeAllMode] = useState(false);
+  const [activeTab, setActiveTab] = useState<"study" | "browse">(() => {
+    if (isPublic) return "study";
+    try {
+      if (
+        typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("mode") === "edit"
+      ) {
+        return "browse";
+      }
+    } catch {
+      // ignore
+    }
+    return "study";
+  });
+  const [practiceAllMode, setPracticeAllMode] = useState(isPublic);
+  const [publicMissedIds, setPublicMissedIds] = useState<string[]>([]);
+  const [publicProgress, setPublicProgress] = useState<
+    Record<string, FlashcardProgressRecord>
+  >({});
   const [queueIds, setQueueIds] = useState<string[] | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -206,9 +241,38 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
   const deckQuery = useQuery({
     queryKey: documentKeys.deck(doc.id),
     queryFn: ({ signal }) => getDeck(doc.id, signal),
+    enabled: !isPublic,
   });
 
-  const data = deckQuery.data;
+  const publicData = useMemo<DeckDocumentResponse | undefined>(() => {
+    if (!publicDeck) return undefined;
+    const totalCards = publicDeck.cards.length;
+    let masteredCount = 0;
+    let learningCount = 0;
+    let newCount = 0;
+    for (const card of publicDeck.cards) {
+      const p = publicProgress[card.id];
+      if (!p || p.state === "new") newCount += 1;
+      else if (p.state === "learning" || p.state === "relearning") learningCount += 1;
+      else if (p.intervalDays >= 4) masteredCount += 1;
+    }
+    return {
+      document: doc,
+      deck: publicDeck,
+      progress: publicProgress,
+      stats: {
+        totalCards,
+        dueNow: Math.max(0, totalCards - masteredCount),
+        newCount,
+        learningCount,
+        reviewCount: Math.max(0, totalCards - newCount - learningCount),
+        masteredCount,
+        strugglingCount: publicMissedIds.length,
+      },
+    };
+  }, [publicDeck, doc, publicProgress, publicMissedIds.length]);
+
+  const data = isPublic ? publicData : deckQuery.data;
   const deck = data?.deck;
   useEffect(() => {
     if (!deck) return;
@@ -274,10 +338,17 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
   }, [data, queueIds, practiceAllMode, buildQueue]);
 
   const startSession = useCallback(
-    (includeAll: boolean) => {
+    (includeAll: boolean, shuffle = false) => {
       if (!data) return;
       setPracticeAllMode(includeAll);
-      setQueueIds(buildQueue(data, includeAll));
+      const nextQueue = buildQueue(data, includeAll);
+      if (shuffle && nextQueue.length > 1) {
+        for (let i = nextQueue.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [nextQueue[i], nextQueue[j]] = [nextQueue[j], nextQueue[i]];
+        }
+      }
+      setQueueIds(nextQueue);
       setCurrentIndex(0);
       setFlipped(false);
       setHasRevealed(false);
@@ -444,14 +515,50 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
         setExitingCard(null);
       }, 360);
 
-      reviewMutation.mutate({
-        cardId: ratedId,
-        rating,
-        ...(selectedMissReasons.length > 0
-          ? { missReasons: selectedMissReasons }
-          : {}),
-        ...(trimmedNote ? { userNote: trimmedNote } : {}),
-      });
+      if (isPublic) {
+        const nowIso = new Date().toISOString();
+        setPublicProgress((prev) => {
+          const existing = prev[ratedId];
+          const prevLapses = existing?.lapses ?? 0;
+          const nextState: FlashcardProgressRecord = {
+            cardId: ratedId,
+            easeFactor:
+              rating === "again"
+                ? Math.max(1.3, (existing?.easeFactor ?? 2.5) - 0.2)
+                : rating === "easy"
+                  ? Math.min(3.5, (existing?.easeFactor ?? 2.5) + 0.15)
+                  : (existing?.easeFactor ?? 2.5),
+            intervalDays:
+              rating === "again" ? TEN_MINUTES_DAYS : rating === "easy" ? 4 : 1,
+            repetitions: rating === "again" ? 0 : (existing?.repetitions ?? 0) + 1,
+            lapses: rating === "again" ? prevLapses + 1 : prevLapses,
+            state: rating === "again" ? "relearning" : "review",
+            lastRating: rating,
+            lastMissReason: selectedMissReasons[0] ?? null,
+            lastMissReasons: selectedMissReasons,
+            lastUserNote: trimmedNote,
+            isStruggling: rating === "again",
+            lastReviewedAt: nowIso,
+            dueAt: nowIso,
+            isDue: rating === "again",
+          };
+          return { ...prev, [ratedId]: nextState };
+        });
+        if (rating === "again") {
+          setPublicMissedIds((prev) =>
+            prev.includes(ratedId) ? prev : [...prev, ratedId],
+          );
+        }
+      } else {
+        reviewMutation.mutate({
+          cardId: ratedId,
+          rating,
+          ...(selectedMissReasons.length > 0
+            ? { missReasons: selectedMissReasons }
+            : {}),
+          ...(trimmedNote ? { userNote: trimmedNote } : {}),
+        });
+      }
       setSessionCounts((prev) => ({ ...prev, [rating]: prev[rating] + 1 }));
 
       if (rating === "again") {
@@ -470,6 +577,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
       setShowNoteInput(false);
     },
     [
+      isPublic,
       currentCard,
       currentIndex,
       flipped,
@@ -846,7 +954,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
     }
   };
 
-  if (deckQuery.isPending) {
+  if (!isPublic && deckQuery.isPending) {
     return (
       <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
         Loading flashcard deck…
@@ -854,7 +962,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
     );
   }
 
-  if (deckQuery.isError || !deck || !stats) {
+  if ((!isPublic && deckQuery.isError) || !deck || !stats) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-background p-6 text-center">
         <p className="m-0 text-[14px] font-medium text-foreground">
@@ -923,15 +1031,38 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
             ) : null}
           </div>
 
-          {/* Edit / Back to Study button */}
+          {/* Cram Shuffle (public mode) + Edit / Browse Cards toggle */}
+          {isPublic && activeTab === "study" ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              data-testid="shared-deck-shuffle-btn"
+              onClick={() => startSession(true, true)}
+              title="Shuffle & cram all cards"
+            >
+              <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Shuffle</span>
+            </Button>
+          ) : null}
+
           {activeTab === "study" ? (
             <Button
               type="button"
               size="sm"
               onClick={handleEnterEditMode}
             >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              Edit
+              {isPublic ? (
+                <>
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                  All cards
+                </>
+              ) : (
+                <>
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  Edit
+                </>
+              )}
             </Button>
           ) : (
             <Button
@@ -1174,7 +1305,7 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                     <FlashcardRatingBar
                       intervals={intervalPreview}
                       activeHighlight={dragPreviewRating ?? hoveredRating}
-                      disabled={reviewMutation.isPending}
+                      disabled={!isPublic && reviewMutation.isPending}
                       onSelect={(rating) => handleRate(rating)}
                       onHoverChange={setHoveredRating}
                     />
@@ -1225,28 +1356,51 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
               ) : null}
 
               <div className="flex flex-wrap items-center justify-center gap-2">
+                {isPublic && onSaveAndTrack ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    data-testid="shared-deck-complete-save-btn"
+                    onClick={() =>
+                      onSaveAndTrack({
+                        reviewedCount: totalReviewedThisSession,
+                        missedCardIds: publicMissedIds,
+                        sessionCounts,
+                      })
+                    }
+                  >
+                    <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Save &amp; track mistakes in Bonsai</span>
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
-                  variant="primary"
-                  onClick={() => startSession(true)}
+                  variant={isPublic ? "default" : "primary"}
+                  onClick={() => startSession(true, isPublic)}
                 >
-                  Practice All Cards ({stats.totalCards})
+                  {isPublic
+                    ? `Cram Again (${stats.totalCards})`
+                    : `Practice All Cards (${stats.totalCards})`}
                 </Button>
-                <Button
-                  type="button"
-                  onClick={handleEnterEditMode}
-                >
-                  Edit Cards
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={resetMutation.isPending}
-                  onClick={() => resetMutation.mutate()}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  Reset Progress
-                </Button>
+                {!isPublic ? (
+                  <>
+                    <Button
+                      type="button"
+                      onClick={handleEnterEditMode}
+                    >
+                      Edit Cards
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={resetMutation.isPending}
+                      onClick={() => resetMutation.mutate()}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Reset Progress
+                    </Button>
+                  </>
+                ) : null}
               </div>
             </div>
           )}
@@ -1285,15 +1439,17 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                 />
               ) : null}
 
-              <Button
-                type="button"
-                variant="primary"
-                onClick={openAddCard}
-                className="h-[38px] shrink-0 px-3.5"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Add Card
-              </Button>
+              {!isPublic ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={openAddCard}
+                  className="h-[38px] shrink-0 px-3.5"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Add Card
+                </Button>
+              ) : null}
             </div>
 
             {/* Inline Add New Flashcard Form */}
@@ -1426,55 +1582,57 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
                           {badge.label}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1">
-                        {isEditing ? (
-                          <button
-                            type="button"
-                            aria-label={`Cancel editing flashcard ${idx + 1}`}
-                            onClick={() => setEditingCardId(null)}
-                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
-                          >
-                            <X className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            aria-label={`Edit flashcard ${idx + 1}`}
-                            onClick={() => openEditCard(card)}
-                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
-                          >
-                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        )}
-                        {deck.cards.length > 1 ? (
-                          <button
-                            type="button"
-                            aria-label={`Delete flashcard ${idx + 1}`}
-                            disabled={patchMutation.isPending}
-                            onClick={() => {
-                              const originalIndex = deck.cards.findIndex(
-                                (c) => c.id === card.id,
-                              );
-                              patchMutation.mutate({
-                                operations: [
-                                  { op: "remove_card", cardId: card.id },
-                                ],
-                                changeSummary: `Removed card ${card.id}`,
-                                deletedCard: {
-                                  card,
-                                  index:
-                                    originalIndex >= 0
-                                      ? originalIndex
-                                      : deck.cards.length - 1,
-                                },
-                              });
-                            }}
-                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary hover:bg-destructive-bg hover:text-destructive"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        ) : null}
-                      </div>
+                      {!isPublic ? (
+                        <div className="flex items-center gap-1">
+                          {isEditing ? (
+                            <button
+                              type="button"
+                              aria-label={`Cancel editing flashcard ${idx + 1}`}
+                              onClick={() => setEditingCardId(null)}
+                              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
+                            >
+                              <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Edit flashcard ${idx + 1}`}
+                              onClick={() => openEditCard(card)}
+                              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                          {deck.cards.length > 1 ? (
+                            <button
+                              type="button"
+                              aria-label={`Delete flashcard ${idx + 1}`}
+                              disabled={patchMutation.isPending}
+                              onClick={() => {
+                                const originalIndex = deck.cards.findIndex(
+                                  (c) => c.id === card.id,
+                                );
+                                patchMutation.mutate({
+                                  operations: [
+                                    { op: "remove_card", cardId: card.id },
+                                  ],
+                                  changeSummary: `Removed card ${card.id}`,
+                                  deletedCard: {
+                                    card,
+                                    index:
+                                      originalIndex >= 0
+                                        ? originalIndex
+                                        : deck.cards.length - 1,
+                                  },
+                                });
+                              }}
+                              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-secondary hover:bg-destructive-bg hover:text-destructive"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
 
                     {isEditing ? (
@@ -1565,6 +1723,43 @@ export function DeckPlayer({ document: doc }: DeckPlayerProps) {
           </div>
         </div>
       )}
+      {/* Sticky Conversion Bar on Public Shared Decks */}
+      {isPublic && onSaveAndTrack ? (
+        <div
+          data-testid="shared-deck-sticky-cta"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-border bg-surface/95 px-4 py-2.5 backdrop-blur-md sm:px-6"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="text-[12.5px] font-semibold text-foreground">
+              {publicMissedIds.length > 0
+                ? `${publicMissedIds.length} ${publicMissedIds.length === 1 ? "card" : "cards"} marked Again — don't lose your weak spots`
+                : `Studying ${stats.totalCards} ${stats.totalCards === 1 ? "flashcard" : "flashcards"} in cram mode`}
+            </div>
+            <p className="m-0 hidden text-[11.5px] text-secondary sm:block">
+              {authenticated
+                ? "Clone this deck to your Space to unlock SM-2 spaced repetition and mistake tracking."
+                : "Save this deck to your free Bonsai account for SM-2 spaced repetition & mistake tracking."}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            data-testid="shared-deck-save-cta-btn"
+            onClick={() =>
+              onSaveAndTrack({
+                reviewedCount: totalReviewedThisSession,
+                missedCardIds: publicMissedIds,
+                sessionCounts,
+              })
+            }
+            className="shrink-0"
+          >
+            <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Save &amp; track mistakes in Bonsai</span>
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

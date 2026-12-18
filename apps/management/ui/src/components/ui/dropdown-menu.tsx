@@ -4,6 +4,7 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
+import { useAnchoredPopover } from "@/hooks/use-anchored-popover";
 import { useDismissable } from "@/hooks/use-dismissable";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +16,9 @@ interface DropdownMenuProps {
   trigger: ReactNode;
   children: ReactNode;
   menuClassName?: string;
+  /** When true, positions the menu via viewport-clamped `position: fixed` so it never clips inside overflow-hidden modals. */
+  anchored?: boolean;
+  align?: "start" | "end";
 }
 
 export function DropdownMenu({
@@ -25,12 +29,23 @@ export function DropdownMenu({
   trigger,
   children,
   menuClassName,
+  anchored = false,
+  align = "end",
 }: DropdownMenuProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const popoverStyle = useAnchoredPopover({
+    open: anchored && open,
+    triggerRef: wrapRef,
+    popoverRef: menuRef,
+    align,
+    gap: 6,
+  });
 
   useDismissable({
     open,
-    refs: [wrapRef],
+    refs: anchored ? [wrapRef, menuRef] : [wrapRef],
     onClose: () => onOpenChange(false),
     restoreFocus: () =>
       wrapRef.current?.querySelector<HTMLButtonElement>("button")?.focus(),
@@ -39,19 +54,37 @@ export function DropdownMenu({
   return (
     <div id={id} ref={wrapRef} className="relative">
       {trigger}
-      <div
-        id={menuId}
-        role="menu"
-        aria-hidden={!open}
-        inert={!open}
-        data-open={open}
-        className={cn(
-          "hd-popover actions-menu-surface absolute top-[calc(100%+6px)] right-0 z-30 flex min-w-[172px] flex-col gap-0.5 rounded-lg border border-border-strong bg-surface-elevated p-[5px]",
-          menuClassName,
-        )}
-      >
-        {children}
-      </div>
+      {anchored ? (
+        open ? (
+          <div
+            id={menuId}
+            ref={menuRef}
+            role="menu"
+            style={popoverStyle}
+            className={cn(
+              "actions-menu-surface z-50 flex min-w-[172px] flex-col gap-0.5 rounded-lg border border-border-strong bg-surface-elevated p-[5px] shadow-lg",
+              menuClassName,
+            )}
+          >
+            {children}
+          </div>
+        ) : null
+      ) : (
+        <div
+          id={menuId}
+          ref={menuRef}
+          role="menu"
+          aria-hidden={!open}
+          inert={!open}
+          data-open={open}
+          className={cn(
+            "hd-popover actions-menu-surface absolute top-[calc(100%+6px)] right-0 z-30 flex min-w-[172px] flex-col gap-0.5 rounded-lg border border-border-strong bg-surface-elevated p-[5px]",
+            menuClassName,
+          )}
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
 }

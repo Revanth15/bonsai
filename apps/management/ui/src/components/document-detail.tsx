@@ -116,6 +116,12 @@ interface DocumentDetailProps {
   currentFolderName?: string | null;
   onCreateSpace?: () => void;
   onCreateFolder?: () => void;
+  onCreateDeck?: () => void;
+  onCreateNote?: () => void;
+  onOpenAiBridge?: (
+    sourceDoc?: DocumentMetadata | null,
+    initialStep?: "copy" | "paste",
+  ) => void;
   onUpload: () => void;
   onUploadFolder?: () => void;
   onImportFlashcards?: () => void;
@@ -194,6 +200,9 @@ export function DocumentDetail({
   currentFolderName,
   onCreateSpace,
   onCreateFolder,
+  onCreateDeck,
+  onCreateNote,
+  onOpenAiBridge,
   onUpload,
   onUploadFolder,
   onImportFlashcards,
@@ -803,6 +812,11 @@ export function DocumentDetail({
                 currentFolderName={currentFolderName}
                 onCreateSpace={onCreateSpace}
                 onCreateFolder={onCreateFolder}
+                onCreateDeck={onCreateDeck}
+                onCreateNote={onCreateNote}
+                onOpenAiBridge={
+                  onOpenAiBridge ? () => onOpenAiBridge(null, "copy") : undefined
+                }
                 onUploadFiles={onUpload}
                 onUploadFolder={onUploadFolder}
                 onImportFlashcards={onImportFlashcards}
@@ -1761,6 +1775,12 @@ export function DocumentDetail({
                   }
                   onUpdateDescription={onUpdateDescription}
                   onUpdateTags={onUpdateTags}
+                  onOpenAiBridge={
+                    onOpenAiBridge
+                      ? (sourceDoc, initialStep) =>
+                          onOpenAiBridge(sourceDoc, initialStep)
+                      : undefined
+                  }
                 />
               ) : (
                 <PreviewStage

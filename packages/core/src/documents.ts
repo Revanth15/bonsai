@@ -1643,7 +1643,7 @@ export async function consumeDocumentPdfExport(
   };
 }
 
-function toPublicSharedDocumentMetadata(
+export function toPublicSharedDocumentMetadata(
   row: store.DocumentMetadataRow,
   contentBaseUrl: string,
   appBaseUrl?: string,
@@ -1857,6 +1857,8 @@ export interface CloneSharedDocumentInput {
   folderId?: unknown;
   title?: unknown;
   passcode?: string | null;
+  /** Internal server-only flag used when cloning explicitly bundled docs inside an unlisted Exam Pack. */
+  bypassVisibilityCheck?: boolean;
 }
 
 export async function cloneSharedDocument(
@@ -1871,9 +1873,10 @@ export async function cloneSharedDocument(
   }
 
   const isSameWorkspace = rawSource.workspace_id === ctx.actor.workspaceId;
-  const source = isSameWorkspace
-    ? rawSource
-    : await assertPublicUnlistedAccess(rawSource, input.passcode);
+  const source =
+    isSameWorkspace || input.bypassVisibilityCheck
+      ? rawSource
+      : await assertPublicUnlistedAccess(rawSource, input.passcode);
 
   const folderId =
     input.folderId !== undefined && input.folderId !== null

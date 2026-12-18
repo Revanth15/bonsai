@@ -718,10 +718,59 @@ export interface ExamDetail extends ExamReadinessSummary {
   rubricNotes: string | null;
   rubricDocumentId: string | null;
   rubricDocument: ExamRubricDocumentSummary | null;
+  visibility: DocumentVisibility;
+  cloneCount: number;
+  sharedDocumentIds: string[];
+  shareUrl: string;
   topics: ExamSyllabusTopicDetail[];
   deepLinks: AiTutorDeepLinks;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SharedExamPackTopic {
+  id: string;
+  title: string;
+  description: string | null;
+  marksWeight: number | null;
+  sortOrder: number;
+}
+
+export interface SharedExamPackMaterial {
+  id: string;
+  title: string;
+  filename: string;
+  kind: DocumentKind;
+  subject: string | null;
+  questionCount: number | null;
+  sizeBytes: number;
+  mimeType: string | null;
+  visibility: DocumentVisibility;
+  publicPath: string | null;
+}
+
+export interface PublicSharedExamPackResponse {
+  exam: {
+    id: string;
+    title: string;
+    spaceName: string;
+    examDate: string | null;
+    daysUntilExam: number | null;
+    totalMarks: number | null;
+    weightPercent: number | null;
+    rubricNotes: string | null;
+    status: ExamStatus;
+    cloneCount: number;
+    topics: SharedExamPackTopic[];
+  };
+  materials: SharedExamPackMaterial[];
+}
+
+export interface CloneExamPackResponse {
+  exam: ExamDetail;
+  folder: FolderRecord;
+  clonedDocuments: DocumentMetadata[];
+  sourceExamId: string;
 }
 
 export interface ExamListResponse {
@@ -1084,3 +1133,4 @@ export interface WorkspaceAnnotationListResponse {
 
 export type * from "./quiz";
 export type * from "./deck";
+export type * from "./ai-bridge";

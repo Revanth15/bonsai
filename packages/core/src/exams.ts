@@ -1,6 +1,11 @@
 import {
   ApiError,
   buildExamStudyDeepLinks,
+  viewUrl,
+  type CloneExamPackResponse,
+  type DeckDocumentV1,
+  type DocumentMetadata,
+  type DocumentVisibility,
   type ExamDetail,
   type ExamListResponse,
   type ExamPriorityTopic,
@@ -9,11 +14,29 @@ import {
   type ExamStatus,
   type ExamSyllabusTopicDetail,
   type ExamTopicStatus,
+  type FolderRecord,
+  type PublicSharedDocumentResponse,
+  type PublicSharedExamPackResponse,
+  type QuizAttemptDetail,
+  type QuizAttemptItemRecord,
+  type QuizDocumentResponse,
+  type QuizDocumentV1,
+  type QuizMode,
+  type SharedExamPackMaterial,
 } from "../../contracts/src/index";
+import { stripQuizSolutions } from "../../contracts/src/quiz";
 import * as store from "../../storage/src/index";
 import { assertPermission } from "./authz";
 import { currentTimestamp, type CoreContext } from "./context";
-import { validateUuid } from "./validation";
+import {
+  cloneSharedDocument,
+  toDocumentMetadata,
+  toPublicSharedDocumentMetadata,
+} from "./documents";
+import { createFolder } from "./workspaces";
+import { isPlainTextMime } from "./files";
+import { gradeQuizAttempt } from "./quiz-grader";
+import { validateUuid, validateVisibility } from "./validation";
 
 const VALID_EXAM_STATUSES = new Set<ExamStatus>([
   "upcoming",
@@ -23,6 +46,71 @@ const VALID_EXAM_STATUSES = new Set<ExamStatus>([
 
 const MAX_TOPICS_PER_EXAM = 80;
 const MAX_RUBRIC_NOTES_CHARS = 16_000;
+const MAX_SHARED_EXAM_DOCUMENTS = 40;
+
+function parseSharedDocumentIdsJson(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of parsed) {
+      if (typeof item === "string" && item.trim() && !seen.has(item.trim())) {
+        seen.add(item.trim());
+        out.push(item.trim());
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function resolveOptionalSharedDocumentIds(
+  ctx: CoreContext,
+  raw: unknown,
+): Promise<string[]> {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      "sharedDocumentIds must be an array of document IDs.",
+    );
+  }
+  if (raw.length > MAX_SHARED_EXAM_DOCUMENTS) {
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      `An exam pack can bundle at most ${MAX_SHARED_EXAM_DOCUMENTS} documents.`,
+    );
+  }
+  const uniqueIds = Array.from(new Set(raw.map((item) => validateUuid(item))));
+  if (uniqueIds.length === 0) return [];
+  const docs = await Promise.all(
+    uniqueIds.map((id) =>
+      store.getDocumentMetadata(ctx.db, ctx.actor.workspaceId, id),
+    ),
+  );
+  const validIds: string[] = [];
+  for (let i = 0; i < uniqueIds.length; i += 1) {
+    if (!docs[i]) {
+      throw new ApiError(
+        404,
+        "DOCUMENT_NOT_FOUND",
+        `Bundled document ${uniqueIds[i]} not found in this workspace.`,
+      );
+    }
+    validIds.push(uniqueIds[i]);
+  }
+  return validIds;
+}
+
+function buildExamShareUrl(examId: string, appBaseUrl?: string): string {
+  const path = `/e/${examId}`;
+  return appBaseUrl ? `${appBaseUrl.replace(/\/+$/, "")}${path}` : path;
+}
 
 const STOP_WORDS = new Set([
   "and",
@@ -359,6 +447,7 @@ function computeExamDetail(
   mistakeRows: store.ExamTopicMistakeRow[],
   rubricDocMap: Map<string, ExamRubricDocumentSummary>,
   nowIso: string,
+  appBaseUrl?: string,
 ): ExamDetail {
   const folder = folderIndex.byId.get(exam.folder_id);
   const spaceName = folder?.name ?? "Space";
@@ -533,6 +622,10 @@ function computeExamDetail(
     ? (rubricDocMap.get(exam.rubric_document_id) ?? null)
     : null;
 
+  const sharedDocumentIds = parseSharedDocumentIdsJson(
+    exam.shared_document_ids_json,
+  );
+
   return {
     id: exam.id,
     folderId: exam.folder_id,
@@ -545,6 +638,10 @@ function computeExamDetail(
     rubricNotes: exam.rubric_notes,
     rubricDocumentId: rubricDocument ? rubricDocument.id : null,
     rubricDocument,
+    visibility: exam.visibility ?? "private",
+    cloneCount: exam.clone_count ?? 0,
+    sharedDocumentIds,
+    shareUrl: buildExamShareUrl(exam.id, appBaseUrl),
     status: exam.status,
     totalTopicsCount,
     coveredTopicsCount,
@@ -654,6 +751,7 @@ export async function listExams(
       perfData.unresolvedMistakes,
       rubricDocMap,
       nowIso,
+      ctx.appBaseUrl,
     ),
   );
 
@@ -694,6 +792,7 @@ export async function getExam(
     perfData.unresolvedMistakes,
     rubricDocMap,
     nowIso,
+    ctx.appBaseUrl,
   );
 }
 
@@ -716,6 +815,8 @@ export async function createExam(
     weightPercent?: unknown;
     rubricNotes?: unknown;
     rubricDocumentId?: unknown;
+    visibility?: unknown;
+    sharedDocumentIds?: unknown;
     status?: unknown;
     topics?: unknown;
   },
@@ -754,6 +855,14 @@ export async function createExam(
     ctx,
     input.rubricDocumentId,
   );
+  const visibility: DocumentVisibility =
+    input.visibility !== undefined
+      ? validateVisibility(input.visibility)
+      : "private";
+  const sharedDocumentIds =
+    input.sharedDocumentIds !== undefined
+      ? await resolveOptionalSharedDocumentIds(ctx, input.sharedDocumentIds)
+      : [];
   const status =
     input.status !== undefined ? validateExamStatus(input.status) : "upcoming";
 
@@ -815,6 +924,10 @@ export async function createExam(
     weight_percent: weightPercent,
     rubric_notes: rubricNotes,
     rubric_document_id: rubricDocumentId,
+    visibility,
+    clone_count: 0,
+    shared_document_ids_json:
+      sharedDocumentIds.length > 0 ? JSON.stringify(sharedDocumentIds) : null,
     status,
     created_by: ctx.actor.userId,
     created_at: now,
@@ -849,6 +962,8 @@ export async function updateExam(
     weightPercent?: unknown;
     rubricNotes?: unknown;
     rubricDocumentId?: unknown;
+    visibility?: unknown;
+    sharedDocumentIds?: unknown;
     status?: unknown;
     addTopics?: unknown;
     updateTopics?: unknown;
@@ -897,6 +1012,17 @@ export async function updateExam(
       ctx,
       input.rubricDocumentId,
     );
+  }
+  if (input.visibility !== undefined) {
+    patch.visibility = validateVisibility(input.visibility);
+  }
+  if (input.sharedDocumentIds !== undefined) {
+    const resolvedSharedIds = await resolveOptionalSharedDocumentIds(
+      ctx,
+      input.sharedDocumentIds,
+    );
+    patch.shared_document_ids_json =
+      resolvedSharedIds.length > 0 ? JSON.stringify(resolvedSharedIds) : null;
   }
   if (input.status !== undefined) {
     patch.status = validateExamStatus(input.status);
@@ -1082,4 +1208,436 @@ export async function deleteExamTopic(
   return updateExam(ctx, validatedExamId, {
     removeTopicIds: [validatedTopicId],
   });
+}
+
+// --- Public Shared Exam Packs (/e/:id) & 1-Click Clone ---
+
+export interface PublicExamPackOgMetadata {
+  id: string;
+  title: string;
+  spaceName: string;
+  topicCount: number;
+  materialCount: number;
+  examDate: string | null;
+}
+
+export async function getPublicExamPackOgMetadata(
+  db: CoreContext["db"],
+  examIdInput: string,
+): Promise<PublicExamPackOgMetadata | null> {
+  const trimmed = examIdInput.trim();
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      trimmed,
+    )
+  ) {
+    return null;
+  }
+  const exam = await store.getSpaceExamById(db, trimmed);
+  if (!exam || exam.visibility !== "unlisted") return null;
+  const [folders, topics] = await Promise.all([
+    store.listFolders(db, exam.workspace_id),
+    store.listExamSyllabusTopicsByExamId(db, exam.id),
+  ]);
+  const spaceName =
+    folders.find((f) => f.id === exam.folder_id)?.name ?? "Study Space";
+  const bundledIds = parseSharedDocumentIdsJson(exam.shared_document_ids_json);
+  return {
+    id: exam.id,
+    title: exam.title,
+    spaceName,
+    topicCount: topics.length,
+    materialCount: bundledIds.length,
+    examDate: exam.exam_date,
+  };
+}
+
+async function resolvePublicExamPackBundledDocs(
+  db: CoreContext["db"],
+  exam: store.SpaceExamRow,
+): Promise<store.DocumentMetadataRow[]> {
+  const docIds = parseSharedDocumentIdsJson(exam.shared_document_ids_json);
+  if (docIds.length === 0) return [];
+  const rows = await Promise.all(
+    docIds.map((docId) =>
+      store.getDocumentMetadata(db, exam.workspace_id, docId),
+    ),
+  );
+  return rows.filter((r): r is store.DocumentMetadataRow => Boolean(r));
+}
+
+export async function getPublicSharedExamPack(
+  ctx: CoreContext,
+  examIdInput: string,
+): Promise<PublicSharedExamPackResponse> {
+  const examId = validateUuid(examIdInput);
+  const exam = await store.getSpaceExamById(ctx.db, examId);
+  if (!exam || exam.visibility !== "unlisted") {
+    throw new ApiError(404, "EXAM_NOT_FOUND", "Shared exam pack not found.");
+  }
+
+  const nowIso = currentTimestamp(ctx);
+  const [folders, topics, bundledDocs] = await Promise.all([
+    store.listFolders(ctx.db, exam.workspace_id),
+    store.listExamSyllabusTopicsByExamId(ctx.db, exam.id),
+    resolvePublicExamPackBundledDocs(ctx.db, exam),
+  ]);
+  const spaceName =
+    folders.find((f) => f.id === exam.folder_id)?.name ?? "Study Space";
+
+  const materials: SharedExamPackMaterial[] = bundledDocs.map((doc) => ({
+    id: doc.id,
+    title: doc.title,
+    filename: doc.filename,
+    kind: doc.kind,
+    subject: doc.subject,
+    questionCount: doc.question_count,
+    sizeBytes: doc.size_bytes,
+    mimeType: doc.mime_type,
+    visibility: doc.visibility,
+    publicPath:
+      doc.visibility === "unlisted"
+        ? doc.kind === "quiz"
+          ? `/q/${doc.id}`
+          : `/s/${doc.id}`
+        : null,
+  }));
+
+  return {
+    exam: {
+      id: exam.id,
+      title: exam.title,
+      spaceName,
+      examDate: exam.exam_date,
+      daysUntilExam: computeDaysUntilExam(exam.exam_date, nowIso),
+      totalMarks: exam.total_marks,
+      weightPercent: exam.weight_percent,
+      rubricNotes: exam.rubric_notes,
+      status: exam.status,
+      cloneCount: exam.clone_count ?? 0,
+      topics: topics.map((t) => ({
+        id: t.id,
+        title: t.title,
+        description: t.description,
+        marksWeight: t.marks_weight,
+        sortOrder: t.sort_order,
+      })),
+    },
+    materials,
+  };
+}
+
+export async function getPublicExamPackDocument(
+  ctx: CoreContext,
+  examIdInput: string,
+  documentIdInput: string,
+): Promise<
+  | ({ kind: "quiz" } & QuizDocumentResponse)
+  | ({ kind: "deck" | "file" | "html" } & PublicSharedDocumentResponse)
+> {
+  const examId = validateUuid(examIdInput);
+  const docId = validateUuid(documentIdInput);
+  const exam = await store.getSpaceExamById(ctx.db, examId);
+  if (!exam || exam.visibility !== "unlisted") {
+    throw new ApiError(404, "EXAM_NOT_FOUND", "Shared exam pack not found.");
+  }
+  const bundledIds = new Set(
+    parseSharedDocumentIdsJson(exam.shared_document_ids_json),
+  );
+  if (!bundledIds.has(docId)) {
+    throw new ApiError(
+      404,
+      "NOT_FOUND",
+      "Document is not part of this shared exam pack.",
+    );
+  }
+  const row = await store.getDocumentMetadata(ctx.db, exam.workspace_id, docId);
+  if (!row) {
+    throw new ApiError(404, "NOT_FOUND", "Document not found.");
+  }
+
+  const publicMeta = toPublicSharedDocumentMetadata(
+    row,
+    ctx.contentBaseUrl,
+    ctx.appBaseUrl,
+  );
+
+  if (row.kind === "deck") {
+    if (!row.r2_key) {
+      throw new ApiError(500, "CONTENT_BLOB_MISSING", "Deck content missing.");
+    }
+    const text = await store.getBlobText(ctx.bucket, row.r2_key);
+    if (!text) {
+      throw new ApiError(500, "CONTENT_BLOB_MISSING", "Deck content missing.");
+    }
+    return {
+      kind: "deck",
+      document: publicMeta,
+      deck: JSON.parse(text) as DeckDocumentV1,
+    };
+  }
+
+  if (row.kind === "quiz") {
+    if (!row.r2_key) {
+      throw new ApiError(500, "CONTENT_BLOB_MISSING", "Quiz content missing.");
+    }
+    const text = await store.getBlobText(ctx.bucket, row.r2_key);
+    if (!text) {
+      throw new ApiError(500, "CONTENT_BLOB_MISSING", "Quiz content missing.");
+    }
+    const fullQuiz = JSON.parse(text) as QuizDocumentV1;
+    const stripped = stripQuizSolutions(fullQuiz, { stripHints: false });
+    const safeDoc = toDocumentMetadata(row, ctx.contentBaseUrl, ctx.appBaseUrl);
+    return {
+      kind: "quiz",
+      document: {
+        ...safeDoc,
+        workspaceId: "",
+        folderId: null,
+      },
+      quiz: stripped,
+      solutionsStripped: true,
+    };
+  }
+
+  if (row.kind === "html") {
+    return {
+      kind: "html",
+      document: publicMeta,
+      contentUrl:
+        row.visibility === "unlisted"
+          ? viewUrl(ctx.contentBaseUrl, row.id)
+          : undefined,
+    };
+  }
+
+  let textPreview: string | null = null;
+  if (row.extracted_text_r2_key) {
+    const extracted = await store.getBlobText(
+      ctx.bucket,
+      row.extracted_text_r2_key,
+    );
+    if (extracted !== null) {
+      textPreview = extracted.slice(0, 12_000);
+    }
+  } else if (row.r2_key && isPlainTextMime(row.mime_type)) {
+    const rawText = await store.getBlobText(ctx.bucket, row.r2_key);
+    if (rawText !== null) {
+      textPreview = rawText.slice(0, 12_000);
+    }
+  }
+  return {
+    kind: "file",
+    document: publicMeta,
+    textPreview,
+    fileContentUrl:
+      row.visibility === "unlisted"
+        ? `/v1/public/documents/${row.id}/content`
+        : undefined,
+  };
+}
+
+export async function gradePublicExamPackQuiz(
+  ctx: CoreContext,
+  examIdInput: string,
+  documentIdInput: string,
+  input: {
+    answers: unknown;
+    mode?: unknown;
+    durationSec?: unknown;
+  },
+): Promise<QuizAttemptDetail> {
+  const examId = validateUuid(examIdInput);
+  const docId = validateUuid(documentIdInput);
+  const exam = await store.getSpaceExamById(ctx.db, examId);
+  if (!exam || exam.visibility !== "unlisted") {
+    throw new ApiError(404, "EXAM_NOT_FOUND", "Shared exam pack not found.");
+  }
+  const bundledIds = new Set(
+    parseSharedDocumentIdsJson(exam.shared_document_ids_json),
+  );
+  if (!bundledIds.has(docId)) {
+    throw new ApiError(
+      404,
+      "NOT_FOUND",
+      "Quiz is not part of this shared exam pack.",
+    );
+  }
+  const row = await store.getDocumentMetadata(ctx.db, exam.workspace_id, docId);
+  if (!row || row.kind !== "quiz" || !row.r2_key) {
+    throw new ApiError(404, "NOT_FOUND", "Quiz not found.");
+  }
+  if (
+    !input.answers ||
+    typeof input.answers !== "object" ||
+    Array.isArray(input.answers)
+  ) {
+    throw new ApiError(
+      400,
+      "INVALID_FIELD",
+      "answers must be a JSON object keyed by question ID.",
+    );
+  }
+  const rawJson = await store.getBlobText(ctx.bucket, row.r2_key);
+  if (!rawJson) {
+    throw new ApiError(500, "CONTENT_BLOB_MISSING", "Quiz content missing.");
+  }
+  const fullQuiz = JSON.parse(rawJson) as QuizDocumentV1;
+  const answers = input.answers as Record<string, unknown>;
+  const mode: QuizMode = input.mode === "exam" ? "exam" : "practice";
+  const durationSec =
+    typeof input.durationSec === "number" &&
+    Number.isFinite(input.durationSec) &&
+    input.durationSec >= 0
+      ? Math.round(input.durationSec)
+      : null;
+
+  const graded = gradeQuizAttempt(fullQuiz, answers);
+  const now = currentTimestamp(ctx);
+  const attemptId = `pub_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  const items: QuizAttemptItemRecord[] = graded.items.map((item) => ({
+    attemptId,
+    questionId: item.questionId,
+    questionType: item.questionType,
+    topic: item.topic,
+    difficulty: item.difficulty,
+    response: item.response,
+    isCorrect: item.isCorrect,
+    pointsAwarded: item.pointsAwarded,
+    maxPoints: item.maxPoints,
+    gradedBy: item.gradedBy,
+    feedback: null,
+    answeredAt: now,
+  }));
+  const pendingManualCount = items.filter((i) => i.gradedBy === "pending").length;
+  const scorePercent =
+    graded.maxScore > 0
+      ? Math.round((graded.finalScore / graded.maxScore) * 1000) / 10
+      : 0;
+
+  return {
+    id: attemptId,
+    workspaceId: "",
+    documentId: row.id,
+    documentTitle: row.title,
+    documentVersion: row.version,
+    userId: "guest",
+    assignmentId: null,
+    mode,
+    status: graded.hasPendingManual ? "submitted" : "graded",
+    startedAt: now,
+    submittedAt: now,
+    durationSec,
+    autoScore: graded.autoScore,
+    manualScore: graded.manualScore,
+    finalScore: graded.finalScore,
+    maxScore: graded.maxScore,
+    scorePercent,
+    overallFeedback: null,
+    version: 1,
+    updatedAt: now,
+    answers,
+    items,
+    quiz: fullQuiz,
+    solutionsStripped: false,
+    pendingManualCount,
+    deepLinks: null,
+  };
+}
+
+export async function cloneSharedExamPack(
+  ctx: CoreContext,
+  input: {
+    sourceExamId: string;
+    targetSpaceId?: unknown;
+    newSpaceName?: unknown;
+  },
+): Promise<CloneExamPackResponse> {
+  assertPermission(ctx.actor, "documents:write");
+  const sourceExamId = validateUuid(input.sourceExamId);
+  const sourceExam = await store.getSpaceExamById(ctx.db, sourceExamId);
+  if (!sourceExam) {
+    throw new ApiError(404, "EXAM_NOT_FOUND", "Shared exam pack not found.");
+  }
+  const isSameWorkspace = sourceExam.workspace_id === ctx.actor.workspaceId;
+  if (!isSameWorkspace && sourceExam.visibility !== "unlisted") {
+    throw new ApiError(404, "EXAM_NOT_FOUND", "Shared exam pack not found.");
+  }
+
+  const [sourceFolders, sourceTopics, sourceDocs] = await Promise.all([
+    store.listFolders(ctx.db, sourceExam.workspace_id),
+    store.listExamSyllabusTopicsByExamId(ctx.db, sourceExam.id),
+    resolvePublicExamPackBundledDocs(ctx.db, sourceExam),
+  ]);
+  const sourceSpace = sourceFolders.find((f) => f.id === sourceExam.folder_id);
+
+  let targetFolder: FolderRecord;
+
+  if (
+    typeof input.targetSpaceId === "string" &&
+    input.targetSpaceId.trim().length > 0
+  ) {
+    const validatedTargetId = validateUuid(input.targetSpaceId);
+    const myFolders = await store.listFolders(ctx.db, ctx.actor.workspaceId);
+    const folderIndex = buildFolderIndex(myFolders);
+    const rootSpace = resolveRootSpaceId(folderIndex, validatedTargetId);
+    targetFolder = {
+      id: rootSpace.id,
+      workspaceId: rootSpace.workspace_id,
+      name: rootSpace.name,
+      parentId: rootSpace.parent_id,
+      icon: rootSpace.icon,
+      createdAt: rootSpace.created_at,
+      updatedAt: rootSpace.updated_at,
+    };
+  } else {
+    const desiredName =
+      typeof input.newSpaceName === "string" && input.newSpaceName.trim().length > 0
+        ? input.newSpaceName.trim().slice(0, 100)
+        : (sourceSpace?.name || sourceExam.title).slice(0, 100);
+    targetFolder = await createFolder(ctx, {
+      name: desiredName,
+      parentId: null,
+      icon: sourceSpace?.icon ?? "📚",
+    });
+  }
+
+  const clonedDocuments: DocumentMetadata[] = [];
+  for (const doc of sourceDocs) {
+    const cloned = await cloneSharedDocument(ctx, {
+      sourceDocumentId: doc.id,
+      folderId: targetFolder.id,
+      bypassVisibilityCheck: true,
+    });
+    clonedDocuments.push(cloned.document);
+  }
+
+  const createdExam = await createExam(ctx, {
+    spaceId: targetFolder.id,
+    title: sourceExam.title,
+    examDate: sourceExam.exam_date,
+    totalMarks: sourceExam.total_marks,
+    weightPercent: sourceExam.weight_percent,
+    rubricNotes: sourceExam.rubric_notes,
+    status: sourceExam.status,
+    visibility: "private",
+    topics: sourceTopics.map((t) => ({
+      title: t.title,
+      description: t.description,
+      marksWeight: t.marks_weight,
+      isCovered: false,
+      sortOrder: t.sort_order,
+    })),
+  });
+
+  if (!isSameWorkspace) {
+    await store.incrementExamCloneCount(ctx.db, sourceExam.id);
+  }
+
+  return {
+    exam: createdExam,
+    folder: targetFolder,
+    clonedDocuments,
+    sourceExamId: sourceExam.id,
+  };
 }

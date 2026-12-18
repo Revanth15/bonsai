@@ -198,6 +198,9 @@ interface DocumentSidebarProps {
   onToggleSidebar: () => void;
   onUpload: () => void;
   onUploadFolder?: () => void;
+  onCreateDeck?: () => void;
+  onCreateNote?: () => void;
+  onOpenAiBridge?: () => void;
   onImportFlashcards?: () => void;
   onOpenCameraSnap?: () => void;
   onToggleTheme: () => void;
@@ -1431,6 +1434,9 @@ function SidebarContent({
   onToggleSidebar,
   onUpload,
   onUploadFolder,
+  onCreateDeck,
+  onCreateNote,
+  onOpenAiBridge,
   onImportFlashcards,
   onOpenCameraSnap,
   onToggleTheme,
@@ -1846,6 +1852,9 @@ function SidebarContent({
               ? () => onCreateSubfolder((activeDriveFolderId ?? activeSpaceId)!)
               : undefined
           }
+          onCreateDeck={onCreateDeck}
+          onCreateNote={onCreateNote}
+          onOpenAiBridge={onOpenAiBridge}
           onUploadFiles={onUpload}
           onUploadFolder={onUploadFolder}
           onImportFlashcards={onImportFlashcards}
@@ -2255,6 +2264,30 @@ export function DocumentSidebar({
                     ? () => {
                         setPeeking(false);
                         props.onUploadFolder?.();
+                      }
+                    : undefined
+                }
+                onCreateDeck={
+                  props.onCreateDeck
+                    ? () => {
+                        setPeeking(false);
+                        props.onCreateDeck?.();
+                      }
+                    : undefined
+                }
+                onCreateNote={
+                  props.onCreateNote
+                    ? () => {
+                        setPeeking(false);
+                        props.onCreateNote?.();
+                      }
+                    : undefined
+                }
+                onOpenAiBridge={
+                  props.onOpenAiBridge
+                    ? () => {
+                        setPeeking(false);
+                        props.onOpenAiBridge?.();
                       }
                     : undefined
                 }

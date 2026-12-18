@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Copy,
@@ -6,27 +6,84 @@ import {
   ExternalLink,
   FileText,
   KeyRound,
-  Layers,
   Lock,
   Moon,
   Sun,
 } from "kubai-icons-react/line";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import type { DocumentMetadata } from "../../../../../packages/contracts/src/index";
 import { CloneToSpaceDialog } from "@/components/clone-to-space-dialog";
+import {
+  DeckPlayer,
+  type PublicDeckSessionSummary,
+} from "@/components/deck/deck-player";
 import { NotFoundState } from "@/components/not-found-state";
-import { RichMarkdown } from "@/components/quiz/rich-content";
 import { BonsaiMark } from "@/components/ui/bonsai-mark";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTheme } from "@/hooks/use-theme";
 import {
   ApiClientError,
+  cloneSharedDocument,
   documentKeys,
   getPublicSharedDocument,
+  reviewFlashcard,
 } from "@/lib/api";
 import { cn, formatBytes } from "@/lib/utils";
 import { PublicQuizPage } from "@/pages/public-quiz-page";
+
+interface PendingGuestDeckSession {
+  sourceDocumentId: string;
+  missedCardIds: string[];
+  passcode?: string;
+  savedAt: number;
+}
+
+const PENDING_GUEST_DECK_PREFIX = "bonsai-pending-guest-deck:";
+
+function writePendingGuestDeckSession(
+  documentId: string,
+  payload: PendingGuestDeckSession,
+) {
+  try {
+    window.localStorage.setItem(
+      `${PENDING_GUEST_DECK_PREFIX}${documentId}`,
+      JSON.stringify(payload),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readPendingGuestDeckSession(
+  documentId: string,
+): PendingGuestDeckSession | null {
+  try {
+    const raw = window.localStorage.getItem(
+      `${PENDING_GUEST_DECK_PREFIX}${documentId}`,
+    );
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingGuestDeckSession;
+    if (
+      parsed &&
+      parsed.sourceDocumentId === documentId &&
+      Array.isArray(parsed.missedCardIds)
+    ) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function clearPendingGuestDeckSession(documentId: string) {
+  try {
+    window.localStorage.removeItem(`${PENDING_GUEST_DECK_PREFIX}${documentId}`);
+  } catch {
+    // ignore
+  }
+}
 
 interface SharedDocumentPageProps {
   documentId: string;
@@ -47,9 +104,7 @@ export function SharedDocumentPage({
     string | undefined
   >(undefined);
   const [cloneOpen, setCloneOpen] = useState(false);
-  const [flippedCardIds, setFlippedCardIds] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const deckImportStartedRef = useRef(false);
 
   const sharedQuery = useQuery({
     queryKey: [
@@ -79,10 +134,65 @@ export function SharedDocumentPage({
       : "Shared Document · Bonsai";
   }, [data?.document.title]);
 
-  // Auto-open clone modal if returning from sign-in with ?clone=1
+  // Auto-import guest deck session or auto-open clone modal if returning from sign-in
   useEffect(() => {
     if (!authenticated || !data || data.document.kind === "quiz") return;
     const params = new URLSearchParams(window.location.search);
+
+    if (
+      params.get("importDeckSession") === "1" &&
+      data.document.kind === "deck" &&
+      !deckImportStartedRef.current
+    ) {
+      deckImportStartedRef.current = true;
+      params.delete("importDeckSession");
+      const nextQs = params.toString();
+      const cleanUrl = nextQs
+        ? `${window.location.pathname}?${nextQs}`
+        : window.location.pathname;
+      window.history.replaceState(null, "", cleanUrl);
+
+      const pending = readPendingGuestDeckSession(documentId);
+      const toastId = toast.loading(
+        "Saving flashcard deck & tracking your mistakes in Bonsai…",
+      );
+      void (async () => {
+        try {
+          const cloned = await cloneSharedDocument({
+            sourceDocumentId: documentId,
+            passcode: pending?.passcode ?? submittedPasscode,
+          });
+          const missedIds = pending?.missedCardIds ?? [];
+          for (const cardId of missedIds.slice(0, 50)) {
+            await reviewFlashcard(cloned.document.id, {
+              cardId,
+              rating: "again",
+              missReasons: ["forgot"],
+            }).catch(() => undefined);
+          }
+          clearPendingGuestDeckSession(documentId);
+          toast.success(
+            missedIds.length > 0
+              ? `Saved! ${missedIds.length} missed ${missedIds.length === 1 ? "card is" : "cards are"} now tracked in Bonsai.`
+              : "Saved! Your flashcard deck is ready in Bonsai.",
+            { id: toastId },
+          );
+          window.location.assign(
+            `/documents/${encodeURIComponent(cloned.document.id)}`,
+          );
+        } catch (importErr) {
+          toast.error(
+            importErr instanceof Error
+              ? importErr.message
+              : "Could not save deck automatically. You can clone it below.",
+            { id: toastId },
+          );
+          setCloneOpen(true);
+        }
+      })();
+      return;
+    }
+
     if (params.get("clone") === "1") {
       setCloneOpen(true);
       params.delete("clone");
@@ -92,7 +202,7 @@ export function SharedDocumentPage({
         : window.location.pathname;
       window.history.replaceState(null, "", cleanUrl);
     }
-  }, [authenticated, data]);
+  }, [authenticated, data, documentId, submittedPasscode]);
 
   // If this shared document is a quiz, delegate directly to the full PublicQuizPage.
   if (data?.document.kind === "quiz") {
@@ -121,18 +231,48 @@ export function SharedDocumentPage({
     setCloneOpen(true);
   };
 
-  const handleCloned = (cloned: DocumentMetadata) => {
+  const handleCloned = async (cloned: DocumentMetadata) => {
+    if (cloned.kind === "deck") {
+      const pending = readPendingGuestDeckSession(documentId);
+      if (pending && pending.missedCardIds.length > 0) {
+        for (const cardId of pending.missedCardIds.slice(0, 50)) {
+          await reviewFlashcard(cloned.id, {
+            cardId,
+            rating: "again",
+            missReasons: ["forgot"],
+          }).catch(() => undefined);
+        }
+        clearPendingGuestDeckSession(documentId);
+      }
+    }
     window.location.assign(`/documents/${encodeURIComponent(cloned.id)}`);
   };
 
-  const toggleCardFlip = (cardId: string) => {
-    setFlippedCardIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(cardId)) next.delete(cardId);
-      else next.add(cardId);
-      return next;
-    });
-  };
+  const handleSaveAndTrackDeck = useCallback(
+    (summary: PublicDeckSessionSummary) => {
+      if (authenticated) {
+        if (summary.missedCardIds.length > 0) {
+          writePendingGuestDeckSession(documentId, {
+            sourceDocumentId: documentId,
+            missedCardIds: summary.missedCardIds,
+            passcode: submittedPasscode,
+            savedAt: Date.now(),
+          });
+        }
+        setCloneOpen(true);
+        return;
+      }
+      writePendingGuestDeckSession(documentId, {
+        sourceDocumentId: documentId,
+        missedCardIds: summary.missedCardIds,
+        passcode: submittedPasscode,
+        savedAt: Date.now(),
+      });
+      const target = `/s/${encodeURIComponent(documentId)}?importDeckSession=1`;
+      window.location.assign(`/signup?next=${encodeURIComponent(target)}`);
+    },
+    [authenticated, documentId, submittedPasscode],
+  );
 
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
@@ -368,104 +508,23 @@ export function SharedDocumentPage({
             />
           </div>
         ) : data.document.kind === "deck" && data.deck ? (
-          <div className="library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-border bg-background p-5 sm:p-7">
-            <div className="mx-auto w-full max-w-[780px]">
-              <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-                <div className="min-w-0">
-                  <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-primary-text">
-                    <Layers className="h-3 w-3" aria-hidden="true" />
-                    <span>
-                      Flashcard Deck · {data.deck.cards.length}{" "}
-                      {data.deck.cards.length === 1 ? "card" : "cards"}
-                    </span>
-                  </div>
-                  <h1 className="m-0 text-[20px] font-semibold tracking-[-0.3px] text-foreground">
-                    {data.deck.title}
-                  </h1>
-                  {data.deck.description ? (
-                    <p className="mt-1.5 mb-0 text-[13px] leading-[1.55] text-secondary">
-                      {data.deck.description}
-                    </p>
-                  ) : null}
-                </div>
-                <Button
-                  type="button"
-                  variant="primary"
-                  onClick={handleCloneClick}
-                >
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Clone &amp; study in my Space</span>
-                </Button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {data.deck.cards.map((card, idx) => {
-                  const flipped = flippedCardIds.has(card.id);
-                  return (
-                    <button
-                      key={card.id}
-                      type="button"
-                      onClick={() => toggleCardFlip(card.id)}
-                      className="flex min-h-[132px] cursor-pointer flex-col justify-between rounded-xl border border-border bg-surface p-4 text-left transition-colors hover:border-border-hover"
-                    >
-                      <div className="mb-2 flex items-center justify-between gap-2 text-[10.5px] font-semibold tracking-wide text-muted-foreground uppercase">
-                        <span>
-                          Card {idx + 1} · {flipped ? "Answer" : "Prompt"}
-                        </span>
-                        {card.topic ? (
-                          <span className="truncate rounded bg-background px-1.5 py-0.5 font-medium normal-case text-secondary">
-                            {card.topic}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="text-[13px] leading-[1.55] text-foreground">
-                        <RichMarkdown
-                          text={flipped ? card.back : card.front}
-                        />
-                      </div>
-                      <div className="mt-3 text-[11px] text-muted-foreground">
-                        Click to flip
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {!authenticated ? (
-                <div
-                  data-testid="guest-deck-conversion-card"
-                  className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary-border bg-primary-soft/75 px-4 py-3.5"
-                >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="text-[13px] font-semibold text-foreground">
-                      Studying {data.deck.cards.length}{" "}
-                      {data.deck.cards.length === 1 ? "flashcard" : "flashcards"}?
-                      Save this deck to your free Bonsai account in 1 click
-                    </div>
-                    <p className="m-0 text-[12px] leading-[1.5] text-secondary">
-                      Unlock SM-2 spaced repetition, Exam-Week Cram Mode, and
-                      missed-card tracking — free forever.
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    data-testid="guest-save-deck-btn"
-                    onClick={() => {
-                      const target = `/s/${encodeURIComponent(documentId)}?clone=1`;
-                      window.location.assign(
-                        `/signup?next=${encodeURIComponent(target)}`,
-                      );
-                    }}
-                    className="shrink-0"
-                  >
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Save deck (Free)</span>
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          </div>
+          <DeckPlayer
+            document={
+              {
+                ...data.document,
+                workspaceId: "",
+                folderId: null,
+                visibility: "unlisted",
+                hasPasscode: Boolean(submittedPasscode),
+                expiresAt: null,
+                downloadUrl: "",
+                contentSha256: "",
+              } as DocumentMetadata
+            }
+            publicDeck={data.deck}
+            authenticated={authenticated}
+            onSaveAndTrack={handleSaveAndTrackDeck}
+          />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2.5">

@@ -18,6 +18,7 @@ import {
 import {
   parsePublicQuizId,
   parseSharedDocumentId,
+  parseSharedExamPackId,
   useAppRoute,
 } from "@/lib/router";
 import "./index.css";
@@ -56,6 +57,11 @@ const PublicQuizPage = lazyWithRetry(() =>
 const SharedDocumentPage = lazyWithRetry(() =>
   import("@/pages/shared-document-page").then((m) => ({
     default: m.SharedDocumentPage,
+  })),
+);
+const SharedExamPackPage = lazyWithRetry(() =>
+  import("@/pages/shared-exam-pack-page").then((m) => ({
+    default: m.SharedExamPackPage,
   })),
 );
 
@@ -237,6 +243,18 @@ function App() {
       <Suspense fallback={null}>
         <SharedDocumentPage
           documentId={sharedDocumentId}
+          authenticated={Boolean(sessionQuery.data?.authenticated)}
+        />
+      </Suspense>
+    );
+  }
+
+  const sharedExamPackId = parseSharedExamPackId(window.location.pathname);
+  if (sharedExamPackId) {
+    return (
+      <Suspense fallback={null}>
+        <SharedExamPackPage
+          examId={sharedExamPackId}
           authenticated={Boolean(sessionQuery.data?.authenticated)}
         />
       </Suspense>

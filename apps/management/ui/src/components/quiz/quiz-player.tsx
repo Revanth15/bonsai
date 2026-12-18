@@ -1,5 +1,6 @@
 import {
   Fragment,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -8,7 +9,7 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Award, BookOpen, ShieldCheck, TriangleAlert } from "kubai-icons-react";
-import { Camera, Image as ImageIcon, Trash2 } from "lucide-react";
+import { Camera, Image as ImageIcon, Pencil, Trash2 } from "lucide-react";
 import {
   ArrowDown,
   ArrowUp,
@@ -79,6 +80,13 @@ import {
   uploadAttemptWorkAttachment,
 } from "@/lib/api";
 import { cn, formatDateTime } from "@/lib/utils";
+import { lazyWithRetry } from "@/lib/lazy-import";
+
+const QuizEditor = lazyWithRetry(() =>
+  import("@/components/quiz/quiz-editor").then((m) => ({
+    default: m.QuizEditor,
+  })),
+);
 
 type AnyQuestion = Tier1Question | PublicTier1Question;
 type AnyQuiz = QuizDocumentV1 | PublicQuizDocumentV1;
@@ -1428,6 +1436,11 @@ interface QuizPlayerProps {
   onChangeAttemptId?: (attemptId: string | null) => void;
   publicQuiz?: QuizDocumentResponse;
   publicPasscode?: string;
+  onGradePublicQuiz?: (input: {
+    answers: Record<string, unknown>;
+    mode: QuizMode;
+    durationSec?: number;
+  }) => Promise<QuizAttemptDetail>;
   authenticated?: boolean;
   onSaveGuestAttempt?: (attempt: QuizAttemptDetail) => void;
   onAttemptCompleted?: () => void;
@@ -1508,6 +1521,7 @@ export function QuizPlayer({
   onChangeAttemptId,
   publicQuiz,
   publicPasscode,
+  onGradePublicQuiz,
   authenticated = false,
   onSaveGuestAttempt,
   onAttemptCompleted,
@@ -1537,6 +1551,11 @@ export function QuizPlayer({
 
   const queryClient = useQueryClient();
   const [selectedMode, setSelectedMode] = useState<QuizMode>("practice");
+  const [isEditingQuiz, setIsEditingQuiz] = useState(false);
+
+  useEffect(() => {
+    setIsEditingQuiz(false);
+  }, [doc.id]);
 
   useEffect(() => {
     if (examModeLocked && selectedMode === "exam") {
@@ -1922,6 +1941,13 @@ export function QuizPlayer({
     mutationFn: () => {
       if (!activeAttempt) throw new Error("No active attempt.");
       if (isPublic) {
+        if (onGradePublicQuiz) {
+          return onGradePublicQuiz({
+            answers,
+            mode: activeAttempt.mode,
+            durationSec: elapsedSec,
+          });
+        }
         return gradePublicQuiz({
           documentId: doc.id,
           answers,
@@ -2547,6 +2573,23 @@ export function QuizPlayer({
 
   const isSingleView = Boolean(activeAttempt) && effectiveViewMode === "single";
 
+  if (!isPublic && !activeAttempt && isEditingQuiz) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background p-8 text-[13px] text-muted-foreground">
+            Loading quiz editor…
+          </div>
+        }
+      >
+        <QuizEditor
+          document={doc}
+          onClose={() => setIsEditingQuiz(false)}
+        />
+      </Suspense>
+    );
+  }
+
   const renderItems = (items: PublicQuizItem[]) => {
     let top = 0;
     return items.map((item) => {
@@ -2738,6 +2781,19 @@ export function QuizPlayer({
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5 print:hidden">
+                    {!isPublic ? (
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        data-testid="edit-quiz-btn"
+                        className="rounded-lg border-border bg-surface hover:bg-surface-hover"
+                        onClick={() => setIsEditingQuiz(true)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Edit</span>
+                      </Button>
+                    ) : null}
                     <Button
                       id="print-pdf-btn"
                       type="button"
