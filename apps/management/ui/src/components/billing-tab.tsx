@@ -247,7 +247,7 @@ function BillingCycleSwitcher({
       ref={containerRef}
       role="radiogroup"
       aria-label="Billing cycle"
-      className="relative flex w-full flex-wrap items-center gap-1 rounded-lg border border-border bg-surface-sub p-1"
+      className="relative flex w-full flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-sub p-1"
     >
       {indicator ? (
         <span
@@ -275,7 +275,7 @@ function BillingCycleSwitcher({
             data-testid={`plan-option-${opt.planId}`}
             onClick={() => onSelect(opt.planId)}
             className={cn(
-              "relative z-10 inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded border border-transparent bg-transparent px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors duration-200",
+              "relative z-10 inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors duration-200",
               active
                 ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -708,7 +708,7 @@ export function BillingTabPanel({
 
           <div
             data-testid="bloom-upgrade-card"
-            className="billing-hero-card relative flex flex-col rounded-3xl border p-4"
+            className="billing-hero-card relative flex flex-col rounded-3xl border p-3"
           >
             <BillingCycleSwitcher
               selectedPlan={selectedPlan}
@@ -716,7 +716,7 @@ export function BillingTabPanel({
               open={open}
             />
 
-            <div className="mt-4 flex items-center justify-between gap-2">
+            <div className="mt-4 flex items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-1.5">
                 <Sparkles
                   className="h-4 w-4 text-primary-text"
@@ -733,7 +733,7 @@ export function BillingTabPanel({
               </span>
             </div>
 
-            <div className="mt-3.5 mb-4">
+            <div className="mt-3.5 mb-4 px-1">
               <div className="flex items-baseline gap-1.5">
                 <NumericText
                   value={activeOption.heroPrice}
@@ -768,7 +768,7 @@ export function BillingTabPanel({
                   id="upgrade-bloom-btn"
                   type="button"
                   disabled
-                  className="billing-cta-btn inline-flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold opacity-65"
+                  className="billing-cta-btn inline-flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl px-3.5 text-[12.5px] font-semibold opacity-65"
                 >
                   <Zap
                     className="h-4 w-4"
@@ -786,7 +786,7 @@ export function BillingTabPanel({
                       checkoutMutation.isPending || !data.stripeConfigured
                     }
                     onClick={() => checkoutMutation.mutate(selectedPlan)}
-                    className="billing-cta-btn inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-65"
+                    className="billing-cta-btn inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3.5 text-[12.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-65"
                   >
                     <Zap
                       className="h-4 w-4"
@@ -800,7 +800,7 @@ export function BillingTabPanel({
                     </span>
                   </button>
                 ) : (
-                  <div className="flex h-9 w-full items-center justify-center rounded-lg border border-border bg-surface px-3 text-center text-[11.5px] text-muted-foreground">
+                  <div className="flex h-9 w-full items-center justify-center rounded-xl border border-border bg-surface px-3 text-center text-[11.5px] text-muted-foreground">
                     Workspace owners &amp; admins manage upgrades
                   </div>
                 )
@@ -810,7 +810,7 @@ export function BillingTabPanel({
                   variant="default"
                   disabled={portalMutation.isPending || !data.stripeConfigured}
                   onClick={() => portalMutation.mutate()}
-                  className="h-9 w-full justify-center rounded-lg text-[12.5px]"
+                  className="h-9 w-full justify-center rounded-xl text-[12.5px]"
                 >
                   <CreditCard
                     className="h-4 w-4"
@@ -828,13 +828,13 @@ export function BillingTabPanel({
                   />
                 </Button>
               ) : (
-                <div className="flex h-9 w-full items-center justify-center rounded-lg border border-primary-border bg-primary-soft text-[12px] font-semibold text-primary-text select-none">
+                <div className="flex h-9 w-full items-center justify-center rounded-xl border border-primary-border bg-primary-soft text-[12px] font-semibold text-primary-text select-none">
                   Current active plan
                 </div>
               )}
             </div>
 
-            <div className="border-t border-primary-border/40 pt-3.5">
+            <div className="border-t border-primary-border/40 px-1 pt-3.5 pb-1">
               <div className="mb-2.5 text-[10.5px] font-semibold tracking-wider text-primary-text uppercase">
                 Everything in Free, plus
               </div>
