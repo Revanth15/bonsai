@@ -1913,6 +1913,30 @@ function QuestionMiniMap({
   );
 }
 
+export interface QuizTopicReviewRow {
+  topic: string;
+  pointsAwarded: number;
+  maxPoints: number;
+  percent: number;
+  reviewCount: number;
+  firstQuestionId: string | null;
+  firstReviewQuestionId: string | null;
+}
+
+export interface QuizSubmittedSummaryContext {
+  attempt: QuizAttemptDetail;
+  quizTags: string[];
+  pendingManualCount: number;
+  durationLabel: string | null;
+  isRefreshing: boolean;
+  onRefresh: () => void;
+  onRetake: () => void;
+  onCopyPrompt: (prompt: string) => void | Promise<void>;
+  copiedPrompt: boolean;
+  topicReviewRows: QuizTopicReviewRow[];
+  onJumpToQuestion: (questionId: string) => void;
+}
+
 interface QuizPlayerProps {
   document: DocumentMetadata;
   entitlements?: WorkspaceEntitlementsSummary;
@@ -1934,6 +1958,7 @@ interface QuizPlayerProps {
   showFlagButton?: boolean;
   showConfidenceButtons?: boolean;
   viewMode?: QuizViewMode;
+  renderSubmittedSummary?: (ctx: QuizSubmittedSummaryContext) => ReactNode;
 }
 
 function readStoredPublicAttempt(documentId: string): QuizAttemptDetail | null {
@@ -2018,6 +2043,7 @@ export function QuizPlayer({
   showFlagButton: controlledShowFlagButton,
   showConfidenceButtons: controlledShowConfidenceButtons,
   viewMode: controlledViewMode,
+  renderSubmittedSummary,
 }: QuizPlayerProps) {
   const quizPrefs = useQuizPreferences({ authenticated });
   const showFlagButton = controlledShowFlagButton ?? quizPrefs.showFlagButton;
@@ -3808,7 +3834,29 @@ export function QuizPlayer({
           ) : null}
 
           {/* Submitted Results Summary & 1-Click AI Tutor Deep Links */}
-          {activeAttempt && submitted ? (
+          {(() => {
+            if (!activeAttempt || !submitted) return null;
+            const customSummary = renderSubmittedSummary?.({
+              attempt: activeAttempt,
+              quizTags: quizData?.tags ?? [],
+              pendingManualCount: activeAttempt.pendingManualCount ?? 0,
+              durationLabel:
+                activeAttempt.durationSec !== null
+                  ? formatAttemptDuration(activeAttempt.durationSec)
+                  : null,
+              isRefreshing: attemptDetailQuery.isFetching,
+              onRefresh: () => void attemptDetailQuery.refetch(),
+              onRetake: () => {
+                setActiveAttemptId(null);
+                setAnswers({});
+              },
+              onCopyPrompt: handleCopyPrompt,
+              copiedPrompt,
+              topicReviewRows,
+              onJumpToQuestion: handleJumpToQuestion,
+            });
+            if (customSummary) return customSummary;
+            return (
             <div
               data-testid="quiz-results-summary"
               className="space-y-3 rounded-3xl border border-border bg-surface p-5 sm:p-6"
@@ -4095,7 +4143,8 @@ export function QuizPlayer({
                 </div>
               ) : null}
             </div>
-          ) : null}
+            );
+          })()}
 
           {/* Questions List (shown during active attempt, post-submit review, or print preview) */}
           <div

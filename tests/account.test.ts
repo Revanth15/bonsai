@@ -843,7 +843,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
     };
     expect(quizBody.document.folderId).toBe(seeded1.spaceId);
     expect(quizBody.quiz.title).toContain("1-Minute Active Recall");
-    expect(quizBody.quiz.items).toHaveLength(3);
+    expect(quizBody.quiz.items).toHaveLength(4);
 
     // Verify starter deck is genuinely playable via /v1/decks/:id
     const deckRes = await mgmtFetch(`/v1/decks/${seeded1.deckId}`, {

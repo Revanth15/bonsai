@@ -25,7 +25,7 @@ export function buildStarterQuizPayload(): QuizDocumentV1 {
     kind: "quiz",
     title: "1-Minute Active Recall Warm-Up",
     description:
-      "3 interactive questions showing instant practice feedback, hints, KaTeX math, and Mistake Bank tracking.",
+      "4 quick questions showing instant practice feedback, hints, KaTeX math, and a personalized AI handoff.",
     subject: "Study Skills",
     tags: ["starter", "active-recall"],
     settings: {
@@ -111,6 +111,35 @@ export function buildStarterQuizPayload(): QuizDocumentV1 {
           },
           explanation:
             "Missed questions automatically flow into your Mistake Bank so you can launch targeted retry drills alongside spaced-repetition flashcards.",
+        },
+      },
+      {
+        id: "qs_q4",
+        type: "short_answer",
+        topic: "Your Study Goal",
+        difficulty: "easy",
+        points: 1,
+        prompt:
+          "What topic, class, or exam are you actually preparing for right now?",
+        placeholder:
+          "e.g. Organic Chemistry mechanisms, Linear Algebra eigenvalues, or Biology midterm…",
+        maxLength: 240,
+        grading: "manual",
+        caseSensitive: false,
+        trim: true,
+        hint: "Write 1 short sentence. Your connected AI can use this to build your first tailored practice quiz inside Bonsai.",
+        solution: {
+          modelAnswer:
+            "Any topic, class, or exam you are studying right now. There is no wrong answer.",
+          rubric: [
+            {
+              criterion:
+                "Shared a real topic, class, or exam they want to practice.",
+              points: 1,
+            },
+          ],
+          explanation:
+            "Your connected AI (Claude, ChatGPT, or Gemini via MCP) can read this answer, leave coaching feedback here, and generate a custom 5-question practice quiz on your exact topic.",
         },
       },
     ],

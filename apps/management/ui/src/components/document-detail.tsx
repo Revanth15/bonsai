@@ -56,6 +56,11 @@ const QuizPlayer = lazyWithRetry(() =>
     default: m.QuizPlayer,
   })),
 );
+const StarterQuizHandoffCard = lazyWithRetry(() =>
+  import("@/components/quiz/starter-quiz-handoff-card").then((m) => ({
+    default: m.StarterQuizHandoffCard,
+  })),
+);
 const DeckPlayer = lazyWithRetry(() =>
   import("@/components/deck/deck-player").then((m) => ({
     default: m.DeckPlayer,
@@ -153,6 +158,8 @@ interface DocumentDetailProps {
   onOpenDelete: () => void;
   onChangeAttemptId: (attemptId: string | null) => void;
   onNavigateFolder?: (spaceId: string, folderId?: string) => void;
+  onOpenDocument?: (documentId: string) => void;
+  onOpenMcpSettings?: () => void;
   onUpdateDescription?: (
     doc: DocumentMetadata,
     description: string | null,
@@ -239,6 +246,8 @@ export function DocumentDetail({
   onOpenDelete,
   onChangeAttemptId,
   onNavigateFolder,
+  onOpenDocument,
+  onOpenMcpSettings,
   onUpdateDescription,
   onUpdateTags,
   splitDocumentId = null,
@@ -1833,6 +1842,41 @@ export function DocumentDetail({
                     showFlagButton={quizShowFlag}
                     showConfidenceButtons={quizShowConfidence}
                     viewMode={quizViewMode}
+                    renderSubmittedSummary={(summary) => {
+                      const isStarterQuiz =
+                        doc.filename === "bonsai-quick-start.quiz.json" ||
+                        doc.tags?.includes("starter") ||
+                        summary.quizTags.includes("starter");
+                      if (!isStarterQuiz) return null;
+                      return (
+                        <Suspense fallback={null}>
+                          <StarterQuizHandoffCard
+                            document={doc}
+                            attempt={summary.attempt}
+                            spaceId={doc.folderId ?? null}
+                            spaceName={currentFolderName ?? null}
+                            pendingManualCount={summary.pendingManualCount}
+                            durationLabel={summary.durationLabel}
+                            isRefreshingAttempt={summary.isRefreshing}
+                            onRefreshAttempt={summary.onRefresh}
+                            onRetake={summary.onRetake}
+                            onCopyPrompt={summary.onCopyPrompt}
+                            copiedPrompt={summary.copiedPrompt}
+                            topicReviewRows={summary.topicReviewRows}
+                            onJumpToQuestion={summary.onJumpToQuestion}
+                            onOpenDocument={onOpenDocument}
+                            onOpenSpace={
+                              onNavigateFolder
+                                ? (targetSpaceId) =>
+                                    onNavigateFolder(targetSpaceId)
+                                : undefined
+                            }
+                            onUploadFile={onUpload}
+                            onOpenMcpSettings={onOpenMcpSettings}
+                          />
+                        </Suspense>
+                      );
+                    }}
                   />
                 </Suspense>
               ) : isDeck ? (

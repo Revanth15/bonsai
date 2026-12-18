@@ -3505,6 +3505,12 @@ export function LibraryPage({
               onOpenShare={() => setShareOpen(true)}
               onOpenVersionHistory={() => setVersionHistoryOpen(true)}
               onOpenUpgrade={handleOpenUpgrade}
+              onOpenDocument={(documentId) =>
+                onNavigate({ kind: "document", documentId })
+              }
+              onOpenMcpSettings={() =>
+                onNavigate({ kind: "settings", section: "integrations" })
+              }
               onToggleSidebar={toggleSidebar}
               onGoHome={handleGoHome}
               onOpenStudyInsights={() => onNavigate({ kind: "study", days: 30 })}

@@ -868,6 +868,34 @@ export function buildAiTutorDeepLinks(attemptId: string): AiTutorDeepLinks {
   };
 }
 
+export function buildStarterQuizHandoffDeepLinks(input: {
+  attemptId: string;
+  spaceName?: string | null;
+  spaceId?: string | null;
+  personalTopic?: string | null;
+}): AiTutorDeepLinks {
+  const cleanTopic = input.personalTopic?.trim() || "";
+  const cleanSpace = input.spaceName?.trim() || "my Space";
+  const folderHint = input.spaceId ? ` (folderId: ${input.spaceId})` : "";
+  const topicClause = cleanTopic
+    ? `I just wrote that I'm preparing for "${cleanTopic}".`
+    : `Check my Space "${cleanSpace}"${folderHint} for any uploaded notes or files.`;
+
+  const prompt = [
+    `Use the Bonsai MCP to fetch my warm-up quiz attempt ${input.attemptId}, leave a short encouraging coaching note via save_attempt_feedback (and award full credit for qs_q4),`,
+    `then ${topicClause}`,
+    `Finally, call create_quiz to create a tailored 5-question practice quiz (mix of MCQ and 1 short-answer question) inside "${cleanSpace}"${folderHint} so I can start practicing right away in Bonsai.`,
+  ].join(" ");
+
+  const encoded = encodeURIComponent(prompt);
+  return {
+    prompt,
+    claudeUrl: `https://claude.ai/new?q=${encoded}`,
+    chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
+    geminiUrl: "https://gemini.google.com/app",
+  };
+}
+
 export function buildFlashcardCoachDeepLinks(input: {
   documentId: string;
   deckTitle: string;

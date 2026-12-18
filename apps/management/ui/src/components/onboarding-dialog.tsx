@@ -824,7 +824,7 @@ function LiveWorkspacePreview({
                     </span>
                   </div>
                   <span className="text-[9px] font-medium text-muted-foreground tabular-nums">
-                    Q1 / 3
+                    Q1 / 4
                   </span>
                 </div>
 
