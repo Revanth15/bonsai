@@ -179,6 +179,7 @@ export async function createWorkspaceCheckoutSession(
   baseOrigin: string,
   options: {
     userEmail?: string | null;
+    currency?: "usd" | "sgd";
     provider?: BillingProvider;
   } = {},
 ): Promise<CheckoutSessionResponse> {
@@ -255,7 +256,11 @@ export async function createWorkspaceCheckoutSession(
   // Scoped idempotency key prevents accidental duplicate Stripe sessions on rapid double-clicks
   // while allowing intentional retries in new 10-second windows.
   const bucket = Math.floor(Date.now() / 10_000);
-  const idempotencyKey = `chk_${workspace.id}_${planId}_${seats}_${bucket}`;
+  const currency =
+    options.currency === "sgd" && planId.startsWith("bloom_")
+      ? "sgd"
+      : undefined;
+  const idempotencyKey = `chk_${workspace.id}_${planId}_${seats}_${currency ?? "usd"}_${bucket}`;
 
   return billingProvider.createCheckoutSession({
     workspaceId: workspace.id,
@@ -263,6 +268,7 @@ export async function createWorkspaceCheckoutSession(
     userEmail: options.userEmail ?? null,
     planId,
     seats,
+    currency,
     existingCustomerId: existingSub?.provider_customer_id ?? null,
     successUrl,
     cancelUrl,

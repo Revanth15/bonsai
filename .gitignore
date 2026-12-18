@@ -12,3 +12,4 @@ test-results/
 *.sqlite*
 backups/
 .DS_Store
+.prod.vars*

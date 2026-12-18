@@ -37,6 +37,7 @@ export interface CreateCheckoutInput {
   userEmail?: string | null;
   planId: CheckoutPlanId;
   seats: number;
+  currency?: "usd" | "sgd";
   existingCustomerId?: string | null;
   successUrl: string;
   cancelUrl: string;
@@ -639,6 +640,9 @@ export class StripeBillingProvider implements BillingProvider {
     params.set("client_reference_id", input.workspaceId);
     params.set("line_items[0][price]", plan.priceId);
     params.set("line_items[0][quantity]", String(input.seats));
+    if (input.currency) {
+      params.set("currency", input.currency);
+    }
     if (this.isManagedPaymentsEnabled()) {
       params.set("managed_payments[enabled]", "true");
     }

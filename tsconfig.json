@@ -14,5 +14,8 @@
     "apps/*/src/**/*.ts",
     "apps/*/worker-configuration.d.ts",
     "packages/**/*.ts"
+  ],
+  "exclude": [
+    "apps/marketing"
   ]
 }

@@ -1268,6 +1268,11 @@ async function route(
     if (method === "POST") {
       const body = await readJson(request);
       checkFields(body, ["planId", "seats", "successPath", "cancelPath"]);
+      const cfCountry = (
+        (request as Request & { cf?: { country?: string } }).cf?.country ??
+        request.headers.get("cf-ipcountry") ??
+        ""
+      ).toUpperCase();
       const sessionRes = await core.createWorkspaceCheckoutSession(
         coreCtx,
         {
@@ -1278,7 +1283,10 @@ async function route(
         },
         env,
         authBaseOrigin,
-        { userEmail: resolvedAuth.user?.email ?? null },
+        {
+          userEmail: resolvedAuth.user?.email ?? null,
+          currency: cfCountry === "SG" ? "sgd" : undefined,
+        },
       );
       return json(sessionRes, 200);
     }
