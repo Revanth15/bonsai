@@ -275,7 +275,7 @@ function BillingCycleSwitcher({
             data-testid={`plan-option-${opt.planId}`}
             onClick={() => onSelect(opt.planId)}
             className={cn(
-              "relative z-10 inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-transparent bg-transparent px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors duration-200",
+              "relative z-10 inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded border border-transparent bg-transparent px-2.5 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors duration-200",
               active
                 ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground",

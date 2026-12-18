@@ -107,7 +107,7 @@ interface AgentTabConfig {
   commandOrBox?:
     | { kind: "command"; value: string }
     | { kind: "other"; url: string; transport: string };
-  helperText: string;
+  steps: ReactNode[];
   primaryButton:
     | { kind: "copy"; label: string; copyValue: string; toastText: string }
     | { kind: "deeplink"; label: string; href: string; toastText: string }
@@ -515,8 +515,14 @@ export function McpIntegrationsPanel({
         windowTitle: "bonsai — claude",
         windowIcon: <ClaudeMascotIcon className="h-3.5 w-3.5 text-neutral-500" />,
         commandOrBox: { kind: "command", value: claudeCmd },
-        helperText:
-          "Run this in your terminal, then type /mcp in Claude Code to sign in.",
+        steps: [
+          <>Copy and run the command above in your terminal.</>,
+          <>
+            Open Claude Code, run <code className="font-mono text-foreground">/mcp</code>, and select{" "}
+            <strong className="font-medium text-foreground">bonsai</strong> to sign in.
+          </>,
+          <>Start asking about your notes, weak topics, flashcards, or quizzes.</>,
+        ],
         primaryButton: {
           kind: "copy",
           label: "Copy command",
@@ -546,8 +552,21 @@ export function McpIntegrationsPanel({
           />
         ),
         commandOrBox: { kind: "command", value: mcpUrl },
-        helperText:
-          "Copy the URL, then add Bonsai as a custom connector in Claude.ai.",
+        steps: [
+          <>
+            Copy the MCP URL above, or click{" "}
+            <strong className="font-medium text-foreground">Add to Claude.ai</strong> to copy and open Connectors.
+          </>,
+          <>
+            In Claude.ai, go to{" "}
+            <strong className="font-medium text-foreground">Settings → Connectors</strong> and click{" "}
+            <strong className="font-medium text-foreground">Add custom connector</strong>.
+          </>,
+          <>
+            Name it <strong className="font-medium text-foreground">Bonsai</strong>, paste the URL, add it, then click{" "}
+            <strong className="font-medium text-foreground">Connect</strong> to sign in.
+          </>,
+        ],
         primaryButton: {
           kind: "external",
           label: "Add to Claude.ai",
@@ -581,8 +600,17 @@ export function McpIntegrationsPanel({
           kind: "command",
           value: `{ "mcpServers": { "bonsai": { "type": "http", "url": "${mcpUrl}" } } }`,
         },
-        helperText:
-          "Add this to your claude_desktop_config.json and restart Claude Desktop.",
+        steps: [
+          <>
+            Click <strong className="font-medium text-foreground">Copy config</strong> and open your{" "}
+            <code className="font-mono text-foreground">claude_desktop_config.json</code> file.
+          </>,
+          <>
+            Paste the <code className="font-mono text-foreground">bonsai</code> entry under{" "}
+            <code className="font-mono text-foreground">mcpServers</code> and save.
+          </>,
+          <>Restart Claude Desktop, then authorize Bonsai when prompted.</>,
+        ],
         primaryButton: {
           kind: "copy",
           label: "Copy config",
@@ -612,8 +640,23 @@ export function McpIntegrationsPanel({
           />
         ),
         commandOrBox: { kind: "command", value: mcpUrl },
-        helperText:
-          "Copy the URL, then add a custom MCP connector in ChatGPT Settings.",
+        steps: [
+          <>
+            Copy the MCP URL above, or click{" "}
+            <strong className="font-medium text-foreground">Add to ChatGPT</strong> to copy and open Connectors.
+          </>,
+          <>
+            In ChatGPT, open{" "}
+            <strong className="font-medium text-foreground">Settings → Apps &amp; Connectors</strong> (enable{" "}
+            <strong className="font-medium text-foreground">Developer mode</strong> under Advanced if needed) and click{" "}
+            <strong className="font-medium text-foreground">Create</strong>.
+          </>,
+          <>
+            Name it <strong className="font-medium text-foreground">Bonsai</strong>, paste the MCP URL, select{" "}
+            <strong className="font-medium text-foreground">OAuth</strong>, and click{" "}
+            <strong className="font-medium text-foreground">Create</strong> to sign in.
+          </>,
+        ],
         primaryButton: {
           kind: "external",
           label: "Add to ChatGPT",
@@ -644,8 +687,11 @@ export function McpIntegrationsPanel({
           />
         ),
         commandOrBox: { kind: "command", value: codexCmd },
-        helperText:
-          "Run this in your terminal. Codex opens your browser to sign in to Bonsai.",
+        steps: [
+          <>Copy and run the command above in your terminal.</>,
+          <>Codex opens your browser — sign in to Bonsai and approve access.</>,
+          <>Ask Codex to inspect your notes, missed questions, or build drills.</>,
+        ],
         primaryButton: {
           kind: "copy",
           label: "Copy command",
@@ -675,8 +721,20 @@ export function McpIntegrationsPanel({
           />
         ),
         commandOrBox: { kind: "command", value: mcpUrl },
-        helperText:
-          "Copy the URL, then add Bonsai as a custom MCP connector in Gemini.",
+        steps: [
+          <>
+            Copy the MCP URL above, or click{" "}
+            <strong className="font-medium text-foreground">Add to Gemini</strong> to copy and open Apps.
+          </>,
+          <>
+            In Gemini, open{" "}
+            <strong className="font-medium text-foreground">Settings → Apps / Extensions</strong> and choose{" "}
+            <strong className="font-medium text-foreground">Add custom MCP</strong>.
+          </>,
+          <>
+            Name it <strong className="font-medium text-foreground">Bonsai</strong>, paste the URL, and complete the OAuth sign-in prompt.
+          </>,
+        ],
         primaryButton: {
           kind: "external",
           label: "Add to Gemini",
@@ -707,8 +765,11 @@ export function McpIntegrationsPanel({
           />
         ),
         commandOrBox: { kind: "command", value: geminiCmd },
-        helperText:
-          "Run this in your terminal, then authorize Bonsai via OAuth.",
+        steps: [
+          <>Copy and run the command above in your terminal.</>,
+          <>Authorize Bonsai via OAuth when your browser opens.</>,
+          <>Use Gemini CLI to query your notes, quizzes, and flashcard decks.</>,
+        ],
         primaryButton: {
           kind: "copy",
           label: "Copy command",
@@ -737,8 +798,15 @@ export function McpIntegrationsPanel({
             className="h-3.5 w-3.5 object-contain"
           />
         ),
-        helperText:
-          "Cursor opens with the server filled in. Select Install, then sign in to Bonsai.",
+        steps: [
+          <>
+            Click <strong className="font-medium text-foreground">Add to Cursor</strong> to open Cursor with Bonsai pre-filled.
+          </>,
+          <>
+            Select <strong className="font-medium text-foreground">Install</strong> in the Cursor MCP prompt.
+          </>,
+          <>Complete the Bonsai OAuth sign-in in your browser.</>,
+        ],
         primaryButton: {
           kind: "deeplink",
           label: "Add to Cursor",
@@ -758,8 +826,17 @@ export function McpIntegrationsPanel({
           url: mcpUrl,
           transport: "Streamable HTTP",
         },
-        helperText:
-          "Paste the URL into any MCP client that supports OAuth, or copy the JSON config.",
+        steps: [
+          <>
+            Open your MCP client&apos;s custom connector settings or{" "}
+            <code className="font-mono text-foreground">mcp.json</code>.
+          </>,
+          <>
+            Add Bonsai using <strong className="font-medium text-foreground">Streamable HTTP</strong> and the Server URL above (or click{" "}
+            <strong className="font-medium text-foreground">Copy JSON</strong>).
+          </>,
+          <>Complete OAuth 2.1 PKCE sign-in when your client connects.</>,
+        ],
         primaryButton: {
           kind: "copy",
           label: "Copy URL",
@@ -1048,10 +1125,10 @@ export function McpIntegrationsPanel({
             })}
           </div>
 
-          {/* Fixed-height command / endpoint + helper slot to prevent layout shift */}
+          {/* Command / endpoint + step-by-step setup */}
           <div
             key={activeTab.id}
-            className="mcp-stagger-rows mt-4 flex h-[104px] flex-col justify-between"
+            className="mcp-stagger-rows mt-4 flex min-h-[144px] flex-col gap-3.5"
           >
             {activeTab.commandOrBox?.kind === "command" ? (
               <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-3.5 py-2.5">
@@ -1097,9 +1174,16 @@ export function McpIntegrationsPanel({
               </div>
             )}
 
-            <p className="m-0 text-[12px] text-muted-foreground">
-              {activeTab.helperText}
-            </p>
+            <ol className="m-0 flex list-none flex-col gap-2 p-0 text-[12.5px] leading-[1.5] text-muted-foreground">
+              {activeTab.steps.map((step, index) => (
+                <li key={index} className="flex items-start gap-2.5">
+                  <span className="mt-[2px] inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-background font-mono text-[10px] font-medium text-secondary">
+                    {index + 1}
+                  </span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ol>
           </div>
 
           {/* Footer CTA + connection indicator */}
