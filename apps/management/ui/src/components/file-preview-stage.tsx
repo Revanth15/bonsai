@@ -96,6 +96,29 @@ const InteractivePdfViewer = lazyWithRetry(() =>
   })),
 );
 
+function parsePptxSlides(
+  raw: string,
+): Array<{ slideNumber: number; body: string }> | null {
+  const normalized = raw.replace(/\r\n/g, "\n");
+  const matches = Array.from(
+    normalized.matchAll(/^---\s*Slide\s+(\d+)\s*---\s*$/gm),
+  );
+  if (matches.length === 0) return null;
+
+  const slides: Array<{ slideNumber: number; body: string }> = [];
+  for (let i = 0; i < matches.length; i++) {
+    const current = matches[i];
+    const start = (current.index ?? 0) + current[0].length;
+    const end = i + 1 < matches.length ? (matches[i + 1].index ?? normalized.length) : normalized.length;
+    const body = normalized.slice(start, end).trim();
+    slides.push({
+      slideNumber: Number(current[1]),
+      body,
+    });
+  }
+  return slides;
+}
+
 function parseDelimitedRows(raw: string, delimiter: string): string[][] {
   const lines = raw
     .replace(/\r\n/g, "\n")
@@ -745,6 +768,11 @@ export function FilePreviewStage({
     return parseDelimitedRows(textQuery.data.text, delimiter);
   }, [category, textQuery.data?.text, doc.filename]);
 
+  const pptxSlides = useMemo(() => {
+    if (category !== "office" || !textQuery.data?.text) return null;
+    return parsePptxSlides(textQuery.data.text);
+  }, [category, textQuery.data?.text]);
+
   const highlightedPreNodes = useMemo(() => {
     const text = textQuery.data?.text;
     if (!text) return null;
@@ -1312,9 +1340,9 @@ export function FilePreviewStage({
           ) : category === "markdown" &&
             (markdownTab === "edit" || markdownTab === "split") ? (
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-              {/* Compact Markdown Formatting Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface/40 px-4 py-1.5 text-[11.5px]">
-                <div className="flex flex-wrap items-center gap-1">
+              {/* Compact Markdown Formatting Toolbar — aligned with Notes header (h-10) */}
+              <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-sub/60 px-3.5 text-[11.5px]">
+                <div className="flex items-center gap-0.5 overflow-x-auto">
                   {[
                     { label: "H2", prefix: "## ", suffix: "", placeholder: "Heading" },
                     { label: "Bold", prefix: "**", suffix: "**", placeholder: "bold" },
@@ -1334,14 +1362,14 @@ export function FilePreviewStage({
                           tool.placeholder,
                         )
                       }
-                      className="cursor-pointer rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+                      className="h-7 shrink-0 cursor-pointer rounded-md border-0 bg-transparent px-2 text-[11.5px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
                     >
                       {tool.label}
                     </button>
                   ))}
                 </div>
-                <span className="text-[11px] text-muted-foreground">
-                  {markdownDirty ? "Unsaved changes · ⌘S to save" : "All changes saved"}
+                <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:inline">
+                  {markdownDirty ? "Unsaved · ⌘S" : "Saved"}
                 </span>
               </div>
 
@@ -1402,37 +1430,36 @@ export function FilePreviewStage({
               {selectionDraft ? (
                 <div
                   data-testid="selection-highlight-bar"
-                  className="sticky top-2 z-20 mx-auto mb-3 flex w-fit max-w-[340px] flex-col gap-2 rounded-xl border border-border-strong bg-surface-elevated/95 px-3 py-2 shadow-xl backdrop-blur"
+                  className="sticky top-2 z-20 mx-auto mb-3 flex w-fit max-w-[320px] flex-col gap-2 rounded-xl border border-border-strong bg-surface-elevated/98 p-1.5 shadow-2xl backdrop-blur"
                 >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-medium text-secondary">
-                      Highlight:
-                    </span>
-                    {(
-                      ["amber", "green", "blue", "pink", "purple"] as const
-                    ).map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        aria-label={`Highlight ${ANNOTATION_COLOR_META[c].label}`}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() =>
-                          selectionDraft.commentMode
-                            ? setSelectionDraft((prev) =>
-                                prev ? { ...prev, color: c } : null,
-                              )
-                            : void handleQuickHighlight(c)
-                        }
-                        className={cn(
-                          "h-4 w-4 cursor-pointer rounded-full border-0 p-0 transition-transform hover:scale-115",
-                          ANNOTATION_COLOR_META[c].dot,
-                          selectionDraft.commentMode &&
-                            (selectionDraft.color ?? "amber") === c &&
-                            "ring-2 ring-foreground/70 ring-offset-1 ring-offset-surface-elevated",
-                        )}
-                      />
-                    ))}
-                    <span className="mx-0.5 h-3.5 w-px bg-border" />
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1 px-1">
+                      {(
+                        ["amber", "green", "blue", "pink", "purple"] as const
+                      ).map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-label={`Highlight ${ANNOTATION_COLOR_META[c].label}`}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() =>
+                            selectionDraft.commentMode
+                              ? setSelectionDraft((prev) =>
+                                  prev ? { ...prev, color: c } : null,
+                                )
+                              : void handleQuickHighlight(c)
+                          }
+                          className={cn(
+                            "h-4.5 w-4.5 cursor-pointer rounded-full border border-black/15 p-0 transition-transform hover:scale-115",
+                            ANNOTATION_COLOR_META[c].dot,
+                            selectionDraft.commentMode &&
+                              (selectionDraft.color ?? "amber") === c &&
+                              "ring-2 ring-foreground/70 ring-offset-1 ring-offset-surface-elevated",
+                          )}
+                        />
+                      ))}
+                    </div>
+                    <span className="h-4 w-px bg-border" />
                     <button
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
@@ -1447,18 +1474,18 @@ export function FilePreviewStage({
                             : null,
                         )
                       }
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11.5px] font-medium text-foreground hover:bg-surface-hover"
+                      className="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-[6px] border-0 bg-transparent px-2 text-[12px] font-medium text-foreground transition-colors hover:bg-surface-hover"
                     >
-                      <MessageSquare className="h-3 w-3" />
+                      <MessageSquare className="h-3.5 w-3.5 text-primary-text" />
                       <span>Comment</span>
                     </button>
                     <button
                       type="button"
                       aria-label="Dismiss selection actions"
                       onClick={() => setSelectionDraft(null)}
-                      className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-secondary hover:bg-surface-hover hover:text-foreground"
+                      className="inline-flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
                     >
-                      <X className="h-3 w-3" />
+                      <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
 
@@ -1540,14 +1567,14 @@ export function FilePreviewStage({
                 ) : category === "csv" &&
                   csvTab === "table" &&
                   csvRows.length > 0 ? (
-                  <div className="overflow-x-auto rounded-xl border border-border">
+                  <div className="overflow-x-auto rounded-2xl border border-border bg-surface-sub">
                     <table className="w-full border-collapse text-left text-[12.5px]">
                       <thead>
                         <tr className="border-b border-border bg-surface">
                           {csvRows[0].map((cell, colIdx) => (
                             <th
                               key={colIdx}
-                              className="px-3 py-2 font-semibold text-foreground"
+                              className="px-3.5 py-2.5 font-semibold text-foreground"
                             >
                               {cell}
                             </th>
@@ -1556,11 +1583,11 @@ export function FilePreviewStage({
                       </thead>
                       <tbody className="divide-y divide-border/60">
                         {csvRows.slice(1).map((row, rowIdx) => (
-                          <tr key={rowIdx} className="hover:bg-surface/50">
+                          <tr key={rowIdx} className="hover:bg-surface-hover/40">
                             {row.map((cell, colIdx) => (
                               <td
                                 key={colIdx}
-                                className="px-3 py-1.5 text-secondary"
+                                className="px-3.5 py-2 text-secondary"
                               >
                                 {cell}
                               </td>
@@ -1570,17 +1597,40 @@ export function FilePreviewStage({
                       </tbody>
                     </table>
                   </div>
-                ) : (
-                  <pre
-                    className={cn(
-                      "m-0 rounded-xl border border-border bg-surface p-4 whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground",
-                      category === "markdown" || category === "csv"
-                        ? "font-mono text-[12.5px] leading-[1.6]"
-                        : "font-sans text-[13.5px] leading-[1.7]",
-                    )}
-                  >
+                ) : pptxSlides ? (
+                  <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface-sub">
+                    {pptxSlides.map((slide) => (
+                      <section
+                        key={slide.slideNumber}
+                        className="px-5 py-4 sm:px-6 sm:py-5"
+                      >
+                        <div className="mb-2 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+                          Slide {slide.slideNumber}
+                        </div>
+                        <div className="m-0 font-sans text-[13.5px] leading-[1.7] whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
+                          {slide.body
+                            ? buildHighlightedNodes(
+                                slide.body,
+                                annotations,
+                                () => setPanelOpen(true),
+                              )
+                            : (
+                              <span className="text-muted-foreground italic">
+                                Empty slide
+                              </span>
+                            )}
+                        </div>
+                      </section>
+                    ))}
+                  </div>
+                ) : category === "markdown" || category === "csv" ? (
+                  <pre className="m-0 rounded-2xl border border-border bg-surface-sub p-5 font-mono text-[12.5px] leading-[1.65] whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
                     {highlightedPreNodes ?? textQuery.data.text}
                   </pre>
+                ) : (
+                  <div className="mx-auto max-w-[740px] font-sans text-[14px] leading-[1.75] whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
+                    {highlightedPreNodes ?? textQuery.data.text}
+                  </div>
                 )}
 
                 {textQuery.data.truncated ? (

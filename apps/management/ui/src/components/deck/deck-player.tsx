@@ -956,7 +956,7 @@ export function DeckPlayer({
 
   if (!isPublic && deckQuery.isPending) {
     return (
-      <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
+      <div className="flex flex-1 items-center justify-center rounded-none border-t border-border bg-background text-[13px] text-muted-foreground md:rounded-2xl md:border">
         Loading flashcard deck…
       </div>
     );
@@ -964,7 +964,7 @@ export function DeckPlayer({
 
   if ((!isPublic && deckQuery.isError) || !deck || !stats) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-background p-6 text-center">
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-none border-t border-border bg-background p-6 text-center md:rounded-2xl md:border">
         <p className="m-0 text-[14px] font-medium text-foreground">
           Could not load flashcard deck
         </p>
@@ -988,7 +988,7 @@ export function DeckPlayer({
       : 100;
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-none border-t border-border bg-background md:rounded-xl md:border">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-none border-t border-border bg-background md:rounded-2xl md:border">
       {/* Top Deck Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface/60 px-4 py-3 sm:px-6">
         <div className="flex min-w-0 flex-col gap-0.5">

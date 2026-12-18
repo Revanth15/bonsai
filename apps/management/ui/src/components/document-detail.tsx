@@ -43,6 +43,7 @@ import {
   DropdownMenuLink,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FilePreviewStage } from "@/components/file-preview-stage";
 import { NewActionMenu } from "@/components/new-action-menu";
 import { PreviewStage } from "@/components/preview-stage";
@@ -1386,35 +1387,26 @@ export function DocumentDetail({
                       <span className="px-0.5 text-[11px] font-medium text-muted-foreground">
                         Question view
                       </span>
-                      <div className="grid grid-cols-2 items-center rounded-lg border border-border bg-surface p-0.5">
-                        {(
-                          [
-                            { value: "single", label: "One by one" },
-                            { value: "all", label: "All" },
-                          ] as const
-                        ).map((opt) => {
-                          const active = quizViewMode === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              data-testid={`view-mode-${opt.value}`}
-                              aria-pressed={active}
-                              onClick={() =>
-                                handleChangeQuizViewMode(opt.value)
-                              }
-                              className={cn(
-                                "cursor-pointer rounded-md border px-2 py-1 text-[11.5px] font-medium transition-colors",
-                                active
-                                  ? "border-primary-border bg-primary-soft text-primary-text"
-                                  : "border-transparent text-secondary hover:text-foreground",
-                              )}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <SegmentedControl
+                        value={quizViewMode}
+                        onChange={handleChangeQuizViewMode}
+                        ariaLabel="Question view mode"
+                        fullWidth
+                        className="bg-surface text-[11.5px]"
+                        buttonClassName="px-2 py-1"
+                        options={[
+                          {
+                            value: "single",
+                            label: "One by one",
+                            testId: "view-mode-single",
+                          },
+                          {
+                            value: "all",
+                            label: "All",
+                            testId: "view-mode-all",
+                          },
+                        ]}
+                      />
                     </div>
                   ) : null}
                   <DropdownMenuSeparator />
@@ -1737,7 +1729,7 @@ export function DocumentDetail({
               {isQuiz ? (
                 <Suspense
                   fallback={
-                    <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
+                    <div className="flex flex-1 items-center justify-center rounded-none border-t border-border bg-background text-[13px] text-muted-foreground md:rounded-2xl md:border">
                       Loading quiz…
                     </div>
                   }
@@ -1756,7 +1748,7 @@ export function DocumentDetail({
               ) : isDeck ? (
                 <Suspense
                   fallback={
-                    <div className="flex flex-1 items-center justify-center rounded-xl border border-border bg-background text-[13px] text-muted-foreground">
+                    <div className="flex flex-1 items-center justify-center rounded-none border-t border-border bg-background text-[13px] text-muted-foreground md:rounded-2xl md:border">
                       Loading flashcard deck…
                     </div>
                   }

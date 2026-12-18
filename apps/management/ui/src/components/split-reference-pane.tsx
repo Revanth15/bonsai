@@ -88,10 +88,10 @@ export function SplitReferencePane({
   return (
     <div
       data-testid="split-reference-pane"
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none border-t border-border bg-background md:rounded-2xl md:border"
     >
-      {/* Compact Arc-style Pane Header */}
-      <div className="flex h-[38px] shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-2.5">
+      {/* Compact Pane Header */}
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-sub px-3">
         <div className="flex min-w-0 items-center gap-2">
           {badge ? (
             <span
