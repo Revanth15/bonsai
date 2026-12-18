@@ -62,7 +62,7 @@ export function DropdownMenu({
             role="menu"
             style={popoverStyle}
             className={cn(
-              "actions-menu-surface z-50 flex min-w-[172px] flex-col gap-0.5 rounded-lg border border-border-strong bg-surface-elevated p-[5px] shadow-lg",
+              "actions-menu-surface z-50 flex min-w-[172px] flex-col gap-0.5 rounded-xl border border-border-strong bg-surface-elevated p-1.5 shadow-lg",
               menuClassName,
             )}
           >
@@ -78,7 +78,7 @@ export function DropdownMenu({
           inert={!open}
           data-open={open}
           className={cn(
-            "hd-popover actions-menu-surface absolute top-[calc(100%+6px)] right-0 z-30 flex min-w-[172px] flex-col gap-0.5 rounded-lg border border-border-strong bg-surface-elevated p-[5px]",
+            "hd-popover actions-menu-surface absolute top-[calc(100%+6px)] right-0 z-30 flex min-w-[172px] flex-col gap-0.5 rounded-xl border border-border-strong bg-surface-elevated p-1.5",
             menuClassName,
           )}
         >
@@ -90,7 +90,7 @@ export function DropdownMenu({
 }
 
 const menuItemBase =
-  "flex flex-nowrap w-full items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-xs font-medium whitespace-nowrap no-underline cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-wait";
+  "flex flex-nowrap w-full items-center gap-2 rounded-[6px] border-0 bg-transparent px-2.5 py-[7px] text-left text-xs font-medium whitespace-nowrap no-underline cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-wait";
 
 export function DropdownMenuItem({
   className,

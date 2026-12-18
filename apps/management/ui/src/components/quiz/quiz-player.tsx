@@ -433,7 +433,7 @@ function QuestionCard({
       data-question-id={q.id}
       data-testid={`question-${q.id}`}
       className={cn(
-        "quiz-question-card scroll-mt-16 rounded-xl border border-border bg-surface p-4 sm:p-5 lg:scroll-mt-5",
+        "quiz-question-card scroll-mt-16 rounded-3xl border border-border bg-surface p-5 sm:p-6 lg:scroll-mt-5",
         hiddenOnScreen && "hidden print:block",
       )}
     >
@@ -1403,7 +1403,7 @@ function QuestionMiniMap({
             title={`Question ${displayNumber}${flagged ? " (flagged)" : ""}`}
             onClick={() => onJumpToQuestion(q.id)}
             className={cn(
-              "relative flex h-[54px] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border px-1 py-1.5 transition-colors",
+              "relative flex h-[54px] cursor-pointer flex-col items-center justify-center gap-1 rounded-[10px] border px-1 py-1.5 transition-colors",
               tileTone,
               isActive &&
                 "border-primary shadow-[inset_0_0_0_1px_var(--color-primary)]",
@@ -2728,7 +2728,7 @@ export function QuizPlayer({
     <div
       ref={scrollContainerRef}
       id="quiz-player"
-      className="quiz-printable library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-border bg-background"
+      className="quiz-printable library-scroll flex min-h-0 flex-1 flex-col overflow-y-auto rounded-none border-t border-border bg-background md:rounded-2xl md:border"
     >
       <div
         className={cn(
@@ -3240,7 +3240,7 @@ export function QuizPlayer({
           {activeAttempt && submitted ? (
             <div
               data-testid="quiz-results-summary"
-              className="space-y-3 rounded-xl border border-border bg-surface p-4 sm:p-5"
+              className="space-y-3 rounded-3xl border border-border bg-surface p-5 sm:p-6"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
@@ -3659,7 +3659,7 @@ export function QuizPlayer({
         {activeAttempt ? (
           <aside
             data-testid="question-minimap-rail"
-            className="sticky top-4 hidden rounded-xl border border-border bg-surface p-3.5 lg:block print:hidden"
+            className="sticky top-4 hidden rounded-3xl border border-border bg-surface p-3.5 lg:block print:hidden"
           >
             {!submitted && activeAttempt.mode !== "practice" ? (
               <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -3690,7 +3690,7 @@ export function QuizPlayer({
               </>
             ) : (
               /* Compact timer + progress bar + count while taking */
-              <div className="mb-3 flex items-center gap-2.5">
+              <div className="mb-3 flex items-center gap-2.5 px-1 pt-0.5">
                 <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11.5px] text-secondary tabular-nums">
                   <Clock className="h-3 w-3" aria-hidden="true" />
                   <AnimatedDuration
@@ -3770,7 +3770,7 @@ export function QuizPlayer({
                 id="submit-quiz-btn"
                 type="button"
                 variant="primary"
-                className="mt-3 w-full"
+                className="mt-3 w-full rounded-[10px]"
                 disabled={submitMutation.isPending}
                 onClick={handleRequestSubmit}
               >
@@ -3783,7 +3783,7 @@ export function QuizPlayer({
               <Button
                 type="button"
                 variant="default"
-                className="mt-3 w-full"
+                className="mt-3 w-full rounded-[10px]"
                 onClick={() =>
                   scrollContainerRef.current?.scrollTo({
                     top: 0,

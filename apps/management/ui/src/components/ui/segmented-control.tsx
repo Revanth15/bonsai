@@ -75,7 +75,7 @@ export function SegmentedControl<T extends string>({
       role="group"
       aria-label={ariaLabel}
       className={cn(
-        "relative items-center rounded-lg border border-border bg-background/80 p-0.5 text-[11.5px]",
+        "relative items-center rounded-[10px] border border-border bg-background/80 p-0.5 text-[11.5px]",
         fullWidth ? "grid w-full" : "inline-flex",
         className,
       )}
@@ -89,7 +89,7 @@ export function SegmentedControl<T extends string>({
         <span
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute top-0 left-0 rounded-[6px] bg-surface-active shadow-2xs will-change-[transform,width,height]",
+            "pointer-events-none absolute top-0 left-0 rounded-[8px] bg-surface-active shadow-2xs will-change-[transform,width,height]",
             indicator.animate &&
               "transition-[transform,width,height] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
           )}
@@ -114,7 +114,7 @@ export function SegmentedControl<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "relative z-10 inline-flex cursor-pointer items-center justify-center gap-1 rounded-[6px] border-0 bg-transparent px-2.5 py-0.5 font-medium whitespace-nowrap transition-colors duration-200",
+              "relative z-10 inline-flex cursor-pointer items-center justify-center gap-1 rounded-[8px] border-0 bg-transparent px-2.5 py-0.5 font-medium whitespace-nowrap transition-colors duration-200",
               active
                 ? "text-foreground"
                 : "text-secondary hover:text-foreground",

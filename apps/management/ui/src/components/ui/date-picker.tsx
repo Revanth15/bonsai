@@ -46,7 +46,7 @@ export function DatePicker({
           aria-expanded={open}
           onClick={() => setOpen((prev) => !prev)}
           className={cn(
-            "flex h-[38px] w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border-strong bg-background px-[11px] text-left text-[13px] transition-colors hover:border-border-focus focus:border-border-focus focus:outline-none",
+            "flex h-[38px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-border-strong bg-background px-[11px] text-left text-[13px] transition-colors hover:border-border-focus focus:border-border-focus focus:outline-none",
             displayText ? "text-foreground" : "text-muted-foreground",
           )}
         >
@@ -79,7 +79,7 @@ export function DatePicker({
         <div
           role="dialog"
           aria-label="Choose date"
-          className="actions-menu-surface absolute top-[calc(100%+6px)] left-0 z-50 rounded-lg border border-border-strong bg-surface-elevated shadow-lg"
+          className="actions-menu-surface absolute top-[calc(100%+6px)] left-0 z-50 rounded-xl border border-border-strong bg-surface-elevated shadow-lg"
         >
           <Calendar
             selected={selectedDate}

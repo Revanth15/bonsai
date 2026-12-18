@@ -119,7 +119,7 @@ export function MultiSelectDropdown({
         aria-expanded={open}
         onClick={() => !disabled && !loading && setOpen((prev) => !prev)}
         className={cn(
-          "flex h-[38px] w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border-strong bg-background px-[11px] text-left text-[13px] transition-colors hover:border-border-focus focus:border-border-focus focus:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-[38px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-border-strong bg-background px-[11px] text-left text-[13px] transition-colors hover:border-border-focus focus:border-border-focus focus:outline-none disabled:cursor-not-allowed disabled:opacity-50",
           count > 0 ? "text-foreground" : "text-muted-foreground",
         )}
       >
@@ -146,7 +146,7 @@ export function MultiSelectDropdown({
           role="dialog"
           aria-label={ariaLabel ?? "Select options"}
           style={popoverStyle}
-          className="actions-menu-surface z-50 rounded-lg border border-border-strong bg-surface-elevated p-1.5 shadow-lg"
+          className="actions-menu-surface z-50 rounded-xl border border-border-strong bg-surface-elevated p-1.5 shadow-lg"
         >
           {showSearch ? (
             <div className="relative mb-1.5">

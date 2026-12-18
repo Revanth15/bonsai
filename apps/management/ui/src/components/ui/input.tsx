@@ -8,7 +8,7 @@ export function Input({
   return (
     <input
       className={cn(
-        "block w-full min-w-0 rounded-md border border-border-strong bg-background px-[11px] py-[9px] text-[13px] text-foreground placeholder:text-muted-foreground focus:border-border-focus focus:outline-none",
+        "block w-full min-w-0 rounded-xl border border-border-strong bg-background px-[11px] py-[9px] text-[13px] text-foreground placeholder:text-muted-foreground focus:border-border-focus focus:outline-none",
         className,
       )}
       {...props}

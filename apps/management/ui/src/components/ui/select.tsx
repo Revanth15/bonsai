@@ -73,10 +73,10 @@ export function Select<T extends string = string>({
         aria-expanded={open}
         onClick={() => !disabled && setOpen((prev) => !prev)}
         className={cn(
-          "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border-strong bg-background text-left transition-colors hover:border-border-focus focus:border-border-focus focus:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+          "flex w-full cursor-pointer items-center justify-between gap-2 border border-border-strong bg-background text-left transition-colors hover:border-border-focus focus:border-border-focus focus:outline-none disabled:cursor-not-allowed disabled:opacity-50",
           size === "sm"
-            ? "h-7 px-2 text-[11.5px]"
-            : "h-[38px] px-[11px] text-[13px]",
+            ? "h-7 rounded-[10px] px-2 text-[11.5px]"
+            : "h-[38px] rounded-xl px-[11px] text-[13px]",
           selected ? "text-foreground" : "text-muted-foreground",
         )}
       >
@@ -101,7 +101,7 @@ export function Select<T extends string = string>({
           role="listbox"
           style={popoverStyle}
           className={cn(
-            "actions-menu-surface z-50 max-h-60 overflow-y-auto rounded-lg border border-border-strong bg-surface-elevated p-1 shadow-lg",
+            "actions-menu-surface z-50 max-h-60 overflow-y-auto rounded-xl border border-border-strong bg-surface-elevated p-1 shadow-lg",
             menuClassName,
           )}
         >
@@ -118,7 +118,7 @@ export function Select<T extends string = string>({
                   setOpen(false);
                 }}
                 className={cn(
-                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-[5px] border-0 px-2.5 py-[7px] text-left text-[12.5px] transition-colors",
+                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border-0 px-2.5 py-[7px] text-left text-[12.5px] transition-colors",
                   isSelected
                     ? "bg-primary-soft font-medium text-primary-text"
                     : "bg-transparent text-foreground hover:bg-surface-hover",

@@ -120,7 +120,7 @@ export function Calendar({ selected, onSelect, className }: CalendarProps) {
           type="button"
           aria-label="Previous month"
           onClick={goPrevMonth}
-          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
         >
           <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -131,7 +131,7 @@ export function Calendar({ selected, onSelect, className }: CalendarProps) {
           type="button"
           aria-label="Next month"
           onClick={goNextMonth}
-          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border bg-transparent text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
         >
           <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -161,7 +161,7 @@ export function Calendar({ selected, onSelect, className }: CalendarProps) {
               onClick={() => onSelect(date)}
               aria-pressed={isSelected}
               className={cn(
-                "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border-0 text-[12px] tabular-nums transition-colors",
+                "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-0 text-[12px] tabular-nums transition-colors",
                 isSelected
                   ? "bg-primary font-semibold text-white hover:bg-primary/90"
                   : isToday
