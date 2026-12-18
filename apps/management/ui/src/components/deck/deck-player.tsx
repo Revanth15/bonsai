@@ -1013,21 +1013,43 @@ export function DeckPlayer({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Stats summary pills */}
-          <div className="hidden items-center gap-1.5 text-[11.5px] tabular-nums lg:flex">
-            <span className="rounded-full border border-rose-500/25 bg-rose-500/10 px-2.5 py-0.5 font-medium text-rose-600 dark:text-rose-400">
-              {stats.dueNow} due
+          {/* Stats summary */}
+          <div
+            className="mr-1 hidden items-center gap-2 text-[12px] tabular-nums lg:flex"
+            title={`${stats.dueNow} due · ${stats.newCount} new · ${stats.masteredCount}/${stats.totalCards} mastered${stats.strugglingCount > 0 ? ` · ${stats.strugglingCount} struggling` : ""}`}
+          >
+            {stats.dueNow > 0 ? (
+              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500 ring-[3px] ring-rose-500/15 dark:bg-rose-400 dark:ring-rose-400/15"
+                />
+                {stats.dueNow} due
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 font-medium text-primary-text">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary ring-[3px] ring-primary/15"
+                />
+                All caught up
+              </span>
+            )}
+            <span aria-hidden="true" className="text-border-strong">
+              ·
             </span>
-            <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 font-medium text-sky-600 dark:text-sky-400">
-              {stats.newCount} new
-            </span>
-            <span className="rounded-full border border-primary-border bg-primary-soft px-2.5 py-0.5 font-medium text-primary-text">
-              {stats.masteredCount} mastered
+            <span className="text-muted-foreground">
+              {stats.masteredCount}/{stats.totalCards} mastered
             </span>
             {stats.strugglingCount > 0 ? (
-              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 font-medium text-amber-600 dark:text-amber-400">
-                {stats.strugglingCount} struggling
-              </span>
+              <>
+                <span aria-hidden="true" className="text-border-strong">
+                  ·
+                </span>
+                <span className="font-medium text-amber-600 dark:text-amber-400">
+                  {stats.strugglingCount} struggling
+                </span>
+              </>
             ) : null}
           </div>
 
