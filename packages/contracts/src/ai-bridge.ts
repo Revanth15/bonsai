@@ -1313,10 +1313,18 @@ function tryParseMarkdownOrDelimitedCards(
   };
 }
 
+const MAX_AI_BRIDGE_INPUT_CHARS = 300_000;
+
 export function parseAiStudyOutput(
   rawText: string,
   options: ParseAiStudyOutputOptions = {},
 ): ParsedAiStudyOutput {
+  if (rawText.length > MAX_AI_BRIDGE_INPUT_CHARS) {
+    return {
+      ok: false,
+      error: `Pasted text is too large (${Math.round(rawText.length / 1000)} KB). Keep AI responses under 300 KB.`,
+    };
+  }
   const trimmed = rawText.trim();
   if (!trimmed) {
     return {

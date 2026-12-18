@@ -33,6 +33,10 @@ import {
   toDocumentMetadata,
   toPublicSharedDocumentMetadata,
 } from "./documents";
+import {
+  assertDocumentCountWithinQuota,
+  assertStorageWithinQuota,
+} from "./entitlements";
 import { createFolder } from "./workspaces";
 import { isPlainTextMime } from "./files";
 import { gradeQuizAttempt } from "./quiz-grader";
@@ -88,21 +92,22 @@ async function resolveOptionalSharedDocumentIds(
   }
   const uniqueIds = Array.from(new Set(raw.map((item) => validateUuid(item))));
   if (uniqueIds.length === 0) return [];
-  const docs = await Promise.all(
-    uniqueIds.map((id) =>
-      store.getDocumentMetadata(ctx.db, ctx.actor.workspaceId, id),
-    ),
+  const foundRows = await store.getDocumentsMetadataByIds(
+    ctx.db,
+    ctx.actor.workspaceId,
+    uniqueIds,
   );
+  const foundSet = new Set(foundRows.map((row) => row.id));
   const validIds: string[] = [];
-  for (let i = 0; i < uniqueIds.length; i += 1) {
-    if (!docs[i]) {
+  for (const id of uniqueIds) {
+    if (!foundSet.has(id)) {
       throw new ApiError(
         404,
         "DOCUMENT_NOT_FOUND",
-        `Bundled document ${uniqueIds[i]} not found in this workspace.`,
+        `Bundled document ${id} not found in this workspace.`,
       );
     }
-    validIds.push(uniqueIds[i]);
+    validIds.push(id);
   }
   return validIds;
 }
@@ -1235,12 +1240,11 @@ export async function getPublicExamPackOgMetadata(
   }
   const exam = await store.getSpaceExamById(db, trimmed);
   if (!exam || exam.visibility !== "unlisted") return null;
-  const [folders, topics] = await Promise.all([
-    store.listFolders(db, exam.workspace_id),
+  const [folder, topics] = await Promise.all([
+    store.getFolder(db, exam.workspace_id, exam.folder_id),
     store.listExamSyllabusTopicsByExamId(db, exam.id),
   ]);
-  const spaceName =
-    folders.find((f) => f.id === exam.folder_id)?.name ?? "Study Space";
+  const spaceName = folder?.name ?? "Study Space";
   const bundledIds = parseSharedDocumentIdsJson(exam.shared_document_ids_json);
   return {
     id: exam.id,
@@ -1252,18 +1256,30 @@ export async function getPublicExamPackOgMetadata(
   };
 }
 
+function isDocAccessibleInPublicExamPack(
+  row: store.DocumentMetadataRow,
+  nowMs: number,
+): boolean {
+  if (row.passcode_hash) return false;
+  if (row.expires_at && Date.parse(row.expires_at) <= nowMs) return false;
+  return true;
+}
+
 async function resolvePublicExamPackBundledDocs(
   db: CoreContext["db"],
   exam: store.SpaceExamRow,
+  options: { includeProtected?: boolean; nowMs?: number } = {},
 ): Promise<store.DocumentMetadataRow[]> {
   const docIds = parseSharedDocumentIdsJson(exam.shared_document_ids_json);
   if (docIds.length === 0) return [];
-  const rows = await Promise.all(
-    docIds.map((docId) =>
-      store.getDocumentMetadata(db, exam.workspace_id, docId),
-    ),
+  const rows = await store.getDocumentsMetadataByIds(
+    db,
+    exam.workspace_id,
+    docIds,
   );
-  return rows.filter((r): r is store.DocumentMetadataRow => Boolean(r));
+  if (options.includeProtected) return rows;
+  const nowMs = options.nowMs ?? Date.now();
+  return rows.filter((row) => isDocAccessibleInPublicExamPack(row, nowMs));
 }
 
 export async function getPublicSharedExamPack(
@@ -1277,13 +1293,13 @@ export async function getPublicSharedExamPack(
   }
 
   const nowIso = currentTimestamp(ctx);
-  const [folders, topics, bundledDocs] = await Promise.all([
-    store.listFolders(ctx.db, exam.workspace_id),
+  const nowMs = Date.parse(nowIso);
+  const [folder, topics, bundledDocs] = await Promise.all([
+    store.getFolder(ctx.db, exam.workspace_id, exam.folder_id),
     store.listExamSyllabusTopicsByExamId(ctx.db, exam.id),
-    resolvePublicExamPackBundledDocs(ctx.db, exam),
+    resolvePublicExamPackBundledDocs(ctx.db, exam, { nowMs }),
   ]);
-  const spaceName =
-    folders.find((f) => f.id === exam.folder_id)?.name ?? "Study Space";
+  const spaceName = folder?.name ?? "Study Space";
 
   const materials: SharedExamPackMaterial[] = bundledDocs.map((doc) => ({
     id: doc.id,
@@ -1352,7 +1368,8 @@ export async function getPublicExamPackDocument(
     );
   }
   const row = await store.getDocumentMetadata(ctx.db, exam.workspace_id, docId);
-  if (!row) {
+  const nowMs = Date.parse(currentTimestamp(ctx));
+  if (!row || !isDocAccessibleInPublicExamPack(row, nowMs)) {
     throw new ApiError(404, "NOT_FOUND", "Document not found.");
   }
 
@@ -1464,7 +1481,13 @@ export async function gradePublicExamPackQuiz(
     );
   }
   const row = await store.getDocumentMetadata(ctx.db, exam.workspace_id, docId);
-  if (!row || row.kind !== "quiz" || !row.r2_key) {
+  const nowMs = Date.parse(currentTimestamp(ctx));
+  if (
+    !row ||
+    row.kind !== "quiz" ||
+    !row.r2_key ||
+    !isDocAccessibleInPublicExamPack(row, nowMs)
+  ) {
     throw new ApiError(404, "NOT_FOUND", "Quiz not found.");
   }
   if (
@@ -1564,12 +1587,37 @@ export async function cloneSharedExamPack(
     throw new ApiError(404, "EXAM_NOT_FOUND", "Shared exam pack not found.");
   }
 
-  const [sourceFolders, sourceTopics, sourceDocs] = await Promise.all([
-    store.listFolders(ctx.db, sourceExam.workspace_id),
+  const nowMs = Date.parse(currentTimestamp(ctx));
+  const [sourceSpace, sourceTopics, sourceDocs] = await Promise.all([
+    store.getFolder(ctx.db, sourceExam.workspace_id, sourceExam.folder_id),
     store.listExamSyllabusTopicsByExamId(ctx.db, sourceExam.id),
-    resolvePublicExamPackBundledDocs(ctx.db, sourceExam),
+    resolvePublicExamPackBundledDocs(ctx.db, sourceExam, {
+      includeProtected: isSameWorkspace,
+      nowMs,
+    }),
   ]);
-  const sourceSpace = sourceFolders.find((f) => f.id === sourceExam.folder_id);
+
+  if (ctx.entitlements.enforceQuotas && sourceDocs.length > 0) {
+    const [workspace, docCount] = await Promise.all([
+      store.getWorkspace(ctx.db, ctx.actor.workspaceId),
+      store.countWorkspaceDocuments(ctx.db, ctx.actor.workspaceId),
+    ]);
+    assertDocumentCountWithinQuota(
+      docCount + sourceDocs.length - 1,
+      ctx.entitlements,
+    );
+    if (workspace) {
+      const totalCloneBytes = sourceDocs.reduce(
+        (sum, d) => sum + (d.size_bytes ?? 0),
+        0,
+      );
+      assertStorageWithinQuota(
+        workspace.storage_used_bytes,
+        totalCloneBytes,
+        ctx.entitlements,
+      );
+    }
+  }
 
   let targetFolder: FolderRecord;
 

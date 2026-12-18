@@ -15,6 +15,10 @@ interface UseAnchoredPopoverOptions {
   gap?: number;
   /** Minimum margin from viewport edges in px. Defaults to 12. */
   viewportPadding?: number;
+  /** Match trigger width (or at least `minWidth` px) via measured triggerRect inside layout effect. */
+  matchTriggerWidth?: "exact" | "min";
+  /** Optional minimum width when `matchTriggerWidth` is set. */
+  minWidth?: number;
 }
 
 /**
@@ -28,6 +32,8 @@ export function useAnchoredPopover({
   align = "end",
   gap = 8,
   viewportPadding = 12,
+  matchTriggerWidth,
+  minWidth,
 }: UseAnchoredPopoverOptions): CSSProperties {
   const [style, setStyle] = useState<CSSProperties>({
     position: "fixed",
@@ -50,8 +56,18 @@ export function useAnchoredPopover({
       const viewportH = window.innerHeight;
       const maxPopoverW = Math.max(160, viewportW - viewportPadding * 2);
 
+      const targetW = matchTriggerWidth
+        ? Math.min(
+            Math.max(triggerRect.width, minWidth ?? 0),
+            maxPopoverW,
+          )
+        : null;
+
       // Measure popover dimensions (constrained to viewport width)
-      const measuredW = Math.min(popover.offsetWidth || 240, maxPopoverW);
+      const measuredW = Math.min(
+        targetW ?? popover.offsetWidth ?? 240,
+        maxPopoverW,
+      );
       const measuredH = popover.offsetHeight || 240;
 
       // Horizontal: start from preferred alignment, then clamp strictly inside viewport
@@ -80,13 +96,22 @@ export function useAnchoredPopover({
         );
       }
 
-      setStyle({
+      const nextStyle: CSSProperties = {
         position: "fixed",
         top: Math.round(top),
         left: Math.round(left),
         maxWidth: `calc(100vw - ${viewportPadding * 2}px)`,
         visibility: "visible",
-      });
+      };
+      if (targetW !== null) {
+        if (matchTriggerWidth === "exact") {
+          nextStyle.width = `${Math.round(targetW)}px`;
+        } else {
+          nextStyle.minWidth = `${Math.round(targetW)}px`;
+        }
+      }
+
+      setStyle(nextStyle);
     };
 
     updatePosition();
@@ -99,7 +124,16 @@ export function useAnchoredPopover({
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };
-  }, [open, triggerRef, popoverRef, align, gap, viewportPadding]);
+  }, [
+    open,
+    triggerRef,
+    popoverRef,
+    align,
+    gap,
+    viewportPadding,
+    matchTriggerWidth,
+    minWidth,
+  ]);
 
   return style;
 }

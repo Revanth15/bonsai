@@ -1133,6 +1133,8 @@ async function route(
         status: 200,
         headers: {
           "Content-Type": "image/svg+xml; charset=utf-8",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "X-Content-Type-Options": "nosniff",
           "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
         },
       });
@@ -1150,6 +1152,8 @@ async function route(
         status: 200,
         headers: {
           "Content-Type": "image/svg+xml; charset=utf-8",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "X-Content-Type-Options": "nosniff",
           "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
         },
       });
@@ -1653,6 +1657,13 @@ async function route(
   if (examCloneMatch) {
     const [, sourceExamId] = examCloneMatch;
     if (method === "POST") {
+      await core.assertRateLimit({
+        kv: env.AUTH_KV,
+        namespace: "exam-pack-clone",
+        key: coreCtx.actor.workspaceId,
+        limit: 20,
+        windowSeconds: 300,
+      });
       let body: Record<string, unknown> = {};
       if (request.headers.get("content-type")) {
         body = await readJson(request, true);

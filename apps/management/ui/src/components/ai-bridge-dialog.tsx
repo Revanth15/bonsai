@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -206,16 +212,18 @@ export function AiBridgeDialog({
     ? selectedFolderValue
     : "root";
 
+  const deferredPastedText = useDeferredValue(pastedText);
+
   const parsedResult = useMemo(() => {
-    if (!pastedText.trim()) return null;
-    return parseAiStudyOutput(pastedText, {
+    if (!deferredPastedText.trim()) return null;
+    return parseAiStudyOutput(deferredPastedText, {
       preferredKind: preferredParseKind,
       fallbackTitle: initialSourceDoc?.title
         ? `${initialSourceDoc.title} — Study Set`
         : undefined,
       fallbackSubject: initialSourceDoc?.subject ?? undefined,
     });
-  }, [pastedText, preferredParseKind, initialSourceDoc]);
+  }, [deferredPastedText, preferredParseKind, initialSourceDoc]);
 
   const resolvedTitle =
     titleOverride.trim() ||

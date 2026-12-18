@@ -166,6 +166,30 @@ export function getDocumentMetadata(
     .first<DocumentMetadataRow>();
 }
 
+export async function getDocumentsMetadataByIds(
+  db: D1Queryable,
+  workspaceId: string,
+  ids: ReadonlyArray<string>,
+): Promise<DocumentMetadataRow[]> {
+  if (ids.length === 0) return [];
+  const placeholders = ids.map(() => "?").join(",");
+  const rows = (
+    await db
+      .prepare(
+        `SELECT ${metadataColumns} FROM documents WHERE workspace_id=? AND id IN (${placeholders})`,
+      )
+      .bind(workspaceId, ...ids)
+      .all<DocumentMetadataRow>()
+  ).results;
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const ordered: DocumentMetadataRow[] = [];
+  for (const id of ids) {
+    const row = byId.get(id);
+    if (row) ordered.push(row);
+  }
+  return ordered;
+}
+
 export function getDocumentMetadataById(db: D1Queryable, id: string) {
   return db
     .prepare(`SELECT ${metadataColumns} FROM documents WHERE id=?`)

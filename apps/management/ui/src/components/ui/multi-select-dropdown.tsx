@@ -58,6 +58,8 @@ export function MultiSelectDropdown({
     popoverRef,
     align: "start",
     gap: 6,
+    matchTriggerWidth: "exact",
+    minWidth: 240,
   });
 
   useDismissable({
@@ -105,8 +107,6 @@ export function MultiSelectDropdown({
           ? selectedList[0]!.label
           : `${count} selected`;
 
-  const triggerWidth = triggerRef.current?.offsetWidth;
-
   return (
     <div className={cn("relative", className)}>
       <button
@@ -145,10 +145,7 @@ export function MultiSelectDropdown({
           ref={popoverRef}
           role="dialog"
           aria-label={ariaLabel ?? "Select options"}
-          style={{
-            ...popoverStyle,
-            width: triggerWidth ? `${Math.max(triggerWidth, 240)}px` : undefined,
-          }}
+          style={popoverStyle}
           className="actions-menu-surface z-50 rounded-lg border border-border-strong bg-surface-elevated p-1.5 shadow-lg"
         >
           {showSearch ? (

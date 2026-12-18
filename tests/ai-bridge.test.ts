@@ -214,11 +214,17 @@ Back: Additional satisfaction from consuming one more unit.`;
     expect(delimitedResult.cardCount).toBe(2);
   });
 
-  it("returns a helpful error for empty or unparseable text", () => {
+  it("returns a helpful error for empty, unparseable, or oversized text", () => {
     const empty = parseAiStudyOutput("   ");
     expect(empty.ok).toBe(false);
 
     const nonsense = parseAiStudyOutput("Hello world, just chatting with no structured content.");
     expect(nonsense.ok).toBe(false);
+
+    const huge = parseAiStudyOutput("a".repeat(310_000));
+    expect(huge.ok).toBe(false);
+    if (!huge.ok) {
+      expect(huge.error).toContain("300 KB");
+    }
   });
 });

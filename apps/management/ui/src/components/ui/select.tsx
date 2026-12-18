@@ -48,6 +48,8 @@ export function Select<T extends string = string>({
     popoverRef,
     align,
     gap: 6,
+    matchTriggerWidth: "min",
+    minWidth: 160,
   });
 
   useDismissable({
@@ -58,7 +60,6 @@ export function Select<T extends string = string>({
   });
 
   const selected = options.find((o) => o.value === value);
-  const triggerWidth = triggerRef.current?.offsetWidth;
 
   return (
     <div className={cn("relative", className)}>
@@ -98,10 +99,7 @@ export function Select<T extends string = string>({
         <div
           ref={popoverRef}
           role="listbox"
-          style={{
-            ...popoverStyle,
-            minWidth: triggerWidth ? `${Math.max(triggerWidth, 160)}px` : undefined,
-          }}
+          style={popoverStyle}
           className={cn(
             "actions-menu-surface z-50 max-h-60 overflow-y-auto rounded-lg border border-border-strong bg-surface-elevated p-1 shadow-lg",
             menuClassName,
