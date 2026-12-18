@@ -10,24 +10,28 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  ArrowLeftRight,
   BarChart3,
   Check,
   ChevronDown,
   ChevronRight,
   Copy,
   CornerDownLeft,
+  ExternalLink,
   FileText,
   Folder,
   HelpCircle,
   Home,
   Layers,
   LoaderCircle,
+  Lock,
   Plug,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
+  Terminal,
   Upload,
   X,
 } from "lucide-react";
@@ -106,10 +110,12 @@ interface AgentOption {
   previewLogo: ReactNode;
   stepTwoLabel: string;
   ctaLabel: string;
+  waitingCtaLabel?: string;
   actionKind: "external" | "deeplink" | "copy";
   href?: string;
   copyValue: string;
   commandSnippet?: string;
+  setupSteps: ReactNode[];
   toastText: string;
   matchPatterns: string[];
 }
@@ -488,7 +494,7 @@ function AgentDropdown({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="flex h-[44px] w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border-strong bg-surface-elevated px-3.5 text-left text-[14px] font-medium text-foreground transition-colors hover:border-border-hover hover:bg-surface-hover focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary-soft focus-visible:outline-none"
+        className="flex h-[40px] w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border-strong bg-surface-elevated px-3.5 text-left text-[13.5px] font-medium text-foreground transition-colors hover:border-border-hover hover:bg-surface-hover focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary-soft focus-visible:outline-none"
       >
         <span className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-5 w-5 shrink-0 items-center justify-center">
@@ -1023,6 +1029,394 @@ function LiveWorkspacePreview({
   );
 }
 
+function McpConnectorGuidePreview({
+  agent,
+  spaceName,
+  agentConnected,
+  isWaitingForOAuth,
+  copiedKey,
+  onCopyField,
+}: {
+  agent: AgentOption;
+  spaceName: string;
+  agentConnected: boolean;
+  isWaitingForOAuth: boolean;
+  copiedKey: string | null;
+  onCopyField: (key: string, value: string, message: string) => void;
+}) {
+  const displaySpace = spaceName.trim() || "Organic Chemistry";
+
+  const chromeTitle =
+    agent.id === "chatgpt"
+      ? "chatgpt.com · Apps & Connectors"
+      : agent.id === "claude-web"
+        ? "claude.ai · Settings → Connectors"
+        : agent.id === "gemini"
+          ? "gemini.google.com · Apps"
+          : agent.id === "claude-code"
+            ? "Terminal · Claude Code"
+            : agent.id === "codex"
+              ? "Terminal · Codex CLI"
+              : agent.id === "cursor"
+                ? "Cursor · MCP Server"
+                : "mcp.json · Streamable HTTP";
+
+  const prettyJson = useMemo(
+    () =>
+      JSON.stringify(
+        {
+          mcpServers: {
+            bonsai: {
+              type: "http",
+              url: MCP_URL,
+            },
+          },
+        },
+        null,
+        2,
+      ),
+    [],
+  );
+
+  return (
+    <div className="relative flex w-full max-w-[448px] flex-col px-4 md:px-6">
+      <div
+        key={agent.id}
+        className={cn(
+          "mcp-row-enter relative overflow-hidden rounded-2xl border bg-background text-foreground transition-colors",
+          agentConnected
+            ? "border-primary-border shadow-[0_28px_72px_-16px_rgba(0,0,0,0.65),0_0_36px_-10px_rgba(46,160,106,0.28)]"
+            : isWaitingForOAuth
+              ? "border-primary-border/75 shadow-[0_28px_72px_-16px_rgba(0,0,0,0.65),0_0_28px_-12px_rgba(46,160,106,0.2)]"
+              : "border-border-strong shadow-[0_28px_72px_-16px_rgba(0,0,0,0.65)] [html[data-theme='light']_&]:shadow-[0_24px_60px_-18px_rgba(15,23,42,0.16)]",
+        )}
+      >
+        {/* Window title bar */}
+        <div className="flex items-center justify-between gap-2 border-b border-border bg-surface px-3.5 py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="flex items-center gap-1" aria-hidden="true">
+              <span className="h-2 w-2 rounded-full bg-foreground/15" />
+              <span className="h-2 w-2 rounded-full bg-foreground/15" />
+              <span className="h-2 w-2 rounded-full bg-foreground/15" />
+            </span>
+            <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+              {agent.icon}
+            </span>
+            <span className="truncate text-[11px] font-medium text-secondary">
+              {chromeTitle}
+            </span>
+          </div>
+          {agentConnected ? (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary-border bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary-text">
+              <Check className="h-2.5 w-2.5" strokeWidth={3} />
+              <span>Connected</span>
+            </span>
+          ) : (
+            <span className="shrink-0 rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+              {agent.actionKind === "external" ? "What to fill in" : "Preview"}
+            </span>
+          )}
+        </div>
+
+        {/* Connected confirmation view */}
+        {agentConnected ? (
+          <div className="space-y-4 p-5">
+            <div className="flex items-center justify-center gap-2.5 py-1">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-border-strong bg-surface-elevated">
+                {agent.previewLogo}
+              </div>
+              <span className="flex h-6 w-6 items-center justify-center rounded-full border border-primary-border bg-primary-soft text-primary-text">
+                <ArrowLeftRight className="h-3 w-3" strokeWidth={2.25} />
+              </span>
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#f4f7f5] p-1.5 ring-1 ring-black/10 [html[data-theme='light']_&]:bg-white">
+                <BonsaiMark className="h-7 w-7" />
+              </div>
+            </div>
+
+            <div className="text-center">
+              <div className="text-[14px] font-semibold text-foreground">
+                {agent.label} is connected to Bonsai
+              </div>
+              <p className="m-0 mt-1 text-[12px] text-secondary">
+                Try asking a question about{" "}
+                <span className="font-medium text-foreground">
+                  {displaySpace}
+                </span>
+                .
+              </p>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-border bg-surface p-3 text-[11.5px]">
+              <div className="flex justify-end">
+                <span className="rounded-lg bg-surface-elevated px-2.5 py-1.5 text-foreground">
+                  Quiz me on my weak spots in {displaySpace}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px] text-primary-text">
+                <Check className="h-3 w-3 shrink-0" strokeWidth={2.5} />
+                <span>
+                  Connected to <strong>bonsai</strong> · ready to read notes &amp;
+                  build quizzes
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : agent.actionKind === "external" ? (
+          /* Visual "Add Custom Connector" form mockup for ChatGPT / Claude.ai / Gemini */
+          <div className="p-4">
+            <div className="mb-3.5 flex items-center justify-between gap-2">
+              <span className="text-[13.5px] font-semibold text-foreground">
+                {agent.id === "chatgpt"
+                  ? "New Connector"
+                  : agent.id === "claude-web"
+                    ? "Add custom connector"
+                    : "Add custom MCP"}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                <Lock className="h-2.5 w-2.5 text-primary-text" />
+                <span>OAuth 2.1</span>
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {/* Field: Name */}
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-secondary">
+                  <span>Name</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCopyField(
+                        "preview-name",
+                        "Bonsai",
+                        "Connector name copied.",
+                      )
+                    }
+                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[10.5px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    {copiedKey === "preview-name" ? (
+                      <>
+                        <Check className="h-2.5 w-2.5 text-primary-text" />
+                        <span className="text-primary-text">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-2.5 w-2.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="flex items-center gap-2 rounded-lg border border-border-strong bg-surface px-2.5 py-2 text-[12px] font-medium text-foreground">
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] bg-white p-[1px] ring-1 ring-black/10">
+                    <BonsaiMark className="h-3.5 w-3.5" />
+                  </span>
+                  <span>Bonsai</span>
+                </div>
+              </div>
+
+              {/* Field: MCP Server URL */}
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-secondary">
+                  <span>
+                    {agent.id === "claude-web"
+                      ? "Remote MCP server URL"
+                      : "MCP Server URL"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCopyField(
+                        "preview-url",
+                        MCP_URL,
+                        "MCP URL copied.",
+                      )
+                    }
+                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[10.5px] font-medium text-primary-text transition-colors hover:underline"
+                  >
+                    {copiedKey === "preview-url" ? (
+                      <>
+                        <Check className="h-2.5 w-2.5" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-2.5 w-2.5" />
+                        <span>Copy URL</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-primary-border bg-primary-soft/35 px-2.5 py-2 font-mono text-[11px] text-foreground">
+                  <span className="truncate">{MCP_URL}</span>
+                  <span className="shrink-0 rounded bg-primary-soft px-1.5 py-[1px] font-sans text-[9.5px] font-semibold text-primary-text">
+                    Paste
+                  </span>
+                </div>
+              </div>
+
+              {/* Field: Auth (ChatGPT) */}
+              {agent.id === "chatgpt" ? (
+                <div>
+                  <div className="mb-1 text-[11px] font-medium text-secondary">
+                    Authentication
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border border-border-strong bg-surface px-2.5 py-2 text-[12px] text-foreground">
+                    <span className="font-medium">OAuth</span>
+                    <span className="rounded bg-primary-soft px-1.5 py-[1px] text-[9.5px] font-semibold text-primary-text">
+                      No keys needed
+                    </span>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Mock footer buttons */}
+            <div className="mt-4 flex items-center justify-between gap-2 border-t border-border/80 pt-3">
+              <span className="text-[11px] text-muted-foreground">
+                {agent.id === "claude-web"
+                  ? "Then click Connect next to Bonsai"
+                  : "Bonsai opens to approve access"}
+              </span>
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-white",
+                  isWaitingForOAuth && "ring-2 ring-primary/40",
+                )}
+              >
+                {agent.id === "chatgpt"
+                  ? "Create"
+                  : agent.id === "claude-web"
+                    ? "Add → Connect"
+                    : "Save & sign in"}
+              </span>
+            </div>
+
+            {isWaitingForOAuth ? (
+              <div className="mt-3 flex items-center justify-center gap-2 text-[11px] text-primary-text">
+                <LoaderCircle className="h-3 w-3 animate-spin" />
+                <span>
+                  Approve in the new tab — this page updates automatically
+                </span>
+              </div>
+            ) : null}
+          </div>
+        ) : agent.id === "claude-code" || agent.id === "codex" ? (
+          /* Terminal walkthrough for CLI agents */
+          <div className="space-y-3 p-4 font-mono text-[11px] leading-[1.6]">
+            <div className="flex items-center gap-2 font-sans text-[11px] font-medium text-secondary">
+              <Terminal className="h-3.5 w-3.5 text-primary-text" />
+              <span>Run in your terminal</span>
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-border bg-surface p-3.5">
+              <div className="break-all text-foreground">
+                <span className="mr-1.5 text-primary-text">$</span>
+                {agent.commandSnippet}
+              </div>
+              <div className="text-primary-text">
+                ✓ Added HTTP MCP server &quot;bonsai&quot;
+              </div>
+
+              {agent.id === "claude-code" ? (
+                <div className="border-t border-border/80 pt-2.5">
+                  <div className="text-foreground">
+                    <span className="mr-1.5 text-muted-foreground">&gt;</span>
+                    /mcp
+                  </div>
+                  <div className="mt-1 flex items-center justify-between rounded-md border border-primary-border/60 bg-primary-soft/50 px-2 py-1 font-sans text-[11px] text-foreground">
+                    <span className="font-medium">bonsai</span>
+                    <span className="text-[10px] font-semibold text-primary-text">
+                      Enter to sign in →
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="border-t border-border/80 pt-2.5 font-sans text-[11px] text-secondary">
+                  Codex opens your browser to approve Bonsai OAuth access.
+                </div>
+              )}
+            </div>
+          </div>
+        ) : agent.id === "cursor" ? (
+          /* Cursor one-click install mockup */
+          <div className="space-y-4 p-5 text-center">
+            <div className="flex items-center justify-center gap-2.5">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-border-strong bg-surface-elevated">
+                {agent.previewLogo}
+              </div>
+              <span className="flex h-6 w-6 items-center justify-center rounded-full border border-primary-border bg-primary-soft text-primary-text">
+                <ArrowLeftRight className="h-3 w-3" strokeWidth={2.25} />
+              </span>
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#f4f7f5] p-1.5 ring-1 ring-black/10 [html[data-theme='light']_&]:bg-white">
+                <BonsaiMark className="h-7 w-7" />
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-border bg-surface p-3.5 text-left">
+              <div className="text-[12.5px] font-semibold text-foreground">
+                Install MCP server &quot;bonsai&quot;?
+              </div>
+              <div className="mt-1.5 truncate rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-[10.5px] text-secondary">
+                {MCP_URL}
+              </div>
+              <div className="mt-3 flex justify-end">
+                <span className="inline-flex items-center rounded-lg bg-primary px-3 py-1 text-[11px] font-semibold text-white">
+                  Install &amp; Sign in
+                </span>
+              </div>
+            </div>
+
+            <p className="m-0 text-[11.5px] text-muted-foreground">
+              Cursor handles the config automatically and opens Bonsai to
+              approve.
+            </p>
+          </div>
+        ) : (
+          /* Generic Streamable HTTP / mcp.json guide */
+          <div className="space-y-3 p-4">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-secondary">
+                Streamable HTTP · OAuth 2.1 PKCE
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  onCopyField(
+                    "preview-json",
+                    prettyJson,
+                    "MCP JSON config copied.",
+                  )
+                }
+                className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11px] font-medium text-primary-text hover:underline"
+              >
+                {copiedKey === "preview-json" ? (
+                  <>
+                    <Check className="h-3 w-3" />
+                    <span>Copied JSON</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    <span>Copy JSON</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <pre className="m-0 overflow-x-auto rounded-xl border border-border bg-surface p-3.5 font-mono text-[11px] leading-[1.6] text-foreground">
+              {prettyJson}
+            </pre>
+            <p className="m-0 text-[11.5px] text-muted-foreground">
+              Paste the URL or JSON into any MCP-compatible client. OAuth sign-in
+              starts automatically.
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function mapAgentToAiProvider(agentId: AgentId): AiProviderId | undefined {
   if (agentId === "claude-web" || agentId === "claude-code") return "claude";
   if (agentId === "chatgpt" || agentId === "codex") return "chatgpt";
@@ -1261,11 +1655,25 @@ export function OnboardingFlowContent({
             className="h-6 w-6 object-contain [html:not([data-theme='light'])_&]:invert"
           />
         ),
-        stepTwoLabel: "Click continue and authorize Bonsai in ChatGPT",
-        ctaLabel: "Continue to ChatGPT",
+        stepTwoLabel: "Add Bonsai as a custom connector in ChatGPT",
+        ctaLabel: "Copy URL & open ChatGPT",
+        waitingCtaLabel: "Open ChatGPT Connectors again",
         actionKind: "external",
         href: "https://chatgpt.com/#settings/Connectors",
         copyValue: MCP_URL,
+        setupSteps: [
+          <>
+            Enable <strong className="font-medium text-foreground">Developer mode</strong>{" "}
+            (under Advanced) and click <strong className="font-medium text-foreground">Create</strong>.
+          </>,
+          <>
+            Name it <strong className="font-medium text-foreground">Bonsai</strong>, paste the URL above, and pick{" "}
+            <strong className="font-medium text-foreground">OAuth</strong>.
+          </>,
+          <>
+            Click <strong className="font-medium text-foreground">Create</strong> and approve Bonsai access.
+          </>,
+        ],
         toastText: "MCP URL copied — paste it in ChatGPT Connectors.",
         matchPatterns: ["chatgpt", "openai"],
       },
@@ -1293,11 +1701,24 @@ export function OnboardingFlowContent({
             className="h-6 w-6 object-contain"
           />
         ),
-        stepTwoLabel: "Click continue and authorize Bonsai in Claude.ai",
-        ctaLabel: "Continue to Claude.ai",
+        stepTwoLabel: "Add Bonsai as a custom connector in Claude.ai",
+        ctaLabel: "Copy URL & open Claude.ai",
+        waitingCtaLabel: "Open Claude Connectors again",
         actionKind: "external",
         href: "https://claude.ai/settings/connectors",
         copyValue: MCP_URL,
+        setupSteps: [
+          <>
+            Click <strong className="font-medium text-foreground">Add custom connector</strong> in Claude Connectors.
+          </>,
+          <>
+            Name it <strong className="font-medium text-foreground">Bonsai</strong>, paste the URL above, and click{" "}
+            <strong className="font-medium text-foreground">Add</strong>.
+          </>,
+          <>
+            Click <strong className="font-medium text-foreground">Connect</strong> next to Bonsai and approve access.
+          </>,
+        ],
         toastText: "MCP URL copied — paste it in Claude Connectors.",
         matchPatterns: ["claude.ai", "claude"],
       },
@@ -1312,6 +1733,13 @@ export function OnboardingFlowContent({
         actionKind: "copy",
         copyValue: claudeCmd,
         commandSnippet: claudeCmd,
+        setupSteps: [
+          <>Run the command above in your terminal.</>,
+          <>
+            In Claude Code, run <code className="font-mono text-foreground">/mcp</code>, pick{" "}
+            <strong className="font-medium text-foreground">bonsai</strong>, and approve in browser.
+          </>,
+        ],
         toastText: "Claude Code MCP command copied.",
         matchPatterns: ["claude code", "claude-code", "claude"],
       },
@@ -1326,7 +1754,7 @@ export function OnboardingFlowContent({
             width={16}
             height={16}
             aria-hidden="true"
-            className="h-4 w-4 object-contain [html:not([data-theme='light'])_&]:invert"
+            className="h-4 w-4 object-contain [html[data-theme='light']_&]:invert"
           />
         ),
         previewLogo: (
@@ -1336,14 +1764,21 @@ export function OnboardingFlowContent({
             width={24}
             height={24}
             aria-hidden="true"
-            className="h-6 w-6 object-contain [html:not([data-theme='light'])_&]:invert"
+            className="h-6 w-6 object-contain [html[data-theme='light']_&]:invert"
           />
         ),
-        stepTwoLabel: "Click continue to install & sign in to Bonsai in Cursor",
-        ctaLabel: "Continue to Cursor",
+        stepTwoLabel: "Install & sign in to Bonsai in Cursor",
+        ctaLabel: "Open in Cursor",
+        waitingCtaLabel: "Open in Cursor again",
         actionKind: "deeplink",
         href: cursorDeepLink,
         copyValue: MCP_URL,
+        setupSteps: [
+          <>Click the button above to open Cursor&apos;s MCP install prompt.</>,
+          <>
+            Click <strong className="font-medium text-foreground">Install</strong>, then approve Bonsai in your browser.
+          </>,
+        ],
         toastText: "Opening Cursor to add Bonsai MCP…",
         matchPatterns: ["cursor"],
       },
@@ -1376,6 +1811,10 @@ export function OnboardingFlowContent({
         actionKind: "copy",
         copyValue: codexCmd,
         commandSnippet: codexCmd,
+        setupSteps: [
+          <>Run the command above in your terminal.</>,
+          <>Approve Bonsai access when Codex opens your browser.</>,
+        ],
         toastText: "Codex MCP command copied.",
         matchPatterns: ["codex", "openai"],
       },
@@ -1403,11 +1842,22 @@ export function OnboardingFlowContent({
             className="h-6 w-6 object-contain"
           />
         ),
-        stepTwoLabel: "Click continue and authorize Bonsai in Gemini",
-        ctaLabel: "Continue to Gemini",
+        stepTwoLabel: "Add Bonsai as a custom MCP in Gemini",
+        ctaLabel: "Copy URL & open Gemini",
+        waitingCtaLabel: "Open Gemini Apps again",
         actionKind: "external",
         href: "https://gemini.google.com/apps",
         copyValue: MCP_URL,
+        setupSteps: [
+          <>
+            Open <strong className="font-medium text-foreground">Apps / Extensions</strong> and choose{" "}
+            <strong className="font-medium text-foreground">Add custom MCP</strong>.
+          </>,
+          <>
+            Name it <strong className="font-medium text-foreground">Bonsai</strong> and paste the URL above.
+          </>,
+          <>Save and complete the Bonsai OAuth sign-in prompt.</>,
+        ],
         toastText: "MCP URL copied — paste it in Gemini Connectors.",
         matchPatterns: ["gemini", "google"],
       },
@@ -1419,11 +1869,15 @@ export function OnboardingFlowContent({
         previewLogo: (
           <Plug className="h-5 w-5 text-foreground" aria-hidden="true" />
         ),
-        stepTwoLabel: "Copy the Streamable HTTP URL into your MCP client",
+        stepTwoLabel: "Paste the Streamable HTTP URL into your MCP client",
         ctaLabel: "Copy MCP URL",
         actionKind: "copy",
         copyValue: MCP_URL,
         commandSnippet: MCP_URL,
+        setupSteps: [
+          <>Add a Streamable HTTP MCP server using the URL above.</>,
+          <>Authenticate via OAuth 2.1 when your client prompts you.</>,
+        ],
         toastText: "Bonsai MCP server URL copied.",
         matchPatterns: [],
       },
@@ -1927,7 +2381,12 @@ export function OnboardingFlowContent({
       >
         <div className="flex min-h-0 flex-1 flex-col">
           {/* Glowing warm progress pill (Dia-inspired) */}
-          <div className="mb-7 flex shrink-0 items-center justify-between gap-3 pr-10 md:pr-0">
+          <div
+            className={cn(
+              "flex shrink-0 items-center justify-between gap-3 pr-10 md:pr-0",
+              step === 5 ? "mb-4" : "mb-7",
+            )}
+          >
             <div className="flex flex-1 items-center gap-3">
               <div
                 role="progressbar"
@@ -2365,25 +2824,28 @@ export function OnboardingFlowContent({
             </div>
           ) : null}
 
-          {/* STEP 5: CONNECT AGENT TO MCP (REAL OAUTH STATUS VERIFICATION) */}
+          {/* STEP 5: CONNECT AGENT TO MCP (GUIDED CONNECTOR FLOW + REAL OAUTH VERIFICATION) */}
           {step === 5 ? (
-            <div key="step-5" className="space-y-5">
-              <div className="dia-stagger-1">
-                <h2 className="font-editorial m-0 text-[30px] leading-[1.12] font-semibold text-balance text-foreground sm:text-[33px]">
+            <div
+              key="step-5"
+              className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5 [scrollbar-width:thin]"
+            >
+              <div className="dia-stagger-1 shrink-0">
+                <h2 className="font-editorial m-0 text-[26px] leading-[1.12] font-semibold text-balance text-foreground sm:text-[29px]">
                   Let your agent study with you
                 </h2>
-                <p className="mt-2.5 mb-0 text-[13.5px] leading-[1.55] text-secondary">
-                  Your agent can read your files, build practice quizzes, and
-                  check rubrics in Bonsai. Just chat with it like usual.
+                <p className="mt-1.5 mb-0 text-[12.5px] leading-[1.45] text-secondary">
+                  Connect Bonsai via MCP so your AI can read your notes, build
+                  practice quizzes, and grade answers.
                 </p>
               </div>
 
-              <div className="dia-stagger-2 space-y-5">
-                <div className="space-y-2.5">
+              <div className="dia-stagger-2 space-y-3">
+                <div className="space-y-1.5">
                   <div className="flex items-start gap-2.5">
                     <StepBadge number={1} />
-                    <span className="text-[13.5px] leading-[1.45] font-medium text-foreground">
-                      What&apos;s your favorite agent?
+                    <span className="text-[13px] leading-[1.45] font-medium text-foreground">
+                      Choose your AI agent
                     </span>
                   </div>
 
@@ -2398,40 +2860,57 @@ export function OnboardingFlowContent({
                   </div>
                 </div>
 
-                <div className="space-y-2.5">
+                <div className="space-y-1.5">
                   <div className="flex items-start gap-2.5">
                     <StepBadge number={2} done={agentConnected} />
-                    <span className="text-[13.5px] leading-[1.45] font-medium text-foreground">
+                    <span className="text-[13px] leading-[1.45] font-medium text-foreground">
                       {selectedAgent.stepTwoLabel}
                     </span>
                   </div>
 
-                  <div className="space-y-2.5 pl-[32px]">
-                    {selectedAgent.commandSnippet ? (
-                      <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-sub px-3 py-2">
-                        <code className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-secondary">
-                          {selectedAgent.commandSnippet}
+                  <div className="flex flex-col gap-2.5 pl-[32px]">
+                    {/* Visible MCP URL or CLI command box right above the CTA */}
+                    {!agentConnected &&
+                    (selectedAgent.actionKind === "external" ||
+                      selectedAgent.commandSnippet) ? (
+                      <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-sub px-2.5 py-1">
+                        <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-secondary">
+                          {selectedAgent.commandSnippet ?? MCP_URL}
                         </code>
                         <button
                           type="button"
-                          aria-label="Copy snippet"
+                          aria-label={
+                            selectedAgent.commandSnippet
+                              ? "Copy snippet"
+                              : "Copy MCP URL"
+                          }
                           onClick={() => {
-                            setAwaitingAgentId(selectedAgent.id);
+                            if (selectedAgent.actionKind === "copy") {
+                              setAwaitingAgentId(selectedAgent.id);
+                            }
                             void copyValue(
                               `inline-${selectedAgent.id}`,
                               selectedAgent.copyValue,
-                              selectedAgent.toastText,
+                              selectedAgent.actionKind === "external"
+                                ? "MCP URL copied."
+                                : selectedAgent.toastText,
                             );
                           }}
-                          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                          className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 text-[11px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
                         >
                           {copiedKey === `inline-${selectedAgent.id}` ? (
-                            <Check
-                              className="h-3.5 w-3.5 text-primary-text"
-                              aria-hidden="true"
-                            />
+                            <>
+                              <Check
+                                className="h-3 w-3 text-primary-text"
+                                aria-hidden="true"
+                              />
+                              <span className="text-primary-text">Copied</span>
+                            </>
                           ) : (
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            <>
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                              <span>Copy</span>
+                            </>
                           )}
                         </button>
                       </div>
@@ -2442,7 +2921,7 @@ export function OnboardingFlowContent({
                       data-testid="onboarding-agent-cta"
                       onClick={() => void handleAgentPrimaryAction()}
                       className={cn(
-                        "flex h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border text-[13.5px] font-medium transition-colors",
+                        "flex h-[38px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border text-[13px] font-medium transition-colors",
                         agentConnected
                           ? "border-primary-border bg-primary-soft text-primary-text"
                           : "border-border-strong bg-surface-elevated text-foreground hover:border-border-hover hover:bg-surface-hover",
@@ -2455,13 +2934,57 @@ export function OnboardingFlowContent({
                         </>
                       ) : copiedKey === selectedAgent.id ? (
                         <>
-                          <Check className="h-4 w-4" aria-hidden="true" />
-                          <span>Copied to clipboard</span>
+                          <Check
+                            className="h-4 w-4 text-primary-text"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {selectedAgent.actionKind === "external"
+                              ? `URL copied — opening ${selectedAgent.label}…`
+                              : "Copied to clipboard"}
+                          </span>
                         </>
                       ) : (
-                        <span>{selectedAgent.ctaLabel}</span>
+                        <>
+                          <span>
+                            {isWaitingForOAuth && selectedAgent.waitingCtaLabel
+                              ? selectedAgent.waitingCtaLabel
+                              : selectedAgent.ctaLabel}
+                          </span>
+                          {selectedAgent.actionKind === "external" ||
+                          selectedAgent.actionKind === "deeplink" ? (
+                            <ExternalLink
+                              className="h-3.5 w-3.5 opacity-70"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                        </>
                       )}
                     </button>
+
+                    {/* Explicit micro-checklist so users know what to do in the external connector screen */}
+                    {!agentConnected && selectedAgent.setupSteps.length > 0 ? (
+                      <ol
+                        data-testid="onboarding-agent-steps"
+                        className="m-0 list-none space-y-2 px-0.5 pt-0.5 text-[12px] leading-[1.45] text-secondary"
+                      >
+                        {selectedAgent.setupSteps.map((instruction, idx) => (
+                          <li key={idx} className="flex items-start gap-2">
+                            <span
+                              className={cn(
+                                "mt-[1px] inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[9.5px] font-semibold tabular-nums transition-colors",
+                                isWaitingForOAuth
+                                  ? "border-primary-border bg-primary-soft text-primary-text"
+                                  : "border-border-strong bg-surface text-muted-foreground",
+                              )}
+                            >
+                              {idx + 1}
+                            </span>
+                            <span className="min-w-0 flex-1">{instruction}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : null}
 
                     {/* Live OAuth connection verification row */}
                     <div
@@ -2477,7 +3000,7 @@ export function OnboardingFlowContent({
                               ? "waiting"
                               : "disconnected"
                       }
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface-sub px-2.5 py-2 text-[11.5px]"
+                      className="flex items-center justify-between gap-2 px-0.5 pt-0.5 text-[11.5px]"
                     >
                       <div className="flex min-w-0 items-center gap-2">
                         {!isLive ? (
@@ -2545,38 +3068,6 @@ export function OnboardingFlowContent({
                         </button>
                       ) : null}
                     </div>
-
-                    {selectedAgent.actionKind === "external" ? (
-                      <div className="flex items-center justify-between gap-2 px-0.5 text-[11.5px] text-muted-foreground">
-                        <span className="truncate font-mono">{MCP_URL}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void copyValue(
-                              `url-${selectedAgent.id}`,
-                              MCP_URL,
-                              "MCP URL copied.",
-                            )
-                          }
-                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11.5px] font-medium text-secondary transition-colors hover:text-foreground"
-                        >
-                          {copiedKey === `url-${selectedAgent.id}` ? (
-                            <>
-                              <Check
-                                className="h-3 w-3 text-primary-text"
-                                aria-hidden="true"
-                              />
-                              <span className="text-primary-text">Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" aria-hidden="true" />
-                              <span>Copy URL</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    ) : null}
                   </div>
                 </div>
               </div>
@@ -2587,7 +3078,10 @@ export function OnboardingFlowContent({
         {/* PINNED BOTTOM DIA-STYLE CTA FOOTER */}
         <div
           key={`cta-step-${step}`}
-          className="dia-stagger-3 mt-5 flex shrink-0 flex-col gap-2.5 pt-2"
+          className={cn(
+            "dia-stagger-3 flex shrink-0 flex-col gap-2.5",
+            step === 5 ? "mt-3 pt-1" : "mt-5 pt-2",
+          )}
         >
           {step === 3 && files.length === 0 ? (
             <div className="flex items-center justify-between text-[12px] text-muted-foreground">
@@ -2638,7 +3132,11 @@ export function OnboardingFlowContent({
                 </>
               ) : (
                 <>
-                  <span>Finish setup</span>
+                  <span>
+                    {agentConnected
+                      ? "Finish setup"
+                      : "Skip for now — finish setup"}
+                  </span>
                   <CornerDownLeft
                     className="h-3.5 w-3.5 opacity-70"
                     aria-hidden="true"
@@ -2650,50 +3148,30 @@ export function OnboardingFlowContent({
         </div>
       </div>
 
-      {/* RIGHT PANEL: Centered preview with visible floating agent badge on Step 5 */}
+      {/* RIGHT PANEL: Live workspace preview (Steps 1–4) or guided connector walkthrough (Step 5) */}
       <div className="dia-stage-backdrop relative hidden items-center justify-center overflow-hidden py-8 pr-0 pl-4 md:flex">
-        <LiveWorkspacePreview
-          step={step}
-          spaceName={spaceName}
-          spaceIcon={spaceIcon}
-          selectedFolders={selectedFolders}
-          files={files}
-          studyMethod={studyMethod}
-          agentConnected={agentConnected}
-        />
-
-        {/* Floating pointer cursor + selected agent emblem anchored inside the visible right panel */}
         {step === 5 ? (
-          <div
-            key={selectedAgent.id}
-            aria-hidden="true"
-            className="onboarding-agent-float pointer-events-none absolute right-8 bottom-14 z-20 flex items-start"
-          >
-            <svg
-              width="20"
-              height="22"
-              viewBox="0 0 20 22"
-              fill="none"
-              className="-mt-2 -mr-1.5 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
-            >
-              <path
-                d="M2.2 1.8L16.8 10.6L10.3 12.1L7.3 18.2L2.2 1.8Z"
-                fill="#ffffff"
-                stroke="#171819"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <div className="relative flex h-12 w-12 items-center justify-center rounded-full border border-border-strong bg-surface-elevated shadow-[0_12px_28px_rgba(0,0,0,0.28)]">
-              {selectedAgent.previewLogo}
-              {agentConnected ? (
-                <span className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full border-2 border-surface-elevated bg-primary text-white">
-                  <Check className="h-2.5 w-2.5" strokeWidth={3} />
-                </span>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
+          <McpConnectorGuidePreview
+            agent={selectedAgent}
+            spaceName={spaceName}
+            agentConnected={agentConnected}
+            isWaitingForOAuth={isWaitingForOAuth}
+            copiedKey={copiedKey}
+            onCopyField={(key, value, message) => {
+              void copyValue(key, value, message);
+            }}
+          />
+        ) : (
+          <LiveWorkspacePreview
+            step={step}
+            spaceName={spaceName}
+            spaceIcon={spaceIcon}
+            selectedFolders={selectedFolders}
+            files={files}
+            studyMethod={studyMethod}
+            agentConnected={agentConnected}
+          />
+        )}
       </div>
     </div>
   );
