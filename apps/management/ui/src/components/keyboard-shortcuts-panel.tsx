@@ -1,6 +1,9 @@
 import { Fragment, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
-import { SettingsCardSection } from "@/components/settings-card";
+import {
+  SettingsCardList,
+  SettingsCardSection,
+} from "@/components/settings-card";
 import { Input } from "@/components/ui/input";
 import {
   KEYBOARD_SHORTCUT_GROUPS,
@@ -120,16 +123,16 @@ export function KeyboardShortcutsPanel() {
             id={`shortcuts-group-${group.id}`}
             title={group.title}
             caption={group.caption}
-            cardClassName="px-5 py-1"
+            noPadding
           >
-            <dl className="m-0 divide-y divide-border/75 text-[13px]">
+            <SettingsCardList as="dl" className="text-[13px]">
               {group.items.map((item) => {
                 const separator = item.separator ?? "or";
                 return (
                   <div
                     key={item.id}
                     data-shortcut-id={item.id}
-                    className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+                    className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5"
                   >
                     <dt className="min-w-0">
                       <div className="font-medium text-foreground">
@@ -156,7 +159,7 @@ export function KeyboardShortcutsPanel() {
                   </div>
                 );
               })}
-            </dl>
+            </SettingsCardList>
           </SettingsCardSection>
         ))
       )}

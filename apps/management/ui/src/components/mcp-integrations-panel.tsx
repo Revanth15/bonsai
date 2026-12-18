@@ -16,17 +16,14 @@ import {
   Terminal,
   Trash,
 } from "kubai-icons-react/line";
-import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import type { CreatedApiKey } from "../../../../../packages/contracts/src/index";
-import { SettingsCardSection } from "@/components/settings-card";
+import {
+  SettingsCardList,
+  SettingsCardSection,
+} from "@/components/settings-card";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
 import {
   AI_PROVIDERS,
   usePreferredAiProvider,
@@ -88,37 +85,6 @@ function formatMaskedKeyPrefix(prefix: string): string {
     return `hd_live_...${prefix.slice(-4)}`;
   }
   return `${prefix}...`;
-}
-
-function TokenStatusDots({ active }: { active: boolean }) {
-  const litCells = active ? new Set(["0-2", "1-3"]) : new Set<string>();
-  return (
-    <svg
-      width="8"
-      height="20"
-      viewBox="0 0 8 20"
-      fill="currentColor"
-      className="shrink-0"
-      aria-hidden="true"
-    >
-      {[0, 1].map((col) =>
-        [0, 1, 2, 3].map((row) => {
-          const isLit = litCells.has(`${col}-${row}`);
-          return (
-            <circle
-              key={`${col}-${row}`}
-              cx={col * 4 + 2}
-              cy={row * 5 + 2.5}
-              r="1.15"
-              className={
-                isLit ? "text-foreground" : "text-muted-foreground/30"
-              }
-            />
-          );
-        }),
-      )}
-    </svg>
-  );
 }
 
 type AgentTabId =
@@ -483,7 +449,6 @@ export function McpIntegrationsPanel({
   const [selectedTab, setSelectedTab] = useState<AgentTabId>("claude-code");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showNewTokenModal, setShowNewTokenModal] = useState(false);
-  const [openTokenMenuId, setOpenTokenMenuId] = useState<string | null>(null);
   const redirectTimersRef = useRef<{ interval?: number; timeout?: number }>({});
   const mcpUrl = "https://app.mybonsai.space/mcp";
   void activeWorkspaceName;
@@ -1214,6 +1179,7 @@ export function McpIntegrationsPanel({
       {/* Connected apps */}
       <SettingsCardSection
         title="Connected apps"
+        noPadding
         action={
           tokens.length > 0 ? (
             <span className="inline-flex items-center rounded-full border border-border bg-surface-sub px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -1223,11 +1189,11 @@ export function McpIntegrationsPanel({
         }
       >
         {isLoadingTokens ? (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2 p-4">
             <div className="skeleton-block h-16 rounded-lg" />
           </div>
         ) : tokens.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-7 text-center">
+          <div className="flex flex-col items-center justify-center gap-2 px-4 py-7 text-center">
             <DottedMatrixIcon />
             <div className="mt-1 font-mono text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
               No apps connected
@@ -1237,12 +1203,9 @@ export function McpIntegrationsPanel({
             </p>
           </div>
         ) : (
-          <div className="flex flex-col gap-2.5">
+          <SettingsCardList>
             {tokens.map((tok) => (
-              <div
-                key={tok.id}
-                className="rounded-lg border border-border bg-background px-4 py-3.5 transition-colors hover:border-border-hover"
-              >
+              <div key={tok.id} className="px-4 py-4 sm:px-5">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2">
                     <span
@@ -1294,7 +1257,7 @@ export function McpIntegrationsPanel({
                 ) : null}
               </div>
             ))}
-          </div>
+          </SettingsCardList>
         )}
       </SettingsCardSection>
 
@@ -1302,7 +1265,6 @@ export function McpIntegrationsPanel({
       <SettingsCardSection
         title="API tokens"
         noPadding
-        allowOverflow
         action={
           <div className="flex items-center gap-3">
             {apiKeys.length > 0 ? (
@@ -1342,65 +1304,61 @@ export function McpIntegrationsPanel({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-border">
+          <SettingsCardList>
             {apiKeys.map((key) => {
               const isRevoked = Boolean(key.revokedAt);
-              const isMenuOpen = openTokenMenuId === key.id;
               return (
                 <div
                   key={key.id}
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5"
                 >
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <TokenStatusDots active={!isRevoked} />
-                    <div className="min-w-0">
-                      <div
+                  <div className="min-w-0">
+                    <div
+                      className={cn(
+                        "truncate text-[13.5px] font-medium",
+                        isRevoked ? "text-muted-foreground" : "text-foreground",
+                      )}
+                    >
+                      {key.name}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10.5px] tracking-[0.1em] text-muted-foreground uppercase">
+                      {key.lastUsedAt
+                        ? `Last used ${formatTokenDate(key.lastUsedAt)}`
+                        : `Created ${formatTokenDate(key.createdAt)}`}
+                    </div>
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <span
                         className={cn(
-                          "truncate text-[13.5px] font-medium",
-                          isRevoked ? "text-muted-foreground" : "text-foreground",
+                          "truncate font-mono text-[12px]",
+                          isRevoked
+                            ? "text-muted-foreground/65"
+                            : "text-secondary",
                         )}
                       >
-                        {key.name}
-                      </div>
-                      <div className="mt-0.5 font-mono text-[10.5px] tracking-[0.1em] text-muted-foreground uppercase">
-                        {key.lastUsedAt
-                          ? `Last used ${formatTokenDate(key.lastUsedAt)}`
-                          : `Created ${formatTokenDate(key.createdAt)}`}
-                      </div>
-                      <div className="mt-1.5 flex items-center gap-1.5">
-                        <span
-                          className={cn(
-                            "truncate font-mono text-[12px]",
-                            isRevoked
-                              ? "text-muted-foreground/65"
-                              : "text-secondary",
-                          )}
-                        >
-                          {key.id}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            copyText(
-                              `token-id-${key.id}`,
-                              key.id,
-                              "Token ID copied.",
-                            )
-                          }
-                          aria-label={`Copy token ID for ${key.name}`}
-                          title="Copy token ID"
-                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-                        >
-                          {copiedKey === `token-id-${key.id}` ? (
-                            <Check
-                              className="h-3.5 w-3.5 text-primary-text"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
+                        {key.id}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyText(
+                            `token-id-${key.id}`,
+                            key.id,
+                            "Token ID copied.",
+                          )
+                        }
+                        aria-label={`Copy token ID for ${key.name}`}
+                        title="Copy token ID"
+                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                      >
+                        {copiedKey === `token-id-${key.id}` ? (
+                          <Check
+                            className="h-3.5 w-3.5 text-primary-text"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </button>
                     </div>
                   </div>
 
@@ -1417,68 +1375,15 @@ export function McpIntegrationsPanel({
                     </code>
 
                     {!isRevoked ? (
-                      <>
-                        <DropdownMenu
-                          menuId={`token-actions-${key.id}`}
-                          open={isMenuOpen}
-                          onOpenChange={(open) =>
-                            setOpenTokenMenuId(open ? key.id : null)
-                          }
-                          trigger={
-                            <button
-                              type="button"
-                              aria-label={`More actions for ${key.name}`}
-                              aria-haspopup="menu"
-                              aria-expanded={isMenuOpen}
-                              onClick={() =>
-                                setOpenTokenMenuId(isMenuOpen ? null : key.id)
-                              }
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-                            >
-                              <MoreHorizontal
-                                className="h-4 w-4"
-                                aria-hidden="true"
-                              />
-                            </button>
-                          }
-                        >
-                          <DropdownMenuItem
-                            onClick={() => {
-                              setOpenTokenMenuId(null);
-                              void copyText(
-                                `token-id-${key.id}`,
-                                key.id,
-                                "Token ID copied.",
-                              );
-                            }}
-                          >
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Copy token ID</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            destructive
-                            disabled={isRevokingApiKey}
-                            onClick={() => {
-                              setOpenTokenMenuId(null);
-                              onRevokeKey(key.id);
-                            }}
-                          >
-                            <Trash className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Revoke token</span>
-                          </DropdownMenuItem>
-                        </DropdownMenu>
-
-                        <button
-                          type="button"
-                          aria-label={`Revoke ${key.name}`}
-                          disabled={isRevokingApiKey}
-                          onClick={() => onRevokeKey(key.id)}
-                          className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-transparent px-3 font-mono text-[11px] font-medium tracking-[0.12em] text-secondary uppercase transition-colors hover:border-destructive-border hover:bg-destructive-bg hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          Revoke
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        aria-label={`Revoke ${key.name}`}
+                        disabled={isRevokingApiKey}
+                        onClick={() => onRevokeKey(key.id)}
+                        className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-transparent px-3 font-mono text-[11px] font-medium tracking-[0.12em] text-secondary uppercase transition-colors hover:border-destructive-border hover:bg-destructive-bg hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Revoke
+                      </button>
                     ) : (
                       <span className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-transparent px-3 font-mono text-[11px] font-medium tracking-[0.12em] text-muted-foreground/60 uppercase select-none">
                         Revoked
@@ -1488,7 +1393,7 @@ export function McpIntegrationsPanel({
                 </div>
               );
             })}
-          </div>
+          </SettingsCardList>
         )}
       </SettingsCardSection>
 

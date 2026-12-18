@@ -26,7 +26,10 @@ import {
 import type { Theme } from "@/hooks/use-theme";
 import { KeyboardShortcutsPanel } from "@/components/keyboard-shortcuts-panel";
 import { McpIntegrationsPanel } from "@/components/mcp-integrations-panel";
-import { SettingsCardSection } from "@/components/settings-card";
+import {
+  SettingsCardList,
+  SettingsCardSection,
+} from "@/components/settings-card";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -705,12 +708,9 @@ export function SettingsPage({
                   </form>
                 </SettingsCardSection>
 
-                <SettingsCardSection
-                  title="Account details"
-                  cardClassName="px-5 py-1"
-                >
-                  <dl className="m-0 divide-y divide-border/75 text-[13px]">
-                    <div className="flex items-center justify-between gap-4 py-3">
+                <SettingsCardSection title="Account details" noPadding>
+                  <SettingsCardList as="dl" className="text-[13px]">
+                    <div className="flex items-center justify-between gap-4 px-4 py-3.5 sm:px-5">
                       <dt className="shrink-0 text-muted-foreground">Email</dt>
                       <dd className="m-0 flex min-w-0 items-center justify-end gap-2 font-medium text-foreground">
                         <span className="truncate">
@@ -724,7 +724,7 @@ export function SettingsPage({
                         ) : null}
                       </dd>
                     </div>
-                    <div className="flex items-center justify-between gap-4 py-3">
+                    <div className="flex items-center justify-between gap-4 px-4 py-3.5 sm:px-5">
                       <dt className="shrink-0 text-muted-foreground">
                         Active workspace
                       </dt>
@@ -732,14 +732,14 @@ export function SettingsPage({
                         {activeWs?.name ?? "Personal Library"}
                       </dd>
                     </div>
-                    <div className="flex items-center justify-between gap-4 py-3">
+                    <div className="flex items-center justify-between gap-4 px-4 py-3.5 sm:px-5">
                       <dt className="shrink-0 text-muted-foreground">Plan</dt>
                       <dd className="m-0 text-right font-medium text-foreground capitalize">
                         {activeWs?.planTier ?? "free"}
                       </dd>
                     </div>
                     {session?.user?.id ? (
-                      <div className="flex items-center justify-between gap-4 py-3">
+                      <div className="flex items-center justify-between gap-4 px-4 py-3.5 sm:px-5">
                         <dt className="shrink-0 text-muted-foreground">
                           Account ID
                         </dt>
@@ -771,7 +771,7 @@ export function SettingsPage({
                         </dd>
                       </div>
                     ) : null}
-                  </dl>
+                  </SettingsCardList>
                 </SettingsCardSection>
 
                 {session?.user?.hasPassword !== false ? (
@@ -1336,6 +1336,7 @@ export function SettingsPage({
               <div className="flex flex-col gap-6">
                 <SettingsCardSection
                   title="Your workspaces"
+                  noPadding
                   action={
                     (session?.workspaces?.length ?? 0) > 0 ? (
                       <span className="inline-flex items-center rounded-full border border-border bg-surface-sub px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -1348,7 +1349,7 @@ export function SettingsPage({
                   }
                   caption="Select a workspace to switch your active library and billing context."
                 >
-                  <div className="flex flex-col gap-2">
+                  <SettingsCardList>
                     {(session?.workspaces ?? []).map((ws) => {
                       const isActive = ws.id === activeWs?.id;
                       return (
@@ -1357,10 +1358,10 @@ export function SettingsPage({
                           type="button"
                           onClick={() => onSwitchWorkspace(ws)}
                           className={cn(
-                            "flex w-full cursor-pointer items-center justify-between rounded-lg border px-3.5 py-3 text-left transition-colors",
+                            "flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition-colors sm:px-5",
                             isActive
-                              ? "border-primary-border bg-primary-soft"
-                              : "border-border bg-background hover:bg-surface-hover",
+                              ? "bg-primary-soft/60"
+                              : "bg-transparent hover:bg-surface-hover",
                           )}
                         >
                           <div className="min-w-0">
@@ -1389,7 +1390,7 @@ export function SettingsPage({
                         </button>
                       );
                     })}
-                  </div>
+                  </SettingsCardList>
                 </SettingsCardSection>
               </div>
             ) : null}

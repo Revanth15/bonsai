@@ -71,3 +71,26 @@ export function SettingsCardSection({
     </div>
   );
 }
+
+interface SettingsCardListProps {
+  as?: "div" | "dl" | "ul";
+  className?: string;
+  children: ReactNode;
+}
+
+/**
+ * Full-bleed divided list inside a `SettingsCardSection` (`noPadding`).
+ * Separates repeated objects/rows with a horizontal divider instead of nested cards.
+ */
+export function SettingsCardList({
+  as = "div",
+  className,
+  children,
+}: SettingsCardListProps) {
+  const Component = as;
+  return (
+    <Component className={cn("m-0 divide-y divide-border p-0", className)}>
+      {children}
+    </Component>
+  );
+}
