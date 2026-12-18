@@ -108,6 +108,11 @@ const OnboardingDialog = lazyWithRetry(() =>
     default: m.OnboardingDialog,
   })),
 );
+const PostValueReferralPrompt = lazyWithRetry(() =>
+  import("@/components/post-value-referral-prompt").then((m) => ({
+    default: m.PostValueReferralPrompt,
+  })),
+);
 
 let quizPlayerPreloaded = false;
 function preloadQuizPlayerChunk() {
@@ -4024,6 +4029,12 @@ export function LibraryPage({
             onOpenChange={setOnboardingOpen}
             onReplay={() => setOnboardingOpen(true)}
           />
+        </Suspense>
+      ) : null}
+      {typeof session?.settings?.onboardingCompletedAt === "string" &&
+      session.settings.referralSource === undefined ? (
+        <Suspense fallback={null}>
+          <PostValueReferralPrompt session={session} />
         </Suspense>
       ) : null}
       {route.kind === "importExamPlan" ? (

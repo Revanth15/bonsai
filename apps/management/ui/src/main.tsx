@@ -175,7 +175,13 @@ function App() {
       qc.setQueryData(documentKeys.session(), freshSession);
       void qc.invalidateQueries({ queryKey: documentKeys.folders() });
       void qc.invalidateQueries({ queryKey: documentKeys.lists() });
-      if (result.createdSpaceId) {
+      void qc.invalidateQueries({ queryKey: documentKeys.dueDecks() });
+      if (result.initialDocumentId) {
+        navigate(
+          { kind: "document", documentId: result.initialDocumentId },
+          { replace: true },
+        );
+      } else if (result.createdSpaceId) {
         navigate(
           { kind: "drive", spaceId: result.createdSpaceId },
           { replace: true },

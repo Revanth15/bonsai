@@ -50,6 +50,7 @@ import {
   type QuizDocumentResponse,
   type QuizMode,
   type ReviewFlashcardResponse,
+  type SeedStarterSpaceResponse,
   type SessionResponse,
   type UpdateProfileResponse,
   type UserSettingsPatch,
@@ -60,6 +61,7 @@ import {
   type WorkspaceSummary,
   type WorkspaceTagList,
 } from "../../../../../packages/contracts/src/index";
+import { notifyFirstValueAchieved } from "./first-value";
 
 export class ApiClientError extends Error {
   constructor(
@@ -387,6 +389,20 @@ export function updateAccountSettings(
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
+  });
+}
+
+export function seedStarterSpace(
+  input: {
+    spaceId?: string | null;
+    spaceName?: string | null;
+    spaceIcon?: string | null;
+  } = {},
+): Promise<SeedStarterSpaceResponse> {
+  return apiFetch<SeedStarterSpaceResponse>("/v1/onboarding/seed-starter", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
   });
 }
 
@@ -955,29 +971,34 @@ export function saveAttemptProgress(input: {
   });
 }
 
-export function submitQuizAttempt(input: {
+export async function submitQuizAttempt(input: {
   attemptId: string;
   version: number;
   answers: Record<string, unknown>;
   confidence?: Record<string, QuestionConfidence>;
   durationSec?: number;
 }): Promise<QuizAttemptDetail> {
-  return apiFetch<QuizAttemptDetail>(`/v1/attempts/${input.attemptId}/submit`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "If-Match": `"${input.version}"`,
+  const result = await apiFetch<QuizAttemptDetail>(
+    `/v1/attempts/${input.attemptId}/submit`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": `"${input.version}"`,
+      },
+      body: JSON.stringify({
+        answers: input.answers,
+        ...(input.confidence !== undefined
+          ? { confidence: input.confidence }
+          : {}),
+        ...(input.durationSec !== undefined
+          ? { durationSec: input.durationSec }
+          : {}),
+      }),
     },
-    body: JSON.stringify({
-      answers: input.answers,
-      ...(input.confidence !== undefined
-        ? { confidence: input.confidence }
-        : {}),
-      ...(input.durationSec !== undefined
-        ? { durationSec: input.durationSec }
-        : {}),
-    }),
-  });
+  );
+  notifyFirstValueAchieved("quiz_attempt");
+  return result;
 }
 
 export function uploadAttemptWorkAttachment(input: {
@@ -1213,7 +1234,7 @@ export function patchDeck(
   });
 }
 
-export function reviewFlashcard(
+export async function reviewFlashcard(
   documentId: string,
   input: {
     cardId: string;
@@ -1223,11 +1244,16 @@ export function reviewFlashcard(
     userNote?: string | null;
   },
 ): Promise<ReviewFlashcardResponse> {
-  return apiFetch<ReviewFlashcardResponse>(`/v1/decks/${documentId}/review`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
+  const result = await apiFetch<ReviewFlashcardResponse>(
+    `/v1/decks/${documentId}/review`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+  notifyFirstValueAchieved("flashcard_review");
+  return result;
 }
 
 export function resetDeckProgress(

@@ -6,6 +6,7 @@ import {
   type CreatedApiKey,
   type DeleteAccountResponse,
   type DocumentMetadata,
+  type SeedStarterSpaceResponse,
   type SessionResponse,
   type UpdateProfileResponse,
   type UserSettingsResponse,
@@ -567,6 +568,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
       },
       body: JSON.stringify({
         preferredAiProvider: "gemini",
+        preferredStudyMethod: "quizzes",
         textSize: 125,
         onboardingCompletedAt: completedAt,
         referralSource: "reddit",
@@ -576,6 +578,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
     const patched = (await patchRes.json()) as UserSettingsResponse;
     expect(patched.settings).toEqual({
       preferredAiProvider: "gemini",
+      preferredStudyMethod: "quizzes",
       textSize: 125,
       onboardingCompletedAt: completedAt,
       referralSource: "reddit",
@@ -589,6 +592,7 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
     const session = (await sessionRes.json()) as SessionResponse;
     expect(session.settings).toEqual({
       preferredAiProvider: "gemini",
+      preferredStudyMethod: "quizzes",
       textSize: 125,
       onboardingCompletedAt: completedAt,
       referralSource: "reddit",
@@ -625,6 +629,16 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
       body: JSON.stringify({ referralSource: "bad value with spaces!" }),
     });
     expect(badReferralRes.status).toBe(400);
+
+    const badStudyMethodRes = await mgmtFetch("/v1/account/settings", {
+      method: "PATCH",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ preferredStudyMethod: "cramming" }),
+    });
+    expect(badStudyMethodRes.status).toBe(400);
 
     // Rejects invalid provider value
     const invalidRes = await mgmtFetch("/v1/account/settings", {
@@ -765,5 +779,116 @@ describe("BON-6: Account Lifecycle (Profile, Password, Self-Serve Deletion & R2 
       body: JSON.stringify({ email: "not-an-email" }),
     });
     expect(invalidRes.status).toBe(400);
+  });
+
+  it("idempotently seeds a 1-minute interactive Starter Space (quiz + flashcard deck) for real signups", async () => {
+    const alice = await signUpUser({
+      name: "Starter Alice",
+      email: "starter-alice@example.com",
+      password: "starter-pass-123",
+    });
+
+    // 1. Default seed creates a "Quick Start" Space with 1 playable quiz + 1 SM-2 flashcard deck
+    const seedRes1 = await mgmtFetch("/v1/onboarding/seed-starter", {
+      method: "POST",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+    expect(seedRes1.status).toBe(200);
+    const seeded1 = (await seedRes1.json()) as SeedStarterSpaceResponse;
+    expect(seeded1.spaceId).toBeTruthy();
+    expect(seeded1.spaceName).toBe("Quick Start");
+    expect(seeded1.quizId).toBeTruthy();
+    expect(seeded1.deckId).toBeTruthy();
+    expect(seeded1.alreadySeeded).toBe(false);
+
+    // Verify starter quiz is genuinely playable via /v1/quizzes/:id
+    const quizRes = await mgmtFetch(`/v1/quizzes/${seeded1.quizId}`, {
+      headers: { Cookie: alice.cookie },
+    });
+    expect(quizRes.status).toBe(200);
+    const quizBody = (await quizRes.json()) as {
+      document: DocumentMetadata;
+      quiz: { title: string; items: unknown[] };
+    };
+    expect(quizBody.document.folderId).toBe(seeded1.spaceId);
+    expect(quizBody.quiz.title).toContain("1-Minute Active Recall");
+    expect(quizBody.quiz.items).toHaveLength(3);
+
+    // Verify starter deck is genuinely playable via /v1/decks/:id
+    const deckRes = await mgmtFetch(`/v1/decks/${seeded1.deckId}`, {
+      headers: { Cookie: alice.cookie },
+    });
+    expect(deckRes.status).toBe(200);
+    const deckBody = (await deckRes.json()) as {
+      document: DocumentMetadata;
+      deck: { title: string; cards: unknown[] };
+    };
+    expect(deckBody.document.folderId).toBe(seeded1.spaceId);
+    expect(deckBody.deck.title).toContain("1-Minute Spaced Repetition");
+    expect(deckBody.deck.cards).toHaveLength(4);
+
+    // 2. Re-calling seed-starter is strictly idempotent (no duplicate Spaces or docs)
+    const seedRes2 = await mgmtFetch("/v1/onboarding/seed-starter", {
+      method: "POST",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+    expect(seedRes2.status).toBe(200);
+    const seeded2 = (await seedRes2.json()) as SeedStarterSpaceResponse;
+    expect(seeded2).toEqual({
+      ...seeded1,
+      alreadySeeded: true,
+    });
+
+    // 3. Another user can seed directly into their own named Space (workspace isolation)
+    const bob = await signUpUser({
+      name: "Starter Bob",
+      email: "starter-bob@example.com",
+      password: "starter-pass-456",
+    });
+    const spaceRes = await mgmtFetch("/v1/folders", {
+      method: "POST",
+      headers: {
+        Cookie: bob.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Organic Chemistry", icon: "🧪" }),
+    });
+    expect(spaceRes.status).toBe(201);
+    const bobSpace = (await spaceRes.json()) as { id: string; name: string };
+
+    const bobSeedRes = await mgmtFetch("/v1/onboarding/seed-starter", {
+      method: "POST",
+      headers: {
+        Cookie: bob.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ spaceId: bobSpace.id }),
+    });
+    expect(bobSeedRes.status).toBe(200);
+    const bobSeeded = (await bobSeedRes.json()) as SeedStarterSpaceResponse;
+    expect(bobSeeded.spaceId).toBe(bobSpace.id);
+    expect(bobSeeded.spaceName).toBe("Organic Chemistry");
+    expect(bobSeeded.alreadySeeded).toBe(false);
+    expect(bobSeeded.quizId).not.toBe(seeded1.quizId);
+    expect(bobSeeded.deckId).not.toBe(seeded1.deckId);
+
+    // Cross-workspace spaceId is rejected with 404
+    const crossWsRes = await mgmtFetch("/v1/onboarding/seed-starter", {
+      method: "POST",
+      headers: {
+        Cookie: alice.cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ spaceId: bobSpace.id }),
+    });
+    expect(crossWsRes.status).toBe(404);
   });
 });

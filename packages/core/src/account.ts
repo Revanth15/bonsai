@@ -3,6 +3,7 @@ import {
   DEFAULT_TEXT_SIZE,
   DEFAULT_USER_SETTINGS,
   isAiProviderId,
+  isStudyMethodId,
   MAX_TEXT_SIZE,
   MIN_TEXT_SIZE,
   type AuthIdentifyResponse,
@@ -398,6 +399,9 @@ function normalizeUserSettings(raw: unknown): UserSettings {
     ...(isAiProviderId(obj.preferredAiProvider)
       ? { preferredAiProvider: obj.preferredAiProvider }
       : {}),
+    ...(isStudyMethodId(obj.preferredStudyMethod)
+      ? { preferredStudyMethod: obj.preferredStudyMethod }
+      : {}),
     textSize: isValidTextSize(obj.textSize) ? obj.textSize : DEFAULT_TEXT_SIZE,
   };
 
@@ -482,6 +486,20 @@ export async function updateAccountSettings(
       );
     }
     next.preferredAiProvider = input.preferredAiProvider;
+  }
+
+  if (
+    "preferredStudyMethod" in input &&
+    input.preferredStudyMethod !== undefined
+  ) {
+    if (!isStudyMethodId(input.preferredStudyMethod)) {
+      throw new ApiError(
+        400,
+        "INVALID_FIELD",
+        "preferredStudyMethod must be 'quizzes', 'flashcards', 'notes', or 'all'.",
+      );
+    }
+    next.preferredStudyMethod = input.preferredStudyMethod;
   }
 
   if ("textSize" in input && input.textSize !== undefined) {

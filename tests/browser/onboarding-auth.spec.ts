@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
-test.describe("Hybrid Dia-style Auth + Persistent Onboarding Flow", () => {
-  test("email -> password -> live onboarding creates real Space, starter folders, uploads file, and persists onboardingCompletedAt", async ({
+test.describe("Hybrid Dia-style Auth + Redesigned First-Run Onboarding Flow", () => {
+  test("email -> password -> live onboarding (no referral upfront, verified MCP OAuth, seeded starter kit, referral after first value)", async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -11,7 +11,35 @@ test.describe("Hybrid Dia-style Auth + Persistent Onboarding Flow", () => {
     const email = `dia-onboard-${ts}@example.com`;
     const password = "dia-super-secret-123";
 
-    // 1. Navigate to /sign-up (hyphen alias) -> Dia Step 1 ("What's your email?")
+    // Stub window.open so external agent CTA does not open a stray tab in tests
+    await page.addInitScript(() => {
+      window.open = () => null;
+    });
+
+    // Mock /v1/oauth/tokens so we can prove Step 5 verifies REAL OAuth status
+    let oauthTokensPayload: {
+      tokens: Array<{
+        id: string;
+        clientId: string;
+        clientName: string;
+        workspaceId: string;
+        scopes: string[];
+        resource: string;
+        expiresAt: string;
+        lastUsedAt: string | null;
+        createdAt: string;
+      }>;
+    } = { tokens: [] };
+
+    await page.route("**/v1/oauth/tokens", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(oauthTokensPayload),
+      });
+    });
+
+    // 1. Navigate to /sign-up -> Dia Step 1 ("What's your email?")
     await page.goto("/sign-up");
     await expect(
       page.getByRole("heading", { name: "What's your email?" }),
@@ -52,39 +80,34 @@ test.describe("Hybrid Dia-style Auth + Persistent Onboarding Flow", () => {
     await page.locator("#auth-name").fill("Revanth Student");
     await page.locator("#auth-submit").click();
 
-    // 3. Account is created at Step 2 -> seamlessly transitions into live Onboarding Step 1 (3/7)
+    // 3. Account created -> Onboarding Step 1 goes STRAIGHT to Space creation (no referral question!)
     await expect(page.locator('[data-testid="onboarding-modal"]')).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Welcome, Revanth" }),
-    ).toBeVisible();
-    // Skip for now should NOT be shown on Step 1 (referral)
-    await expect(page.locator('[data-testid="onboarding-skip-btn"]')).toHaveCount(0);
-
-    // Select referral source and press Enter -> advances directly to Step 2 (instead of toggling Reddit off)
-    await page.getByRole("radio", { name: "Reddit" }).click();
-    await page.keyboard.press("Enter");
-
-    // 4. Step 2: Name your first Space (Skip for now IS available here)
     await expect(
       page.getByRole("heading", { name: "What are you studying?" }),
     ).toBeVisible();
     await expect(
+      page.locator('[data-testid="onboarding-modal"]').getByText("Welcome, Revanth"),
+    ).toBeVisible();
+    await expect(
+      page.getByText("How did you hear about us?"),
+    ).toHaveCount(0);
+    await expect(
       page.locator('[data-testid="onboarding-skip-btn"]'),
     ).toBeVisible();
+
     await page.locator("#onboarding-space-name").fill("Organic Chemistry");
     await page.locator('[data-testid="onboarding-next-btn"]').click();
 
-    // 5. Step 3: Choose folders (default Exam Prep has Past Year Papers, Grading Rubrics, Lecture Notes)
+    // 4. Step 2: Choose folders to include
     await expect(
       page.getByRole("heading", { name: "Choose folders to include" }),
     ).toBeVisible();
     await page.locator('[data-testid="onboarding-next-btn"]').click();
 
-    // 6. Step 4: Upload a real study file into the first dropzone
+    // 5. Step 3: Add files to Organic Chemistry
     await expect(
       page.getByRole("heading", { name: "Add files to Organic Chemistry" }),
     ).toBeVisible();
-    // Live onboarding should NOT show sample placeholder button
     await expect(
       page.locator('[data-testid="onboarding-load-samples-btn"]'),
     ).toHaveCount(0);
@@ -97,17 +120,87 @@ test.describe("Hybrid Dia-style Auth + Persistent Onboarding Flow", () => {
         buffer: Buffer.from("Alkanes, alkenes, and reaction mechanisms."),
       });
     await expect(
-      page.locator('[data-testid="onboarding-modal"]').getByText("week1-notes.txt").first(),
+      page
+        .locator('[data-testid="onboarding-modal"]')
+        .getByText("week1-notes.txt")
+        .first(),
     ).toBeVisible();
     await page.locator('[data-testid="onboarding-next-btn"]').click();
 
-    // 7. Step 5: Connect agent -> Finish setup
+    // 6. Step 4: How do you study? (single-select preference)
+    await expect(
+      page.getByRole("heading", { name: "How do you study?" }),
+    ).toBeVisible();
+    await page.locator('[data-testid="onboarding-study-method-quizzes"]').click();
+    await expect(
+      page.locator('[data-testid="onboarding-study-method-quizzes"]'),
+    ).toHaveAttribute("aria-checked", "true");
+    await page.locator('[data-testid="onboarding-study-method-all"]').click();
+    await expect(
+      page.locator('[data-testid="onboarding-study-method-all"]'),
+    ).toHaveAttribute("aria-checked", "true");
+    await expect(
+      page.locator('[data-testid="onboarding-study-method-quizzes"]'),
+    ).toHaveAttribute("aria-checked", "false");
+    await page.locator('[data-testid="onboarding-next-btn"]').click();
+
+    // 7. Step 5: Connect agent — MUST verify real MCP OAuth status (no optimistic flip!)
     await expect(
       page.getByRole("heading", { name: "Let your agent study with you" }),
     ).toBeVisible();
+    const mcpStatus = page.locator('[data-testid="onboarding-mcp-status"]');
+    await expect(mcpStatus).toHaveAttribute(
+      "data-connection-state",
+      "disconnected",
+    );
+
+    // Click Continue to ChatGPT -> still NOT connected when /v1/oauth/tokens is empty!
+    await page.locator('[data-testid="onboarding-agent-cta"]').click();
+    await expect(mcpStatus).toHaveAttribute("data-connection-state", "waiting");
+    await expect(mcpStatus).toContainText(
+      "Waiting for ChatGPT OAuth confirmation",
+    );
+    await expect(
+      page.locator('[data-testid="onboarding-modal"] [data-step-done="true"]'),
+    ).toHaveCount(0);
+
+    // Manually clicking Check while still unauthenticated keeps status in waiting state
+    await page.locator('[data-testid="onboarding-check-connection-btn"]').click();
+    await expect(mcpStatus).toHaveAttribute("data-connection-state", "waiting");
+    await expect(
+      page.locator('[data-testid="onboarding-modal"] [data-step-done="true"]'),
+    ).toHaveCount(0);
+
+    // Simulate real OAuth token issued on server + returning focus to the tab -> verifies actual connection!
+    oauthTokensPayload = {
+      tokens: [
+        {
+          id: "tok_chatgpt_verified",
+          clientId: "mcp_cli_chatgpt",
+          clientName: "ChatGPT",
+          workspaceId: "ws_test",
+          scopes: ["documents:read", "documents:write"],
+          resource: "https://app.mybonsai.space/mcp",
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+          lastUsedAt: null,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    };
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(mcpStatus).toHaveAttribute(
+      "data-connection-state",
+      "connected",
+      { timeout: 10_000 },
+    );
+    await expect(mcpStatus).toContainText("Verified OAuth · ChatGPT");
+    await expect(
+      page.locator('[data-testid="onboarding-modal"] [data-step-done="true"]'),
+    ).toHaveCount(1);
+
     await page.locator('[data-testid="onboarding-finish-btn"]').click();
 
-    // 8. Lands directly in the newly created Space with real folders and uploaded file!
+    // 8. Lands directly in Organic Chemistry with starter folders, uploaded file, AND 1-minute starter quiz + deck!
     await expect(page).toHaveURL(/\/spaces\/[0-9a-f-]{36}$/, {
       timeout: 15_000,
     });
@@ -117,9 +210,53 @@ test.describe("Hybrid Dia-style Auth + Persistent Onboarding Flow", () => {
     await expect(page.getByText("Past Year Papers").first()).toBeVisible();
     await expect(page.getByText("Grading Rubrics").first()).toBeVisible();
     await expect(page.getByText("Lecture Notes").first()).toBeVisible();
+    await expect(
+      page.getByText("1-Minute Active Recall Warm-Up").first(),
+    ).toBeVisible();
+    await expect(
+      page.getByText("1-Minute Spaced Repetition Starter").first(),
+    ).toBeVisible();
 
-    // Verify onboardingCompletedAt & referralSource persisted in /v1/session
-    const session = (await page.evaluate(async () => {
+    // Referral prompt MUST NOT appear yet before first value!
+    await expect(
+      page.locator('[data-testid="post-value-referral-prompt"]'),
+    ).toHaveCount(0);
+
+    const sessionBeforeValue = (await page.evaluate(async () => {
+      const r = await fetch("/v1/session");
+      return r.json();
+    })) as {
+      settings?: {
+        onboardingCompletedAt?: string | null;
+        preferredStudyMethod?: string;
+        referralSource?: string | null;
+      };
+    };
+    expect(sessionBeforeValue.settings?.onboardingCompletedAt).toBeTruthy();
+    expect(sessionBeforeValue.settings?.preferredStudyMethod).toBe("all");
+    expect(sessionBeforeValue.settings?.referralSource).toBeUndefined();
+
+    // 9. Experience FIRST VALUE: open the seeded 1-minute flashcard deck and review a card!
+    await page
+      .getByTestId("space-drive-view")
+      .getByRole("heading", { name: "1-Minute Spaced Repetition Starter" })
+      .click();
+    const cardButton = page.locator(".flashcard-inner");
+    await expect(cardButton).toBeVisible({ timeout: 15_000 });
+    await cardButton.click();
+    await expect(cardButton).toHaveAttribute("data-flipped", "true");
+    await page.getByRole("button", { name: /Good/ }).click();
+
+    // Now the lightweight referral prompt appears strictly AFTER first value!
+    const referralPrompt = page.locator(
+      '[data-testid="post-value-referral-prompt"]',
+    );
+    await expect(referralPrompt).toBeVisible({ timeout: 10_000 });
+    await referralPrompt.getByRole("radio", { name: "Reddit" }).click();
+    await expect(referralPrompt).toHaveCount(0);
+
+    // Verify referralSource persisted in /v1/session
+    const sessionAfterValue = (await page.evaluate(async () => {
       const r = await fetch("/v1/session");
       return r.json();
     })) as {
@@ -128,10 +265,10 @@ test.describe("Hybrid Dia-style Auth + Persistent Onboarding Flow", () => {
         referralSource?: string | null;
       };
     };
-    expect(session.settings?.onboardingCompletedAt).toBeTruthy();
-    expect(session.settings?.referralSource).toBe("reddit");
+    expect(sessionAfterValue.settings?.onboardingCompletedAt).toBeTruthy();
+    expect(sessionAfterValue.settings?.referralSource).toBe("reddit");
 
-    // 9. Reloading stays in workspace (never re-opens onboarding)
+    // 10. Reloading stays in workspace (never re-opens onboarding or referral prompt)
     await page.reload();
     await expect(page.locator("#account-menu-trigger")).toContainText(
       "Revanth Student",
@@ -139,8 +276,9 @@ test.describe("Hybrid Dia-style Auth + Persistent Onboarding Flow", () => {
     await expect(page.locator('[data-testid="onboarding-modal"]')).toHaveCount(
       0,
     );
+    await expect(referralPrompt).toHaveCount(0);
 
-    // 10. Sign out -> revisit /signup with the SAME email -> smart-routes to "Welcome back" password step!
+    // 11. Sign out -> revisit /signup with the SAME email -> smart-routes to "Welcome back" password step!
     await page.locator("#account-menu-trigger").click();
     await page.locator("#sign-out").click();
     await expect(page.locator("#auth-email")).toBeVisible();
@@ -170,6 +308,80 @@ test.describe("Hybrid Dia-style Auth + Persistent Onboarding Flow", () => {
     expect(pageErrors).toEqual([]);
   });
 
+  test("selecting Doing practice quizzes in Step 4 tailors landing directly into the starter quiz", async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    const ts = Date.now();
+    const email = `dia-quiz-tailor-${ts}@example.com`;
+
+    await page.goto("/signup");
+    await page.locator("#auth-email").fill(email);
+    await page.locator('[data-testid="auth-email-next"]').click();
+    await page.locator("#auth-password").fill("tailor-quiz-secret-123");
+    await page.locator("#auth-submit").click();
+
+    await expect(page.locator('[data-testid="onboarding-modal"]')).toBeVisible();
+    await page.locator('[data-testid="onboarding-next-btn"]').click(); // Step 2
+    await page.locator('[data-testid="onboarding-next-btn"]').click(); // Step 3
+    await page.locator('[data-testid="onboarding-next-btn"]').click(); // Step 4
+
+    await expect(
+      page.getByRole("heading", { name: "How do you study?" }),
+    ).toBeVisible();
+    await page
+      .locator('[data-testid="onboarding-study-method-quizzes"]')
+      .click();
+    await page.locator('[data-testid="onboarding-next-btn"]').click(); // Step 5
+    await page.locator('[data-testid="onboarding-finish-btn"]').click();
+
+    // Lands directly in the seeded interactive starter quiz!
+    await expect(page).toHaveURL(/\/documents\/[0-9a-f-]{36}$/, {
+      timeout: 15_000,
+    });
+    await expect(
+      page.getByText("1-Minute Active Recall Warm-Up").first(),
+    ).toBeVisible({ timeout: 15_000 });
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("skipping onboarding still seeds the 1-minute interactive Quick Start Space so nobody lands on an empty screen", async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    const ts = Date.now();
+    const email = `dia-skip-${ts}@example.com`;
+
+    await page.goto("/signup");
+    await page.locator("#auth-email").fill(email);
+    await page.locator('[data-testid="auth-email-next"]').click();
+    await page.locator("#auth-password").fill("skip-starter-secret-123");
+    await page.locator("#auth-submit").click();
+
+    // Click Skip for now right on Step 1
+    await expect(page.locator('[data-testid="onboarding-modal"]')).toBeVisible();
+    await page.locator('[data-testid="onboarding-skip-btn"]').click();
+
+    // Lands directly in the seeded Quick Start Space with playable starter quiz + deck (never empty!)
+    await expect(page).toHaveURL(/\/spaces\/[0-9a-f-]{36}$/, {
+      timeout: 15_000,
+    });
+    await expect(page.getByText("Quick Start").first()).toBeVisible();
+    await expect(
+      page.getByText("1-Minute Active Recall Warm-Up").first(),
+    ).toBeVisible();
+    await expect(
+      page.getByText("1-Minute Spaced Repetition Starter").first(),
+    ).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+  });
+
   test("refreshing mid-onboarding keeps the user in onboarding and restores draft progress", async ({
     page,
   }) => {
@@ -187,13 +399,12 @@ test.describe("Hybrid Dia-style Auth + Persistent Onboarding Flow", () => {
     await page.locator("#auth-password").fill("refresh-secret-123");
     await page.locator("#auth-submit").click();
 
-    // Advance to Step 2 ("What are you studying?") and type a Space name
+    // Step 1 ("What are you studying?") -> type a Space name
     await expect(page.locator('[data-testid="onboarding-modal"]')).toBeVisible();
-    await page.locator('[data-testid="onboarding-next-btn"]').click();
     await expect(page.locator("#onboarding-space-name")).toBeVisible();
     await page.locator("#onboarding-space-name").fill("Linear Algebra");
 
-    // Reload mid-onboarding -> user stays in onboarding and resumes at Step 2 with draft restored!
+    // Reload mid-onboarding -> user stays in onboarding with draft restored!
     await page.reload();
     await expect(page.locator('[data-testid="onboarding-modal"]')).toBeVisible();
     await expect(page.locator("#onboarding-space-name")).toHaveValue(
