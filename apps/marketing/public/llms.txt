@@ -40,6 +40,7 @@ Instead of charging $15–$20/month for another bundled AI wrapper, Bonsai conne
 
 - [Homepage](https://mybonsai.space/)
 - [Full LLM Reference](/llms-full.txt): Deeper product details, MCP workflow, and complete FAQ
+- [Interleaving for STEM Exams](https://mybonsai.space/interleaving-for-stem-exams): Student guide to interleaved practice for math & STEM exams backed by Rohrer & Taylor (2007) and Rohrer, Dedrick, & Stershic (2015)
 - [Active Recall for Exams](https://mybonsai.space/active-recall-for-exams): Student guide to retrieval practice backed by Roediger & Karpicke (2006) and Dunlosky et al. (2013)
 - [Spaced Repetition for Exams](https://mybonsai.space/spaced-repetition-for-exams): Student guide to distributed practice backed by Cepeda et al. (2008) and Dunlosky et al. (2013)
 - [Bonsai vs Quizlet](https://mybonsai.space/vs-quizlet): Side-by-side comparison with Quizlet

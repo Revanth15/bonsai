@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 export type ArticleCategory = "Comparison" | "AI Workflow" | "Study Guide";
 
 export type ArticleSlug =
+  | "interleaving-for-stem-exams"
   | "active-recall-for-exams"
   | "spaced-repetition-for-exams"
   | "vs-anki"
@@ -51,6 +52,41 @@ export const ARTICLE_CATEGORIES: ReadonlyArray<ArticleCategory> = [
 ];
 
 export const ARTICLES: ReadonlyArray<ArticleMeta> = [
+  {
+    slug: "interleaving-for-stem-exams",
+    href: "/interleaving-for-stem-exams",
+    category: "Study Guide",
+    eyebrow: "Study Guide · Interleaving",
+    seoTitle:
+      "Interleaving for STEM Exams: Why Shuffling Practice Problems Beats Blocking",
+    cardTitle:
+      "Why doing 20 identical practice problems tricked me on my calc midterm (and how interleaving fixes it)",
+    description:
+      "Doing 20 integration-by-parts problems in a row feels smooth—until the exam mixes four chapters and you freeze. Here is what Rohrer & Taylor (2007) proved about interleaving and how to do it in Bonsai.",
+    publishedAt: "2026-12-18",
+    updatedAt: "2026-12-18",
+    readTime: "6 min read",
+    author: { name: "Bonsai Team", role: "Built for students" },
+    coverImage: {
+      src: "/images/bonsai-forest-mist.jpg",
+      alt: "Pine grove emerging from evening mist with floating leaves on a dark green background",
+      width: 1344,
+      height: 756,
+      tone: "dark",
+      objectPosition: "center 55%",
+    },
+    tags: [
+      "interleaving",
+      "interleaved practice",
+      "STEM exam prep",
+      "how to study for math exams",
+    ],
+    relatedSlugs: [
+      "active-recall-for-exams",
+      "spaced-repetition-for-exams",
+      "mcp-study-guide",
+    ],
+  },
   {
     slug: "active-recall-for-exams",
     href: "/active-recall-for-exams",
