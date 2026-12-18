@@ -23,7 +23,7 @@
 
 | # | Date | Category | Slug | Theme / Timing | Status |
 |---|---|---|---|---|---|
-| 1 | Dec 18, 2026 | Study Guide | `interleaving-for-stem-exams` | Finals Week (STEM problem solving) | [ ] |
+| 1 | Dec 18, 2026 | Study Guide | `interleaving-for-stem-exams` | Finals Week (STEM problem solving) | [x] |
 | 2 | Dec 20, 2026 | Study Guide | `sleep-vs-all-nighter-before-exams` | Finals Week (late-night panic) | [ ] |
 | 3 | Dec 22, 2026 | AI Workflow | `turn-lecture-pdfs-into-practice-exams` | Finals Week (fast prep workflow) | [ ] |
 | 4 | Dec 24, 2026 | Study Guide | `feynman-technique-and-self-explanation` | Finals / Deep understanding | [ ] |
