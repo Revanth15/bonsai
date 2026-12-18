@@ -74,10 +74,10 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
   expect(sessionInfo.activeWorkspace.planTier).toBe("free");
   const workspaceId = sessionInfo.activeWorkspace.id;
 
-  // 2. Open Account Menu -> Plan & billing page (full-page settings with adaptive sidebar)
+  // 2. Open Account Menu -> Upgrade plan (opens Plan & billing settings)
   await page.locator("#account-menu-trigger").click();
   await expect(page.locator("#account-billing-btn")).toHaveText(
-    "Plan & billing",
+    "Upgrade plan",
   );
   await page.locator("#account-billing-btn").click();
   await expect(page.locator("#settings-page")).toBeVisible();
@@ -364,11 +364,13 @@ test("Stage 4 E2E: Free tier gates -> Stripe webhook Bloom upgrade -> Version Re
     0,
   );
 
-  // Billing section shows Bloom tier
+  // Bloom members do not see "Upgrade plan" in the account menu; Billing is still in Settings
   await page.locator("#account-menu-trigger").click();
-  await page.locator("#account-billing-btn").click();
+  await expect(page.locator("#account-billing-btn")).toHaveCount(0);
+  await page.locator('#account-menu [aria-label="Settings"]').click();
+  await page.locator("#settings-nav-billing").click();
   await expect(page.locator('[data-testid="billing-current-tier"]')).toHaveText(
-    "bloom",
+    "Bloom plan",
   );
   await page.locator("#settings-back-btn").click();
 

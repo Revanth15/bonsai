@@ -9,13 +9,13 @@ import {
 import { createPortal } from "react-dom";
 import {
   ChevronDown,
-  CurrencyDollar,
   Download,
   Info,
   Lifebuoy,
   LogOut,
   Moon,
   Settings,
+  Star,
   User,
 } from "kubai-icons-react/line";
 import type { SessionResponse } from "../../../../../packages/contracts/src/index";
@@ -241,8 +241,8 @@ export function AccountMenu({
   const themeLabel =
     theme === "light" ? "Switch to dark mode" : "Switch to light mode";
   const displayName = session?.user?.name || session?.user?.email || "Account";
-  const workspaceLabel = session?.activeWorkspace?.name ?? "Personal Library";
   const planTier = session?.activeWorkspace?.planTier ?? "free";
+  const isBloomMember = planTier !== "free";
   const initials = getInitials(session?.user?.name, session?.user?.email);
   const supportHref = (() => {
     const subject = encodeURIComponent("Bonsai Support / Feedback");
@@ -397,7 +397,7 @@ export function AccountMenu({
                   setMenuOpen(false);
                   onOpenAccountSettings("profile");
                 }}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 py-1.5 text-left transition-colors hover:bg-surface-hover"
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2 py-1.5 text-left transition-colors hover:bg-surface-hover"
               >
                 {renderAvatar("menu")}
                 <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -417,23 +417,25 @@ export function AccountMenu({
 
               <div role="separator" className="my-1 -mx-1.5 h-px bg-border" />
 
-              <button
-                id={activeIdPrefix ? "account-billing-btn" : undefined}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenPlanBilling();
-                }}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
-              >
-                <CurrencyDollar
-                  className="h-4 w-4 shrink-0 text-secondary"
-                  trigger="parent"
-                  aria-hidden="true"
-                />
-                <span className="flex-1">Plan &amp; billing</span>
-              </button>
+              {!isBloomMember ? (
+                <button
+                  id={activeIdPrefix ? "account-billing-btn" : undefined}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenPlanBilling();
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-[7px] text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+                >
+                  <Star
+                    className="h-4 w-4 shrink-0 text-secondary"
+                    trigger="parent"
+                    aria-hidden="true"
+                  />
+                  <span className="flex-1">Upgrade plan</span>
+                </button>
+              ) : null}
 
               <button
                 id={activeIdPrefix ? "toggle-theme" : undefined}
@@ -588,9 +590,9 @@ export function AccountMenu({
                   ? `${infoPos.minWidth}px`
                   : undefined,
               }}
-              className="hd-popover actions-menu-surface fixed z-60 flex flex-col gap-2.5 rounded-xl border border-border-strong bg-surface-elevated p-3 text-foreground"
+              className="hd-popover actions-menu-surface fixed z-60 flex flex-col divide-y divide-border overflow-hidden rounded-2xl border border-border-strong bg-surface-elevated p-0 text-foreground"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
                 <span className="text-[12.5px] font-semibold text-foreground">
                   Bonsai
                 </span>
@@ -598,14 +600,9 @@ export function AccountMenu({
                   v{__APP_VERSION__}
                 </span>
               </div>
-              <div className="text-[11.5px] text-muted-foreground">
-                Workspace:{" "}
-                <span className="font-medium text-foreground">
-                  {workspaceLabel}
-                </span>
-              </div>
-              <div className="border-t border-border pt-2">
-                <div className="mb-1.5 flex items-center justify-between gap-2">
+
+              <div className="px-3.5 py-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
                     Shortcuts
                   </span>
@@ -615,13 +612,13 @@ export function AccountMenu({
                       setInfoPopoverOpen(false);
                       onOpenAccountSettings("shortcuts");
                     }}
-                    className="cursor-pointer text-[10.5px] font-medium text-primary-text transition-opacity hover:underline"
+                    className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-primary-text transition-opacity hover:underline"
                   >
                     View all
                   </button>
                 </div>
-                <div className="flex flex-col gap-1 text-[11.5px] text-secondary">
-                  <div className="flex items-center justify-between">
+                <div className="flex flex-col gap-1.5 text-[12px] text-secondary">
+                  <div className="flex items-center justify-between gap-3">
                     <span>Command menu</span>
                     <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                       {formatShortcutCompact(
@@ -630,7 +627,7 @@ export function AccountMenu({
                       )}
                     </kbd>
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <span>Toggle sidebar</span>
                     <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                       {formatShortcutCompact(
@@ -641,68 +638,39 @@ export function AccountMenu({
                   </div>
                 </div>
               </div>
-              <div className="border-t border-border pt-2">
-                <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                  Legal &amp; Links
-                </div>
-                <nav
-                  aria-label="About legal links"
-                  className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px]"
+
+              <nav
+                aria-label="Bonsai links"
+                className="flex items-center gap-1.5 px-3.5 py-2.5 text-[11.5px] text-muted-foreground"
+              >
+                <a
+                  href="https://bonsai.userjot.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setInfoPopoverOpen(false)}
+                  className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
                 >
-                  <a
-                    href="https://mybonsai.space/privacy"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setInfoPopoverOpen(false)}
-                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
-                  >
-                    Privacy
-                  </a>
-                  <a
-                    href="https://mybonsai.space/terms"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setInfoPopoverOpen(false)}
-                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
-                  >
-                    Terms
-                  </a>
-                  <a
-                    href="https://mybonsai.space/refunds"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setInfoPopoverOpen(false)}
-                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
-                  >
-                    Refunds
-                  </a>
-                  <a
-                    href="https://bonsai.userjot.com/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setInfoPopoverOpen(false)}
-                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
-                  >
-                    Feedback
-                  </a>
-                  <a
-                    href={supportHref}
-                    onClick={() => setInfoPopoverOpen(false)}
-                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
-                  >
-                    Support &amp; bug report
-                  </a>
-                  <a
-                    href="https://mybonsai.space"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setInfoPopoverOpen(false)}
-                    className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
-                  >
-                    mybonsai.space
-                  </a>
-                </nav>
-              </div>
+                  Feedback
+                </a>
+                <span aria-hidden="true">·</span>
+                <a
+                  href={supportHref}
+                  onClick={() => setInfoPopoverOpen(false)}
+                  className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
+                >
+                  Support
+                </a>
+                <span aria-hidden="true">·</span>
+                <a
+                  href="https://mybonsai.space"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setInfoPopoverOpen(false)}
+                  className="text-secondary no-underline transition-colors hover:text-foreground hover:underline"
+                >
+                  mybonsai.space
+                </a>
+              </nav>
             </div>,
             document.body,
           )

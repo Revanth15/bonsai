@@ -315,11 +315,33 @@ function SettingsSidebarContent({
           <SidebarIcon open={isDocked} className="h-4 w-4" aria-hidden="true" />
         </Button>
 
+        <a
+          href="/"
+          aria-label="Bonsai home"
+          onClick={(event) => {
+            if (
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              event.preventDefault();
+              onExitSettings();
+            }
+          }}
+          className="flex min-w-0 items-center gap-2 rounded-md py-1 pr-2 pl-1 text-[14.5px] font-semibold tracking-[-0.3px] text-foreground no-underline transition-colors hover:bg-surface-hover"
+        >
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white/95 p-0.5 ring-1 ring-black/10">
+            <BonsaiMark className="h-5 w-5" />
+          </span>
+          <span className="font-wordmark truncate text-[15.5px]">Bonsai</span>
+        </a>
+
         <button
           id={activeIds ? "settings-back-btn" : undefined}
           type="button"
           onClick={onExitSettings}
-          className="flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-1.5 text-[13px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+          className="ml-auto inline-flex h-[30px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 text-xs font-medium whitespace-nowrap text-foreground transition-colors select-none hover:border-border-hover hover:bg-surface-hover"
         >
           <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>Back</span>
